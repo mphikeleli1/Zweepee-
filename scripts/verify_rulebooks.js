@@ -59,6 +59,18 @@ async function verifyAllRuleBooks() {
   console.log('✓ All 25 standard fields present on every rule book.');
   console.log('✓ All 7 approved defaults present on every rule book.');
 
+  // Check LIVE vs DECLARED_GAP fetchers count
+  let liveCount = 0;
+  let gapCount = 0;
+  for (const rb of allRuleBooks.values()) {
+    for (const f of rb.price_fetchers) {
+      if (f.startsWith('LIVE:')) liveCount++;
+      else gapCount++;
+    }
+  }
+  console.log(`✓ Fetcher Status: ${liveCount} LIVE, ${gapCount} DECLARED_GAP.`);
+  if (liveCount < 1) throw new Error('Expected at least 1 LIVE fetcher (Paystack sandbox)');
+
   // Assert pricing config
   const pricing = await getPricingConfig();
   if (pricing.FLAT_FEE_CENTS !== 15000) throw new Error('FLAT_FEE_CENTS must be 15000 (R150)');

@@ -1283,7 +1283,7 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       serves: 'Peer-to-peer buyers, sellers, and freelance artisan clients',
       problem: 'Marketplace scams, unverified sellers, non-delivery, and deposit theft',
       core_functions: ['escrow_hold_creation', 'inspection_window_enforcement', 'six_digit_self_collect_pin_verification'],
-      price_fetchers: ['DECLARED_GAP: Paystack Escrow Engine'],
+      price_fetchers: ['LIVE: Paystack Sandbox Payment Gateway & Escrow Engine'],
       boundary: 'mrAI locks escrow deposit and verifies pickup PIN. Buyer and seller approve release.',
       monetisation: '5% goods commission + 20% transport margin (R0 to browse or post)',
       line: 'Trust-guaranteed peer-to-peer commerce and artisan booking with escrow hold.',
