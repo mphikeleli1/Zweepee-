@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export class PaystackPaymentGateway {
   constructor(secretKey) {
     this.secretKey = secretKey || 'sk_test_mock_paystack_key';
