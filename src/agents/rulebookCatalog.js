@@ -1194,5 +1194,541 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       language_scope: ['en', 'af'],
       dependencies: ['GLOBAL_FRAME']
     }
+  ),
+
+  // Remaining 28 Core Platform Rule Books (Completing 87 Canonical Rule Books)
+  BUSINESS_FORMATION: createRuleBookDeclaration(
+    'BUSINESS_FORMATION',
+    'Business Formation Rule Book',
+    {
+      render_shape: 'FLOW_STEPPER',
+      serves: 'Entrepreneurs forming new South African legal entities',
+      problem: 'CIPC BizPortal registration, share certificates, and director onboarding',
+      core_functions: ['cipa_registration_prep', 'memorandum_of_incorporation_draft', 'share_register_minting'],
+      price_fetchers: ['DECLARED_GAP: CIPC BizPortal API'],
+      boundary: 'mrAI formats company incorporation dossiers. Incorporator submits to CIPC.',
+      monetisation: 'R150 flat fee once-off',
+      line: 'CIPC business registration and founding company documentation.',
+      evidence_chain: ['cipc_cor14_3_receipt_hash'],
+      escalation_ladder: ['CIPC Company Registrar'],
+      regulators: ['CIPC'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  IMPORT_EXPORT: createRuleBookDeclaration(
+    'IMPORT_EXPORT',
+    'Import Export Rule Book',
+    {
+      render_shape: 'LANDED_COST_BREAKDOWN',
+      serves: 'Importers, exporters, and cross-border traders',
+      problem: 'Customs duties calculation, tariff headings, NRCS letters of authority, and shipping waybills',
+      core_functions: ['landed_cost_calculation', 'tariff_code_lookup', 'customs_declaration_prep'],
+      price_fetchers: ['DECLARED_GAP: SARS Customs Electronic Data Interchange API', 'DECLARED_GAP: NRCS LOA Portal API'],
+      boundary: 'mrAI calculates landed cost and prepares DA500 customs documents. Licensed clearing agent clears.',
+      monetisation: 'R150 flat fee per import/export dossier',
+      line: 'Customs landed cost calculation and trade compliance pack.',
+      evidence_chain: ['tariff_quote_hash', 'customs_manifest_sha256'],
+      escalation_ladder: ['Licensed Customs Clearing Agent', 'SARS Customs Ombud'],
+      regulators: ['SARS Customs', 'ITAC', 'NRCS'],
+      dependencies: ['TRADE_BACK_OFFICE']
+    }
+  ),
+
+  JOB_SEEKER_WORK_OS: createRuleBookDeclaration(
+    'JOB_SEEKER_WORK_OS',
+    'Jobs Rule Book',
+    {
+      render_shape: 'FLOW_STEPPER',
+      serves: 'South African job seekers seeking employment and interviews',
+      problem: 'High commute costs, poor CV formatting, and predatory recruitment fees',
+      core_functions: ['proximity_job_matching', 'ats_cv_assembly', 'z83_autofill', 'interview_scheduling'],
+      price_fetchers: ['DECLARED_GAP: Aggregated SA Job Board Vacancy Feeds'],
+      boundary: 'mrAI matches vacancies and auto-fills applications. Employer hires candidate.',
+      monetisation: 'strictly R0.00 free by law for job seekers; tiered placement fee for employers',
+      line: 'Proximity job matching and free ATS/Z83 employment readiness pack.',
+      evidence_chain: ['cv_stamp_hash', 'application_dispatch_log'],
+      escalation_ladder: ['Department of Employment and Labour'],
+      regulators: ['Department of Employment and Labour', 'CCMA'],
+      dependencies: ['USER_PASSPORT_DO']
+    }
+  ),
+
+  MULTISTORE: createRuleBookDeclaration(
+    'MULTISTORE',
+    'Multistore Rule Book',
+    {
+      render_shape: 'CART',
+      is_purchase_rule_book: true,
+      serves: 'Consumers shopping across multiple physical retail stores in a single order',
+      problem: 'Paying separate courier fees across multiple stores for daily essentials',
+      core_functions: ['multi_store_cart_bundling', 'multi_stop_route_optimization', 'courier_fleet_aggregation'],
+      price_fetchers: ['DECLARED_GAP: Retail Merchant Product Catalogs', 'DECLARED_GAP: 7 Courier Provider APIs'],
+      boundary: 'mrAI aggregates orders and quotes courier fleets at strict 0% goods markup. Merchant supplies.',
+      monetisation: '0% goods markup; 20% transport margin (10% when cart < R100); 0% for food/groceries',
+      line: 'Universal multi-store shopping basket with consolidated courier dispatch.',
+      evidence_chain: ['cart_settlement_ledger_hash', 'waybill_tracking_sha256'],
+      escalation_ladder: ['Consumer Goods and Services Ombud (CGSO)'],
+      regulators: ['National Consumer Commission (NCC)'],
+      dependencies: ['LOCATION_SERVICE']
+    }
+  ),
+
+  P2P_COMMERCE: createRuleBookDeclaration(
+    'P2P_COMMERCE',
+    'P2P Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      is_purchase_rule_book: true,
+      serves: 'Peer-to-peer buyers, sellers, and freelance artisan clients',
+      problem: 'Marketplace scams, unverified sellers, non-delivery, and deposit theft',
+      core_functions: ['escrow_hold_creation', 'inspection_window_enforcement', 'six_digit_self_collect_pin_verification'],
+      price_fetchers: ['DECLARED_GAP: Paystack Escrow Engine'],
+      boundary: 'mrAI locks escrow deposit and verifies pickup PIN. Buyer and seller approve release.',
+      monetisation: '5% goods commission + 20% transport margin (R0 to browse or post)',
+      line: 'Trust-guaranteed peer-to-peer commerce and artisan booking with escrow hold.',
+      evidence_chain: ['escrow_hold_hash', 'face_to_face_pin_release_receipt'],
+      escalation_ladder: ['mrAI Trust & Dispute Arbiter'],
+      regulators: ['National Consumer Commission (NCC)'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  RELENTLESS_MONEY_ENGINE: createRuleBookDeclaration(
+    'RELENTLESS_MONEY_ENGINE',
+    'Relentless Money Engine Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Users with overdue invoices, unpaid claims, unrefunded deposits, and lost refunds',
+      problem: 'Ignored emails, delayed customer refunds, and unpaid freelancer invoices',
+      core_functions: ['chasing_schedule_automation', 'letter_of_demand_generator', 'ombud_escalation_pack'],
+      price_fetchers: ['DECLARED_GAP: Automated Statutory Letter Dispatch Gateway'],
+      boundary: 'mrAI generates demand notices and schedules follow-up pulses. User sends and collects.',
+      monetisation: 'free to investigate; R150 flat to file formal demand',
+      line: 'Automated debt collection and persistent claims recovery guardian.',
+      evidence_chain: ['demand_letter_sha256', 'dispatch_log_hash'],
+      escalation_ladder: ['Small Claims Court', 'Admitted Debt Collection Attorney'],
+      regulators: ['Council for Debt Collectors', 'Department of Justice'],
+      dependencies: ['LEGAL_SERVICE']
+    }
+  ),
+
+  SASSA_BRIDGE: createRuleBookDeclaration(
+    'SASSA_BRIDGE',
+    'SASSA Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Social grant recipients (SRD R370, Child Support, Old Age, Disability)',
+      problem: 'SASSA status check failures, means test appeals, and payment date confusion',
+      core_functions: ['sassa_status_check_decoder', 'srd_appeal_dossier_prep', 'payment_schedule_tracker'],
+      price_fetchers: ['DECLARED_GAP: SASSA SRD Portal API'],
+      boundary: 'mrAI compiles indigence and appeal documentation. Beneficiary lodges appeal with SASSA.',
+      monetisation: 'strictly R0.00 free by law for all grant beneficiaries',
+      line: 'Official SASSA social grant status lookup, banking details update, and appeal assistance.',
+      evidence_chain: ['sassa_appeal_submission_sha256'],
+      escalation_ladder: ['Independent Tribunal for Social Assistance Appeals (ITSAA)'],
+      regulators: ['South African Social Security Agency (SASSA)', 'DSD'],
+      dependencies: ['USER_PASSPORT_DO']
+    }
+  ),
+
+  SENTINEL_SECURITY: createRuleBookDeclaration(
+    'SENTINEL_SECURITY',
+    'Security Layer Rule Book',
+    {
+      render_shape: 'SENTINEL_HALT',
+      serves: 'Entire mrAI network infrastructure and all authenticated user sessions',
+      problem: 'Prompt injection, cross-passport memory extraction, egress leaks, and rogue agents',
+      core_functions: ['lethal_trifecta_evaluation', 'surrogate_token_minting', 'egress_allowlist_enforcement', 'kill_switch_execution'],
+      price_fetchers: ['DECLARED_GAP: Cloudflare WAF & Security Analytics API'],
+      boundary: 'mrAI halts any unverified or high-risk execution immediately. Requires user one-tap tap.',
+      monetisation: 'free platform security layer',
+      line: 'Edge security sentinel enforcing zero-trust, WORM audit trails, and lethal trifecta gates.',
+      evidence_chain: ['sentinel_halt_log_sha256'],
+      escalation_ladder: ['Founder Security Dashboard'],
+      regulators: ['Information Regulator (POPIA)'],
+      dependencies: ['USER_PASSPORT_DO']
+    }
+  ),
+
+  TOOL_CONNECTIONS: createRuleBookDeclaration(
+    'TOOL_CONNECTIONS',
+    'Tool Connections Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Businesses and power users linking external systems (Xero, Google Drive, WhatsApp)',
+      problem: 'API key sprawl, credential theft, and unmonitored horizontal integrations',
+      core_functions: ['surrogate_connection_broker', 'oauth_token_vaulting', 'data_minimization_filter'],
+      price_fetchers: ['DECLARED_GAP: Third-Party OAuth Provider Endpoints'],
+      boundary: 'mrAI routes payload through sanitized surrogate tokens. User owns API accounts.',
+      monetisation: 'free with SME or Solo Professional subscription',
+      line: 'Zero-trust external software integrations with surrogate credential protection.',
+      evidence_chain: ['connection_handshake_hash'],
+      escalation_ladder: ['Platform Architect'],
+      regulators: ['POPIA'],
+      dependencies: ['SENTINEL_SECURITY']
+    }
+  ),
+
+  EDUCATION_RULE_BOOK: createRuleBookDeclaration(
+    'EDUCATION_RULE_BOOK',
+    'Education Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Students, parents, and educators',
+      problem: 'School fee payment logistics, exam schedules, and curriculum reference materials',
+      core_functions: ['school_fee_instant_eft_prep', 'curriculum_reference_lookup', 'tutor_network_routing'],
+      price_fetchers: ['DECLARED_GAP: DBE Curriculum Repository API'],
+      boundary: 'mrAI prepares payment references and study outlines. Parent pays school.',
+      monetisation: 'free for basic study resources; standard payment pass-through for school fees',
+      line: 'School administration, curriculum reference guides, and fee payment assistance.',
+      evidence_chain: ['school_payment_receipt_hash'],
+      escalation_ladder: ['School Governing Body (SGB)'],
+      regulators: ['Department of Basic Education'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  FINANCIAL_IDENTITY: createRuleBookDeclaration(
+    'FINANCIAL_IDENTITY',
+    'Financial Identity Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Individuals and businesses managing accounts, credit profiles, and tax numbers',
+      problem: 'FICA document friction, bank confirmation letter delays, and credit record inaccuracies',
+      core_functions: ['fica_dossier_assembly', 'bank_statement_organizer', 'credit_profile_triage'],
+      price_fetchers: ['DECLARED_GAP: TransUnion & Experian Credit Bureau APIs'],
+      boundary: 'mrAI packages FICA proofs into encrypted Vault. User shares via 1-tap consent.',
+      monetisation: 'free basic identity vault; R150 flat for complex bureau dispute dossier',
+      line: 'Self-sovereign financial identity dossier, credit report triage, and FICA pack.',
+      evidence_chain: ['fica_bundle_sha256', 'consent_audit_receipt'],
+      escalation_ladder: ['Credit Ombud', 'Ombud for Banking Services'],
+      regulators: ['National Credit Regulator (NCR)', 'FIC'],
+      dependencies: ['USER_VAULT']
+    }
+  ),
+
+  HOME_RENOVATION_CAD: createRuleBookDeclaration(
+    'HOME_RENOVATION_CAD',
+    'Renovation Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Homeowners, landlords, and building contractors',
+      problem: 'Unverified contractors, building plan violations, and geyser/electrical CoC compliance',
+      core_functions: ['artisan_registry_lookup', 'scope_of_work_schedule_prep', 'coc_certificate_verification'],
+      price_fetchers: ['DECLARED_GAP: PIRB & ECA Professional Registers'],
+      boundary: 'mrAI verifies artisan credentials and locks escrow deposit. Certified artisan signs CoC.',
+      monetisation: '5% escrow fee on top of artisan contract or R150 flat specification pack',
+      line: 'Certified artisan booking (PIRB/ECA), renovation scope drafting, and CoC tracking.',
+      evidence_chain: ['artisan_license_verification_hash', 'coc_certificate_sha256'],
+      escalation_ladder: ['PIRB Disciplinary Desk', 'ECA Ombud'],
+      regulators: ['NHBRC', 'PIRB', 'ECA'],
+      dependencies: ['P2P_COMMERCE']
+    }
+  ),
+
+  MUNICIPAL_OBJECTIONS: createRuleBookDeclaration(
+    'MUNICIPAL_OBJECTIONS',
+    'Municipal Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Ratepayers and tenants experiencing billing inaccuracies or service delivery issues',
+      problem: 'Incorrect municipal meter estimates, illegal disconnections, and valuation roll objections',
+      core_functions: ['meter_reading_evidence_pack', 'valuation_roll_objection_dossier', 'section_102_dispute_prep'],
+      price_fetchers: ['DECLARED_GAP: Municipal Billing Portals (Joburg, Cape Town, eThekwini)'],
+      boundary: 'mrAI compiles photographic water/electricity meter proof and drafts formal objection. Ratepayer files.',
+      monetisation: 'free for bill payments (+ R10 non-affiliate fee); R150 flat fee for formal objection pack',
+      line: 'Municipal rates objection packaging, water meter dispute evidence, and statement reconciliation.',
+      evidence_chain: ['meter_photo_gps_timestamp_hash', 'municipal_ticket_receipt'],
+      escalation_ladder: ['Municipal Revenue Manager', 'Public Protector South Africa'],
+      regulators: ['Department of Cooperative Governance and Traditional Affairs (COGTA)', 'Public Protector'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  SUBSCRIPTION_MANAGER: createRuleBookDeclaration(
+    'SUBSCRIPTION_MANAGER',
+    'Subscription Manager Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Consumers and businesses with recurring debit orders and digital subscriptions',
+      problem: 'Rogue debit orders, forgotten auto-renewals, and difficult cancellation flows',
+      core_functions: ['debit_order_audit_scan', 'pasaf_cancellation_letter_generator', 'renewal_date_radar'],
+      price_fetchers: ['DECLARED_GAP: PASA DebiCheck Bank Gateway API'],
+      boundary: 'mrAI indexes active subscriptions and pre-fills cancellation notices. Account holder instructs bank.',
+      monetisation: 'free',
+      line: 'Automated subscription audit, renewal radar, and unauthorized debit order reversal pack.',
+      evidence_chain: ['cancellation_notice_sha256'],
+      escalation_ladder: ['Bank DebiCheck Dispute Desk', 'PASA Ombud'],
+      regulators: ['Payments Association of South Africa (PASA)', 'SARB'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  LEARNERSHIP_COORDINATION: createRuleBookDeclaration(
+    'LEARNERSHIP_COORDINATION',
+    'Learnership Rule Book',
+    {
+      serves: 'Youth job seekers, SETAs, and accredited training providers',
+      problem: 'Opaque SETA learnership intakes, stipend disputes, and unverified training certificates',
+      core_functions: ['seta_intake_aggregator', 'stipend_payment_tracker', 'qualification_evidence_portfolio'],
+      price_fetchers: ['DECLARED_GAP: National SETA Portal API'],
+      boundary: 'mrAI matches eligible youth with accredited learnerships. SETA provider enrolls.',
+      monetisation: 'strictly R0.00 free for learnership candidates',
+      line: 'SETA learnership matching, stipend tracking, and training certification dossier.',
+      evidence_chain: ['seta_contract_registration_hash'],
+      escalation_ladder: ['Relevant SETA CEO Office', 'QCTO'],
+      regulators: ['Quality Council for Trades and Occupations (QCTO)', 'DHET'],
+      dependencies: ['JOB_SEEKER_WORK_OS']
+    }
+  ),
+
+  MOTORING_NATURE: createRuleBookDeclaration(
+    'MOTORING_NATURE',
+    'Motoring Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Vehicle owners, drivers, and fleet operators',
+      problem: 'Expired vehicle license discs, traffic fine overcharges, and roadworthy inspection delays',
+      core_functions: ['license_disc_renewal_pack', 'aarto_fine_objection_dossier', 'roadworthy_booking_coordination'],
+      price_fetchers: ['DECLARED_GAP: NaTIS Online Portal API', 'DECLARED_GAP: RTIA AARTO API'],
+      boundary: 'mrAI pre-fills renewal paperwork and schedules disc courier. Vehicle owner signs.',
+      monetisation: 'R150 flat renewal fee + statutory disc cost; 0% markup',
+      line: 'Vehicle license disc renewal, AARTO fine representation, and roadworthy routing.',
+      evidence_chain: ['natis_renewal_receipt_hash'],
+      escalation_ladder: ['Road Traffic Infringement Agency (RTIA) Appeals Tribunal'],
+      regulators: ['RTIA', 'Department of Transport'],
+      dependencies: ['VEHICLE_PURCHASE_FINANCE']
+    }
+  ),
+
+  ONE_TAP_INSURANCE: createRuleBookDeclaration(
+    'ONE_TAP_INSURANCE',
+    'Insurance Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Consumers and SMEs comparing short-term, life, or funeral cover',
+      problem: 'Hidden policy exclusions, unfair claim rejections, and confusing comparison matrices',
+      core_functions: ['policy_quote_comparison', 'claim_rejection_audit', 'ombud_appeal_dossier'],
+      price_fetchers: ['DECLARED_GAP: Comparisure & Root Insurance Aggregator APIs'],
+      boundary: 'mrAI compares comparative quotes transparently. Licensed FSP broker advises and binds.',
+      monetisation: 'free quote comparison; 5% affiliate referral commission from insurer',
+      line: 'Instant insurance quote comparison and policy claim appeal assistance.',
+      evidence_chain: ['quote_comparison_manifest_sha256'],
+      escalation_ladder: ['Ombudsman for Long-Term/Short-Term Insurance (NFiSO)'],
+      regulators: ['Financial Sector Conduct Authority (FSCA)'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  TOWNSHIP_ECONOMY: createRuleBookDeclaration(
+    'TOWNSHIP_ECONOMY',
+    'Township Economy Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Township entrepreneurs, spazas, local manufacturers, and hawkers',
+      problem: 'Barriers to formal finance, lack of credit history, and exclusion from wholesale pricing',
+      core_functions: ['informal_credit_profile_builder', 'bulk_group_buying_dossier', 'township_act_registration'],
+      price_fetchers: ['DECLARED_GAP: Wholesale Spaza Feed API'],
+      boundary: 'mrAI formats trading logs into financial credibility proof. Micro-lender underwrites.',
+      monetisation: 'free for micro-traders',
+      line: 'Township economic empowerment, bulk buying coordination, and trading identity.',
+      evidence_chain: ['trading_history_ledger_hash'],
+      escalation_ladder: ['Provincial Economic Development Desk'],
+      regulators: ['Gauteng Department of Economic Development (GDED)', 'CPA'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  TRADE_BACK_OFFICE: createRuleBookDeclaration(
+    'TRADE_BACK_OFFICE',
+    'Trade Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Contractors, independent traders, logistics providers, and merchants',
+      problem: 'Waybill management, proof-of-delivery disputes, and commercial quotes',
+      core_functions: ['commercial_quote_generator', 'pod_photo_hash_indexer', 'waybill_compliance_pack'],
+      price_fetchers: ['DECLARED_GAP: Transport Courier Rates Aggregator'],
+      boundary: 'mrAI drafts quotes and hashes delivery receipts. Trader contracts with client.',
+      monetisation: 'R150 flat trade pack or R299/mo SME subscription',
+      line: 'Trade operations, quote generation, and cryptographic proof-of-delivery logging.',
+      evidence_chain: ['pod_timestamp_geo_hash'],
+      escalation_ladder: ['Commercial Trade Association'],
+      regulators: ['CPA'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  TRAVEL: createRuleBookDeclaration(
+    'TRAVEL',
+    'Travel Rule Book',
+    {
+      render_shape: 'FLOW_STEPPER',
+      is_purchase_rule_book: true,
+      serves: 'Domestic and international travelers',
+      problem: 'Scattered bookings, airport check-in deadlines, and car rental insurance traps',
+      core_functions: ['flight_search_and_split_booking', 'twenty_four_hour_auto_checkin', 'car_hire_comparison'],
+      price_fetchers: ['DECLARED_GAP: Aeronology SA Host IATA API', 'DECLARED_GAP: 1Checkin Adapter API'],
+      boundary: 'mrAI acts as booking conduit under host IATA. Airlines and hotels fulfill.',
+      monetisation: 'R350 flat concierge fee or 5% affiliate commission; 0% goods markup',
+      line: 'Turnkey flight search, single-payment split checkout, and T-24h automated check-in.',
+      evidence_chain: ['pnr_booking_hash', 'e_ticket_issuance_receipt'],
+      escalation_ladder: ['Airline Customer Relations Manager', 'Host IATA Agent'],
+      regulators: ['IATA', 'South African Civil Aviation Authority (SACAA)'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  VEHICLE_PURCHASE_FINANCE: createRuleBookDeclaration(
+    'VEHICLE_PURCHASE_FINANCE',
+    'Vehicle Purchase Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Buyers purchasing new or pre-owned vehicles from private sellers or dealerships',
+      problem: 'Stolen vehicle risks, undisclosed finance encumbrances, and predatory interest rates',
+      core_functions: ['transunion_vin_stolen_check', 'interest_rate_ncr_comparison', 'deed_of_sale_contract_prep'],
+      price_fetchers: ['DECLARED_GAP: TransUnion CarValue & SAPS Stolen Vehicle Registry APIs'],
+      boundary: 'mrAI checks VIN registry and drafts sale agreement. Registered bank approves vehicle loan.',
+      monetisation: 'R250 once-off comprehensive vehicle check and finance validation fee',
+      line: 'Vehicle history check (stolen/write-off/finance), finance rate audit, and sale agreement.',
+      evidence_chain: ['vin_police_clearance_sha256', 'contract_signature_hash'],
+      escalation_ladder: ['Motor Industry Ombudsman of South Africa (MIOSA)'],
+      regulators: ['National Credit Regulator (NCR)', 'MIOSA'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  ACCOMMODATION: createRuleBookDeclaration(
+    'ACCOMMODATION',
+    'Accommodation Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Tenants, students, and short-term renters',
+      problem: 'Rental deposit theft, illegal lockouts, and substandard accommodation',
+      core_functions: ['rental_inspection_photo_vault', 'deposit_refund_demand_pack', 'rpb_tribunal_filing_prep'],
+      price_fetchers: ['DECLARED_GAP: Rental Housing Tribunal Portal API'],
+      boundary: 'mrAI archives move-in photos and pre-fills tribunal complaints. Rental Housing Tribunal hears matter.',
+      monetisation: 'free to document; R150 flat to file formal tribunal dispute',
+      line: 'Rental deposit protection, move-in photo inspection evidence, and tribunal dispute filings.',
+      evidence_chain: ['move_in_photo_hash_stamp', 'rpb_complaint_sha256'],
+      escalation_ladder: ['Rental Housing Tribunal (RHT)'],
+      regulators: ['Rental Housing Tribunal', 'Department of Human Settlements'],
+      dependencies: ['LEGAL_SERVICE']
+    }
+  ),
+
+  HOUSING_PROPERTY: createRuleBookDeclaration(
+    'HOUSING_PROPERTY',
+    'Housing Property Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Property buyers, sellers, landlords, and body corporates',
+      problem: 'Deeds office delays, title deed verification, sectional title disputes, and transfer costs',
+      core_functions: ['deeds_office_search_dossier', 'csos_dispute_pack_assembly', 'property_transfer_cost_calculator'],
+      price_fetchers: ['DECLARED_GAP: Deeds Office Lexis WinDeed API', 'DECLARED_GAP: CSOS Portal API'],
+      boundary: 'mrAI performs public deeds lookup and calculates transfer duties. Conveyancing attorney registers deed.',
+      monetisation: 'R150 flat deeds search and transfer pack',
+      line: 'Title deed search, sectional title CSOS dispute filing, and conveyancing cost calculator.',
+      evidence_chain: ['title_deed_registry_hash'],
+      escalation_ladder: ['Community Schemes Ombud Service (CSOS)', 'Conveyancer'],
+      regulators: ['CSOS', 'Deeds Registries Office'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  CONSTRUCTION_RULE_BOOK: createRuleBookDeclaration(
+    'CONSTRUCTION_RULE_BOOK',
+    'Construction Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Builders, subcontractors, and property developers',
+      problem: 'NHBRC enrollment delays, CIDB grading disputes, and JBCC contract admin',
+      core_functions: ['nhbrc_enrollment_pack_prep', 'cidb_grading_dossier', 'jbcc_payment_claim_schedule'],
+      price_fetchers: ['DECLARED_GAP: NHBRC & CIDB National Registers'],
+      boundary: 'mrAI compiles building contractor compliance evidence. Registered engineer/architect certifies.',
+      monetisation: 'R150 flat compliance pack or R299/mo SME Back Office',
+      line: 'NHBRC home enrollment, CIDB grade verification, and JBCC subcontract schedule.',
+      evidence_chain: ['nhbrc_receipt_sha256'],
+      escalation_ladder: ['CIDB Ombudsman', 'NHBRC Council'],
+      regulators: ['CIDB', 'NHBRC'],
+      dependencies: ['HOME_RENOVATION_CAD']
+    }
+  ),
+
+  AGRICULTURE_RULE_BOOK: createRuleBookDeclaration(
+    'AGRICULTURE_RULE_BOOK',
+    'Agriculture Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Smallholder farmers, commercial growers, and livestock owners',
+      problem: 'Land care grant compliance, livestock brand registration, and agricultural chemical permits',
+      core_functions: ['animal_identification_brand_pack', 'casp_grant_dossier', 'water_rights_verification'],
+      price_fetchers: ['DECLARED_GAP: Department of Agriculture Brand Registry API'],
+      boundary: 'mrAI pre-fills livestock brand applications and grant schedules. Farmer lodges at DALRRD.',
+      monetisation: 'free for smallholders; R150 flat for enterprise dossiers',
+      line: 'Livestock brand registration, CASP grant packaging, and water rights compliance.',
+      evidence_chain: ['brand_registration_sha256'],
+      escalation_ladder: ['DALRRD Extension Officer'],
+      regulators: ['Department of Agriculture, Land Reform and Rural Development (DALRRD)'],
+      dependencies: ['RURAL_DEPTH_LAYER']
+    }
+  ),
+
+  FOREIGN_BUSINESS_FORMATION: createRuleBookDeclaration(
+    'FOREIGN_BUSINESS_FORMATION',
+    'Foreign Business Formation Rule Book',
+    {
+      render_shape: 'FLOW_STEPPER',
+      serves: 'Foreign nationals and multinational founders setting up in South Africa',
+      problem: 'CIPC non-resident director FICA, SARB capital introduction clearance, and business visas',
+      core_functions: ['non_resident_cipc_pack', 'sarb_fin_surv_clearance_prep', 'business_visa_dossier'],
+      price_fetchers: ['DECLARED_GAP: SARB FinSurv & DHA Foreign Business Portal APIs'],
+      boundary: 'mrAI compiles cross-border documentation. Authorized forex dealer/lawyer submits.',
+      monetisation: 'R250 once-off foreign company setup dossier',
+      line: 'Foreign business incorporation, SARB capital introduction, and non-resident director onboarding.',
+      evidence_chain: ['sarb_clearance_application_hash'],
+      escalation_ladder: ['Authorized Dealer Bank Forex Specialist', 'Immigration Attorney'],
+      regulators: ['SARB', 'CIPC', 'DHA'],
+      dependencies: ['BUSINESS_FORMATION']
+    }
+  ),
+
+  SELL_ON_WHATSAPP: createRuleBookDeclaration(
+    'SELL_ON_WHATSAPP',
+    'Sell on WhatsApp Rule Book',
+    {
+      render_shape: 'CART',
+      is_purchase_rule_book: true,
+      serves: 'Everyday sellers, makers, bakers, and local stores turning WhatsApp into a shop',
+      problem: 'Manual inventory bookkeeping, messy bank transfer proof screenshots, and lost orders',
+      core_functions: ['instant_whatsapp_catalog_builder', 'payment_link_generation', 'integrated_courier_booking'],
+      price_fetchers: ['DECLARED_GAP: WhatsApp Business Catalog Sync Gateway'],
+      boundary: 'mrAI hosts shop catalog and generates payment links. Merchant fulfills goods.',
+      monetisation: '1.5% store commission or R299/mo SME subscription; zero goods markup',
+      line: 'Conversational WhatsApp storefront with instant Paystack/PayShap checkout and courier pickup.',
+      evidence_chain: ['whatsapp_order_ledger_hash'],
+      escalation_ladder: ['Merchant Support Desk'],
+      regulators: ['CGSO', 'CPA'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  LOCATION_SERVICE: createRuleBookDeclaration(
+    'LOCATION_SERVICE',
+    'Location Service Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'All geolocation, navigation, and delivery route matching across all verticals',
+      problem: 'Unverified street addresses, missing township landmarks, and inaccurate delivery pins',
+      core_functions: ['whatsapp_gps_pin_normalization', 'nearby_hub_resolution', 'suburb_town_indexing'],
+      price_fetchers: ['DECLARED_GAP: OpenStreetMap & Municipal GIS Geocoders'],
+      boundary: 'mrAI converts GPS pin to verified street coordinate. Courier delivers to coordinate.',
+      monetisation: 'free foundational infrastructure service',
+      line: 'Geographic coordinate normalization, landmark mapping, and delivery radius calculation.',
+      evidence_chain: ['gps_coordinate_hash'],
+      escalation_ladder: ['Platform Navigation Core'],
+      regulators: ['POPIA'],
+      dependencies: ['USER_PASSPORT_DO']
+    }
   )
 });

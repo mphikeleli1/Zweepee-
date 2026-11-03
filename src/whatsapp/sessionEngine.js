@@ -111,16 +111,17 @@ export class WhatsAppSessionEngine {
 
     const lower = (rawText || '').toLowerCase();
 
-    // Register Rule Books dynamically in AgentFactory
-    const registerRB = (code, name, shape, isPurchase = false) => {
+    // Consume Rule Books from canonical AgentFactory registry
+    const getRB = (code, name, shape, isPurchase = false) => {
       const canonical = this.agentFactory.getRuleBook(code);
       if (canonical) {
-        return code;
+        return canonical.code;
       }
       const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
       this.agentFactory.registerRuleBook(code, decl);
       return code;
     };
+    const registerRB = getRB;
 
     // Helper to dynamically build CompilerCard & run 4 Verbs Loop
     const compileAndRun = (complaint, trigger, memory, tools, until) => {

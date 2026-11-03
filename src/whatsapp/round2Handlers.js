@@ -4,11 +4,11 @@ import { CompilerEngine } from '../lib/router.js';
 export function processRound2RuleBookRequest(waId, rawText, session, userProfile, agentFactory) {
   const lower = (rawText || '').toLowerCase();
 
-  const registerRB = (code, name, shape, isPurchase = false) => {
+  const getRB = (code, name, shape, isPurchase = false) => {
     if (agentFactory) {
       const canonical = agentFactory.getRuleBook(code);
       if (canonical) {
-        return code;
+        return canonical.code;
       }
       const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
       agentFactory.registerRuleBook(code, decl);
@@ -16,6 +16,7 @@ export function processRound2RuleBookRequest(waId, rawText, session, userProfile
     }
     return code;
   };
+  const registerRB = getRB;
 
   const compileAndRun = (complaint, trigger, memory, tools, until) => {
     const card = CompilerEngine.compileCard(complaint, trigger, memory, tools, until);
