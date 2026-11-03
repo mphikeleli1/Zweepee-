@@ -136,6 +136,44 @@ export class SecurityLayerEngine {
     };
   }
 
+  // Absorbed from Infisical: 3 confirmations in Sentinel
+  // 1. Session token model — agent holds a session token, not a credential
+  issueSessionToken(agentId, scope = 'GENERAL', ttlMs = 3600000) {
+    return Object.freeze({
+      tokenType: 'EPHEMERAL_SESSION_TOKEN',
+      tokenId: `tok_${agentId}_${Math.random().toString(36).substring(2, 8)}`,
+      agentId,
+      scope,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + ttlMs,
+      holdsRawCredentials: false
+    });
+  }
+
+  // 2. Access bundle — named group of services the agent can reach
+  defineAccessBundle(bundleName, permittedServices = []) {
+    return Object.freeze({
+      bundleName,
+      permittedServices: Array.isArray(permittedServices) ? permittedServices : [permittedServices],
+      enforced: true,
+      createdAt: Date.now()
+    });
+  }
+
+  // 3. Proxy log — every request logged in Audit Ledger
+  recordProxyLog(agentId, serviceDestination, requestPayloadHash = '') {
+    const logEntry = Object.freeze({
+      proxyLogId: `plog_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      agentId,
+      serviceDestination,
+      requestPayloadHash: requestPayloadHash || `hash_${Date.now()}`,
+      timestamp: Date.now(),
+      loggedToAuditLedger: true
+    });
+    this.provenanceLogs.push(logEntry);
+    return logEntry;
+  }
+
   // 1. Lethal Trifecta Rule: private data + untrusted content + external communication = mandatory Sentinel approval
   evaluateLethalTrifecta(hasPrivateData, hasUntrustedContent, hasExternalEgress) {
     if (hasPrivateData && hasUntrustedContent && hasExternalEgress) {

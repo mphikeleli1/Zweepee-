@@ -38,7 +38,40 @@ function createRuleBookDeclaration(code, name, options = {}) {
     cross_vertical_restrictions: options.cross_vertical_restrictions || 'per_consent',
     test_suite: options.test_suite || 'required',
     observability_target: options.observability_target || 'founder_dashboard',
-    effective_date: options.effective_date || new Date().toISOString().split('T')[0]
+    effective_date: options.effective_date || new Date().toISOString().split('T')[0],
+    // Cohort Engine Three Fields
+    cohort_eligible: options.cohort_eligible !== undefined ? options.cohort_eligible : true,
+    cohort_consent: options.cohort_consent || 'per_request',
+    cohort_k_minimum: options.cohort_k_minimum || 50,
+    sub_flows: options.sub_flows || {}
+  });
+}
+
+export const TEN_PROFESSIONAL_FUNCTIONS = Object.freeze([
+  'referral',
+  'drafting',
+  'chasing',
+  'compliance',
+  'cpd',
+  'case_files',
+  'billing',
+  'reference',
+  'client_history',
+  'appointments'
+]);
+
+export function createProfessionSubFlows(professionTitle, councilName, tariffApiGap) {
+  return Object.freeze({
+    referral: `Routes vetted prospective clients to licensed ${professionTitle}.`,
+    drafting: `Assembles pre-consultation dossiers, intake notes, and template drafts.`,
+    chasing: `Follows up on outstanding client documents, evidence packs, and counterparty responses.`,
+    compliance: `Tracks ${councilName} statutory rules, ethical codes, and audit surfaces.`,
+    cpd: `Maintains verified CPD points register and annual renewal filing deadline.`,
+    case_files: `Secure client matter file custody in encrypted WORM vault.`,
+    billing: `Generates fee invoices, trust accounting logs, and fee agreement mandates.`,
+    reference: `Indexes statutory citations, council fee tariffs, and precedents (${tariffApiGap}).`,
+    client_history: `Consolidated chronologies, previous interactions, and cross-vertical notes.`,
+    appointments: `Coordinates scheduling, calendar syncing, and pre-meeting reminder nudges.`
   });
 }
 
@@ -186,7 +219,7 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
     }
   ),
 
-  // Professions (15)
+  // Professions (15) with explicit 10-function sub-flows
   PROFESSION_DOCTOR: createRuleBookDeclaration(
     'PROFESSION_DOCTOR',
     'Profession Doctor Rule Book',
@@ -201,7 +234,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['appointment_confirmation_hash', 'patient_consent_record'],
       escalation_ladder: ['Practice Manager', 'HPCSA'],
       regulators: ['HPCSA'],
-      dependencies: ['HEALTH_ADMIN']
+      dependencies: ['HEALTH_ADMIN'],
+      sub_flows: createProfessionSubFlows('Doctor', 'HPCSA', 'DECLARED_GAP: Discovery Health / Medswitch API')
     }
   ),
 
@@ -219,7 +253,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['mandate_acceptance_hash', 'dossier_sha256'],
       escalation_ladder: ['Senior Partner', 'Legal Practice Council (LPC)'],
       regulators: ['Legal Practice Council (LPC)'],
-      dependencies: ['LEGAL_SERVICE']
+      dependencies: ['LEGAL_SERVICE'],
+      sub_flows: createProfessionSubFlows('Attorney/Advocate', 'LPC', 'DECLARED_GAP: LPC Fee Guideline API')
     }
   ),
 
@@ -237,7 +272,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['ledger_reconciliation_hash', 'bank_statement_match_log'],
       escalation_ladder: ['Managing Accountant', 'SAICA/SAIPA Disciplinary Board'],
       regulators: ['SAICA', 'SAIPA', 'IRBA'],
-      dependencies: ['TAX_ENGINE']
+      dependencies: ['TAX_ENGINE'],
+      sub_flows: createProfessionSubFlows('Accountant', 'SAICA/SAIPA', 'DECLARED_GAP: SAICA Tariff Schedule')
     }
   ),
 
@@ -255,7 +291,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['inspection_photo_gps_hash', 'ecsa_stamp_verification'],
       escalation_ladder: ['Principal Engineer', 'ECSA'],
       regulators: ['Engineering Council of South Africa (ECSA)'],
-      dependencies: ['CONSTRUCTION_RULE_BOOK']
+      dependencies: ['CONSTRUCTION_RULE_BOOK'],
+      sub_flows: createProfessionSubFlows('Engineer', 'ECSA', 'DECLARED_GAP: ECSA Tariff Guidelines API')
     }
   ),
 
@@ -273,7 +310,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['plan_submission_receipt', 'sacap_declaration_hash'],
       escalation_ladder: ['Lead Architect', 'SACAP'],
       regulators: ['South African Council for the Architectural Profession (SACAP)'],
-      dependencies: ['HOME_RENOVATION_CAD']
+      dependencies: ['HOME_RENOVATION_CAD'],
+      sub_flows: createProfessionSubFlows('Architect', 'SACAP', 'DECLARED_GAP: SACAP Fee Scales API')
     }
   ),
 
@@ -291,7 +329,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['doctor_script_hash', 'dispense_collection_pin'],
       escalation_ladder: ['Responsible Pharmacist', 'SAPC'],
       regulators: ['South African Pharmacy Council (SAPC)'],
-      dependencies: ['HEALTH_ADMIN']
+      dependencies: ['HEALTH_ADMIN'],
+      sub_flows: createProfessionSubFlows('Pharmacist', 'SAPC', 'DECLARED_GAP: Single Exit Price (SEP) API')
     }
   ),
 
@@ -309,7 +348,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['fais_disclosure_signoff', 'quote_schedule_comparison_sha256'],
       escalation_ladder: ['Key Individual (KI)', 'Ombud for Financial Services Providers (FAIS Ombud)'],
       regulators: ['Financial Sector Conduct Authority (FSCA)'],
-      dependencies: ['ONE_TAP_INSURANCE']
+      dependencies: ['ONE_TAP_INSURANCE'],
+      sub_flows: createProfessionSubFlows('Insurance Broker', 'FSCA', 'DECLARED_GAP: FSCA Broker Registry')
     }
   ),
 
@@ -327,7 +367,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['it14_support_manifest_hash', 'practitioner_mandate_signature'],
       escalation_ladder: ['Controlling Body (SAIT/SAIPA)', 'Tax Ombud South Africa'],
       regulators: ['SARS', 'Office of the Tax Ombud'],
-      dependencies: ['TAX_ENGINE']
+      dependencies: ['TAX_ENGINE'],
+      sub_flows: createProfessionSubFlows('Tax Practitioner', 'SARS/SAIT', 'DECLARED_GAP: SARS Practitioner Portal')
     }
   ),
 
@@ -345,7 +386,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['popia_therapy_consent_hash', 'session_booking_timestamp'],
       escalation_ladder: ['Practice Manager', 'HPCSA Board of Psychology'],
       regulators: ['HPCSA'],
-      dependencies: ['CONSCIOUSNESS_LAYER']
+      dependencies: ['CONSCIOUSNESS_LAYER'],
+      sub_flows: createProfessionSubFlows('Psychologist', 'HPCSA', 'DECLARED_GAP: PsySSA Tariff Guidelines')
     }
   ),
 
@@ -363,7 +405,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['savc_treatment_entry_hash', 'vaccination_certificate_sha256'],
       escalation_ladder: ['Senior Vet', 'South African Veterinary Council (SAVC)'],
       regulators: ['South African Veterinary Council (SAVC)'],
-      dependencies: ['AGRICULTURE_RULE_BOOK']
+      dependencies: ['AGRICULTURE_RULE_BOOK'],
+      sub_flows: createProfessionSubFlows('Veterinarian', 'SAVC', 'DECLARED_GAP: SAVC Recommended Fees API')
     }
   ),
 
@@ -381,7 +424,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['sada_tariff_quote_hash', 'appointment_audit_timestamp'],
       escalation_ladder: ['Practice Manager', 'HPCSA Medical & Dental Board'],
       regulators: ['HPCSA', 'SADA'],
-      dependencies: ['HEALTH_ADMIN']
+      dependencies: ['HEALTH_ADMIN'],
+      sub_flows: createProfessionSubFlows('Dentist', 'HPCSA/SADA', 'DECLARED_GAP: SADA Tariff Schedule API')
     }
   ),
 
@@ -399,7 +443,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['preauth_approval_hash', 'rehab_session_record'],
       escalation_ladder: ['Practice Lead', 'HPCSA'],
       regulators: ['HPCSA', 'SASP'],
-      dependencies: ['HEALTH_ADMIN']
+      dependencies: ['HEALTH_ADMIN'],
+      sub_flows: createProfessionSubFlows('Physiotherapist', 'HPCSA/SASP', 'DECLARED_GAP: SASP Tariff Guidelines')
     }
   ),
 
@@ -417,7 +462,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['boq_verification_hash', 'jbcc_certificate_sha256'],
       escalation_ladder: ['Principal QS', 'SACQSP'],
       regulators: ['South African Council for the Quantity Surveying Profession (SACQSP)'],
-      dependencies: ['CONSTRUCTION_RULE_BOOK']
+      dependencies: ['CONSTRUCTION_RULE_BOOK'],
+      sub_flows: createProfessionSubFlows('Quantity Surveyor', 'SACQSP', 'DECLARED_GAP: SACQSP Fee Scales API')
     }
   ),
 
@@ -435,7 +481,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['sg_diagram_registry_number', 'sagc_survey_stamp_hash'],
       escalation_ladder: ['Senior Surveyor', 'SAGC'],
       regulators: ['South African Geomatics Council (SAGC)', 'Surveyor-General'],
-      dependencies: ['HOUSING_PROPERTY']
+      dependencies: ['HOUSING_PROPERTY'],
+      sub_flows: createProfessionSubFlows('Land Surveyor', 'SAGC', 'DECLARED_GAP: SAGC Tariff Scale')
     }
   ),
 
@@ -453,7 +500,8 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       evidence_chain: ['working_papers_manifest_hash', 'irba_audit_report_hash'],
       escalation_ladder: ['Audit Partner', 'IRBA Disciplinary Committee'],
       regulators: ['Independent Regulatory Board for Auditors (IRBA)'],
-      dependencies: ['TAX_ENGINE']
+      dependencies: ['TAX_ENGINE'],
+      sub_flows: createProfessionSubFlows('Registered Auditor', 'IRBA', 'DECLARED_GAP: IRBA Fee Regulations API')
     }
   ),
 
@@ -782,6 +830,369 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       escalation_ladder: ['NYDA Regional Branch Manager', 'SEFA Lending Officer'],
       regulators: ['Department of Small Business Development (DSBD)', 'NYDA'],
       dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  // New Rule Books — 20 (Founder Batch)
+  CLAIMS: createRuleBookDeclaration(
+    'CLAIMS',
+    'Unified Claims Rule Book',
+    {
+      serves: 'Consumers and businesses with unresolved claims across 18 claim categories',
+      problem: 'Insurance, medical aid, UIF, COIDA, RAF, SASSA, municipal, warranty, and short-payment friction',
+      core_functions: ['claim_intake_triage', 'evidence_dossier_compilation', 'ombud_referral_routing', 'statutory_escalation'],
+      price_fetchers: ['DECLARED_GAP: National Claims & Ombud Portal APIs'],
+      boundary: 'mrAI prepares claim dossier, calculates discrepancies, and routes to ombud/attorney. Never provides legal advice.',
+      monetisation: 'free to investigate; R150 flat to file; recovery percentage capped',
+      line: 'Unified claims investigation, evidence assembly, and statutory tribunal filing.',
+      evidence_chain: ['claim_dossier_hash', 'statutory_lodgement_receipt_sha256'],
+      escalation_ladder: ['Relevant Statutory Ombud', 'Small Claims Court', 'Admitted Attorney'],
+      regulators: ['FSCA', 'CMS', 'CGSO', 'Department of Employment and Labour'],
+      dependencies: ['FINANCIAL_IDENTITY']
+    }
+  ),
+
+  JOB_TASK_SUPPORT: createRuleBookDeclaration(
+    'JOB_TASK_SUPPORT',
+    'Job Task Support Rule Book',
+    {
+      serves: 'Employed and independent professionals in their day-to-day work',
+      problem: 'Cognitive burden of routine research, drafting, reviewing, and coordinating tasks',
+      core_functions: ['task_drafting', 'statutory_research', 'document_review', 'meeting_synthesis'],
+      price_fetchers: ['DECLARED_GAP: Professional Research Lexis/Sabinet API'],
+      boundary: 'mrAI researches, drafts, and templates. The professional reads, concludes, and signs.',
+      monetisation: 'free (excludes back office)',
+      line: 'Professional task execution, analysis, and drafting assistance.',
+      evidence_chain: ['task_draft_audit_log'],
+      escalation_ladder: ['Professional Supervisor'],
+      regulators: ['Statutory Professional Councils'],
+      dependencies: ['USER_VAULT']
+    }
+  ),
+
+  PROFESSIONAL_PLATFORM: createRuleBookDeclaration(
+    'PROFESSIONAL_PLATFORM',
+    'Solo Professional Platform Rule Book',
+    {
+      serves: 'Solo doctors, lawyers, accountants, engineers, architects, and independent practitioners',
+      problem: 'High software overhead, fragmented client intake, billing, and CPD tracking',
+      core_functions: ['whatsapp_number_front_door', 'client_matter_vault', 'fisp_billing_engine', 'cpd_logbook'],
+      price_fetchers: ['DECLARED_GAP: Statutory Council Practitioner Registries'],
+      boundary: 'mrAI runs back-office invisibly under the professional own number. Professional certifies.',
+      monetisation: 'R299/month solo professional platform',
+      line: 'Invisible operating system for solo licensed practitioners.',
+      evidence_chain: ['matter_file_sha256', 'billing_invoice_receipt'],
+      escalation_ladder: ['Practitioner Practice Manager'],
+      regulators: ['HPCSA', 'LPC', 'ECSA', 'SACAP', 'SAICA'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  GROUP_PRACTICE_PLATFORM: createRuleBookDeclaration(
+    'GROUP_PRACTICE_PLATFORM',
+    'Group Practice Platform Rule Book',
+    {
+      serves: 'Medical partnerships, law chambers, engineering consultancies, and multi-practitioner firms',
+      problem: 'Multi-practitioner scheduling, role-based case file access, and consolidated trust accounting',
+      core_functions: ['role_permission_management', 'shared_matter_vault', 'multi_practitioner_billing', 'consolidated_compliance'],
+      price_fetchers: ['DECLARED_GAP: Statutory Group Practice Accreditation APIs'],
+      boundary: 'mrAI routes and enforces permissions. Each practitioner remains individually responsible for professional acts.',
+      monetisation: 'R599/month group practice platform or per-seat',
+      line: 'Collaborative practice management for multi-professional firms.',
+      evidence_chain: ['audit_access_ledger_sha256', 'trust_account_reconciliation_hash'],
+      escalation_ladder: ['Managing Partner'],
+      regulators: ['Relevant Statutory Councils'],
+      dependencies: ['PROFESSIONAL_PLATFORM']
+    }
+  ),
+
+  EMPLOYED_PROFESSIONAL_SUPPORT: createRuleBookDeclaration(
+    'EMPLOYED_PROFESSIONAL_SUPPORT',
+    'Employed Professional Support Rule Book',
+    {
+      serves: 'Salaried employees, corporate professionals, and gig workers',
+      problem: 'Workplace grievances, promotion roadblocks, contract reviews, and whistleblowing risks',
+      core_functions: [
+        'internal_grievance_pack', 'promotion_dossier_assembly', 'salary_benchmark_retrieval',
+        'whistleblowing_vault_evidence', 'remote_work_contract_review', 'job_offer_terms_analysis'
+      ],
+      price_fetchers: ['DECLARED_GAP: National Remuneration & CCMA Precedent Repositories'],
+      boundary: 'mrAI compiles evidence dossiers and benchmarks offers. Employee acts; labor attorney advises.',
+      monetisation: 'free',
+      line: '12 workplace support functions from salary benchmarking to grievance packaging.',
+      evidence_chain: ['grievance_timeline_sha256', 'whistleblower_hash_stamp'],
+      escalation_ladder: ['Internal HR / Ethics Officer', 'CCMA', 'Labour Court'],
+      regulators: ['Department of Employment and Labour', 'CCMA'],
+      dependencies: ['JOB_SEEKER_WORK_OS']
+    }
+  ),
+
+  MUSIC_ENGINE: createRuleBookDeclaration(
+    'MUSIC_ENGINE',
+    'Music Engine Rule Book',
+    {
+      serves: 'Musicians, composers, content creators, and indie artists',
+      problem: 'Music production costs, rights registration hurdles, and streaming distributor friction',
+      core_functions: ['minimax_music_generation_workflow', 'samro_capasso_registration_pack', 'streaming_distribution_manifest'],
+      price_fetchers: ['DECLARED_GAP: SAMRO & CAPASSO Portal APIs', 'DECLARED_GAP: Workers AI MiniMax Music Gateway'],
+      boundary: 'mrAI coordinates prompt workflows and registers metadata. Artist owns masters and royalties.',
+      monetisation: 'R150 flat per track workflow or included in R299/mo creator subscription',
+      line: 'AI music composition, statutory copyright registration, and streaming distribution pack.',
+      evidence_chain: ['audio_render_sha256', 'samro_notification_receipt'],
+      escalation_ladder: ['SAMRO / CAPASSO Ombudsman'],
+      regulators: ['SAMRO', 'CAPASSO', 'DALRO'],
+      dependencies: ['CREATOR_BACK_OFFICE']
+    }
+  ),
+
+  VOICE_ENGINE: createRuleBookDeclaration(
+    'VOICE_ENGINE',
+    'Voice Engine Rule Book',
+    {
+      serves: 'Businesses, voiceover artists, podcasters, and multilingual communicators',
+      problem: 'Voiceover latency, high studio costs, and unauthorized voice cloning risks',
+      core_functions: ['deepgram_stt_pipeline', 'eleven_turbo_tts_expressiveness', 'consented_voice_cloning_vault'],
+      price_fetchers: ['DECLARED_GAP: Deepgram Nova-3 & ElevenLabs API Gateways'],
+      boundary: 'mrAI synthesizes speech with explicit disclosure. Voice cloning strictly requires verified user consent.',
+      monetisation: 'included in service subscriptions or R150 flat pack',
+      line: 'Low-latency conversational voice engine with strict consent-gated voice cloning.',
+      evidence_chain: ['voice_consent_biometric_hash', 'tts_render_audit_log'],
+      escalation_ladder: ['Platform Trust Officer'],
+      regulators: ['Information Regulator (POPIA)', 'ARB'],
+      dependencies: ['CONSCIOUSNESS_LAYER']
+    }
+  ),
+
+  VIDEO_ENGINE: createRuleBookDeclaration(
+    'VIDEO_ENGINE',
+    'Video Engine Rule Book',
+    {
+      serves: 'Content creators, educators, SMEs, and digital storytellers',
+      problem: 'Expensive video production, editing bottlenecks, and retention analytics',
+      core_functions: ['single_prompt_video_generation', 'retention_analyser', 'faceless_channel_workflow', 'gallery_to_vlog_pack'],
+      price_fetchers: ['DECLARED_GAP: Cloudflare Workers AI Video & External Diffusion Gateways'],
+      boundary: 'mrAI produces video assets with AI disclosure tag. User owns audience, content, and revenue.',
+      monetisation: 'R150 flat render pack or included in R299/mo creator subscription',
+      line: 'Automated video creation, viral format editing, and retention analysis.',
+      evidence_chain: ['video_render_hash_stamp', 'user_license_grant'],
+      escalation_ladder: ['Creative Lead'],
+      regulators: ['ARB', 'FPB'],
+      dependencies: ['CREATOR_BACK_OFFICE']
+    }
+  ),
+
+  IMAGE_ENGINE: createRuleBookDeclaration(
+    'IMAGE_ENGINE',
+    'Image Engine Rule Book',
+    {
+      serves: 'Merchants, digital designers, and social marketing teams',
+      problem: 'Product photoshoot expenses, background removal, and branded asset generation',
+      core_functions: ['product_image_generation', 'brand_asset_scripting', 'catalog_image_enhancement'],
+      price_fetchers: ['DECLARED_GAP: Cloudflare Workers AI Image Generation Gateway'],
+      boundary: 'mrAI scripts and produces visual assets. Merchant reviews and approves.',
+      monetisation: 'included in SME back-office subscription or R150 flat pack',
+      line: 'Scripted, consented, and evidenced image generation and asset creation.',
+      evidence_chain: ['image_generation_prompt_sha256', 'r2_asset_vault_url'],
+      escalation_ladder: ['Brand Owner'],
+      regulators: ['ARB', 'CPA'],
+      dependencies: ['GENERATE_AI_MEDIA']
+    }
+  ),
+
+  RURAL_DEPTH_LAYER: createRuleBookDeclaration(
+    'RURAL_DEPTH_LAYER',
+    'Rural Depth Layer Rule Book',
+    {
+      serves: 'Deep rural, communal, and low-connectivity communities across South Africa',
+      problem: 'Network dead zones, distance penalties, cash-dependency, and lack of transport infrastructure',
+      core_functions: [
+        'signal_state_awareness', 'offline_queue_evidence_chain', 'distance_aware_routing',
+        'sassa_card_rail_support', 'multi_tenant_device_vault', 'community_trust_anchor_routing'
+      ],
+      price_fetchers: ['DECLARED_GAP: Postbank SASSA Gateway API', 'DECLARED_GAP: Rural Cooperative Mesh'],
+      boundary: 'mrAI adapts workflows for offline sync and cash rails. Community anchor verifies physical acts.',
+      monetisation: 'free (data cost declared per rule book, zero platform margin)',
+      line: 'Offline-first, distance-aware, SASSA/cash-friendly economic execution layer.',
+      evidence_chain: ['offline_sync_receipt_sha256', 'trust_anchor_acknowledgement'],
+      escalation_ladder: ['Traditional Council', 'Local SASSA Paypoint Manager'],
+      regulators: ['DFFE', 'COGTA', 'SASSA'],
+      dependencies: ['TRADITIONAL_LEADERSHIP']
+    }
+  ),
+
+  QR_DOOR: createRuleBookDeclaration(
+    'QR_DOOR',
+    'Universal QR Door Rule Book',
+    {
+      serves: 'All registered businesses, artisans, and solo professional storefronts',
+      problem: 'App download drop-off and friction between physical storefronts and digital orders',
+      core_functions: ['business_qr_code_generator', 'browser_to_whatsapp_bridge', 'instant_passport_creation'],
+      price_fetchers: ['DECLARED_GAP: Cloudflare Edge Turnstile & QR Engine'],
+      boundary: 'mrAI bridges scan to WhatsApp thread. Customer transacts with merchant directly.',
+      monetisation: 'free with SME or Solo Professional subscription',
+      line: 'Instant QR code business front door requiring zero apps or downloads.',
+      evidence_chain: ['qr_scan_handshake_sha256'],
+      escalation_ladder: ['Store Owner'],
+      regulators: ['CPA'],
+      dependencies: ['WHATSAPP_NUMBER_FRONT_DOOR']
+    }
+  ),
+
+  WHATSAPP_NUMBER_FRONT_DOOR: createRuleBookDeclaration(
+    'WHATSAPP_NUMBER_FRONT_DOOR',
+    'WhatsApp Number Front Door Rule Book',
+    {
+      serves: 'Small businesses, salons, spaza shops, artisans, and township retailers',
+      problem: 'Managing high-volume customer chats, manual orders, and repetitive queries',
+      core_functions: ['incoming_number_intent_router', 'catalog_presentation', 'order_booking_settlement_flow'],
+      price_fetchers: ['DECLARED_GAP: WhatsApp Business Cloud API Partner Gateway'],
+      boundary: 'mrAI responds as the business agent on merchant number. Merchant fulfills orders.',
+      monetisation: 'included in R299/month SME back-office subscription or 1.5% store commission',
+      line: 'Primary SME wedge: Conversational storefront on the business existing WhatsApp number.',
+      evidence_chain: ['customer_order_sha256', 'payment_settlement_receipt'],
+      escalation_ladder: ['Merchant Owner'],
+      regulators: ['CGSO', 'CPA'],
+      dependencies: ['SELL_ON_WHATSAPP']
+    }
+  ),
+
+  SHARE_EXTENSION: createRuleBookDeclaration(
+    'SHARE_EXTENSION',
+    'Share Extension Rule Book',
+    {
+      serves: 'All mobile smartphone users (iOS Share Extension & Android Share Intent)',
+      problem: 'Friction of copying, pasting, and switching apps to analyze documents, notices, or bills',
+      core_functions: ['os_share_intent_ingestion', 'document_classification_triage', 'untrusted_content_sentinel_gate'],
+      price_fetchers: ['DECLARED_GAP: Mobile OS Native Bridge API'],
+      boundary: 'mrAI ingests shared content, gates untrusted payload via Sentinel, and prepares actions.',
+      monetisation: 'free',
+      line: 'Native OS share bridge directing files, bills, and images straight into mrAI WhatsApp thread.',
+      evidence_chain: ['shared_content_hash', 'sentinel_scan_log'],
+      escalation_ladder: ['User Passport Settings'],
+      regulators: ['POPIA'],
+      dependencies: ['USER_PASSPORT_DO']
+    }
+  ),
+
+  CREATOR_PROTECTION: createRuleBookDeclaration(
+    'CREATOR_PROTECTION',
+    'Creator Protection & Anti-Impersonation Rule Book',
+    {
+      serves: 'Public creators, influencers, photographers, models, and artists',
+      problem: 'Image theft, identity impersonation, uncredited reposts, and AI deepfakes',
+      core_functions: [
+        'gallery_fingerprinting', 'faceprint_one_time_verification', 'invisible_micro_watermarking',
+        'vault_certificate_minting', 'forward_to_verify', 'takedown_dossier_compilation'
+      ],
+      price_fetchers: ['DECLARED_GAP: CIPC Copyright & Social Platform Takedown APIs'],
+      boundary: 'mrAI fingerprints assets and compiles DMCA/SAPS takedown packs. Platform/SAPS removes content.',
+      monetisation: 'free to verify; paid to file; included in creator subscription',
+      line: 'Anti-impersonation, cryptographic asset fingerprinting, and automated copyright protection.',
+      evidence_chain: ['asset_fingerprint_sha256', 'vault_protection_certificate'],
+      escalation_ladder: ['Social Platform Legal Counsel', 'SAPS Cybercrime Unit', 'IP Attorney'],
+      regulators: ['CIPC Copyright Office', 'Information Regulator'],
+      dependencies: ['CREATOR_BACK_OFFICE']
+    }
+  ),
+
+  EDUCATION_JOURNEY: createRuleBookDeclaration(
+    'EDUCATION_JOURNEY',
+    'Education Journey Rule Book',
+    {
+      serves: 'High school students (Grade 8) through university/TVET graduation to first job',
+      problem: 'Disorganized admissions, school fee exemption friction, bursary deadlines, and SAQA verification',
+      core_functions: [
+        'school_placement_tracker', 'fee_exemption_dossier', 'bursary_scout',
+        'university_tvet_application_pack', 'saqa_qualification_verification', 'first_job_handoff'
+      ],
+      price_fetchers: ['DECLARED_GAP: DBE & DHET Central Applications Portal API', 'DECLARED_GAP: SAQA Qualifications Database API'],
+      boundary: 'mrAI compiles applications and tracks admissions. Student/Parent signs submissions.',
+      monetisation: 'strictly R0.00 free to the student (funded by platform data moat)',
+      line: 'Grade 8 to graduation and first job lifecycle coordination.',
+      evidence_chain: ['application_submission_hash', 'saqa_verification_receipt'],
+      escalation_ladder: ['Provincial Education Department', 'DHET Helpdesk'],
+      regulators: ['Department of Basic Education', 'Department of Higher Education and Training', 'SAQA'],
+      dependencies: ['EDUCATION_RULE_BOOK']
+    }
+  ),
+
+  NSFAS_A_Z: createRuleBookDeclaration(
+    'NSFAS_A_Z',
+    'NSFAS A to Z Sub-Rule Book',
+    {
+      serves: 'Tertiary students facing NSFAS defunding, rejection, or allowance delays',
+      problem: 'Cryptic NSFAS rejection codes, lack of appeal evidence, and unresponsive helpdesks',
+      core_functions: [
+        'defunding_rejection_code_decoder', 'appeal_evidence_dossier_assembly',
+        'mynsfas_filing_prep', 'thirty_day_statutory_tracking', 'deputy_minister_helpdesk_escalation'
+      ],
+      price_fetchers: ['DECLARED_GAP: myNSFAS Portal API', 'DECLARED_GAP: SARS Student Indigence Verification API'],
+      boundary: 'mrAI decodes rejection reasons, compiles appeal evidence, and drafts submissions. Student lodges appeal.',
+      monetisation: 'strictly R0.00 free by law and policy',
+      line: 'NSFAS defunding reversal, appeal dossier packaging, and ministerial escalation.',
+      evidence_chain: ['nsfas_appeal_dossier_sha256', 'mynsfas_submission_timestamp'],
+      escalation_ladder: ['NSFAS Appeals Tribunal', 'DHET Deputy Minister Helpdesk'],
+      regulators: ['National Student Financial Aid Scheme (NSFAS)', 'DHET'],
+      dependencies: ['EDUCATION_JOURNEY']
+    }
+  ),
+
+  BOOKMYTABLE_ABSORPTION: createRuleBookDeclaration(
+    'BOOKMYTABLE_ABSORPTION',
+    'BookMyTable Restaurant Reservation Rule Book',
+    {
+      serves: 'Restaurants, cafes, shisanyamas, and diners',
+      problem: 'Third-party per-cover booking fees, disconnected telephone reservations, and diner no-shows',
+      core_functions: ['restaurant_discovery_intake', 'direct_whatsapp_reservation_booking', 'no_show_deposit_escrow'],
+      price_fetchers: ['DECLARED_GAP: Restaurant POS & Reservation API'],
+      boundary: 'mrAI routes booking enquiry and confirms table with patron. Restaurant hosts diner.',
+      monetisation: 'free for diners; included in SME back office (0% per-cover fees)',
+      line: 'Zero-commission restaurant table reservation inside SME back office.',
+      evidence_chain: ['table_reservation_pin', 'booking_confirmation_hash'],
+      escalation_ladder: ['Restaurant Floor Manager'],
+      regulators: ['CGSO', 'CPA'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
+  ),
+
+  // Global Instantiability Rule Books
+  BOTSWANA_RULE_BOOK: createRuleBookDeclaration(
+    'BOTSWANA_RULE_BOOK',
+    'Botswana Global Instantiability Rule Book',
+    {
+      serves: 'Citizens and businesses in Botswana',
+      problem: 'Statutory compliance, BURS tax filings, CIPA business registrations, and local services in Gaborone/Francistown',
+      core_functions: ['burs_tax_dossier_prep', 'cipa_business_registration_pack', 'local_service_routing'],
+      price_fetchers: ['DECLARED_GAP: BURS & CIPA Botswana Portal APIs'],
+      boundary: 'mrAI prepares dossiers and routes to licensed Botswana professionals. Never advises.',
+      monetisation: 'free or flat preparation fee (BWP 100 equivalent)',
+      line: 'Botswana national execution rule book running on Cloudflare edge.',
+      evidence_chain: ['burs_filing_sha256'],
+      escalation_ladder: ['BURS Commissioner', 'CIPA Registrar'],
+      regulators: ['BURS', 'CIPA', 'Bank of Botswana'],
+      currency: 'BWP',
+      language_scope: ['en', 'tn'],
+      dependencies: ['GLOBAL_FRAME']
+    }
+  ),
+
+  NAMIBIA_RULE_BOOK: createRuleBookDeclaration(
+    'NAMIBIA_RULE_BOOK',
+    'Namibia Global Instantiability Rule Book',
+    {
+      serves: 'Citizens and businesses in Namibia',
+      problem: 'NamRA tax submissions, BIPA company filings, and municipal services in Windhoek/Walvis Bay',
+      core_functions: ['namra_tax_filing_prep', 'bipa_company_registration_pack', 'cross_border_sadc_routing'],
+      price_fetchers: ['DECLARED_GAP: NamRA & BIPA Namibia Portal APIs'],
+      boundary: 'mrAI prepares dossiers and routes to licensed Namibian professionals. Never advises.',
+      monetisation: 'free or flat preparation fee (NAD 150 equivalent)',
+      line: 'Namibia national execution rule book running on Cloudflare edge.',
+      evidence_chain: ['namra_filing_sha256'],
+      escalation_ladder: ['NamRA Commissioner', 'BIPA Registrar'],
+      regulators: ['NamRA', 'BIPA', 'Bank of Namibia'],
+      currency: 'NAD',
+      language_scope: ['en', 'af'],
+      dependencies: ['GLOBAL_FRAME']
     }
   )
 });

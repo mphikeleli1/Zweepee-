@@ -142,6 +142,41 @@ export class CompilerEngine {
       tracking
     };
   }
+
+  // Absorbed from Zenzap: 2 hardening rules
+  // 1. Per-conversation isolation — one Compiler Card per conversation
+  static compileIsolatedConversationCard(conversationId, complaint, trigger = TRIGGER_GRAMMAR.SIGNAL, memory = [], tools = []) {
+    if (!conversationId) {
+      throw new Error('Conversation ID required for per-conversation isolation.');
+    }
+    const card = this.compileCard(complaint, trigger, memory, tools, 'revoked');
+    return Object.freeze({
+      ...card,
+      conversationId,
+      isolatedScopeId: `scope_${conversationId}_${Date.now()}`,
+      isolated: true
+    });
+  }
+
+  // 2. Multi-agent handoff — Compound Agent pattern (Sales agent to finance agent, one thread, shared evidence)
+  static executeMultiAgentCompoundHandoff({
+    threadId,
+    fromAgentType = 'SALES',
+    toAgentType = 'FINANCE',
+    sharedEvidence = [],
+    contextPayload = {}
+  }) {
+    return Object.freeze({
+      handoffId: `handoff_${threadId}_${Date.now()}`,
+      threadId,
+      fromAgentType,
+      toAgentType,
+      sharedEvidence: Array.isArray(sharedEvidence) ? sharedEvidence : [sharedEvidence],
+      contextPayload,
+      evidencePreserved: true,
+      timestamp: Date.now()
+    });
+  }
 }
 
 export function classifyIntent(messageText, metadata = {}) {
