@@ -80,7 +80,14 @@ export const SERVICE_REGISTRY_SCHEMA = Object.freeze({
   language_scope: 'array',
   accessibility: 'array',
   dependencies: 'array',
-  version: 'string'
+  version: 'string',
+  cost_ceiling: 'number',
+  rate_limit: 'object',
+  exclusion_list: 'array',
+  cross_vertical_restrictions: 'string',
+  test_suite: 'string',
+  observability_target: 'string',
+  effective_date: 'string'
 });
 
 export class CompilerEngine {

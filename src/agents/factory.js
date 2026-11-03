@@ -1,4 +1,5 @@
 import { BusinessAgent } from './businessAgent.js';
+import { THIRTY_EIGHT_RULE_BOOKS } from './rulebookCatalog.js';
 
 export class RuleBookDataLoader {
   static createRuleBookDeclaration(code, name, options = {}) {
@@ -32,7 +33,15 @@ export class RuleBookDataLoader {
       language_scope: options.language_scope || ['en', 'zu', 'xh', 'af'],
       accessibility_scope: options.accessibility_scope || ['voice', 'text'],
       dependencies: options.dependencies || [],
-      version: '1.0.0'
+      version: '1.0.0',
+      // Seven Approved Defaults from Step 1
+      cost_ceiling: options.cost_ceiling !== undefined ? options.cost_ceiling : 500000, // 500000 cents (R5,000)
+      rate_limit: options.rate_limit || { per_hour: 100, per_day: 1000, per_week: 5000 },
+      exclusion_list: options.exclusion_list || [],
+      cross_vertical_restrictions: options.cross_vertical_restrictions || 'per_consent',
+      test_suite: options.test_suite || 'required',
+      observability_target: options.observability_target || 'founder_dashboard',
+      effective_date: options.effective_date || new Date().toISOString().split('T')[0]
     });
   }
 }
@@ -49,7 +58,15 @@ export class AgentFactory {
   }
 
   getRuleBook(code) {
-    return this.ruleBooks.get(code);
+    return this.ruleBooks.get(code) || THIRTY_EIGHT_RULE_BOOKS[code];
+  }
+
+  getAllRuleBooks() {
+    const combined = new Map(Object.entries(THIRTY_EIGHT_RULE_BOOKS));
+    for (const [code, decl] of this.ruleBooks.entries()) {
+      combined.set(code, decl);
+    }
+    return combined;
   }
 
   createDraft(ownerUserId, businessName, category) {
