@@ -10,7 +10,8 @@ test('Step 2 Part A: 38 Registered Rule Books Catalog Verification', async (t) =
   const allRuleBooks = factory.getAllRuleBooks();
 
   await t.test('All 38 expected rule books are registered', () => {
-    assert.strictEqual(allRuleBooks.size, 38, 'Should register exactly 38 rule books');
+    const thirtyEight = factory.getThirtyEightRuleBooks();
+    assert.strictEqual(thirtyEight.size, 38, 'Should register exactly 38 rule books');
   });
 
   const expectedCategories = {

@@ -5,9 +5,14 @@ export function processRegressionRuleBookRequest(waId, rawText, session, userPro
   const lower = (rawText || '').toLowerCase();
 
   const registerRB = (code, name, shape, isPurchase = false) => {
-    const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
     if (agentFactory) {
+      const canonical = agentFactory.getRuleBook(code);
+      if (canonical) {
+        return code;
+      }
+      const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
       agentFactory.registerRuleBook(code, decl);
+      return code;
     }
     return code;
   };

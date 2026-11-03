@@ -42,7 +42,59 @@ function createRuleBookDeclaration(code, name, options = {}) {
   });
 }
 
+export const CANONICAL_LEGAL_SERVICE = Object.freeze(createRuleBookDeclaration(
+  'LEGAL_SERVICE',
+  'Legal Rule Book',
+  {
+    render_shape: 'ACTION_PACK',
+    serves: 'Individuals and businesses requiring dispute resolution, statutory legal packs, and legal routing',
+    problem: 'Complex civil, CCMA, maintenance, municipal, police clearance, and court procedures',
+    core_functions: [
+      'ccma_dispute_prep',
+      'police_clearance_dossier_assembly',
+      'maintenance_filing_prep',
+      'letter_of_demand_drafting',
+      'legal_brief_assembly'
+    ],
+    price_fetchers: ['DECLARED_GAP: Department of Justice Court Portal API', 'DECLARED_GAP: CCMA Case Management API'],
+    boundary: 'mrAI gathers evidence, prepares court dossiers, and routes to admitted attorneys or statutory forums. Never provides legal advice or representation.',
+    monetisation: 'free for statutory forms; R150 flat fee once-off for custom dossiers',
+    line: 'Legal dispute packaging, statutory tribunal filing packs, and attorney brief assembly.',
+    evidence_chain: ['court_dossier_sha256', 'lpc_mandate_acceptance_hash', 'service_affidavit_log'],
+    escalation_ladder: ['Admitted Attorney / Advocate', 'Legal Practice Council (LPC)', 'CCMA Senior Commissioner'],
+    regulators: ['Legal Practice Council (LPC)', 'Department of Justice', 'CCMA'],
+    dependencies: ['FINANCIAL_IDENTITY']
+  }
+));
+
+export const CANONICAL_TAX_ENGINE = Object.freeze(createRuleBookDeclaration(
+  'TAX_ENGINE',
+  'Tax Rule Book',
+  {
+    render_shape: 'ACTION_PACK',
+    serves: 'Taxpayers, SMEs, and provisional tax practitioners across South Africa',
+    problem: 'SARS eFiling navigation, IT12/IT14 returns, VAT reconciliation, and penalty disputes',
+    core_functions: [
+      'sars_notice_of_objection_dossier',
+      'vat_reconciliation_prep',
+      'provisional_tax_irp6_calculation_prep',
+      'tax_clearance_status_verifier',
+      'supporting_documents_index'
+    ],
+    price_fetchers: ['DECLARED_GAP: SARS eFiling Registered Practitioner API', 'DECLARED_GAP: CIPC Tax Interface API'],
+    boundary: 'mrAI indexes receipts, calculates schedule drafts, and formats dispute packs. Registered Tax Practitioner or taxpayer lodges on SARS eFiling.',
+    monetisation: 'free for basic tax clearance check; R150 flat fee once-off per objection dossier or R299/mo SME Back Office',
+    line: 'SARS compliance calculation, objection dossier preparation, and tax supporting document indexing.',
+    evidence_chain: ['it14_support_manifest_hash', 'sars_efiling_dossier_sha256', 'practitioner_mandate_signature'],
+    escalation_ladder: ['Registered Tax Practitioner', 'Office of the Tax Ombud', 'SARS Appeals Committee'],
+    regulators: ['SARS', 'Office of the Tax Ombud'],
+    dependencies: ['FINANCIAL_IDENTITY']
+  }
+));
+
 export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
+  LEGAL_SERVICE: CANONICAL_LEGAL_SERVICE,
+  TAX_ENGINE: CANONICAL_TAX_ENGINE,
   // Health (5)
   HEALTH_TRIAGE: createRuleBookDeclaration(
     'HEALTH_TRIAGE',

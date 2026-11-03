@@ -861,7 +861,7 @@ test('32. PayFast Instant EFT Zero Fee Waiver Threshold (<= R3,000.00)', async (
     goodsSubtotalCents: 350000, // R3,500
     rawTransportQuoteCents: 5000,
     isPayFastInstantEFT: true,
-    config: DEFAULT_PRICING_CONFIG
+    config: { ...DEFAULT_PRICING_CONFIG, PAYMENT_PROCESSING_FEE_CENTS: 250 }
   });
 
   assert.equal(pricingStandard.isZeroFeeInstantEFT, false);

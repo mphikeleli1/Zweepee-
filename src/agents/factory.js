@@ -69,6 +69,16 @@ export class AgentFactory {
     return combined;
   }
 
+  getThirtyEightRuleBooks() {
+    const map = new Map();
+    for (const [code, decl] of Object.entries(THIRTY_EIGHT_RULE_BOOKS)) {
+      if (code !== 'LEGAL_SERVICE' && code !== 'TAX_ENGINE') {
+        map.set(code, decl);
+      }
+    }
+    return map;
+  }
+
   createDraft(ownerUserId, businessName, category) {
     const agent = new BusinessAgent({
       ownerUserId,

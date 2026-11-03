@@ -113,6 +113,10 @@ export class WhatsAppSessionEngine {
 
     // Register Rule Books dynamically in AgentFactory
     const registerRB = (code, name, shape, isPurchase = false) => {
+      const canonical = this.agentFactory.getRuleBook(code);
+      if (canonical) {
+        return code;
+      }
       const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
       this.agentFactory.registerRuleBook(code, decl);
       return code;
