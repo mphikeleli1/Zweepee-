@@ -1103,16 +1103,33 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       problem: 'Disorganized admissions, school fee exemption friction, bursary deadlines, and SAQA verification',
       core_functions: [
         'school_placement_tracker', 'fee_exemption_dossier', 'bursary_scout',
-        'university_tvet_application_pack', 'saqa_qualification_verification', 'first_job_handoff'
+        'university_tvet_application_pack', 'saqa_qualification_verification', 'first_job_handoff',
+        'subject_choice_guidance', 'matric_exam_prep', 'nsfas_renewal_tracker', 'internship_placement',
+        'stage_transition_pulse_dispatch'
       ],
       price_fetchers: ['DECLARED_GAP: DBE & DHET Central Applications Portal API', 'DECLARED_GAP: SAQA Qualifications Database API'],
-      boundary: 'mrAI compiles applications and tracks admissions. Student/Parent signs submissions.',
+      boundary: 'Free to the student. The Data Moat funds the free tier. mrAI compiles applications and tracks admissions. Student/Parent signs submissions.',
       monetisation: 'strictly R0.00 free to the student (funded by platform data moat)',
-      line: 'Grade 8 to graduation and first job lifecycle coordination.',
-      evidence_chain: ['application_submission_hash', 'saqa_verification_receipt'],
-      escalation_ladder: ['Provincial Education Department', 'DHET Helpdesk'],
+      line: 'Grade 8 to graduation and first job lifecycle coordination with continuous stage transition Pulse lines.',
+      evidence_chain: ['application_submission_hash', 'saqa_verification_receipt', 'fee_exemption_grant_hash'],
+      escalation_ladder: ['Provincial Education Department', 'DHET Helpdesk', 'SAQA Appeals Board'],
       regulators: ['Department of Basic Education', 'Department of Higher Education and Training', 'SAQA'],
-      dependencies: ['EDUCATION_RULE_BOOK']
+      dependencies: ['EDUCATION_RULE_BOOK'],
+      handoff_triggers: [
+        'grade_8_9_to_10_11_pulse',
+        'grade_10_11_to_12_pulse',
+        'matric_to_tertiary_pulse',
+        'tertiary_to_graduation_pulse',
+        'graduation_to_jobs_handoff'
+      ],
+      sub_flows: {
+        grade_8_9: 'School placement, school fee exemption, transport, first Passport creation.',
+        grade_10_11: 'Subject choice guidance, bursary/scholarship scouting, university application windows.',
+        grade_12: 'Matric exam prep, NSFAS application submission, university and TVET applications, accommodation.',
+        tertiary_1_4: 'NSFAS funding confirmation, annual renewal, A-Z appeal if defunded, internship placement.',
+        graduation: 'SAQA qualification verification, CPD registration, handoff to the Jobs rule book for first employment.',
+        pulse_cadence: 'Every stage transition fires a proactive Pulse line.'
+      }
     }
   ),
 
@@ -1123,17 +1140,34 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       serves: 'Tertiary students facing NSFAS defunding, rejection, or allowance delays',
       problem: 'Cryptic NSFAS rejection codes, lack of appeal evidence, and unresponsive helpdesks',
       core_functions: [
-        'defunding_rejection_code_decoder', 'appeal_evidence_dossier_assembly',
-        'mynsfas_filing_prep', 'thirty_day_statutory_tracking', 'deputy_minister_helpdesk_escalation'
+        'defunding_status_decode', 'evidence_pack_assembly', 'appeal_motivation_drafting',
+        'mynsfas_portal_filing_proxy', 'thirty_day_statutory_tracking', 'deputy_minister_helpdesk_escalation',
+        'vault_document_archival'
       ],
       price_fetchers: ['DECLARED_GAP: myNSFAS Portal API', 'DECLARED_GAP: SARS Student Indigence Verification API'],
-      boundary: 'mrAI decodes rejection reasons, compiles appeal evidence, and drafts submissions. Student lodges appeal.',
-      monetisation: 'strictly R0.00 free by law and policy',
-      line: 'NSFAS defunding reversal, appeal dossier packaging, and ministerial escalation.',
-      evidence_chain: ['nsfas_appeal_dossier_sha256', 'mynsfas_submission_timestamp'],
+      boundary: 'Free to the student. Never charge a percentage of the grant. The Data Moat funds it. mrAI prepares the appeal; student reviews, signs, and approves the final submission.',
+      monetisation: 'strictly R0.00 free by law and policy (Data Moat funded)',
+      line: 'NSFAS defunding reversal, 6-step appeal dossier packaging, and ministerial escalation.',
+      evidence_chain: [
+        'defunding_notice_hash',
+        'ita34_sars_hash',
+        'death_certificate_hash',
+        'court_order_hash',
+        'propensity_letter_hash',
+        'nsfas_appeal_dossier_sha256',
+        'mynsfas_submission_timestamp'
+      ],
       escalation_ladder: ['NSFAS Appeals Tribunal', 'DHET Deputy Minister Helpdesk'],
       regulators: ['National Student Financial Aid Scheme (NSFAS)', 'DHET'],
-      dependencies: ['EDUCATION_JOURNEY']
+      dependencies: ['EDUCATION_JOURNEY'],
+      sub_flows: {
+        step_1_decode: 'Read the defunding SMS, rejection letter, or portal status change.',
+        step_2_gather: 'Assemble evidence pack: ITA34, death certificate, court order, propensity letter, household income proof.',
+        step_3_draft: 'Prepare the exact appeal motivation.',
+        step_4_file: 'Submit on the myNSFAS portal (via browser automation as proxy).',
+        step_5_track: 'Track the 30-day window. If ignored, escalate to the Deputy Minister helpdesk.',
+        step_6_evidence: 'Every document goes to the user Vault.'
+      }
     }
   ),
 
