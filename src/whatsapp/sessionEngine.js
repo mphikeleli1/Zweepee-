@@ -2691,11 +2691,18 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload.startsWith('tap_cancel_')) {
+      if (buttonPayload.startsWith('undo_order_') || buttonPayload.startsWith('tap_cancel_')) {
         session.step = 'STATE_IDLE';
         session.cart = [];
         await this.saveSession(waId, session);
-        return { text: '❌ Order cancelled. What else can I help you with today?' };
+        return {
+          type: 'ORDER_CANCELLED_SCREEN',
+          text: `↩️ *Order Cancelled Safely*\n───────────────\n\nYour order was cancelled and no charge was processed. What would you like to do next?`,
+          buttons: [
+            buildButton('menu_home', '🏠 Main Menu'),
+            buildButton('action_food', '🍔 Order Food')
+          ]
+        };
       }
 
       if (buttonPayload.startsWith('add_')) {

@@ -189,12 +189,11 @@ export class WhatsAppUIBuilder {
       `🎁 *TOTAL:* *FREE (R0.00)*\n` +
       `Tap below to unlock your complete pack instantly!`;
 
-    const title = 'Unlock Free Readiness Pack';
     return {
       type: 'EMPLOYMENT_PACK_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title } },
+        buildButton(`tap_approve_${transactionId}`, '📄 Unlock Free Pack'),
         buildButton(`tap_cancel_${transactionId}`, '❌ Cancel')
       ]
     };
@@ -373,24 +372,23 @@ export class WhatsAppUIBuilder {
    * SCREEN 1: DISCOVER STORES & MERCHANTS
    */
   renderDiscoverScreen({ stores = [] }) {
-    let text = `✨ *myAI™ Storefront* ✨\n` +
+    let text = `🏬 *Nearby Stores (0% Markup)*\n` +
       `───────────────\n\n` +
-      `Here are trusted stores near you with 0% markup. Tap any store below to browse products.\n\n`;
+      `Here are verified stores near you with exact in-store prices. Tap any store below to browse products.\n\n`;
 
     const storeButtons = [];
 
     stores.forEach((store, idx) => {
-      text += `${idx + 1}️⃣ *${store.name}* • ${store.category}\n`;
-      if (store.image) text += `🖼️ *Preview:* ${store.image}\n`;
-      text += `\n`;
+      text += `• *${store.name}* (${store.category})\n`;
+      if (store.image) text += `  🖼️ *Preview:* ${store.image}\n`;
 
       storeButtons.push(
-        buildButton(`store_${store.id}`, `🏬 ${store.name}`)
+        buildButton(`store_${store.id}`, store.name)
       );
     });
 
-    text += `───────────────\n` +
-      `💡 *0% Markup:* You pay exact in-store prices across all merchants!`;
+    text += `\n───────────────\n` +
+      `0% store markup guarantee across all merchants.`;
 
     return {
       type: 'DISCOVER_SCREEN',
@@ -515,17 +513,18 @@ export class WhatsAppUIBuilder {
     const text = `📦 *Live Order Tracking*\n` +
       `───────────────\n\n` +
       `Your delivery is on the way with ${driverName} (${courierName}) and will arrive in approximately ${etaMinutes} minutes.\n\n` +
-      `🆔 *Ref:* ${orderId}\n` +
-      `🚦 *Status:* *${status}*\n` +
-      `🛵 *Driver:* *${driverName}* (${courierName})\n` +
-      `⏱️ *ETA:* *${etaMinutes} mins away*\n\n` +
+      `• Ref: *${orderId}*\n` +
+      `• Status: 🟢 *${status}*\n` +
+      `• Courier: ${driverName} (${courierName})\n` +
+      `• ETA: ~${etaMinutes} mins away\n\n` +
       `───────────────\n` +
-      `You will receive a photo proof upon door delivery.`;
+      `You will receive a photo confirmation upon door delivery.`;
 
     return {
       type: 'LIVE_ORDER_SCREEN',
       text,
       buttons: [
+        buildButton(`undo_order_${orderId}`, '↩️ Undo Order (5s)'),
         buildButton(`dispute_${orderId}`, '⚠️ Report Issue')
       ]
     };

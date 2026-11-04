@@ -1061,7 +1061,8 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
   assert.equal(packScreen.type, 'EMPLOYMENT_PACK_SCREEN');
   assert.ok(packScreen.text.includes('Employment Readiness Pack'));
-  assert.ok(packScreen.buttons[0].reply.title.includes('Unlock Free Readiness Pack'));
+  assert.ok(packScreen.buttons[0].reply.title.includes('Unlock Free Pack'));
+  assert.ok(packScreen.buttons[0].reply.title.length <= 20);
 });
 
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
@@ -1710,6 +1711,16 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     for (const b of s.buttons) {
       assert.ok(b.reply.title.length <= 20, `Button "${b.reply.title}" in screen ${s.type} must be <= 20 chars`);
     }
+  }
+
+  // 6. Verify 5-second Grace Window Undo Flow
+  const u6 = await setupUser('27838880006');
+  const undoScreen = await sessionEngine.handleIncomingMessage(u6, '', 'undo_order_tx_test123');
+  assert.equal(undoScreen.type, 'ORDER_CANCELLED_SCREEN');
+  assert.ok(undoScreen.text.includes('Order Cancelled Safely'));
+  assert.equal(undoScreen.buttons.length, 2);
+  for (const b of undoScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Undo button "${b.reply.title}" must be <= 20 chars`);
   }
 });
 
