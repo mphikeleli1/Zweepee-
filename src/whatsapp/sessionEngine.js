@@ -3,7 +3,7 @@ import { RuleBookDataLoader } from '../agents/factory.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { TransportAggregator } from '../transport/aggregator.js';
-import { WhatsAppUIBuilder } from './uiBuilder.js';
+import { WhatsAppUIBuilder, buildButton, clampButtonTitle } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
@@ -2089,10 +2089,7 @@ export class WhatsAppSessionEngine {
           `• SHA-256 Sig: \`${c.sha256DigitalSignature ? c.sha256DigitalSignature.substring(0, 12) : 'Verified'}...\`\n\n`;
 
         if (idx < 3) {
-          buttons.push({
-            type: 'reply',
-            reply: { id: `view_contract_${c.contractId}`, title: `📄 Evidence Bundle ${idx + 1}` }
-          });
+          buttons.push(buildButton(`view_contract_${c.contractId}`, `📄 Evidence ${idx + 1}`));
         }
       });
 
@@ -2477,6 +2474,121 @@ export class WhatsAppSessionEngine {
         const storeName = session.cart[0]?.storeName || 'KFC';
         const items = await this.commerce.searchCatalog(storeName);
         return this.uiBuilder.renderItemSwapperScreen({ storeName, items });
+      }
+
+      // Apple UX Stage-Aware Triage & Multi-Turn Click Chains
+      if (buttonPayload === 'menu_home') {
+        return {
+          type: 'MENU_HOME_SCREEN',
+          text: `👋 *Welcome to mrAI*\n───────────────\n\nI can assist you with tasks, orders, and services across South Africa. Choose what you need below.`,
+          buttons: [
+            buildButton('action_food', '🍔 Order Food'),
+            buildButton('triage_licence', '🚗 Driving Licence'),
+            buildButton('triage_ccma', '⚖️ Labour Dispute')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_licence') {
+        return {
+          type: 'LICENCE_TRIAGE_SCREEN',
+          text: `🚗 *Driving Licence Service*\n───────────────\n\nLet's get your driving licence sorted with zero stress. Which stage are you currently at?`,
+          buttons: [
+            buildButton('licence_learners', '1. Need Learner\'s'),
+            buildButton('licence_test', '2. Driving Test'),
+            buildButton('licence_renew', '3. Renew Card / PrDP')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_learners') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `📚 *Learner's Licence Prep*\n───────────────\n\nYour official mock test questions and study guide are completely free. When ready, DLTC test booking is R150.`,
+          buttons: [
+            buildButton('licence_free_prep', '📖 Free Study Pack'),
+            buildButton('licence_book_dltc', '📅 Book DLTC (R150)')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_test') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `🚗 *Practical Driving Test Slot*\n───────────────\n\nWe monitor live DLTC slots for Code 8, 10, and 14 across South Africa. What vehicle code are you testing for?`,
+          buttons: [
+            buildButton('licence_code8', 'Code 8 (Car)'),
+            buildButton('licence_code10', 'Code 10 (Truck)'),
+            buildButton('licence_code14', 'Code 14 (Heavy)')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_renew') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `💳 *Card & PrDP Renewal*\n───────────────\n\nWe prep your eye test verification, green form, and queue-free DLTC priority slot for R180 all-in.`,
+          buttons: [
+            buildButton('licence_renew_book', '📅 Book Slot (R180)'),
+            buildButton('licence_renew_reqs', '📋 Free Checklist')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_ccma') {
+        return {
+          type: 'CCMA_TRIAGE_SCREEN',
+          text: `⚖️ *Workplace Dispute Support*\n───────────────\n\nI can help resolve your workplace grievance or unfair dismissal. Where does your case stand today?`,
+          buttons: [
+            buildButton('ccma_dismissed', '1. Just Dismissed'),
+            buildButton('ccma_file_lra', '2. File LRA 7.11'),
+            buildButton('ccma_hearing', '3. Have Hearing Date')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'ccma_dismissed') {
+        return {
+          type: 'CCMA_STAGE_DETAIL_SCREEN',
+          text: `📄 *30-Day Dispute Assessment*\n───────────────\n\nYour initial LRA dismissal assessment is 100% free. If within 30 days, we prepare your LRA 7.11 case papers for instant submission.`,
+          buttons: [
+            buildButton('ccma_free_eval', '⚖️ Free Assessment'),
+            buildButton('ccma_draft_papers', '📄 Draft Papers')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_telemed') {
+        return {
+          type: 'TELEMED_TRIAGE_SCREEN',
+          text: `🩺 *Clinical Intake & Doctor Connect*\n───────────────\n\nI will note your symptoms to prepare a clinical brief for a licensed doctor. How long have you felt unwell?`,
+          buttons: [
+            buildButton('telemed_today', 'Since Today'),
+            buildButton('telemed_days', '2 to 3 Days'),
+            buildButton('telemed_week', 'Over a Week')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('telemed_')) {
+        return {
+          type: 'TELEMED_DOCTOR_BRIDGE_SCREEN',
+          text: `👨‍⚕️ *Doctor Consultation Ready*\n───────────────\n\nYour symptom summary is prepared for Dr. Mokoena (HPCSA Registered). Tap below to begin your private consult.`,
+          buttons: [
+            buildButton('doctor_direct_chat', '💬 Chat with Doctor'),
+            buildButton('doctor_video_room', '📹 Video Consult')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'doctor_direct_chat') {
+        return {
+          type: 'DOCTOR_DIRECT_BRIDGE_SCREEN',
+          text: `💬 *Direct Doctor Thread*\n───────────────\n\nYou are now bridged directly with Dr. Mokoena. Please ask your questions or share any updates directly.`,
+          buttons: [
+            buildButton('end_consult', '✅ End Consultation')
+          ]
+        };
       }
 
       if (buttonPayload === 'change_location') {
@@ -2880,8 +2992,8 @@ export class WhatsAppSessionEngine {
           `🏷️ *ONE TOTAL:* R1,512.50\n\n` +
           `Tap Approve below to settle your municipal rates instantly!`,
         buttons: [
-          { type: 'reply', reply: { id: `tap_approve_${txId}`, title: '💳 Pay R1,512.50 Now' } },
-          { type: 'reply', reply: { id: `tap_cancel_${txId}`, title: '❌ Cancel' } }
+          buildButton(`tap_approve_${txId}`, '💳 Pay R1,512.50 Now'),
+          buildButton(`tap_cancel_${txId}`, '❌ Cancel')
         ]
       };
     }
@@ -2940,8 +3052,8 @@ export class WhatsAppSessionEngine {
           `*Subscription:* R180.00 / month (configurable)\n\n` +
           `Would you like me to assemble your Business Agent now?`,
         buttons: [
-          { type: 'reply', reply: { id: 'start_business_bot', title: '🚀 Build My Business Bot' } },
-          { type: 'reply', reply: { id: 'tap_cancel_biz', title: '❌ Not Right Now' } }
+          buildButton('start_business_bot', '🚀 Build Business Bot'),
+          buildButton('tap_cancel_biz', '❌ Not Right Now')
         ]
       };
     }
