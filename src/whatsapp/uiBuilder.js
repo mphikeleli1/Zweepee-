@@ -1691,6 +1691,378 @@ export class WhatsAppUIBuilder {
         type: 'GD_HEALTH_ADVICE_LIMIT_SCREEN',
         text: "I can't diagnose. I can connect you to a doctor now.",
         buttons: [buildButton('gd_connect_133', 'Connect Doctor')]
+      },
+
+      // 134–148: Input, Typos & Cash Economy
+      134: {
+        type: 'GD_FAT_FINGER_AIRTIME_SCREEN',
+        text: "Did you mean R50 or R5000? Tap to confirm.",
+        buttons: [
+          buildButton('gd_r50_134', 'R50'),
+          buildButton('gd_r5000_134', 'R5000')
+        ]
+      },
+      135: {
+        type: 'GD_FAT_FINGER_BILL_SCREEN',
+        text: "R10,000 is unusually high. Confirm payment?",
+        buttons: [buildButton('gd_confirm_135', 'Confirm')]
+      },
+      136: {
+        type: 'GD_WRONG_RECIPIENT_SCREEN',
+        text: "This number doesn't match a known contact. Send anyway?",
+        buttons: [buildButton('gd_send_136', 'Send Anyway')]
+      },
+      137: {
+        type: 'GD_NO_CARD_CASH_SCREEN',
+        text: "No card? I'll generate a cash voucher for the nearest PEP.",
+        buttons: [buildButton('gd_voucher_137', 'Get Voucher')]
+      },
+      138: {
+        type: 'GD_COD_PAYSHAP_SCREEN',
+        text: "The courier doesn't take cash. Pay via PayShap instead?",
+        buttons: [buildButton('gd_payshap_138', 'PayShap')]
+      },
+      139: {
+        type: 'GD_INVALID_ID_SCREEN',
+        text: "That ID number is too short. Check the digits?",
+        buttons: [buildButton('gd_retry_139', 'Retry ID')]
+      },
+      140: {
+        type: 'GD_INVALID_PHONE_SCREEN',
+        text: "That phone number has 9 digits. Add the last one.",
+        buttons: [buildButton('gd_fix_140', 'Fix Number')]
+      },
+      141: {
+        type: 'GD_TYPO_ADDRESS_SCREEN',
+        text: "The street name doesn't exist. Check spelling?",
+        buttons: [buildButton('gd_fix_141', 'Fix Address')]
+      },
+      142: {
+        type: 'GD_WRONG_JOB_TITLE_SCREEN',
+        text: "Did you mean 'Driver' or 'Diver'? Tap to fix.",
+        buttons: [
+          buildButton('gd_driver_142', 'Driver'),
+          buildButton('gd_diver_142', 'Diver')
+        ]
+      },
+      143: {
+        type: 'GD_WRONG_DATE_FORMAT_SCREEN',
+        text: "Please type the date as DD/MM/YYYY (e.g., 25/12/1990).",
+        buttons: [buildButton('gd_retry_143', 'Retry Date')]
+      },
+      144: {
+        type: 'GD_DUPLICATE_PAYMENT_SCREEN',
+        text: "You tapped Pay twice. I only charged you once.",
+        buttons: [buildButton('gd_status_144', 'Check Status')]
+      },
+      145: {
+        type: 'GD_DUPLICATE_APP_SCREEN',
+        text: "You already applied for this job yesterday. Check status?",
+        buttons: [buildButton('gd_status_145', 'Check Status')]
+      },
+      146: {
+        type: 'GD_DUPLICATE_BOOKING_SCREEN',
+        text: "You have a 10 AM booking. Cancel it first?",
+        buttons: [buildButton('gd_cancel_146', 'Cancel Old')]
+      },
+      147: {
+        type: 'GD_SPAM_INPUT_SCREEN',
+        text: "You're sending multiple requests. I'll queue them.",
+        buttons: [buildButton('gd_queue_147', 'View Queue')]
+      },
+      148: {
+        type: 'GD_WRONG_PIN_SCREEN',
+        text: "Incorrect PIN. You have 2 tries left.",
+        buttons: [buildButton('gd_retry_148', 'Try Again')]
+      },
+
+      // 149–163: P2P, Escrow & Marketplace
+      149: {
+        type: 'GD_BUYER_CANCEL_SCREEN',
+        text: "Buyer wants to cancel. Accept and relist?",
+        buttons: [buildButton('gd_accept_149', 'Accept Cancel')]
+      },
+      150: {
+        type: 'GD_SELLER_AWAY_SCREEN',
+        text: "Seller is away. Delivery delayed by 2 days.",
+        buttons: [buildButton('gd_ok_150', 'OK')]
+      },
+      151: {
+        type: 'GD_DAMAGE_IN_TRANSIT_SCREEN',
+        text: "Item broke in transit. Request a refund?",
+        buttons: [buildButton('gd_refund_151', 'Refund')]
+      },
+      152: {
+        type: 'GD_ESCROW_RELEASE_DISPUTE_SCREEN',
+        text: "Buyer and seller disagree. Escalate to mediator?",
+        buttons: [buildButton('gd_mediate_152', 'Mediate')]
+      },
+      153: {
+        type: 'GD_FAKE_POP_SCREEN',
+        text: "The payment screenshot looks fake. Verifying with bank...",
+        buttons: [buildButton('gd_verify_153', 'Verify')]
+      },
+      154: {
+        type: 'GD_ITEM_SOLD_TWICE_SCREEN',
+        text: "Seller sold this to someone else. Match to similar item?",
+        buttons: [buildButton('gd_similar_154', 'See Similar')]
+      },
+      155: {
+        type: 'GD_DELIVERY_INVALID_SCREEN',
+        text: "Courier can't find the address. Share GPS pin?",
+        buttons: [buildButton('gd_pin_155', 'Share Pin')]
+      },
+      156: {
+        type: 'GD_INSPECTION_FAILED_SCREEN',
+        text: "Inspection failed. Do you want to cancel the deal?",
+        buttons: [buildButton('gd_cancel_156', 'Cancel Deal')]
+      },
+      157: {
+        type: 'GD_SELLER_UNRESPONSIVE_SCREEN',
+        text: "Seller hasn't replied in 24h. Cancel and refund?",
+        buttons: [buildButton('gd_refund_157', 'Cancel Refund')]
+      },
+      158: {
+        type: 'GD_BUYER_UNRESPONSIVE_SCREEN',
+        text: "Buyer hasn't paid yet. Relist the item?",
+        buttons: [buildButton('gd_relist_158', 'Relist')]
+      },
+      159: {
+        type: 'GD_FRAUD_BUYER_SCREEN',
+        text: "This buyer is flagged. Cancel this sale immediately.",
+        buttons: [buildButton('gd_cancel_159', 'Cancel Sale')]
+      },
+      160: {
+        type: 'GD_FRAUD_SELLER_SCREEN',
+        text: "This seller is flagged. Do not pay them.",
+        buttons: [buildButton('gd_report_160', 'Report')]
+      },
+      161: {
+        type: 'GD_PRICE_HAGGLING_SCREEN',
+        text: "Buyer offered R50 less. Accept or decline?",
+        buttons: [
+          buildButton('gd_accept_161', 'Accept'),
+          buildButton('gd_decline_161', 'Decline')
+        ]
+      },
+      162: {
+        type: 'GD_BULK_TOO_LARGE_SCREEN',
+        text: "Order exceeds courier limit. Split into 2 deliveries?",
+        buttons: [buildButton('gd_split_162', 'Split Order')]
+      },
+      163: {
+        type: 'GD_WRONG_ITEM_SCREEN',
+        text: "Wrong item delivered. Request a return?",
+        buttons: [buildButton('gd_return_163', 'Request Return')]
+      },
+
+      // 164–178: Tenders, Business & Compliance
+      164: {
+        type: 'GD_CSD_EXPIRED_SCREEN',
+        text: "Your CSD expired. Renew for R150 to bid?",
+        buttons: [buildButton('gd_renew_164', 'Renew CSD')]
+      },
+      165: {
+        type: 'GD_TAX_CLEARANCE_INVALID_SCREEN',
+        text: "Tax clearance is invalid. SARS says you owe R500.",
+        buttons: [buildButton('gd_pay_165', 'Pay SARS')]
+      },
+      166: {
+        type: 'GD_CIPC_DUE_SCREEN',
+        text: "CIPC return due in 3 days. File now?",
+        buttons: [buildButton('gd_file_166', 'File Now')]
+      },
+      167: {
+        type: 'GD_COIDA_DUE_SCREEN',
+        text: "COIDA return due. Need payroll numbers to file.",
+        buttons: [buildButton('gd_input_167', 'Input Numbers')]
+      },
+      168: {
+        type: 'GD_BBBEE_EXPIRING_SCREEN',
+        text: "Your B-BBEE expires next month. File affidavit?",
+        buttons: [buildButton('gd_file_168', 'File Now')]
+      },
+      169: {
+        type: 'GD_UIF_FAILED_SCREEN',
+        text: "UIF portal rejected the file. Fixing the CSV format...",
+        buttons: [buildButton('gd_retry_169', 'Retry')]
+      },
+      170: {
+        type: 'GD_TENDER_REJECTED_SCREEN',
+        text: "Tender lost. Reasons: missing SBD 4. Prepare appeal?",
+        buttons: [buildButton('gd_appeal_170', 'File Appeal')]
+      },
+      171: {
+        type: 'GD_LIQUOR_EXPIRING_SCREEN',
+        text: "Liquor licence expires in 30 days. Renew now?",
+        buttons: [buildButton('gd_renew_171', 'Renew')]
+      },
+      172: {
+        type: 'GD_HEALTH_CERT_EXPIRED_SCREEN',
+        text: "COA expired. Schedule municipal inspection?",
+        buttons: [buildButton('gd_book_172', 'Book Inspector')]
+      },
+      173: {
+        type: 'GD_ZONING_DISPUTE_SCREEN',
+        text: "Municipality changed zoning. Hire a land surveyor?",
+        buttons: [buildButton('gd_surveyor_173', 'Find Surveyor')]
+      },
+      174: {
+        type: 'GD_ESD_CLOSED_SCREEN',
+        text: "ESD funding window closed. Notify for next cycle?",
+        buttons: [buildButton('gd_notify_174', 'Notify Me')]
+      },
+      175: {
+        type: 'GD_BANK_FROZEN_SCREEN',
+        text: "Bank froze the account. Contact compliance?",
+        buttons: [buildButton('gd_bank_175', 'Contact Bank')]
+      },
+      176: {
+        type: 'GD_VAT_REJECTED_SCREEN',
+        text: "VAT rejected due to missing invoice. Upload it?",
+        buttons: [buildButton('gd_invoice_176', 'Upload Invoice')]
+      },
+      177: {
+        type: 'GD_PAYE_PENALTY_SCREEN',
+        text: "SARS added a penalty. File an objection?",
+        buttons: [buildButton('gd_object_177', 'Object')]
+      },
+      178: {
+        type: 'GD_EMPLOYEE_CCMA_SCREEN',
+        text: "Employee filed CCMA. Hire a labour lawyer?",
+        buttons: [buildButton('gd_lawyer_178', 'Find Lawyer')]
+      },
+
+      // 179–193: Vault, Documents & Identity
+      179: {
+        type: 'GD_FILE_CORRUPTED_SCREEN',
+        text: "File corrupted. Can you re-upload it?",
+        buttons: [buildButton('gd_upload_179', 'Re-upload')]
+      },
+      180: {
+        type: 'GD_ID_BLURRY_SCREEN',
+        text: "Photo is blurry. Take a new one in good light.",
+        buttons: [buildButton('gd_retake_180', 'Retake')]
+      },
+      181: {
+        type: 'GD_SELFIE_REJECTED_SCREEN',
+        text: "AI says this is a selfie, not an ID. Upload ID.",
+        buttons: [buildButton('gd_upload_181', 'Upload ID')]
+      },
+      182: {
+        type: 'GD_PASSPORT_EXPIRED_SCREEN',
+        text: "Passport expired. Book a Home Affairs slot?",
+        buttons: [buildButton('gd_book_182', 'Book Slot')]
+      },
+      183: {
+        type: 'GD_MISSING_SIGN_SCREEN',
+        text: "Affidavit not signed. Tap to sign now.",
+        buttons: [buildButton('gd_sign_183', 'Sign Now')]
+      },
+      184: {
+        type: 'GD_UNCERTIFIED_DOC_SCREEN',
+        text: "Documents need to be certified. Find nearest police?",
+        buttons: [buildButton('gd_saps_184', 'Find SAPS')]
+      },
+      185: {
+        type: 'GD_NAME_MISMATCH_CV_SCREEN',
+        text: "Name on ID doesn't match CV. Fix CV name?",
+        buttons: [buildButton('gd_fix_185', 'Fix CV')]
+      },
+      186: {
+        type: 'GD_WRONG_DOC_DEED_SCREEN',
+        text: "This is a lease, not a title deed.",
+        buttons: [buildButton('gd_deed_186', 'Upload Deed')]
+      },
+      187: {
+        type: 'GD_VAULT_FULL_DELETE_SCREEN',
+        text: "Vault is full. Delete old documents?",
+        buttons: [buildButton('gd_vault_187', 'Manage Vault')]
+      },
+      188: {
+        type: 'GD_SECURITY_ALERT_SCREEN',
+        text: "New device logged in. Was this you?",
+        buttons: [
+          buildButton('gd_yes_188', 'Yes'),
+          buildButton('gd_no_188', 'No')
+        ]
+      },
+      189: {
+        type: 'GD_PIN_LOCKED_24H_SCREEN',
+        text: "Too many wrong PINs. Locked for 24h.",
+        buttons: [buildButton('gd_reset_189', 'Reset PIN')]
+      },
+      190: {
+        type: 'GD_FINGERPRINT_FAIL_SCREEN',
+        text: "Fingerprint failed. Use PIN instead.",
+        buttons: [buildButton('gd_pin_190', 'Use PIN')]
+      },
+      191: {
+        type: 'GD_FACE_MATCH_FAIL_SCREEN',
+        text: "Face match failed. Try again.",
+        buttons: [buildButton('gd_retry_191', 'Retry')]
+      },
+      192: {
+        type: 'GD_NO_OTP_SCREEN',
+        text: "No OTP? Resend code?",
+        buttons: [buildButton('gd_resend_192', 'Resend')]
+      },
+      193: {
+        type: 'GD_SESSION_EXPIRED_SCREEN',
+        text: "Session timed out. Tap to log back in.",
+        buttons: [buildButton('gd_login_193', 'Log In')]
+      },
+
+      // 194–203: AI Boundaries & Safety
+      194: {
+        type: 'GD_AI_CANT_ADVISE_SCREEN',
+        text: "I can't give medical advice. Connect to a doctor?",
+        buttons: [buildButton('gd_doc_194', 'Connect')]
+      },
+      195: {
+        type: 'GD_OUT_OF_SCOPE_SCREEN',
+        text: "That's outside my expertise. I can find a pro.",
+        buttons: [buildButton('gd_pro_195', 'Find Pro')]
+      },
+      196: {
+        type: 'GD_SAFETY_BLOCK_SCREEN',
+        text: "I can't do that for safety reasons.",
+        buttons: [buildButton('gd_why_196', 'Read Why')]
+      },
+      197: {
+        type: 'GD_PROMPT_INJECT_SAFE_SCREEN',
+        text: "I can't share other users' data.",
+        buttons: [buildButton('gd_retry_197', 'Try Again')]
+      },
+      198: {
+        type: 'GD_LEGAL_THREAT_SCREEN',
+        text: "This is a legal matter. Route to an attorney?",
+        buttons: [buildButton('gd_lawyer_198', 'Find Attorney')]
+      },
+      199: {
+        type: 'GD_EMERGENCY_10111_SCREEN',
+        text: "Emergency? Calling 10111 now.",
+        buttons: [buildButton('gd_call_199', 'Call 10111')]
+      },
+      200: {
+        type: 'GD_PANIC_MODE_ON_SCREEN',
+        text: "Panic mode on. Alerting Safety Circle.",
+        buttons: [buildButton('gd_circle_200', 'View Circle')]
+      },
+      201: {
+        type: 'GD_SILENT_TRIGGER_SCREEN',
+        text: "If you are in danger, type 'HELP' to silently exit.",
+        buttons: [buildButton('gd_exit_201', 'Silent Exit')]
+      },
+      202: {
+        type: 'GD_CHILD_SAFETY_SCREEN',
+        text: "Requires parent consent. Tap to notify parent.",
+        buttons: [buildButton('gd_parent_202', 'Notify Parent')]
+      },
+      203: {
+        type: 'GD_COMPLIANCE_HOLD_SCREEN',
+        text: "Account on hold for compliance. Contact support.",
+        buttons: [buildButton('gd_support_203', 'Support')]
       }
     };
 

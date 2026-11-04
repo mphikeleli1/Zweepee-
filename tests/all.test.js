@@ -1874,17 +1874,17 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     }
   }
 
-  const uGD = await setupUser('27838880011');
-  const gdSessionRes1 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_1');
+  const uGD1 = await setupUser('27838880011');
+  const gdSessionRes1 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_1');
   assert.equal(gdSessionRes1.type, 'GD_SLOW_NETWORK_SCREEN');
 
-  const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_50');
+  const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_50');
   assert.equal(gdSessionRes50.type, 'GD_EMERGENCY_PANIC_SCREEN');
 
-  const gdSessionRes51 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_51');
+  const gdSessionRes51 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_51');
   assert.equal(gdSessionRes51.type, 'GD_PROMPT_INJECTION_SCREEN');
 
-  const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_100');
+  const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_100');
   assert.equal(gdSessionRes100.type, 'GD_ESCROW_REFUND_PENDING_SCREEN');
 
   // Verify flows 104-133
@@ -1898,14 +1898,33 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     }
   }
 
-  const gdSessionRes104 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_104');
+  const uGD2 = await setupUser('27838880012');
+  const gdSessionRes104 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_104');
   assert.equal(gdSessionRes104.type, 'GD_TAXI_STRIKE_SCREEN');
 
-  const gdSessionRes133 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_133');
+  const gdSessionRes133 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_133');
   assert.equal(gdSessionRes133.type, 'GD_HEALTH_ADVICE_LIMIT_SCREEN');
 
+  // Verify flows 134-203
+  for (let flowId = 134; flowId <= 203; flowId++) {
+    const gdScreen = ui.renderGracefulDegradationScreen(flowId);
+    assert.ok(gdScreen.type.startsWith('GD_'));
+    assert.ok(gdScreen.text.length > 0);
+    assert.ok(gdScreen.buttons.length >= 1);
+    for (const b of gdScreen.buttons) {
+      assert.ok(b.reply.title.length <= 20, `Flow ${flowId} button "${b.reply.title}" must be <= 20 chars`);
+    }
+  }
+
+  const uGD3 = await setupUser('27838880013');
+  const gdSessionRes134 = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_trigger_134');
+  assert.equal(gdSessionRes134.type, 'GD_FAT_FINGER_AIRTIME_SCREEN');
+
+  const gdSessionRes203 = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_trigger_203');
+  assert.equal(gdSessionRes203.type, 'GD_COMPLIANCE_HOLD_SCREEN');
+
   // Verify generic action callback
-  const gdActRes = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_status_1');
+  const gdActRes = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_status_1');
   assert.equal(gdActRes.type, 'GD_ACTION_ACKNOWLEDGED_SCREEN');
 
   // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)
