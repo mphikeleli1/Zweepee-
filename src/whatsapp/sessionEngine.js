@@ -2561,7 +2561,7 @@ export class WhatsAppSessionEngine {
       if (buttonPayload === 'triage_telemed') {
         return {
           type: 'TELEMED_TRIAGE_SCREEN',
-          text: `🩺 *Clinical Intake & Doctor Connect*\n───────────────\n\nI will note your symptoms to prepare a clinical brief for a licensed doctor. How long have you felt unwell?`,
+          text: `🩺 *Doctor Consultation*\n───────────────\n\nI will prepare your notes for a licensed doctor. How long have you felt unwell?`,
           buttons: [
             buildButton('telemed_today', 'Since Today'),
             buildButton('telemed_days', '2 to 3 Days'),
@@ -2573,10 +2573,10 @@ export class WhatsAppSessionEngine {
       if (buttonPayload.startsWith('telemed_')) {
         return {
           type: 'TELEMED_DOCTOR_BRIDGE_SCREEN',
-          text: `👨‍⚕️ *Doctor Consultation Ready*\n───────────────\n\nYour symptom summary is prepared for Dr. Mokoena (HPCSA Registered). Tap below to begin your private consult.`,
+          text: `👨‍⚕️ *Doctor Ready*\n───────────────\n\nYour details are ready for Dr. Mokoena. Tap below to start your private consultation.`,
           buttons: [
             buildButton('doctor_direct_chat', '💬 Chat with Doctor'),
-            buildButton('doctor_video_room', '📹 Video Consult')
+            buildButton('doctor_video_room', '📹 Video Call')
           ]
         };
       }
@@ -2584,9 +2584,9 @@ export class WhatsAppSessionEngine {
       if (buttonPayload === 'doctor_direct_chat') {
         return {
           type: 'DOCTOR_DIRECT_BRIDGE_SCREEN',
-          text: `💬 *Direct Doctor Thread*\n───────────────\n\nYou are now bridged directly with Dr. Mokoena. Please ask your questions or share any updates directly.`,
+          text: `💬 *Chat with Dr. Mokoena*\n───────────────\n\nYou are now talking directly with Dr. Mokoena. Please type your message or question below.`,
           buttons: [
-            buildButton('end_consult', '✅ End Consultation')
+            buildButton('end_consult', '✅ End Chat')
           ]
         };
       }

@@ -1653,7 +1653,7 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
 
   const directChat = await sessionEngine.handleIncomingMessage(waId, '', 'doctor_direct_chat');
   assert.equal(directChat.type, 'DOCTOR_DIRECT_BRIDGE_SCREEN');
-  assert.ok(directChat.text.includes('bridged directly with Dr. Mokoena'));
+  assert.ok(directChat.text.includes('talking directly with Dr. Mokoena'));
 });
 
 test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
