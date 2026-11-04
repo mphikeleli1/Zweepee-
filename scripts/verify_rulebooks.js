@@ -10,8 +10,8 @@ async function verifyAllRuleBooks() {
   const allRuleBooks = factory.getAllRuleBooks();
 
   console.log(`Loaded rule books count: ${allRuleBooks.size}`);
-  if (allRuleBooks.size !== 87) {
-    throw new Error(`Expected exactly 87 rule books, found ${allRuleBooks.size}`);
+  if (allRuleBooks.size !== 89) {
+    throw new Error(`Expected exactly 89 rule books, found ${allRuleBooks.size}`);
   }
 
   const standard25Fields = [
@@ -55,7 +55,7 @@ async function verifyAllRuleBooks() {
     }
   }
 
-  console.log('✓ All 87 rule books loaded with no duplicates.');
+  console.log(`✓ All ${allRuleBooks.size} rule books loaded with no duplicates.`);
   console.log('✓ All 25 standard fields present on every rule book.');
   console.log('✓ All 7 approved defaults present on every rule book.');
 

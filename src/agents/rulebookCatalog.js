@@ -1764,5 +1764,49 @@ export const THIRTY_EIGHT_RULE_BOOKS = Object.freeze({
       regulators: ['POPIA'],
       dependencies: ['USER_PASSPORT_DO']
     }
+  ),
+
+  PERSONAL_MONEY_ENGINE: createRuleBookDeclaration(
+    'PERSONAL_MONEY_ENGINE',
+    'Personal Money Engine Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'Individuals, job seekers, and households seeking immediate income, recoveries, and savings',
+      problem: 'Unclaimed statutory payouts, high living costs, untapped micro-gigs, and lost deposits',
+      core_functions: [
+        'unclaimed_govt_funds_scan', 'micro_gig_matching', 'clearance_arbitrage_sourcing',
+        'household_savings_finder', 'data_survey_monetization', 'dormant_account_deposit_recovery'
+      ],
+      price_fetchers: ['DECLARED_GAP: Guardian Fund & Unclaimed Benefit Registries'],
+      boundary: 'mrAI scans opportunities and prepares claim documents. Citizen approves and collects 100% of yield.',
+      monetisation: 'free to scan; R150 flat to file complex recovery; zero commission on student earnings',
+      line: '100 personalized income, claim, and savings pathways filtered by user passport.',
+      evidence_chain: ['claim_filing_sha256', 'savings_audit_receipt'],
+      escalation_ladder: ['Statutory Fund Ombudsman', 'Financial Sector Conduct Authority (FSCA)'],
+      regulators: ['FSCA', 'National Treasury', 'Master of the High Court'],
+      dependencies: ['RELENTLESS_MONEY_ENGINE']
+    }
+  ),
+
+  BUSINESS_MONEY_ENGINE: createRuleBookDeclaration(
+    'BUSINESS_MONEY_ENGINE',
+    'Business Money Engine Rule Book',
+    {
+      render_shape: 'ACTION_PACK',
+      serves: 'SMEs, commercial founders, contractors, and corporate enterprises',
+      problem: 'Unclaimed corporate tax incentives, procurement barriers, merchant overcharges, and idle assets',
+      core_functions: [
+        'sars_tax_incentive_recovery', 'tender_subcontract_matching', 'commercial_billing_audit',
+        'idle_asset_monetization', 'dead_inventory_clearance', 'b2b_arbitrage_procurement'
+      ],
+      price_fetchers: ['DECLARED_GAP: National Treasury eTender & CSD Portals', 'DECLARED_GAP: SARS Corporate Tax Gateway'],
+      boundary: 'mrAI identifies statutory rebates and prepares tender bids. Business owner executes contracts.',
+      monetisation: 'R299/month SME Back Office subscription or 1.5% capped fee on matched revenue',
+      line: '100 high-yield corporate tax, procurement, audit, and asset monetization pathways.',
+      evidence_chain: ['tax_rebate_filing_hash', 'tender_joint_venture_sha256'],
+      escalation_ladder: ['National Treasury OCPO', 'Tax Ombud South Africa'],
+      regulators: ['SARS', 'National Treasury', 'CIPC'],
+      dependencies: ['SME_BACK_OFFICE']
+    }
   )
 });
