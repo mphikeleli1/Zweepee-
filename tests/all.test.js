@@ -1797,6 +1797,72 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     assert.ok(b.reply.title.length <= 20, `Pro launch button "${b.reply.title}" must be <= 20 chars`);
   }
 
+  // 7c. Verify All 7 Real-World Graceful Degradation Screens
+  const sClosed = ui.renderStoreClosedRecoveryScreen({ closedStore: "Nando's", remainingStores: 'KFC and Dis-Chem', transactionId: 'tx_multi_1' });
+  assert.equal(sClosed.type, 'STORE_CLOSED_RECOVERY_SCREEN');
+  assert.equal(sClosed.text, "Nando's is closed right now. Do you want the KFC and Dis-Chem now, or wait?");
+  assert.equal(sClosed.buttons.length, 2);
+  for (const b of sClosed.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sDeclined = ui.renderCardDeclinedRecoveryScreen({ transactionId: 'tx_pay_1' });
+  assert.equal(sDeclined.type, 'CARD_DECLINED_RECOVERY_SCREEN');
+  assert.equal(sDeclined.text, 'Your card was declined. Tap to try another card, or save this order for later.');
+  assert.equal(sDeclined.buttons.length, 2);
+  for (const b of sDeclined.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sNoShow = ui.renderNoShowRecoveryScreen({ professionalRole: 'plumber', transactionId: 'tx_p2p_1' });
+  assert.equal(sNoShow.type, 'NO_SHOW_RECOVERY_SCREEN');
+  assert.equal(sNoShow.text, 'Your plumber is 15 minutes late and not answering. Do you want to cancel and refund, or find a new plumber now?');
+  assert.equal(sNoShow.buttons.length, 2);
+  for (const b of sNoShow.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sExpiredDoc = ui.renderExpiredDocumentRecoveryScreen({ documentType: 'ID', expiryDate: '12 May' });
+  assert.equal(sExpiredDoc.type, 'EXPIRED_DOCUMENT_RECOVERY_SCREEN');
+  assert.equal(sExpiredDoc.text, 'Your ID expired on 12 May. Please upload a new photo before I apply for this.');
+  assert.equal(sExpiredDoc.buttons.length, 2);
+  for (const b of sExpiredDoc.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sTimeout = ui.renderPortalTimeoutRecoveryScreen({ portalName: 'NSFAS', retryMinutes: 30 });
+  assert.equal(sTimeout.type, 'PORTAL_TIMEOUT_RECOVERY_SCREEN');
+  assert.equal(sTimeout.text, "The NSFAS portal is down. I've saved your appeal. I'll retry automatically in 30 minutes.");
+  assert.equal(sTimeout.buttons.length, 2);
+  for (const b of sTimeout.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sPriceChanged = ui.renderPriceChangedRecoveryScreen({ itemName: 'milk', priceDiffRands: 'R5', transactionId: 'tx_price_1' });
+  assert.equal(sPriceChanged.type, 'PRICE_CHANGED_RECOVERY_SCREEN');
+  assert.equal(sPriceChanged.text, 'The milk price went up by R5. Do you still want it?');
+  assert.equal(sPriceChanged.buttons.length, 2);
+  for (const b of sPriceChanged.buttons) assert.ok(b.reply.title.length <= 20);
+
+  const sIncomplete = ui.renderIncompleteInputRecoveryScreen();
+  assert.equal(sIncomplete.type, 'INCOMPLETE_INPUT_RECOVERY_SCREEN');
+  assert.equal(sIncomplete.text, "Sorry, I didn't catch that. What do you need?");
+  assert.equal(sIncomplete.buttons.length, 2);
+  for (const b of sIncomplete.buttons) assert.ok(b.reply.title.length <= 20);
+
+  // 7d. Verify Real-World Action Handlers in SessionEngine (fresh session to avoid rate limits)
+  const uReal = await setupUser('27838880010');
+  const closedRes = await sessionEngine.handleIncomingMessage(uReal, '', 'proceed_without_nandos');
+  assert.equal(closedRes.type, 'ORDER_PROCEED_PARTIAL_SCREEN');
+
+  const declinedRes = await sessionEngine.handleIncomingMessage(uReal, '', 'retry_card_tx_pay_1');
+  assert.equal(declinedRes.type, 'CARD_RETRY_SCREEN');
+
+  const noShowRes = await sessionEngine.handleIncomingMessage(uReal, '', 'noshow_refund_tx_p2p_1');
+  assert.equal(noShowRes.type, 'NOSHOW_REFUNDED_SCREEN');
+
+  const expiredRes = await sessionEngine.handleIncomingMessage(uReal, '', 'upload_new_id');
+  assert.equal(expiredRes.type, 'UPLOAD_ID_PROMPT_SCREEN');
+
+  const timeoutRes = await sessionEngine.handleIncomingMessage(uReal, '', 'portal_retry_now');
+  assert.equal(timeoutRes.type, 'PORTAL_RETRY_SCREEN');
+
+  const priceRes = await sessionEngine.handleIncomingMessage(uReal, '', 'accept_price_tx_price_1');
+  assert.equal(priceRes.type, 'PRICE_ACCEPTED_SCREEN');
+
+  const inputRetryRes = await sessionEngine.handleIncomingMessage(uReal, '', 'try_again_input');
+  assert.equal(inputRetryRes.type, 'INPUT_RETRY_SCREEN');
+
   // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)
   const u8 = await setupUser('27838880008');
   const bankSelectScreen = await sessionEngine.handleIncomingMessage(u8, '', 'choose_payshap_tx_test_123');

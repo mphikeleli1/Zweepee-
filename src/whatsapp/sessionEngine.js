@@ -2638,6 +2638,132 @@ export class WhatsAppSessionEngine {
         return this.uiBuilder.renderSadcGroceryScreen({ destinationCountry: 'Zimbabwe', bundlePriceCents: 45000 });
       }
 
+      // Real-World Messy Gaps Action Handlers
+      if (buttonPayload.startsWith('proceed_without_')) {
+        return {
+          type: 'ORDER_PROCEED_PARTIAL_SCREEN',
+          text: `🛍️ *Order Updated*\n\n` +
+            `We removed the unavailable store and updated your cart. Delivering remaining items now.`,
+          buttons: [
+            buildButton('pay_remaining_cart', 'Proceed to Pay'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'cancel_order' || buttonPayload === 'cancel_expired_doc') {
+        return {
+          type: 'ORDER_CANCELLED_CLEAN_SCREEN',
+          text: `Order cancelled safely. No charges were processed.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('retry_card_')) {
+        return {
+          type: 'CARD_RETRY_SCREEN',
+          text: `Tap below to enter another payment card securely.`,
+          buttons: [
+            buildButton('pay_new_card', 'Enter New Card'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('save_later_')) {
+        return {
+          type: 'ORDER_SAVED_SCREEN',
+          text: `Your order has been saved safely in your Vault. Resume anytime from your Active Tasks.`,
+          buttons: [
+            buildButton('my_tasks', 'View Tasks'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('noshow_refund_')) {
+        return {
+          type: 'NOSHOW_REFUNDED_SCREEN',
+          text: `Escrow hold released. A 100% full refund has been returned to your original payment method.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('noshow_reassign_')) {
+        return {
+          type: 'NOSHOW_REASSIGN_SCREEN',
+          text: `We are matching you with another top-rated professional nearby right now.`,
+          buttons: [
+            buildButton('my_tasks', 'Track Match'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'upload_new_id') {
+        return {
+          type: 'UPLOAD_ID_PROMPT_SCREEN',
+          text: `Please snap and send a clear photo of your updated ID or passport.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'portal_retry_now') {
+        return {
+          type: 'PORTAL_RETRY_SCREEN',
+          text: `Checking government portal status right now. We will notify you once connected.`,
+          buttons: [
+            buildButton('my_tasks', 'Check Progress')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'portal_notify_me') {
+        return {
+          type: 'PORTAL_NOTIFY_SCREEN',
+          text: `Draft saved safely. We will ping you on WhatsApp as soon as the portal is back online.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('accept_price_')) {
+        return {
+          type: 'PRICE_ACCEPTED_SCREEN',
+          text: `Price update confirmed. Proceeding to instant checkout.`,
+          buttons: [
+            buildButton('pay_updated_cart', 'Pay Now')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('remove_item_')) {
+        return {
+          type: 'ITEM_REMOVED_SCREEN',
+          text: `Item removed from your cart. Your updated total has been refreshed.`,
+          buttons: [
+            buildButton('pay_remaining_cart', 'Proceed to Pay')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'try_again_input') {
+        return {
+          type: 'INPUT_RETRY_SCREEN',
+          text: `Please type what you need or record a voice note.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
       if (buttonPayload === 'triage_jobs' || buttonPayload === 'job_options') {
         return this.uiBuilder.renderJobTriageScreen();
       }

@@ -900,6 +900,104 @@ export class WhatsAppUIBuilder {
   }
 
   /**
+   * 1. MULTISTORE & FOOD (THE NANDO'S GAP) - STORE CLOSED RECOVERY SCREEN
+   */
+  renderStoreClosedRecoveryScreen({ closedStore = "Nando's", remainingStores = "KFC and Dis-Chem", transactionId = 'tx_multi' }) {
+    return {
+      type: 'STORE_CLOSED_RECOVERY_SCREEN',
+      text: `${closedStore} is closed right now. Do you want the ${remainingStores} now, or wait?`,
+      buttons: [
+        buildButton(`proceed_without_${closedStore.toLowerCase().replace(/[^a-z0-9]/g, '')}`, `Proceed without ${closedStore}`),
+        buildButton('cancel_order', 'Cancel Order')
+      ]
+    };
+  }
+
+  /**
+   * 2. PAYMENTS (THE DECLINED CARD GAP) - DECLINED CARD RECOVERY SCREEN
+   */
+  renderCardDeclinedRecoveryScreen({ transactionId = 'tx_pay' }) {
+    return {
+      type: 'CARD_DECLINED_RECOVERY_SCREEN',
+      text: `Your card was declined. Tap to try another card, or save this order for later.`,
+      buttons: [
+        buildButton(`retry_card_${transactionId}`, 'Try Another Card'),
+        buildButton(`save_later_${transactionId}`, 'Save for Later')
+      ]
+    };
+  }
+
+  /**
+   * 3. P2P & BOOKINGS (THE NO-SHOW GAP) - PRO NO-SHOW ESCROW HOLD SCREEN
+   */
+  renderNoShowRecoveryScreen({ professionalRole = 'plumber', transactionId = 'tx_p2p' }) {
+    return {
+      type: 'NO_SHOW_RECOVERY_SCREEN',
+      text: `Your ${professionalRole} is 15 minutes late and not answering. Do you want to cancel and refund, or find a new ${professionalRole} now?`,
+      buttons: [
+        buildButton(`noshow_refund_${transactionId}`, 'Cancel & Refund'),
+        buildButton(`noshow_reassign_${transactionId}`, 'Find New Pro')
+      ]
+    };
+  }
+
+  /**
+   * 4. VAULT & PASSPORT (THE EXPIRED DOCUMENT GAP) - EXPIRED DOC BLOCK SCREEN
+   */
+  renderExpiredDocumentRecoveryScreen({ documentType = 'ID', expiryDate = '12 May' }) {
+    return {
+      type: 'EXPIRED_DOCUMENT_RECOVERY_SCREEN',
+      text: `Your ${documentType} expired on ${expiryDate}. Please upload a new photo before I apply for this.`,
+      buttons: [
+        buildButton('upload_new_id', 'Upload New ID'),
+        buildButton('cancel_expired_doc', 'Cancel')
+      ]
+    };
+  }
+
+  /**
+   * 5. GOVERNMENT PORTALS (THE TIME-OUT GAP) - PORTAL TIMEOUT AUTO-SAVE SCREEN
+   */
+  renderPortalTimeoutRecoveryScreen({ portalName = 'NSFAS', retryMinutes = 30 }) {
+    return {
+      type: 'PORTAL_TIMEOUT_RECOVERY_SCREEN',
+      text: `The ${portalName} portal is down. I've saved your appeal. I'll retry automatically in ${retryMinutes} minutes.`,
+      buttons: [
+        buildButton('portal_retry_now', 'Retry Now'),
+        buildButton('portal_notify_me', 'Notify Me')
+      ]
+    };
+  }
+
+  /**
+   * 6. MULTISTORE (THE PRICE CHANGED GAP) - PRICE CHANGED REVIEW SCREEN
+   */
+  renderPriceChangedRecoveryScreen({ itemName = 'milk', priceDiffRands = 'R5', transactionId = 'tx_price' }) {
+    return {
+      type: 'PRICE_CHANGED_RECOVERY_SCREEN',
+      text: `The ${itemName} price went up by ${priceDiffRands}. Do you still want it?`,
+      buttons: [
+        buildButton(`accept_price_${transactionId}`, 'Accept New Price'),
+        buildButton(`remove_item_${transactionId}`, 'Remove Item')
+      ]
+    };
+  }
+
+  /**
+   * 7. INCOMPLETE INPUT (THE CUT-OFF GAP) - UNCLEAR VOICE/TEXT SCREEN
+   */
+  renderIncompleteInputRecoveryScreen() {
+    return {
+      type: 'INCOMPLETE_INPUT_RECOVERY_SCREEN',
+      text: `Sorry, I didn't catch that. What do you need?`,
+      buttons: [
+        buildButton('try_again_input', 'Try Again'),
+        buildButton('menu_home', 'Main Menu')
+      ]
+    };
+  }
+
+  /**
    * IN-APP PAYSHAP DIRECT BANK APP LAUNCH SCREEN
    */
   renderPayShapBankSelectScreen({ transactionId, totalAmountCents }) {
