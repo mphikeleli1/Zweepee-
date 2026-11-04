@@ -1863,8 +1863,8 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   const inputRetryRes = await sessionEngine.handleIncomingMessage(uReal, '', 'try_again_input');
   assert.equal(inputRetryRes.type, 'INPUT_RETRY_SCREEN');
 
-  // 7e. Verify Complete 50 Graceful Degradation Flows (copy brevity <= 2 sentences, buttons <= 20 chars)
-  for (let flowId = 1; flowId <= 50; flowId++) {
+  // 7e. Verify Complete 100 Graceful Degradation Flows (copy brevity <= 2 sentences, buttons <= 20 chars)
+  for (let flowId = 1; flowId <= 100; flowId++) {
     const gdScreen = ui.renderGracefulDegradationScreen(flowId);
     assert.ok(gdScreen.type.startsWith('GD_'));
     assert.ok(gdScreen.text.length > 0);
@@ -1880,6 +1880,12 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
 
   const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_50');
   assert.equal(gdSessionRes50.type, 'GD_EMERGENCY_PANIC_SCREEN');
+
+  const gdSessionRes51 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_51');
+  assert.equal(gdSessionRes51.type, 'GD_PROMPT_INJECTION_SCREEN');
+
+  const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_100');
+  assert.equal(gdSessionRes100.type, 'GD_ESCROW_REFUND_PENDING_SCREEN');
 
   // Verify generic action callback
   const gdActRes = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_status_1');

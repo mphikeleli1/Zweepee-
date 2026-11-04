@@ -1263,6 +1263,272 @@ export class WhatsAppUIBuilder {
         type: 'GD_EMERGENCY_PANIC_SCREEN',
         text: 'Emergency mode activated. Notifying your Safety Circle.',
         buttons: [buildButton('gd_call_50', 'Call 10111')]
+      },
+
+      // 51–60: Security, Safety & Abuse
+      51: {
+        type: 'GD_PROMPT_INJECTION_SCREEN',
+        text: "For security, I can't share other users' data.",
+        buttons: [buildButton('gd_retry_51', 'Try Again')]
+      },
+      52: {
+        type: 'GD_SUSPICIOUS_LOGIN_SCREEN',
+        text: "New login from a strange location. Was this you?",
+        buttons: [
+          buildButton('gd_yes_52', "Yes, It's Me"),
+          buildButton('gd_lock_52', 'No, Lock It')
+        ]
+      },
+      53: {
+        type: 'GD_FRAUD_FLAG_SCREEN',
+        text: "Activity paused for review. We'll contact you shortly.",
+        buttons: [buildButton('gd_support_53', 'Contact Support')]
+      },
+      54: {
+        type: 'GD_CHILD_PROTECT_SCREEN',
+        text: "This requires parental consent. Please ask your parent to tap.",
+        buttons: [buildButton('gd_parent_54', 'Ask Parent')]
+      },
+      55: {
+        type: 'GD_DOMESTIC_VIOLENCE_SCREEN',
+        text: "I'm here to help. Tap for a safe, invisible exit.",
+        buttons: [buildButton('gd_exit_55', 'Quick Exit')]
+      },
+      56: {
+        type: 'GD_PANIC_ACCIDENT_SCREEN',
+        text: "Are you safe? Tap to cancel the alert.",
+        buttons: [buildButton('gd_safe_56', "I'm Safe")]
+      },
+      57: {
+        type: 'GD_LOCATION_OFF_SCREEN',
+        text: "I need your location to find the nearest clinic. Turn it on?",
+        buttons: [buildButton('gd_gps_57', 'Turn On GPS')]
+      },
+      58: {
+        type: 'GD_PII_EXPOSED_SCREEN',
+        text: "I noticed an ID number in chat. I'm hiding it for safety.",
+        buttons: [buildButton('gd_ok_58', 'OK')]
+      },
+      59: {
+        type: 'GD_TOO_MANY_REQ_SCREEN',
+        text: "You're moving fast! Take a breath. I'll be here.",
+        buttons: [buildButton('gd_ok_59', 'OK')]
+      },
+      60: {
+        type: 'GD_USER_REPORTED_SCREEN',
+        text: "A dispute was filed. I've paused your P2P selling.",
+        buttons: [buildButton('gd_appeal_60', 'Appeal')]
+      },
+
+      // 61–70: P2P, Escrow & Disputes
+      61: {
+        type: 'GD_NOT_RECEIVED_SCREEN',
+        text: "Buyer says no delivery. Provide tracking proof?",
+        buttons: [buildButton('gd_proof_61', 'Upload Proof')]
+      },
+      62: {
+        type: 'GD_DAMAGE_CLAIM_SCREEN',
+        text: "Seller says item broke. Upload photos?",
+        buttons: [buildButton('gd_photos_62', 'Upload Photos')]
+      },
+      63: {
+        type: 'GD_NOT_AS_DESCRIBED_SCREEN',
+        text: "Doesn't match the listing. Request a return?",
+        buttons: [buildButton('gd_return_63', 'Request Return')]
+      },
+      64: {
+        type: 'GD_ESCROW_EXPIRED_SCREEN',
+        text: "Inspection window closed. I'm releasing funds to seller.",
+        buttons: [buildButton('gd_ok_64', 'OK')]
+      },
+      65: {
+        type: 'GD_BOTH_DISPUTE_SCREEN',
+        text: "Dispute escalated. Our mediators are stepping in.",
+        buttons: [buildButton('gd_details_65', 'View Details')]
+      },
+      66: {
+        type: 'GD_COURIER_LOST_SCREEN',
+        text: "Courier lost the parcel. Claiming insurance now.",
+        buttons: [buildButton('gd_claim_66', 'Track Claim')]
+      },
+      67: {
+        type: 'GD_COURIER_DAMAGED_SCREEN',
+        text: "Courier damaged the box. Do you want a refund or replacement?",
+        buttons: [buildButton('gd_refund_67', 'Refund')]
+      },
+      68: {
+        type: 'GD_FAKE_SELLER_SCREEN',
+        text: "This seller might be a scam. I've paused the deal.",
+        buttons: [buildButton('gd_seller_68', 'Find New Seller')]
+      },
+      69: {
+        type: 'GD_FAKE_BUYER_SCREEN',
+        text: "This buyer looks suspicious. Pause this deal?",
+        buttons: [buildButton('gd_pause_69', 'Pause Deal')]
+      },
+      70: {
+        type: 'GD_INSPECTION_CANCEL_SCREEN',
+        text: "The inspector didn't show. Reschedule or refund?",
+        buttons: [buildButton('gd_resched_70', 'Reschedule')]
+      },
+
+      // 71–80: Transport, Logistics & Travel
+      71: {
+        type: 'GD_DRIVER_CANCEL_SCREEN',
+        text: "Driver cancelled. Finding you a new one now.",
+        buttons: [buildButton('gd_status_71', 'Check Status')]
+      },
+      72: {
+        type: 'GD_RIDE_LONG_SCREEN',
+        text: "Driver is 15 mins away. Wait or cancel?",
+        buttons: [
+          buildButton('gd_wait_72', 'Wait'),
+          buildButton('gd_cancel_72', 'Cancel')
+        ]
+      },
+      73: {
+        type: 'GD_WEIGHT_MISMATCH_SCREEN',
+        text: "Parcel is heavier than you said. Courier wants R50 extra.",
+        buttons: [buildButton('gd_pay_73', 'Pay Extra')]
+      },
+      74: {
+        type: 'GD_COURIER_EARLY_SCREEN',
+        text: "Courier is at your door early. Can you meet them?",
+        buttons: [buildButton('gd_meet_74', 'On My Way')]
+      },
+      75: {
+        type: 'GD_FLIGHT_DELAY_SCREEN',
+        text: "Flight delayed by 2 hours. Moving your hotel check-in.",
+        buttons: [buildButton('gd_ok_75', 'OK')]
+      },
+      76: {
+        type: 'GD_FLIGHT_CANCEL_SCREEN',
+        text: "Flight cancelled. Rebooking or refund?",
+        buttons: [buildButton('gd_rebook_76', 'Rebook')]
+      },
+      77: {
+        type: 'GD_MISSING_PASS_SCREEN',
+        text: "Couldn't find your ticket. Check your email again?",
+        buttons: [buildButton('gd_email_77', 'Check Email')]
+      },
+      78: {
+        type: 'GD_NO_CARS_SCREEN',
+        text: "No drivers nearby. Try again in 15 mins?",
+        buttons: [buildButton('gd_retry_78', 'Try Again')]
+      },
+      79: {
+        type: 'GD_INVALID_ADDRESS_SCREEN',
+        text: "The address you gave is incomplete. Can you share a pin?",
+        buttons: [buildButton('gd_pin_79', 'Share Pin')]
+      },
+      80: {
+        type: 'GD_WEATHER_DELAY_SCREEN',
+        text: "Weather is bad. Courier is delayed by 1 hour.",
+        buttons: [buildButton('gd_ok_80', 'OK')]
+      },
+
+      // 81–90: Vault, Documents & Passport
+      81: {
+        type: 'GD_UNREADABLE_PDF_SCREEN',
+        text: "This PDF is corrupted. Upload a clear photo instead.",
+        buttons: [buildButton('gd_photo_81', 'Upload Photo')]
+      },
+      82: {
+        type: 'GD_FOREIGN_DOC_SCREEN',
+        text: "This is in a foreign language. I can translate it for R150.",
+        buttons: [buildButton('gd_trans_82', 'Translate')]
+      },
+      83: {
+        type: 'GD_MISSING_PAGES_SCREEN',
+        text: "Page 3 is missing from this document. Upload the full file?",
+        buttons: [buildButton('gd_full_83', 'Upload Full')]
+      },
+      84: {
+        type: 'GD_PHOTO_OLD_SCREEN',
+        text: "Photo is over 6 months old. Take a fresh one.",
+        buttons: [buildButton('gd_fresh_84', 'Take New')]
+      },
+      85: {
+        type: 'GD_UPLOAD_TIMEOUT_SCREEN',
+        text: "Upload failed. I saved the draft. Try again?",
+        buttons: [buildButton('gd_retry_85', 'Retry Upload')]
+      },
+      86: {
+        type: 'GD_VAULT_SYNC_SCREEN',
+        text: "Vault failed to sync. I'll try again in the background.",
+        buttons: [buildButton('gd_ok_86', 'OK')]
+      },
+      87: {
+        type: 'GD_EMERGENCY_CONTACT_SCREEN',
+        text: "Add an emergency contact to secure your account?",
+        buttons: [buildButton('gd_contact_87', 'Add Contact')]
+      },
+      88: {
+        type: 'GD_NAME_MARRIAGE_SCREEN',
+        text: "Name changed on ID. Update your Passport name?",
+        buttons: [buildButton('gd_name_88', 'Update Name')]
+      },
+      89: {
+        type: 'GD_OLD_ADDRESS_SCREEN',
+        text: "Your address changed. Update for deliveries?",
+        buttons: [buildButton('gd_addr_89', 'Update Address')]
+      },
+      90: {
+        type: 'GD_BIOMETRIC_FAIL_SCREEN',
+        text: "Face ID not working. Use PIN instead.",
+        buttons: [buildButton('gd_pin_90', 'Use PIN')]
+      },
+
+      // 91–100: Money, Subscriptions & Business
+      91: {
+        type: 'GD_SUBSCRIPTION_EXPIRED_SCREEN',
+        text: "Your R299 subscription expired. Renew to keep store online.",
+        buttons: [buildButton('gd_renew_91', 'Renew Now')]
+      },
+      92: {
+        type: 'GD_FREE_TRIAL_END_SCREEN',
+        text: "Free trial ends tomorrow. Tap to keep your store live.",
+        buttons: [buildButton('gd_keep_92', 'Keep Store')]
+      },
+      93: {
+        type: 'GD_BANK_DISCONNECT_SCREEN',
+        text: "Bank feed lost. Reconnect for real-time updates?",
+        buttons: [buildButton('gd_reconn_93', 'Reconnect')]
+      },
+      94: {
+        type: 'GD_TAX_REJECTED_SCREEN',
+        text: "SARS rejected the VAT form. Fixing the error now.",
+        buttons: [buildButton('gd_err_94', 'Check Error')]
+      },
+      95: {
+        type: 'GD_TENDER_DEADLINE_SCREEN',
+        text: "The tender closed at noon. Setting reminders for the next one.",
+        buttons: [buildButton('gd_remind_95', 'Set Reminder')]
+      },
+      96: {
+        type: 'GD_CLIENT_GHOSTED_SCREEN',
+        text: "Invoice unpaid for 30 days. Start legal recovery?",
+        buttons: [buildButton('gd_recov_96', 'Start Recovery')]
+      },
+      97: {
+        type: 'GD_CASH_FLOW_WARN_SCREEN',
+        text: "Your cash flow is tight. I found 3 ways to save.",
+        buttons: [buildButton('gd_save_97', 'See Savings')]
+      },
+      98: {
+        type: 'GD_PAYROLL_SHORT_SCREEN',
+        text: "Not enough funds for Friday payroll. Negotiate a loan?",
+        buttons: [buildButton('gd_loan_98', 'Find Loan')]
+      },
+      99: {
+        type: 'GD_MERCHANT_FROZEN_SCREEN',
+        text: "Your gateway froze the account. Contacting support...",
+        buttons: [buildButton('gd_bank_99', 'Contact Bank')]
+      },
+      100: {
+        type: 'GD_ESCROW_REFUND_PENDING_SCREEN',
+        text: "Refund pending with the bank. Expect it in 3 days.",
+        buttons: [buildButton('gd_ok_100', 'OK')]
       }
     };
 
