@@ -1215,6 +1215,21 @@ test('40. Intent-First & Constraint-First Job Seeker Onboarding (PAUSE/Resume Su
   const conv3 = await onboarding.handleJobSeekerMessage('27840002222', 'R22,000/mo salary in Rosebank');
   assert.equal(conv3.completed, true);
   assert.equal(conv3.seekerType, 'PROFESSIONAL_CONVERSATIONAL');
+
+  // 6. Domestic / Cleaner Tailored Intent Flow
+  const clean1 = await onboarding.handleJobSeekerMessage('27840003333', 'I need a job as a house cleaner or domestic worker');
+  assert.ok(clean1.text.includes('Cleaning & Domestic Work Profile'));
+  assert.ok(clean1.text.includes('home cleaning, office cleaning'));
+
+  const clean2 = await onboarding.handleJobSeekerMessage('27840003333', '3 years home cleaning and laundry');
+  assert.ok(clean2.text.includes('How many days per week'));
+
+  const clean3 = await onboarding.handleJobSeekerMessage('27840003333', '3 days a week');
+  assert.ok(clean3.text.includes('which suburbs are you willing to travel to'));
+
+  const clean4 = await onboarding.handleJobSeekerMessage('27840003333', 'Alexandra, willing to travel to Sandton or Rosebank');
+  assert.equal(clean4.completed, true);
+  assert.equal(clean4.seekerType, 'CLEANER_DOMESTIC');
 });
 
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {

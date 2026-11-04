@@ -79,6 +79,13 @@ export class JobSeekerOnboardingEngine {
         return { text: `🚚 *Driver Profile Setup*\n\nWhat license code do you have? (e.g. *Code 8, Code 10, Code 14*)` };
       }
 
+      if (lower.includes('clean') || lower.includes('domestic') || lower.includes('housekeep') || lower.includes('maid') || lower.includes('char')) {
+        state.seekerType = 'CLEANER_DOMESTIC';
+        state.step = 'CLEANER_EXPERIENCE';
+        await this.saveOnboardingState(waId, state);
+        return { text: `🧹 *Cleaning & Domestic Work Profile*\n\nDo you have experience with home cleaning, office cleaning, or laundry? (e.g. *Home cleaning and ironing for 3 years*)` };
+      }
+
       if (lower.includes('grad') || lower.includes('degree') || lower.includes('diploma') || lower.includes('bsc') || lower.includes('bcom') || lower.includes('engineer') || lower.includes('advocate') || lower.includes('legal')) {
         state.seekerType = 'GRADUATE';
         state.step = 'GRAD_QUALIFICATION';
@@ -127,6 +134,21 @@ export class JobSeekerOnboardingEngine {
           `• *Salary & Location:* ${state.data.salaryAndLocation}\n\n` +
           `Your Personal Agent has generated your Free ATS CV and auto-broadcasted your profile to top employers! 🚀`
       };
+    }
+
+    // Cleaner & Domestic Work Steps
+    if (state.step === 'CLEANER_EXPERIENCE') {
+      state.data.experience = input;
+      state.step = 'CLEANER_DAYS_AVAILABLE';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📅 How many days per week are you looking to work? (e.g. *Full-time Monday to Friday*, or *2 days a week*)` };
+    }
+
+    if (state.step === 'CLEANER_DAYS_AVAILABLE') {
+      state.data.daysAvailable = input;
+      state.step = 'CONSTRAINT_LOCATION';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📍 Where do you stay, and which suburbs are you willing to travel to for work? (e.g. *Alexandra, willing to travel to Sandton or Rosebank*)` };
     }
 
     // Step 2: Intent-Adaptive Questioning
