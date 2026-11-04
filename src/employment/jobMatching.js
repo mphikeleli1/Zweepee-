@@ -198,4 +198,49 @@ export class SuperiorJobMatchingEngine {
     matches.sort((a, b) => b.matchScore - a.matchScore);
     return matches;
   }
+
+  // Absorbed from Vurgo: 3 additions to Jobs rule book
+  // 1. pay_on_placement fee mode — R700 per successful hire. No upfront. No fee for failure.
+  calculatePayOnPlacementFee({ isSuccessfulHire = false }) {
+    if (!isSuccessfulHire) {
+      return {
+        feeMode: 'PAY_ON_PLACEMENT',
+        feeCents: 0,
+        currency: 'ZAR',
+        description: 'No upfront fee. No fee for failure (R0.00).'
+      };
+    }
+    return {
+      feeMode: 'PAY_ON_PLACEMENT',
+      feeCents: 70000, // R700.00
+      currency: 'ZAR',
+      description: 'Pay-on-placement fee: R700 per successful hire.'
+    };
+  }
+
+  // 2. Verified worker availability filter — today, this week, longer-term
+  filterVerifiedWorkerAvailability(candidates = [], availabilityPreference = 'today') {
+    const validTerms = ['today', 'this_week', 'longer_term'];
+    const pref = validTerms.includes(availabilityPreference) ? availabilityPreference : 'today';
+    return candidates.filter(c => {
+      const avail = c.availability || 'today';
+      if (pref === 'today') return avail === 'today';
+      if (pref === 'this_week') return avail === 'today' || avail === 'this_week';
+      return true;
+    });
+  }
+
+  // 3. WorkScore — reputation from completed work, employer feedback, verified references
+  calculateWorkScore({ completedWorkCount = 0, employerRatingAverage = 5.0, verifiedReferencesCount = 0 }) {
+    const workPoints = Math.min(40, completedWorkCount * 4); // Max 40
+    const ratingPoints = Math.min(40, (employerRatingAverage / 5.0) * 40); // Max 40
+    const referencePoints = Math.min(20, verifiedReferencesCount * 10); // Max 20
+    const workScore = Math.min(100, Math.round(workPoints + ratingPoints + referencePoints));
+
+    return {
+      workScore,
+      tier: workScore >= 80 ? 'TOP_TIER' : workScore >= 50 ? 'VERIFIED' : 'EMERGING',
+      breakdown: { completedWorkCount, employerRatingAverage, verifiedReferencesCount }
+    };
+  }
 }

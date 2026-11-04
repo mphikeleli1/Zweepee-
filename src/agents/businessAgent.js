@@ -29,6 +29,42 @@ export class BusinessAgent {
     );
   }
 
+  // Absorbed from Native: 3 additions to SME Back Office
+  // 1. URL onboarding — the business's website seeds the Passport
+  seedPassportFromWebsiteURL(websiteUrl, scrapedMetadata = {}) {
+    this.website = websiteUrl;
+    if (scrapedMetadata.name) this.name = scrapedMetadata.name;
+    if (scrapedMetadata.category) this.category = scrapedMetadata.category;
+    if (scrapedMetadata.location) this.location = { ...this.location, ...scrapedMetadata.location };
+    if (Array.isArray(scrapedMetadata.products)) {
+      this.catalog = [...this.catalog, ...scrapedMetadata.products];
+    }
+    return {
+      seeded: true,
+      websiteUrl,
+      name: this.name,
+      catalogItemsIngested: Array.isArray(scrapedMetadata.products) ? scrapedMetadata.products.length : 0
+    };
+  }
+
+  // 2. Approval-or-autopilot toggle — user chooses. Default approval.
+  setExecutionMode(mode = 'APPROVAL') {
+    const validModes = ['APPROVAL', 'AUTOPILOT'];
+    this.executionMode = validModes.includes(mode) ? mode : 'APPROVAL';
+    return { executionMode: this.executionMode, defaultSafe: this.executionMode === 'APPROVAL' };
+  }
+
+  // 3. Day-before Pulse line — before any autopilot publish
+  generateDayBeforePulseLine(scheduledActionText, scheduledTimestamp = Date.now() + 86400000) {
+    const scheduledDate = new Date(scheduledTimestamp).toISOString().split('T')[0];
+    return {
+      pulseLine: `Action scheduled for tomorrow (${scheduledDate}): "${scheduledActionText}". Tap to pause or review.`,
+      scheduledAction: scheduledActionText,
+      scheduledTimestamp,
+      canCancelBeforePublish: true
+    };
+  }
+
   toJSON() {
     return {
       id: this.id,
@@ -39,7 +75,9 @@ export class BusinessAgent {
       location: this.location,
       catalog: this.catalog,
       policies: this.policies,
-      paymentInfo: this.paymentInfo
+      paymentInfo: this.paymentInfo,
+      website: this.website || null,
+      executionMode: this.executionMode || 'APPROVAL'
     };
   }
 }

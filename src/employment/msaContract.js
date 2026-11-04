@@ -9,6 +9,8 @@
  * 5. Employer Contract Storage, Retrieval, and Evidence Bundle Export
  */
 
+import crypto from 'node:crypto';
+
 export class RecruitmentContractEngine {
   constructor(db, kv) {
     this.db = db;

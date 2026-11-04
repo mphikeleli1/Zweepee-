@@ -32,6 +32,7 @@ import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
+import { YieldPersonaEngine } from '../agents/moneyEngine.js';
 
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db) {
@@ -111,12 +112,17 @@ export class WhatsAppSessionEngine {
 
     const lower = (rawText || '').toLowerCase();
 
-    // Register Rule Books dynamically in AgentFactory
-    const registerRB = (code, name, shape, isPurchase = false) => {
+    // Consume Rule Books from canonical AgentFactory registry
+    const getRB = (code, name, shape, isPurchase = false) => {
+      const canonical = this.agentFactory.getRuleBook(code);
+      if (canonical) {
+        return canonical.code;
+      }
       const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
       this.agentFactory.registerRuleBook(code, decl);
       return code;
     };
+    const registerRB = getRB;
 
     // Helper to dynamically build CompilerCard & run 4 Verbs Loop
     const compileAndRun = (complaint, trigger, memory, tools, until) => {
@@ -151,27 +157,37 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 2: Make me money
-    if (lower === 'make me money.' || lower === 'make me money') {
+    // Request 2: Make me money (Curated flood of 3 to 5 tap-able actions with exact Rand amounts)
+    if (lower === 'make me money.' || lower === 'make me money' || lower.includes('make me money')) {
       const rbCode = registerRB('RELENTLESS_MONEY_ENGINE', 'Relentless Money Engine Rule Book', 'ACTION_PACK');
       const { card, loop } = compileAndRun(rawText, 'signal', ['user_skills', 'available_assets'], ['job_aggregator', 'p2p_marketplace', 'business_factory'], 'revoked');
 
+      const curatedActions = YieldPersonaEngine.getCuratedActions(userProfile || session?.profile || {}, { limit: 4 });
+
+      const actionLines = curatedActions.map((act, idx) => {
+        const num = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'][idx] || '🔹';
+        return `${num} *${act.title}:* ${act.formattedRand} (${act.category})\n   👉 [${act.tapButtonText}]`;
+      }).join('\n\n');
+
       return {
-        ruleBooksLoaded: [rbCode, 'JOB_SEEKER_WORK_OS', 'BUSINESS_FORMATION', 'P2P_COMMERCE'],
+        ruleBooksLoaded: [rbCode, 'PERSONAL_MONEY_ENGINE', 'BUSINESS_MONEY_ENGINE', 'JOB_SEEKER_WORK_OS'],
         compilerCard: card,
-        fourVerbs: { understand: 'Relentless Money Engine activation across jobs, gigs, selling items & small business', locate: 'SA Job Boards, P2P Marketplace, Business Agent Factory', prepare: 'Immediate Income Pathways & 1-Tap Execution Taps', track: 'Income generation tracking' },
+        fourVerbs: {
+          understand: 'Relentless Money Engine & Yield Persona curation across 200 high-yield pathways',
+          locate: 'Guardian Fund, SARS Tax Clearance, B2B Tenders, P2P Marketplace',
+          prepare: 'Curated flood of personalized tap-able actions with exact Rand amounts',
+          track: 'Immediate yield extraction & 1-tap claim tracking'
+        },
         loopOutput: loop,
         sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Free to enter)',
-        fetcherOutputOrGap: 'Relentless Money Engine active across 4 income pathways.',
-        finalRenderText: `💰 *Relentless Money Engine Activated*\n` +
-          `───────────────\n\n` +
-          `Here are 4 immediate ways to make money today:\n\n` +
-          `1️⃣ *Apply for Active Jobs:* 12 local vacancies matched (Free R0.00)\n` +
-          `2️⃣ *Sell Pre-Owned Items:* List phone, electronics or couch in 1-Tap\n` +
-          `3️⃣ *Start a Business:* Build a Business Agent bot for bookings & invoicing\n` +
-          `4️⃣ *Offer Services:* Register as a verified local artisan or driver\n\n` +
-          `Tap an option below to get started!`,
+        sentinelPauseLocation: 'None (Free to explore and claim)',
+        fetcherOutputOrGap: 'YieldPersonaEngine filtered 200 cataloged flows.',
+        curatedActions,
+        finalRenderText: `💰 *Instant Money Engine (Personalized Yield)*\n` +
+          `───────────────────────────────\n\n` +
+          `Here are your top high-yield opportunities right now:\n\n` +
+          `${actionLines}\n\n` +
+          `Tap any button above to claim immediately.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
