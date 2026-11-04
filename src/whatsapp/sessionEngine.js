@@ -2477,16 +2477,63 @@ export class WhatsAppSessionEngine {
       }
 
       // Apple UX Stage-Aware Triage & Multi-Turn Click Chains
-      if (buttonPayload === 'menu_home') {
-        return {
-          type: 'MENU_HOME_SCREEN',
-          text: `👋 *Welcome to mrAI*\n───────────────\n\nI can assist you with tasks, orders, and services across South Africa. Choose what you need below.`,
-          buttons: [
-            buildButton('action_food', '🍔 Order Food'),
-            buildButton('triage_licence', '🚗 Driving Licence'),
-            buildButton('triage_ccma', '⚖️ Labour Dispute')
-          ]
-        };
+      if (buttonPayload === 'menu_home' || buttonPayload === 'nav_back') {
+        return this.uiBuilder.renderHomeCommandCenter({
+          userName: userProfile.name || 'Friend',
+          activeTaskCount: session.cart?.length ? 1 : (session.flightConfirmed ? 1 : 0)
+        });
+      }
+
+      if (buttonPayload === 'my_tasks') {
+        const tasks = [];
+        if (session.flightConfirmed && session.pnr) {
+          tasks.push({ title: 'Flight Booking', status: 'Confirmed', ref: session.pnr });
+        }
+        if (session.transactionId && session.step === 'STATE_LIVE_ORDER') {
+          tasks.push({ title: 'Courier Delivery', status: 'On the way', ref: session.transactionId.substring(0, 10) });
+        }
+        return this.uiBuilder.renderActiveTasksDrawer({ tasks });
+      }
+
+      // Flows 11-20 Button Handlers
+      if (buttonPayload === 'flow_emergency_power' || buttonPayload === 'order_power_emergency') {
+        return this.uiBuilder.renderEmergencyPowerScreen();
+      }
+
+      if (buttonPayload === 'flow_sassa_dignity' || buttonPayload === 'sassa_basket') {
+        return this.uiBuilder.renderSassaDignityScreen({ grantType: 'Older Persons', storeName: 'Shoprite Soweto' });
+      }
+
+      if (buttonPayload === 'flow_taxi_route' || buttonPayload === 'taxi_fare_guide') {
+        return this.uiBuilder.renderTaxiRouteScreen({ origin: 'Bree Taxi Rank', destination: 'Midrand', fareRands: 'R28.00' });
+      }
+
+      if (buttonPayload === 'flow_school_uniform' || buttonPayload === 'school_uniform_basket') {
+        return this.uiBuilder.renderSchoolUniformScreen({ schoolName: 'Midrand High School', totalDirectCents: 62000, savingsRands: 'R1,150.00' });
+      }
+
+      if (buttonPayload === 'flow_aarto_fine' || buttonPayload === 'check_aarto_fines') {
+        return this.uiBuilder.renderAartoFineScreen({ noticeNumber: 'AARTO-99812', vehicleReg: 'ND 481-992', fullFineCents: 50000, discountFineCents: 25000, daysLeft: 7 });
+      }
+
+      if (buttonPayload === 'flow_bereavement' || buttonPayload === 'burial_concierge') {
+        return this.uiBuilder.renderBereavementScreen({ deceasedName: 'Family Member', societyName: 'Ubuntu Burial Society' });
+      }
+
+      if (buttonPayload === 'flow_domestic_contract' || buttonPayload === 'domestic_worker_uif') {
+        return this.uiBuilder.renderDomesticContractScreen({ workerName: 'Staff Member', monthlyWageRands: 'R4,200.00', uifContributionRands: 'R42.00' });
+      }
+
+      if (buttonPayload === 'flow_spaza_consortium' || buttonPayload === 'spaza_bulk_buying') {
+        return this.uiBuilder.renderSpazaConsortiumScreen({ area: 'Tembisa', discountPercent: 18, closingHours: 2 });
+      }
+
+      if (buttonPayload === 'flow_pmb_appeal' || buttonPayload === 'medical_pmb_appeal') {
+        return this.uiBuilder.renderPmbAppealScreen({ schemeName: 'Discovery Health', rejectedAmountRands: 'R12,400.00' });
+      }
+
+      if (buttonPayload === 'flow_sadc_grocery' || buttonPayload === 'sadc_food_voucher') {
+        return this.uiBuilder.renderSadcGroceryScreen({ destinationCountry: 'Zimbabwe', bundlePriceCents: 45000 });
       }
 
       if (buttonPayload === 'triage_licence') {
@@ -3121,8 +3168,10 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    return {
-      text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
-    };
+    // Apple UX Interactive Home Command Center Fallback
+    return this.uiBuilder.renderHomeCommandCenter({
+      userName: userProfile.name || 'Friend',
+      activeTaskCount: session.cart?.length ? 1 : (session.flightConfirmed ? 1 : 0)
+    });
   }
 }

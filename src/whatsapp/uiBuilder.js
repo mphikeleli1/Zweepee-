@@ -25,6 +25,15 @@ export function buildButton(id, title) {
   };
 }
 
+/**
+ * Format 20-digit STS meter token into readable 4-digit groups (e.g. 0419 8812 9940 1283 7741)
+ */
+export function formatMeterToken(token) {
+  const clean = String(token || '').replace(/[^0-9]/g, '');
+  if (clean.length !== 20) return token;
+  return clean.match(/.{1,4}/g).join(' ');
+}
+
 export class WhatsAppUIBuilder {
   /**
    * FLIGHT OPTIONS SCREEN (FREE vs CONCIERGE ALL-IN SINGLE TOTAL)
@@ -573,6 +582,253 @@ export class WhatsAppUIBuilder {
         `───────────────\n` +
         `Is there anything else I can help you with today?`,
       buttons: [
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * INTERACTIVE HOME COMMAND CENTER
+   */
+  renderHomeCommandCenter({ userName = 'Friend', activeTaskCount = 0 }) {
+    let taskNotice = activeTaskCount > 0 ? `\n\n📋 You have *${activeTaskCount} active task(s)* in progress.` : '';
+    return {
+      type: 'MENU_HOME_SCREEN',
+      text: `👋 *Welcome to mrAI, ${userName}*\n` +
+        `───────────────\n\n` +
+        `I am your 24/7 personal assistant for tasks, deliveries, and services across South Africa.${taskNotice}\n\n` +
+        `Choose what you need below to get started in one tap:`,
+      buttons: [
+        buildButton('action_food', '🍔 Order Food / Groc'),
+        buildButton('triage_licence', '🚗 Licences & Tasks'),
+        buildButton('my_tasks', '📋 My Active Tasks')
+      ]
+    };
+  }
+
+  /**
+   * ACTIVE TASKS DRAWER
+   */
+  renderActiveTasksDrawer({ tasks = [] }) {
+    let text = `📋 *Your Active Tasks*\n───────────────\n\n`;
+    if (tasks.length === 0) {
+      text += `You have no pending tasks or orders right now. Everything is completed and up to date!\n\nTap below to order food or start a service.`;
+      return {
+        type: 'ACTIVE_TASKS_SCREEN',
+        text,
+        buttons: [
+          buildButton('menu_home', '🏠 Main Menu'),
+          buildButton('action_food', '🍔 Order Food')
+        ]
+      };
+    }
+
+    tasks.slice(0, 3).forEach((t, idx) => {
+      text += `${idx + 1}️⃣ *${t.title}*\n• Status: *${t.status}*\n• Ref: \`${t.ref}\`\n\n`;
+    });
+
+    text += `Tap below to view full history or return home.`;
+    return {
+      type: 'ACTIVE_TASKS_SCREEN',
+      text,
+      buttons: [
+        buildButton('menu_home', '🏠 Main Menu'),
+        buildButton('action_food', '🍔 Order Food')
+      ]
+    };
+  }
+
+  /**
+   * GRACEFUL PARTIAL ORDER RECOVERY SCREEN
+   */
+  renderPartialOrderRecoveryScreen({ availableItems = [], restrictedItem = 'Beer', remainingTotalCents = 0, transactionId }) {
+    const totalRands = centsToRandsFormatted(remainingTotalCents);
+    return {
+      type: 'PARTIAL_ORDER_RECOVERY_SCREEN',
+      text: `🛍️ *Order Update*\n` +
+        `───────────────\n\n` +
+        `Under South African law, ${restrictedItem} requires verified 18+ ID. Would you like me to deliver your remaining items for ${totalRands} now?`,
+      buttons: [
+        buildButton(`deliver_partial_${transactionId}`, `Deliver (${totalRands})`),
+        buildButton('menu_home', '❌ Cancel Order')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 11: EMERGENCY POWER OUTAGE & SUBSTATION PACK
+   */
+  renderEmergencyPowerScreen() {
+    return {
+      type: 'EMERGENCY_POWER_SCREEN',
+      text: `⚡ *Power Outage Emergency Pack*\n` +
+        `───────────────\n\n` +
+        `A power outage is reported in your area. Emergency gas refills and rechargeable power can be delivered in 35 minutes.\n\n` +
+        `• 9kg Gas Cylinder Exchange: R320.00\n` +
+        `• 20,000mAh Fast Power Bank: R250.00`,
+      buttons: [
+        buildButton('order_gas_9kg', '⚡ 9kg Gas (R320)'),
+        buildButton('order_powerbank', '🔋 Power Bank (R250)'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 12: SASSA DIGNITY LAYER (PRE-DAWN BASKET)
+   */
+  renderSassaDignityScreen({ grantType = 'Older Persons', storeName = 'Shoprite Soweto' }) {
+    return {
+      type: 'SASSA_DIGNITY_SCREEN',
+      text: `🇿🇦 *SASSA Grant & Dignity Basket*\n` +
+        `───────────────\n\n` +
+        `Your ${grantType} grant is active at ${storeName} today with zero queue delays. Reserve your essential food basket now for instant collection.\n\n` +
+        `• Includes: 10kg Maize, 10kg Rice, 5L Oil, 2L Milk, Soap`,
+      buttons: [
+        buildButton('reserve_sassa_basket', '🛒 Reserve Basket'),
+        buildButton('check_sassa_status', '🔍 Grant Status'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 13: MINIBUS TAXI ROUTE & CHANGE ASSISTANT
+   */
+  renderTaxiRouteScreen({ origin = 'Bree Taxi Rank', destination = 'Midrand', fareRands = 'R28.00' }) {
+    return {
+      type: 'TAXI_ROUTE_SCREEN',
+      text: `🚐 *Taxi Route & Fare Guide*\n` +
+        `───────────────\n\n` +
+        `${origin} to ${destination} is *${fareRands}* today. Break change at nearby Flash spaza before boarding to ensure smooth travel.`,
+      buttons: [
+        buildButton('taxi_break_change', '🪙 Break R100 Change'),
+        buildButton('taxi_rank_queue', '🚦 Rank Status'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 14: SGB SCHOOL UNIFORM DIRECT BASKET
+   */
+  renderSchoolUniformScreen({ schoolName = 'Midrand High School', totalDirectCents = 62000, savingsRands = 'R1,150.00' }) {
+    const totalRands = centsToRandsFormatted(totalDirectCents);
+    return {
+      type: 'SCHOOL_UNIFORM_SCREEN',
+      text: `🎒 *School Uniform Basket*\n` +
+        `───────────────\n\n` +
+        `We matched the official dress code for ${schoolName}. Direct supplier pack is *${totalRands}*, saving you ${savingsRands} compared to boutique stores.\n\n` +
+        `• Pack: 2x White Shirts, 2x Grey Trousers, 3x Socks`,
+      buttons: [
+        buildButton('order_uniform_pack', `🛍️ Order (${totalRands})`),
+        buildButton('uniform_details', '📋 View Items'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 15: AARTO 50% FINE DISCOUNT GUARDIAN
+   */
+  renderAartoFineScreen({ noticeNumber = 'AARTO-99812', vehicleReg = 'ND 481-992', fullFineCents = 50000, discountFineCents = 25000, daysLeft = 7 }) {
+    const discountedRands = centsToRandsFormatted(discountFineCents);
+    const fullRands = centsToRandsFormatted(fullFineCents);
+    return {
+      type: 'AARTO_FINE_SCREEN',
+      text: `🚔 *AARTO Camera Notice (${vehicleReg})*\n` +
+        `───────────────\n\n` +
+        `Notice *${noticeNumber}* has ${daysLeft} days remaining for statutory 50% discount. Pay *${discountedRands}* now instead of *${fullRands}*, or contest for free.`,
+      buttons: [
+        buildButton('pay_aarto_discount', `💳 Pay ${discountedRands}`),
+        buildButton('contest_aarto_fine', '📝 Contest Fine'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 16: BEREAVEMENT & BURIAL SOCIETY CONCIERGE
+   */
+  renderBereavementScreen({ deceasedName = 'Family Member', societyName = 'Ubuntu Burial Society' }) {
+    return {
+      type: 'BEREAVEMENT_SCREEN',
+      text: `🕊️ *Bereavement Support*\n` +
+        `───────────────\n\n` +
+        `We are so sorry for your loss. We have prepared your burial society claim for ${societyName} and DHA death notification checklist.\n\n` +
+        `Everything is organized with zero paperwork stress.`,
+      buttons: [
+        buildButton('release_burial_claim', '🕊️ Claim Payout'),
+        buildButton('dha_death_checklist', '📋 DHA Checklist'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 17: DOMESTIC WORKER & GARDENER FAIR PLAY CONTRACT
+   */
+  renderDomesticContractScreen({ workerName = 'Staff Member', monthlyWageRands = 'R4,200.00', uifContributionRands = 'R42.00' }) {
+    return {
+      type: 'DOMESTIC_CONTRACT_SCREEN',
+      text: `🤝 *Domestic Employment Agreement*\n` +
+        `───────────────\n\n` +
+        `Your contract for *${workerName}* meets the 2025 National Minimum Wage. Tap below to sign and record this month's ${uifContributionRands} UIF contribution.`,
+      buttons: [
+        buildButton('sign_domestic_contract', '✍️ Sign Agreement'),
+        buildButton('file_domestic_uif', '📋 Submit UIF'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 18: TOWNSHIP SPAZA BULK CONSORTIUM
+   */
+  renderSpazaConsortiumScreen({ area = 'Tembisa', discountPercent = 18, closingHours = 2 }) {
+    return {
+      type: 'SPAZA_CONSORTIUM_SCREEN',
+      text: `🏪 *Township Spaza Consortium*\n` +
+        `───────────────\n\n` +
+        `The ${area} bulk wholesale run closes in ${closingHours} hours. Lock in sugar, maize, and cooking oil at a verified *${discountPercent}% bulk discount* with doorstep delivery.`,
+      buttons: [
+        buildButton('join_spaza_consortium', '📦 Join Bulk Order'),
+        buildButton('view_spaza_catalog', '📋 View Prices'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 19: MEDICAL AID PRESCRIBED MINIMUM BENEFITS (PMB) APPEAL
+   */
+  renderPmbAppealScreen({ schemeName = 'Discovery Health', rejectedAmountRands = 'R12,400.00' }) {
+    return {
+      type: 'PMB_APPEAL_SCREEN',
+      text: `🏥 *Medical Aid PMB Appeal*\n` +
+        `───────────────\n\n` +
+        `${schemeName} rejected your emergency claim for ${rejectedAmountRands}. This condition is statutory Prescribed Minimum Benefit (PMB), and your appeal is drafted for free.`,
+      buttons: [
+        buildButton('submit_pmb_appeal', '📄 File PMB Appeal'),
+        buildButton('view_pmb_basis', '⚖️ View Law Basis'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
+
+  /**
+   * FLOW 20: SADC CROSS-BORDER GROCERY LIFELINE
+   */
+  renderSadcGroceryScreen({ destinationCountry = 'Zimbabwe', bundlePriceCents = 45000 }) {
+    const bundleRands = centsToRandsFormatted(bundlePriceCents);
+    return {
+      type: 'SADC_GROCERY_SCREEN',
+      text: `🌍 *SADC Cross-Border Grocery Voucher*\n` +
+        `───────────────\n\n` +
+        `Send a 50kg food parcel voucher directly to your family in ${destinationCountry} for *${bundleRands}*. They collect instantly at local supermarkets with zero transfer fee.`,
+      buttons: [
+        buildButton('send_sadc_voucher', `🌾 Send (${bundleRands})`),
+        buildButton('sadc_bundle_details', '📋 Bundle Items'),
         buildButton('menu_home', '🏠 Main Menu')
       ]
     };

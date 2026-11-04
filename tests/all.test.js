@@ -1603,57 +1603,114 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
 
   // 3. Stage-Aware Triage and Multi-turn Click Flow Verification in SessionEngine
   const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27838880001';
 
-  // Setup basic user profile
-  await sessionEngine.handleIncomingMessage(waId, 'hi');
-  await sessionEngine.handleIncomingMessage(waId, 'Rosebank');
-  await sessionEngine.handleIncomingMessage(waId, 'Nandi');
+  // Helper to test fresh user sessions without hitting the 10-msg/30s anti-abuse rate limit
+  const setupUser = async (phone) => {
+    await sessionEngine.handleIncomingMessage(phone, 'hi');
+    await sessionEngine.handleIncomingMessage(phone, 'Rosebank');
+    await sessionEngine.handleIncomingMessage(phone, 'Nandi');
+    return phone;
+  };
 
-  // Trigger Menu Home
-  const homeScreen = await sessionEngine.handleIncomingMessage(waId, '', 'menu_home');
+  const u1 = await setupUser('27838880001');
+  const homeScreen = await sessionEngine.handleIncomingMessage(u1, '', 'menu_home');
   assert.equal(homeScreen.type, 'MENU_HOME_SCREEN');
   for (const b of homeScreen.buttons) {
     assert.ok(b.reply.title.length <= 20, `Home menu button "${b.reply.title}" must be <= 20 chars`);
   }
 
-  // Trigger Driving Licence Stage Triage
-  const licTriage = await sessionEngine.handleIncomingMessage(waId, '', 'triage_licence');
+  const licTriage = await sessionEngine.handleIncomingMessage(u1, '', 'triage_licence');
   assert.equal(licTriage.type, 'LICENCE_TRIAGE_SCREEN');
   assert.equal(licTriage.buttons.length, 3);
   for (const b of licTriage.buttons) {
     assert.ok(b.reply.title.length <= 20, `Licence triage button "${b.reply.title}" must be <= 20 chars`);
   }
 
-  // Tap Learner's Licence Stage
-  const learnersStage = await sessionEngine.handleIncomingMessage(waId, '', 'licence_learners');
+  const learnersStage = await sessionEngine.handleIncomingMessage(u1, '', 'licence_learners');
   assert.equal(learnersStage.type, 'LICENCE_STAGE_DETAIL_SCREEN');
   assert.ok(learnersStage.text.includes('completely free'));
   for (const b of learnersStage.buttons) {
     assert.ok(b.reply.title.length <= 20, `Learners button "${b.reply.title}" must be <= 20 chars`);
   }
 
-  // Trigger CCMA Stage Triage
-  const ccmaTriage = await sessionEngine.handleIncomingMessage(waId, '', 'triage_ccma');
+  const u2 = await setupUser('27838880002');
+  const ccmaTriage = await sessionEngine.handleIncomingMessage(u2, '', 'triage_ccma');
   assert.equal(ccmaTriage.type, 'CCMA_TRIAGE_SCREEN');
   assert.equal(ccmaTriage.buttons.length, 3);
   for (const b of ccmaTriage.buttons) {
     assert.ok(b.reply.title.length <= 20, `CCMA triage button "${b.reply.title}" must be <= 20 chars`);
   }
 
-  // Trigger Telemed Clinical Triage & Doctor Direct Bridge
-  const telemedTriage = await sessionEngine.handleIncomingMessage(waId, '', 'triage_telemed');
+  const telemedTriage = await sessionEngine.handleIncomingMessage(u2, '', 'triage_telemed');
   assert.equal(telemedTriage.type, 'TELEMED_TRIAGE_SCREEN');
 
-  const doctorBridge = await sessionEngine.handleIncomingMessage(waId, '', 'telemed_today');
+  const doctorBridge = await sessionEngine.handleIncomingMessage(u2, '', 'telemed_today');
   assert.equal(doctorBridge.type, 'TELEMED_DOCTOR_BRIDGE_SCREEN');
   for (const b of doctorBridge.buttons) {
     assert.ok(b.reply.title.length <= 20, `Doctor bridge button "${b.reply.title}" must be <= 20 chars`);
   }
 
-  const directChat = await sessionEngine.handleIncomingMessage(waId, '', 'doctor_direct_chat');
+  const directChat = await sessionEngine.handleIncomingMessage(u2, '', 'doctor_direct_chat');
   assert.equal(directChat.type, 'DOCTOR_DIRECT_BRIDGE_SCREEN');
   assert.ok(directChat.text.includes('talking directly with Dr. Mokoena'));
+
+  // 4. Verify Active Tasks Drawer
+  const u3 = await setupUser('27838880003');
+  const activeTasks = await sessionEngine.handleIncomingMessage(u3, '', 'my_tasks');
+  assert.equal(activeTasks.type, 'ACTIVE_TASKS_SCREEN');
+  for (const b of activeTasks.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Tasks button "${b.reply.title}" must be <= 20 chars`);
+  }
+
+  // 5. Verify Flows 11-20 Apple UX Screens
+  const flow11 = await sessionEngine.handleIncomingMessage(u3, '', 'flow_emergency_power');
+  assert.equal(flow11.type, 'EMERGENCY_POWER_SCREEN');
+  assert.ok(flow11.text.includes('Power Outage'));
+
+  const flow12 = await sessionEngine.handleIncomingMessage(u3, '', 'flow_sassa_dignity');
+  assert.equal(flow12.type, 'SASSA_DIGNITY_SCREEN');
+  assert.ok(flow12.text.includes('SASSA Grant'));
+
+  const u4 = await setupUser('27838880004');
+  const flow13 = await sessionEngine.handleIncomingMessage(u4, '', 'flow_taxi_route');
+  assert.equal(flow13.type, 'TAXI_ROUTE_SCREEN');
+  assert.ok(flow13.text.includes('Bree Taxi Rank'));
+
+  const flow14 = await sessionEngine.handleIncomingMessage(u4, '', 'flow_school_uniform');
+  assert.equal(flow14.type, 'SCHOOL_UNIFORM_SCREEN');
+  assert.ok(flow14.text.includes('School Uniform'));
+
+  const flow15 = await sessionEngine.handleIncomingMessage(u4, '', 'flow_aarto_fine');
+  assert.equal(flow15.type, 'AARTO_FINE_SCREEN');
+  assert.ok(flow15.text.includes('AARTO Camera Notice'));
+
+  const flow16 = await sessionEngine.handleIncomingMessage(u4, '', 'flow_bereavement');
+  assert.equal(flow16.type, 'BEREAVEMENT_SCREEN');
+  assert.ok(flow16.text.includes('Bereavement Support'));
+
+  const u5 = await setupUser('27838880005');
+  const flow17 = await sessionEngine.handleIncomingMessage(u5, '', 'flow_domestic_contract');
+  assert.equal(flow17.type, 'DOMESTIC_CONTRACT_SCREEN');
+  assert.ok(flow17.text.includes('Domestic Employment Agreement'));
+
+  const flow18 = await sessionEngine.handleIncomingMessage(u5, '', 'flow_spaza_consortium');
+  assert.equal(flow18.type, 'SPAZA_CONSORTIUM_SCREEN');
+  assert.ok(flow18.text.includes('Township Spaza Consortium'));
+
+  const flow19 = await sessionEngine.handleIncomingMessage(u5, '', 'flow_pmb_appeal');
+  assert.equal(flow19.type, 'PMB_APPEAL_SCREEN');
+  assert.ok(flow19.text.includes('Medical Aid PMB Appeal'));
+
+  const flow20 = await sessionEngine.handleIncomingMessage(u5, '', 'flow_sadc_grocery');
+  assert.equal(flow20.type, 'SADC_GROCERY_SCREEN');
+  assert.ok(flow20.text.includes('SADC Cross-Border Grocery Voucher'));
+
+  const allFlowScreens = [flow11, flow12, flow13, flow14, flow15, flow16, flow17, flow18, flow19, flow20];
+  for (const s of allFlowScreens) {
+    for (const b of s.buttons) {
+      assert.ok(b.reply.title.length <= 20, `Button "${b.reply.title}" in screen ${s.type} must be <= 20 chars`);
+    }
+  }
 });
 
 test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
