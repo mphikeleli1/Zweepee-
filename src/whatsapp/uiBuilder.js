@@ -832,4 +832,38 @@ export class WhatsAppUIBuilder {
       ]
     };
   }
+
+  /**
+   * EPHEMERAL P2P TRANSACTION CHAT RELAY SCREEN
+   */
+  renderP2PChatRelayScreen({ transactionId, otherPartyRole = 'Seller', maskedMessage = '', itemName = 'Item' }) {
+    return {
+      type: 'P2P_CHAT_RELAY_SCREEN',
+      text: `💬 *Safe P2P Chat (${itemName})*\n` +
+        `───────────────\n\n` +
+        `Message from *${otherPartyRole}*:\n"${maskedMessage}"\n\n` +
+        `Reply directly to respond. When you inspect the item and share your PIN, this chat will automatically close.`,
+      buttons: [
+        buildButton(`p2p_reply_${transactionId}`, '💬 Reply'),
+        buildButton(`p2p_close_chat_${transactionId}`, '🔒 End Chat')
+      ]
+    };
+  }
+
+  /**
+   * EPHEMERAL P2P CHAT CLOSED SCREEN
+   */
+  renderP2PChatClosedScreen({ transactionId }) {
+    return {
+      type: 'P2P_CHAT_CLOSED_SCREEN',
+      text: `🔒 *Deal Complete • Chat Closed*\n` +
+        `───────────────\n\n` +
+        `Your transaction is concluded safely and direct messaging has now ended for your privacy.\n\n` +
+        `Neither party can contact you on this channel again.`,
+      buttons: [
+        buildButton('rate_5', '⭐⭐⭐⭐⭐ Great'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
 }

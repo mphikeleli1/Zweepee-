@@ -1722,6 +1722,43 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   for (const b of undoScreen.buttons) {
     assert.ok(b.reply.title.length <= 20, `Undo button "${b.reply.title}" must be <= 20 chars`);
   }
+
+  // 7. Verify Ephemeral P2P Transaction Chat (Active relay, contact masking, and death upon completion)
+  const u7 = await setupUser('27838880007');
+  const txP2p = 'tx_p2p_ephemeral_99';
+
+  // Buyer creates escrow hold
+  sessionEngine.p2pEngine.createP2PEscrowHold({
+    transactionId: txP2p,
+    buyerId: u7,
+    sellerId: 'seller_thabo',
+    amountCents: 150000
+  });
+
+  // Open safe chat session
+  sessionEngine.p2pEngine.openEphemeralChat(txP2p, u7, 'seller_thabo');
+  const p2pLaunchScreen = await sessionEngine.handleIncomingMessage(u7, '', `p2p_open_chat_${txP2p}`);
+  assert.equal(p2pLaunchScreen.type, 'P2P_CHAT_ACTIVE_SCREEN');
+
+  // Buyer sends a message with contact number -> masked automatically
+  const sentConfirm = await sessionEngine.handleIncomingMessage(u7, 'Can we meet at Rosebank Mall? Call me on 0821234567');
+  assert.equal(sentConfirm.type, 'P2P_CHAT_SENT_CONFIRMATION');
+  assert.ok(sentConfirm.text.includes('Message sent safely'));
+
+  // Verify chat session recorded masked message
+  const chatState = sessionEngine.p2pEngine.p2pChatSessions.get(txP2p);
+  assert.equal(chatState.messages.length, 1);
+  assert.ok(chatState.messages[0].text.includes('[CONTACT MASKED BY MYAI]'));
+
+  // Deal concluded: buyer releases escrow early -> chat dies automatically
+  const releaseRes = await sessionEngine.handleIncomingMessage(u7, '', 'release_escrow_' + txP2p);
+  assert.ok(releaseRes.text.includes('Escrow Funds Released'));
+  assert.equal(sessionEngine.p2pEngine.p2pChatSessions.get(txP2p).active, false);
+
+  // Attempt to message after deal concludes -> rejected cleanly
+  const afterCloseAttempt = sessionEngine.p2pEngine.relayChatMessage(txP2p, u7, 'Are you still there?');
+  assert.equal(afterCloseAttempt.success, false);
+  assert.equal(afterCloseAttempt.isClosed, true);
 });
 
 test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {

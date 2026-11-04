@@ -2219,13 +2219,42 @@ export class WhatsAppSessionEngine {
     if (/^\d{6}$/.test(text.trim())) {
       const txId = session.transactionId || 'tx_p2p_recent';
       const pinResult = this.p2pEngine.verifySelfCollectEscrowPin(txId, waId, text.trim());
+      if (session.step === 'STATE_P2P_CHAT') {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+      }
       return { text: pinResult.message };
     }
 
     if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
       const txId = session.transactionId || 'tx_p2p_recent';
       const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
+      if (session.step === 'STATE_P2P_CHAT') {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+      }
       return { text: releaseResult.message };
+    }
+
+    // Ephemeral P2P Chat Active Relay Step
+    if (session.step === 'STATE_P2P_CHAT' && !buttonPayload) {
+      const txId = session.p2pChatTxId || session.transactionId || 'tx_p2p_recent';
+      const maskedMessage = this.scamEngine.maskOffPlatformContacts(text);
+      const relayRes = this.p2pEngine.relayChatMessage(txId, waId, maskedMessage);
+
+      if (!relayRes.success) {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderP2PChatClosedScreen({ transactionId: txId });
+      }
+
+      return {
+        type: 'P2P_CHAT_SENT_CONFIRMATION',
+        text: `✅ Message sent safely to ${relayRes.roleLabel === 'Buyer' ? 'seller' : 'buyer'}.\n\nWhen meeting to inspect, give your secret 6-digit PIN to release funds and conclude the deal.`,
+        buttons: [
+          buildButton(`p2p_close_chat_${txId}`, '🔒 End Chat')
+        ]
+      };
     }
 
     // 3b. Multilingual Preference Detection
@@ -2447,7 +2476,38 @@ export class WhatsAppSessionEngine {
       if (buttonPayload.startsWith('release_escrow_')) {
         const txId = buttonPayload.replace('release_escrow_', '');
         const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
+        if (session.step === 'STATE_P2P_CHAT') {
+          session.step = 'STATE_IDLE';
+          await this.saveSession(waId, session);
+        }
         return { text: releaseResult.message };
+      }
+
+      // Ephemeral P2P Chat Launch & Close Buttons
+      if (buttonPayload.startsWith('p2p_open_chat_')) {
+        const txId = buttonPayload.replace('p2p_open_chat_', '');
+        session.step = 'STATE_P2P_CHAT';
+        session.p2pChatTxId = txId;
+        await this.saveSession(waId, session);
+
+        return {
+          type: 'P2P_CHAT_ACTIVE_SCREEN',
+          text: `💬 *Safe P2P Chat Activated*\n───────────────\n\nYou are connected in private transaction chat. Reply with your message or questions about meetup location.\n\n🔒 This chat channel automatically closes once the deal is complete.`,
+          buttons: [
+            buildButton(`p2p_close_chat_${txId}`, '🔒 End Chat'),
+            buildButton('menu_home', '🏠 Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('p2p_close_chat_')) {
+        const txId = buttonPayload.replace('p2p_close_chat_', '');
+        this.p2pEngine.closeEphemeralChat(txId);
+        session.step = 'STATE_IDLE';
+        session.p2pChatTxId = null;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderP2PChatClosedScreen({ transactionId: txId });
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
