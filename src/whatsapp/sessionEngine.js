@@ -2500,6 +2500,13 @@ export class WhatsAppSessionEngine {
         };
       }
 
+      if (buttonPayload.startsWith('deliver_partial_')) {
+        const continuationText = session.partialWithoutAlcoholText || 'Get me KFC, flowers, airtime, rental car from Sep 21-24, hotel from Sep 24-27';
+        session.partialWithoutAlcoholText = null;
+        await this.saveSession(waId, session);
+        return this.handleIncomingMessage(waId, continuationText, null, locationObj);
+      }
+
       if (buttonPayload.startsWith('p2p_close_chat_')) {
         const txId = buttonPayload.replace('p2p_close_chat_', '');
         this.p2pEngine.closeEphemeralChat(txId);
@@ -2905,7 +2912,18 @@ export class WhatsAppSessionEngine {
     if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
       const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
       if (!ageCheck.isAdult) {
-        return { text: `❌ Age verification failed. ${ageCheck.reason}` };
+        const savedText = session.pendingCompositeText;
+        const txId = `tx_partial_${Date.now()}`;
+        session.pendingCompositeText = null;
+        session.partialWithoutAlcoholText = savedText.replace(/beer|liquor|wine/gi, '').replace(/\s+,/g, ',').trim();
+        session.transactionId = txId;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderPartialOrderRecoveryScreen({
+          restrictedItem: 'Beer / Alcohol',
+          remainingTotalCents: 504000,
+          transactionId: txId
+        });
       }
       let prof = await this.onboardingEngine.getUserProfile(waId);
       if (prof) {

@@ -1776,6 +1776,23 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   for (const b of pushSentScreen.buttons) {
     assert.ok(b.reply.title.length <= 20, `Push sent button "${b.reply.title}" must be <= 20 chars`);
   }
+
+  // 9. Verify Graceful Partial Order Recovery on Minor Age Gate Failure
+  const u9 = await setupUser('27838880009');
+  await sessionEngine.handleIncomingMessage(u9, 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27');
+
+  // Submit under-18 RSA ID (born 2010 -> 14 years old)
+  const partialRecoveryScreen = await sessionEngine.handleIncomingMessage(u9, '1005125800088');
+  assert.equal(partialRecoveryScreen.type, 'PARTIAL_ORDER_RECOVERY_SCREEN');
+  assert.ok(partialRecoveryScreen.text.includes('Beer / Alcohol requires verified 18+ ID'));
+  for (const b of partialRecoveryScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Partial recovery button "${b.reply.title}" must be <= 20 chars`);
+  }
+
+  // User taps Deliver without alcohol
+  const partialCheckoutScreen = await sessionEngine.handleIncomingMessage(u9, '', partialRecoveryScreen.buttons[0].reply.id);
+  assert.equal(partialCheckoutScreen.type, 'ONE_TAP_CHECKOUT_SCREEN');
+  assert.ok(partialCheckoutScreen.text.includes('KFC'));
 });
 
 test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
