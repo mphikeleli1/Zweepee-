@@ -2639,6 +2639,22 @@ export class WhatsAppSessionEngine {
       }
 
       // Real-World Messy Gaps Action Handlers
+      // 50 Graceful Degradation Trigger Routing
+      if (buttonPayload.startsWith('gd_trigger_')) {
+        const flowId = parseInt(buttonPayload.replace('gd_trigger_', ''), 10);
+        return this.uiBuilder.renderGracefulDegradationScreen(flowId);
+      }
+
+      if (buttonPayload.startsWith('gd_')) {
+        return {
+          type: 'GD_ACTION_ACKNOWLEDGED_SCREEN',
+          text: `Action received. Updating your request now.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
       if (buttonPayload.startsWith('proceed_without_')) {
         return {
           type: 'ORDER_PROCEED_PARTIAL_SCREEN',

@@ -998,6 +998,283 @@ export class WhatsAppUIBuilder {
   }
 
   /**
+   * 50 REAL-WORLD GRACEFUL DEGRADATION FLOWS (Apple UX Calm Standard: 1-2 sentences, <=20-char buttons, zero jargon)
+   */
+  renderGracefulDegradationScreen(flowNumber, customParams = {}) {
+    const flows = {
+      // 1-10: Network, Device & Session Realities
+      1: {
+        type: 'GD_SLOW_NETWORK_SCREEN',
+        text: 'Processing... please don\'t close WhatsApp.',
+        buttons: [buildButton('gd_status_1', 'Check Status')]
+      },
+      2: {
+        type: 'GD_CONNECTION_LOST_SCREEN',
+        text: 'Connection lost. I saved your progress.',
+        buttons: [buildButton('gd_resume_2', 'Resume')]
+      },
+      3: {
+        type: 'GD_SESSION_TIMEOUT_SCREEN',
+        text: 'Welcome back. Tap here to reopen your session.',
+        buttons: [buildButton('gd_reopen_3', 'Reopen Chat')]
+      },
+      4: {
+        type: 'GD_NEW_DEVICE_SCREEN',
+        text: 'New device detected. Enter your PIN to access.',
+        buttons: [buildButton('gd_pin_4', 'Enter PIN')]
+      },
+      5: {
+        type: 'GD_SHARED_PHONE_SCREEN',
+        text: 'Switch user detected. Confirm your identity.',
+        buttons: [buildButton('gd_confirm_id_5', 'Confirm ID')]
+      },
+      6: {
+        type: 'GD_LOW_BATTERY_SCREEN',
+        text: 'Phone battery low. I\'ll pause here and save your draft.',
+        buttons: [buildButton('gd_save_exit_6', 'Save & Exit')]
+      },
+      7: {
+        type: 'GD_BACKGROUND_UPLOAD_SCREEN',
+        text: 'I paused the upload. Tap to resume when ready.',
+        buttons: [buildButton('gd_resume_upload_7', 'Resume Upload')]
+      },
+      8: {
+        type: 'GD_DATA_DEPLETED_SCREEN',
+        text: 'You may be out of data. I\'ll send a free summary via SMS.',
+        buttons: [buildButton('gd_get_sms_8', 'Get SMS')]
+      },
+      9: {
+        type: 'GD_EXTREME_LATENCY_SCREEN',
+        text: 'The system is running slow. I am queuing your request.',
+        buttons: [buildButton('gd_check_queue_9', 'Check Queue')]
+      },
+      10: {
+        type: 'GD_RATE_LIMIT_SCREEN',
+        text: 'You are sending too many messages. I\'ll catch up in 60 seconds.',
+        buttons: [buildButton('gd_wait_10', 'I\'ll Wait')]
+      },
+
+      // 11-20: Government Portals & Fetchers
+      11: {
+        type: 'GD_SARS_DOWN_SCREEN',
+        text: 'SARS is offline. I\'ll retry in 30 mins.',
+        buttons: [buildButton('gd_retry_11', 'Retry Now')]
+      },
+      12: {
+        type: 'GD_SASSA_TIMEOUT_SCREEN',
+        text: 'SASSA timed out. Draft saved. Retry?',
+        buttons: [buildButton('gd_retry_12', 'Retry')]
+      },
+      13: {
+        type: 'GD_DHA_CRASH_SCREEN',
+        text: 'DHA portal is down. I saved your documents.',
+        buttons: [buildButton('gd_later_13', 'Try Later')]
+      },
+      14: {
+        type: 'GD_CIPC_MAINTENANCE_SCREEN',
+        text: 'CIPC is updating. I\'ll file this first thing tomorrow.',
+        buttons: [buildButton('gd_notify_14', 'Notify Me')]
+      },
+      15: {
+        type: 'GD_ETENDERS_EARLY_SCREEN',
+        text: 'The tender deadline was moved up. You missed it. Here\'s what\'s next.',
+        buttons: [buildButton('gd_next_15', 'See Next Steps')]
+      },
+      16: {
+        type: 'GD_CAPTCHA_BLOCK_SCREEN',
+        text: 'SARS needs a human check. Tap to open and solve.',
+        buttons: [buildButton('gd_portal_16', 'Open Portal')]
+      },
+      17: {
+        type: 'GD_STALE_DATA_SCREEN',
+        text: 'Price might be outdated. Confirm before paying.',
+        buttons: [buildButton('gd_confirm_17', 'Confirm Price')]
+      },
+      18: {
+        type: 'GD_API_LIMIT_SCREEN',
+        text: 'High traffic. I\'m holding your request.',
+        buttons: [buildButton('gd_status_18', 'Check Status')]
+      },
+      19: {
+        type: 'GD_PORTAL_LAYOUT_SCREEN',
+        text: 'The portal updated its website. I\'m adapting. Give me 48 hours.',
+        buttons: [buildButton('gd_notify_19', 'Notify Me')]
+      },
+      20: {
+        type: 'GD_PORTAL_BOT_BLOCK_SCREEN',
+        text: 'The portal blocked my access. We need to do this manually.',
+        buttons: [buildButton('gd_guide_20', 'Get Guide')]
+      },
+
+      // 21-30: Payments, Banking & Escrow
+      21: {
+        type: 'GD_INSUFFICIENT_FUNDS_SCREEN',
+        text: 'Payment failed. Insufficient funds. Try another card?',
+        buttons: [buildButton('gd_card_21', 'Try Other Card')]
+      },
+      22: {
+        type: 'GD_CARD_DECLINED_BANK_SCREEN',
+        text: 'Your bank blocked the card. Call them or try a new card.',
+        buttons: [buildButton('gd_card_22', 'Try New Card')]
+      },
+      23: {
+        type: 'GD_BANK_REVERSAL_SCREEN',
+        text: 'The bank reversed the payment. The order is paused.',
+        buttons: [buildButton('gd_pay_23', 'Pay Again')]
+      },
+      24: {
+        type: 'GD_DOUBLE_CHARGE_SCREEN',
+        text: 'I noticed a double payment. Refunding the extra now.',
+        buttons: [buildButton('gd_refund_24', 'Check Refund')]
+      },
+      25: {
+        type: 'GD_SUBSCRIPTION_FAIL_SCREEN',
+        text: 'R299 renewal failed. Update card to keep back office.',
+        buttons: [buildButton('gd_update_25', 'Update Card')]
+      },
+      26: {
+        type: 'GD_ESCROW_TIMEOUT_SCREEN',
+        text: 'The seller didn\'t accept in time. Your money is safe.',
+        buttons: [buildButton('gd_refund_26', 'Cancel & Refund')]
+      },
+      27: {
+        type: 'GD_BUYER_GHOSTS_SCREEN',
+        text: 'The buyer went quiet. Do you want to relist it?',
+        buttons: [buildButton('gd_relist_27', 'Relist Item')]
+      },
+      28: {
+        type: 'GD_PRO_NOSHOW_SCREEN',
+        text: 'The plumber is late. Cancel & refund, or find a new one?',
+        buttons: [buildButton('gd_pro_28', 'Find New Pro')]
+      },
+      29: {
+        type: 'GD_COURIER_FAILED_SCREEN',
+        text: 'Courier failed to deliver. Reschedule or refund?',
+        buttons: [buildButton('gd_resched_29', 'Reschedule')]
+      },
+      30: {
+        type: 'GD_REFUND_BOUNCED_SCREEN',
+        text: 'The refund bounced back. Tap to provide another bank account.',
+        buttons: [buildButton('gd_acct_30', 'New Account')]
+      },
+
+      // 31-40: Documents, Vault & Identity
+      31: {
+        type: 'GD_BLURRY_DOC_SCREEN',
+        text: 'Image too blurry. Please take a photo in good light.',
+        buttons: [buildButton('gd_retake_31', 'Retake')]
+      },
+      32: {
+        type: 'GD_EXPIRED_ID_SCREEN',
+        text: 'Your ID expired yesterday. Upload a new one to apply.',
+        buttons: [buildButton('gd_upload_32', 'Upload New')]
+      },
+      33: {
+        type: 'GD_WRONG_DOC_SCREEN',
+        text: 'This is a selfie, not an ID. Upload the front of your ID.',
+        buttons: [buildButton('gd_retry_33', 'Try Again')]
+      },
+      34: {
+        type: 'GD_VAULT_FULL_SCREEN',
+        text: 'Your Vault is full. Delete old files to upload new ones.',
+        buttons: [buildButton('gd_vault_34', 'Manage Vault')]
+      },
+      35: {
+        type: 'GD_NAME_MISMATCH_SCREEN',
+        text: 'The name on this ID doesn\'t match your Passport. Let\'s fix it.',
+        buttons: [buildButton('gd_name_35', 'Update Name')]
+      },
+      36: {
+        type: 'GD_FORGED_DOC_SCREEN',
+        text: 'I cannot verify this document. Please upload the original.',
+        buttons: [buildButton('gd_support_36', 'Contact Support')]
+      },
+      37: {
+        type: 'GD_PIN_LOCKED_SCREEN',
+        text: 'Too many wrong PINs. I will lock your vault for 24 hours.',
+        buttons: [buildButton('gd_pin_37', 'Reset PIN')]
+      },
+      38: {
+        type: 'GD_FACE_MISMATCH_SCREEN',
+        text: 'Face didn\'t match. Try again with better lighting.',
+        buttons: [buildButton('gd_retry_38', 'Try Again')]
+      },
+      39: {
+        type: 'GD_MISSING_SIGNATURE_SCREEN',
+        text: 'You forgot to sign the affidavit. Tap to sign.',
+        buttons: [buildButton('gd_sign_39', 'Sign Now')]
+      },
+      40: {
+        type: 'GD_ATTACHMENT_LARGE_SCREEN',
+        text: 'File is too big for the portal. Compressing it now.',
+        buttons: [buildButton('gd_status_40', 'Check Status')]
+      },
+
+      // 41-50: Workflows, Logic & AI Boundaries
+      41: {
+        type: 'GD_JOB_FILLED_SCREEN',
+        text: 'This job was filled 5 mins ago. Here are 3 similar jobs.',
+        buttons: [buildButton('gd_jobs_41', 'See Similar')]
+      },
+      42: {
+        type: 'GD_OUT_OF_STOCK_SCREEN',
+        text: 'Milk went out of stock. Remove it or wait?',
+        buttons: [buildButton('gd_remove_42', 'Remove Item')]
+      },
+      43: {
+        type: 'GD_STORE_CLOSED_SCREEN',
+        text: 'Nando\'s is closed. Proceed without it, or wait?',
+        buttons: [buildButton('gd_proceed_43', 'Proceed')]
+      },
+      44: {
+        type: 'GD_PRICE_CHANGED_SCREEN',
+        text: 'Milk went up R5. Accept or remove?',
+        buttons: [buildButton('gd_accept_44', 'Accept')]
+      },
+      45: {
+        type: 'GD_DUPLICATE_BOOKING_SCREEN',
+        text: 'You have a 10 AM booking. Cancel it first?',
+        buttons: [buildButton('gd_cancel_45', 'Cancel Old')]
+      },
+      46: {
+        type: 'GD_AI_MISINTERPRET_SCREEN',
+        text: 'I didn\'t catch that. Did you mean Jobs or Business?',
+        buttons: [
+          buildButton('gd_jobs_46', 'Jobs'),
+          buildButton('gd_biz_46', 'Business')
+        ]
+      },
+      47: {
+        type: 'GD_HARD_ADVICE_GATE_SCREEN',
+        text: 'I can\'t give legal advice. I can connect you to a lawyer.',
+        buttons: [buildButton('gd_lawyer_47', 'Find Lawyer')]
+      },
+      48: {
+        type: 'GD_SENTINEL_BLOCK_SCREEN',
+        text: 'For your safety, I cannot do that. Here is why.',
+        buttons: [buildButton('gd_why_48', 'Read Why')]
+      },
+      49: {
+        type: 'GD_USER_SILENT_SCREEN',
+        text: 'Welcome back. Would you like to pick up where we left off?',
+        buttons: [buildButton('gd_resume_49', 'Resume')]
+      },
+      50: {
+        type: 'GD_EMERGENCY_PANIC_SCREEN',
+        text: 'Emergency mode activated. Notifying your Safety Circle.',
+        buttons: [buildButton('gd_call_50', 'Call 10111')]
+      }
+    };
+
+    const flow = flows[flowNumber] || flows[1];
+    return {
+      type: flow.type,
+      text: customParams.text || flow.text,
+      buttons: customParams.buttons || flow.buttons
+    };
+  }
+
+  /**
    * IN-APP PAYSHAP DIRECT BANK APP LAUNCH SCREEN
    */
   renderPayShapBankSelectScreen({ transactionId, totalAmountCents }) {

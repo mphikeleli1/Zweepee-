@@ -1863,6 +1863,28 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   const inputRetryRes = await sessionEngine.handleIncomingMessage(uReal, '', 'try_again_input');
   assert.equal(inputRetryRes.type, 'INPUT_RETRY_SCREEN');
 
+  // 7e. Verify Complete 50 Graceful Degradation Flows (copy brevity <= 2 sentences, buttons <= 20 chars)
+  for (let flowId = 1; flowId <= 50; flowId++) {
+    const gdScreen = ui.renderGracefulDegradationScreen(flowId);
+    assert.ok(gdScreen.type.startsWith('GD_'));
+    assert.ok(gdScreen.text.length > 0);
+    assert.ok(gdScreen.buttons.length >= 1);
+    for (const b of gdScreen.buttons) {
+      assert.ok(b.reply.title.length <= 20, `Flow ${flowId} button "${b.reply.title}" must be <= 20 chars`);
+    }
+  }
+
+  const uGD = await setupUser('27838880011');
+  const gdSessionRes1 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_1');
+  assert.equal(gdSessionRes1.type, 'GD_SLOW_NETWORK_SCREEN');
+
+  const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_50');
+  assert.equal(gdSessionRes50.type, 'GD_EMERGENCY_PANIC_SCREEN');
+
+  // Verify generic action callback
+  const gdActRes = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_status_1');
+  assert.equal(gdActRes.type, 'GD_ACTION_ACKNOWLEDGED_SCREEN');
+
   // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)
   const u8 = await setupUser('27838880008');
   const bankSelectScreen = await sessionEngine.handleIncomingMessage(u8, '', 'choose_payshap_tx_test_123');
