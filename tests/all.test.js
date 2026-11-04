@@ -1887,6 +1887,23 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_100');
   assert.equal(gdSessionRes100.type, 'GD_ESCROW_REFUND_PENDING_SCREEN');
 
+  // Verify flows 104-133
+  for (let flowId = 104; flowId <= 133; flowId++) {
+    const gdScreen = ui.renderGracefulDegradationScreen(flowId);
+    assert.ok(gdScreen.type.startsWith('GD_'));
+    assert.ok(gdScreen.text.length > 0);
+    assert.ok(gdScreen.buttons.length >= 1);
+    for (const b of gdScreen.buttons) {
+      assert.ok(b.reply.title.length <= 20, `Flow ${flowId} button "${b.reply.title}" must be <= 20 chars`);
+    }
+  }
+
+  const gdSessionRes104 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_104');
+  assert.equal(gdSessionRes104.type, 'GD_TAXI_STRIKE_SCREEN');
+
+  const gdSessionRes133 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_133');
+  assert.equal(gdSessionRes133.type, 'GD_HEALTH_ADVICE_LIMIT_SCREEN');
+
   // Verify generic action callback
   const gdActRes = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_status_1');
   assert.equal(gdActRes.type, 'GD_ACTION_ACKNOWLEDGED_SCREEN');

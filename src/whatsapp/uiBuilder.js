@@ -1529,6 +1529,168 @@ export class WhatsAppUIBuilder {
         type: 'GD_ESCROW_REFUND_PENDING_SCREEN',
         text: "Refund pending with the bank. Expect it in 3 days.",
         buttons: [buildButton('gd_ok_100', 'OK')]
+      },
+
+      // 104–108: South African Reality & Load Shedding
+      104: {
+        type: 'GD_TAXI_STRIKE_SCREEN',
+        text: "Taxi strike today. No transport? I can find a nearby ride or reschedule your appointment.",
+        buttons: [buildButton('gd_ride_104', 'Find Ride')]
+      },
+      105: {
+        type: 'GD_LOAD_SHEDDING_SCREEN',
+        text: "Load shedding detected. I'll keep retrying your submission until the deadline.",
+        buttons: [buildButton('gd_retry_105', 'Keep Trying')]
+      },
+      106: {
+        type: 'GD_CASH_ECONOMY_SCREEN',
+        text: "No card? I'll generate a cash voucher for the nearest PEP or Shoprite.",
+        buttons: [buildButton('gd_voucher_106', 'Get Voucher')]
+      },
+      107: {
+        type: 'GD_NETWORK_DEAD_ZONE_SCREEN',
+        text: "Your signal is weak. I've saved this to your Vault. Try again later.",
+        buttons: [buildButton('gd_ok_107', 'OK')]
+      },
+      108: {
+        type: 'GD_WATER_OUTAGE_SCREEN',
+        text: "Water outage in your area. I'll track the municipal repair time.",
+        buttons: [buildButton('gd_track_108', 'Track Outage')]
+      },
+
+      // 109–113: Stokvels, Community & Groups
+      109: {
+        type: 'GD_STOKVEL_MISSED_SCREEN',
+        text: "A member missed their contribution. Send a gentle nudge?",
+        buttons: [buildButton('gd_nudge_109', 'Send Nudge')]
+      },
+      110: {
+        type: 'GD_STOKVEL_DISPUTE_SCREEN',
+        text: "Two members disagree on the payout order. Route to mediation?",
+        buttons: [buildButton('gd_mediate_110', 'Mediate')]
+      },
+      111: {
+        type: 'GD_BURIAL_CLAIM_SCREEN',
+        text: "A claim was filed. Need the death certificate to release funds.",
+        buttons: [buildButton('gd_cert_111', 'Upload Cert')]
+      },
+      112: {
+        type: 'GD_GROUP_BUY_FAIL_SCREEN',
+        text: "The buying pool didn't reach the target. Refund everyone?",
+        buttons: [buildButton('gd_refund_112', 'Refund All')]
+      },
+      113: {
+        type: 'GD_SAFETY_CIRCLE_SCREEN',
+        text: "A member triggered the Panic Button. Tracking their location.",
+        buttons: [buildButton('gd_map_113', 'View Map')]
+      },
+
+      // 114–118: Home Affairs, Sassa & Identity
+      114: {
+        type: 'GD_SASSA_SUSPEND_SCREEN',
+        text: "Your grant was suspended. I've drafted the appeal to the Tribunal.",
+        buttons: [buildButton('gd_appeal_114', 'Appeal Now')]
+      },
+      115: {
+        type: 'GD_ID_BLOCKED_SCREEN',
+        text: "Your ID is flagged for fraud. You must visit DHA in person.",
+        buttons: [buildButton('gd_direct_115', 'Get Directions')]
+      },
+      116: {
+        type: 'GD_PASSPORT_QUEUE_SCREEN',
+        text: "Passport isn't ready yet. Current queue: 3 weeks.",
+        buttons: [buildButton('gd_notify_116', 'Notify Me')]
+      },
+      117: {
+        type: 'GD_SURNAME_MISMATCH_SCREEN',
+        text: "The surname on the birth certificate doesn't match the ID. Let's fix it.",
+        buttons: [buildButton('gd_name_117', 'Fix Name')]
+      },
+      118: {
+        type: 'GD_DEATH_CERT_FAIL_SCREEN',
+        text: "Home Affairs rejected the death certificate. Missing doctor's signature.",
+        buttons: [buildButton('gd_sign_118', 'Get Signature')]
+      },
+
+      // 119–123: Jobs, Learnerships & CCMA
+      119: {
+        type: 'GD_CCMA_MISSED_SCREEN',
+        text: "The 30-day CCMA window is closing tomorrow. File now?",
+        buttons: [buildButton('gd_file_119', 'File Now')]
+      },
+      120: {
+        type: 'GD_LEARNERSHIP_CLOSED_SCREEN',
+        text: "This learnership just closed. I found 3 others you qualify for.",
+        buttons: [buildButton('gd_others_120', 'See Others')]
+      },
+      121: {
+        type: 'GD_Z83_REJECTED_SCREEN',
+        text: "The Z83 was rejected. I missed a signature. Fix and resubmit?",
+        buttons: [buildButton('gd_z83_121', 'Fix Z83')]
+      },
+      122: {
+        type: 'GD_EMPLOYER_GHOST_SCREEN',
+        text: "The employer went silent. File a complaint with the Labour Dept?",
+        buttons: [buildButton('gd_complaint_122', 'File Complaint')]
+      },
+      123: {
+        type: 'GD_MATRIC_LOST_SCREEN',
+        text: "Umalusi requires a fee to reissue. Pay via PayShap?",
+        buttons: [buildButton('gd_pay_123', 'Pay Fee')]
+      },
+
+      // 124–128: Business, Tax & Tenders
+      124: {
+        type: 'GD_TENDER_MISSED_SCREEN',
+        text: "You missed the compulsory briefing. I found 2 similar tenders.",
+        buttons: [buildButton('gd_tenders_124', 'See Tenders')]
+      },
+      125: {
+        type: 'GD_CIPC_NAME_FAIL_SCREEN',
+        text: "CIPC rejected the name. Try a new name?",
+        buttons: [buildButton('gd_name_125', 'Try New Name')]
+      },
+      126: {
+        type: 'GD_SARS_AUDIT_SCREEN',
+        text: "SARS flagged an audit. I've assembled your tax pack.",
+        buttons: [buildButton('gd_pack_126', 'View Pack')]
+      },
+      127: {
+        type: 'GD_BBBEE_EXPIRED_SCREEN',
+        text: "Your B-BBEE certificate expired. Affidavit is cheaper and faster.",
+        buttons: [buildButton('gd_affid_127', 'Get Affidavit')]
+      },
+      128: {
+        type: 'GD_UIF_AUDIT_SCREEN',
+        text: "The Labour Dept is auditing. I've prepared the W.As.8 and payroll.",
+        buttons: [buildButton('gd_docs_128', 'View Docs')]
+      },
+
+      // 129–133: Health, Meds & Emergencies
+      129: {
+        type: 'GD_MEDS_OUT_STOCK_SCREEN',
+        text: "The clinic is out of your chronic meds. Finding nearest pharmacy.",
+        buttons: [buildButton('gd_meds_129', 'Find Meds')]
+      },
+      130: {
+        type: 'GD_DOC_CANCEL_SCREEN',
+        text: "Doctor cancelled. Reschedule or find a new doctor?",
+        buttons: [buildButton('gd_doc_130', 'Find New Doc')]
+      },
+      131: {
+        type: 'GD_MED_REJECT_PMB_SCREEN',
+        text: "Medical aid rejected the PMB claim. Filing CMS appeal?",
+        buttons: [buildButton('gd_appeal_131', 'File Appeal')]
+      },
+      132: {
+        type: 'GD_AMBULANCE_DELAY_SCREEN',
+        text: "Ambulance is delayed. Advising Safety Circle to transport?",
+        buttons: [buildButton('gd_alert_132', 'Alert Circle')]
+      },
+      133: {
+        type: 'GD_HEALTH_ADVICE_LIMIT_SCREEN',
+        text: "I can't diagnose. I can connect you to a doctor now.",
+        buttons: [buildButton('gd_connect_133', 'Connect Doctor')]
       }
     };
 
