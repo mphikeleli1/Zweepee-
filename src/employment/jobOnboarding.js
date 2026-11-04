@@ -86,11 +86,20 @@ export class JobSeekerOnboardingEngine {
         return { text: `🧹 *Cleaning & Domestic Work Profile*\n\nDo you have experience with home cleaning, office cleaning, or laundry? (e.g. *Home cleaning and ironing for 3 years*)` };
       }
 
-      if (lower.includes('grad') || lower.includes('degree') || lower.includes('diploma') || lower.includes('bsc') || lower.includes('bcom') || lower.includes('engineer') || lower.includes('advocate') || lower.includes('legal')) {
+      // White-collar & specialized professional roles (Tech, Finance, Legal, Health, Management, Corporate)
+      const whiteCollarKeywords = [
+        'grad', 'degree', 'diploma', 'bsc', 'bcom', 'engineer', 'developer', 'software',
+        'advocate', 'legal', 'attorney', 'lawyer', 'accountant', 'ca(sa)', 'audit',
+        'analyst', 'manager', 'executive', 'nurse', 'doctor', 'pharmacist', 'consultant',
+        'white collar', 'office', 'corporate'
+      ];
+
+      const isWhiteCollar = whiteCollarKeywords.some(kw => lower.includes(kw));
+      if (isWhiteCollar) {
         state.seekerType = 'GRADUATE';
         state.step = 'GRAD_QUALIFICATION';
         await this.saveOnboardingState(waId, state);
-        return { text: `🎓 *Professional Profile Setup*\n\nTell me a bit about your qualification, degree, or legal bar admission! (e.g. *BSc CompSci at Wits* or *Admitted Advocate*)` };
+        return { text: `🎓 *Professional Profile Setup*\n\nTell us briefly about your qualification, degree, or specialty. (e.g. *BSc CompSci at Wits*, *BCom Accounting*, or *Admitted Attorney*)` };
       }
 
       if (lower.includes('first time') || lower.includes('never worked') || lower.includes('matric')) {
@@ -114,9 +123,7 @@ export class JobSeekerOnboardingEngine {
 
       return {
         text: `That sounds like a wonderful background! 🚀\n\n` +
-          `Just two quick details to round out your profile:\n` +
-          `1. What target monthly salary or retainer are you aiming for?\n` +
-          `2. Where do you stay and what is your preferred work setup? (e.g. *Rosebank, Hybrid / In-Office*)`
+          `What target monthly salary are you aiming for, and where are you based? (e.g. *R22,000/mo, Rosebank Hybrid*)`
       };
     }
 
@@ -131,8 +138,8 @@ export class JobSeekerOnboardingEngine {
         candidateProfile: state.data,
         text: `🎉 *Your Job Candidate Profile Is Complete & Active!*\n\n` +
           `• *Background:* ${state.data.story}\n` +
-          `• *Salary & Location:* ${state.data.salaryAndLocation}\n\n` +
-          `Your Personal Agent has generated your Free ATS CV and auto-broadcasted your profile to top employers! 🚀`
+          `• *Target & Location:* ${state.data.salaryAndLocation}\n\n` +
+          `Your Personal Agent has generated your Free Employer-Ready CV and shared your profile with top employers. 🚀`
       };
     }
 
@@ -170,14 +177,14 @@ export class JobSeekerOnboardingEngine {
       state.data.qualification = input;
       state.step = 'GRAD_NOTICE_PERIOD';
       await this.saveOnboardingState(waId, state);
-      return { text: `📅 When can you start work, and do you have a notice period? (e.g. *Immediately* or *30 days notice*)` };
+      return { text: `📅 When are you available to start, and what is your notice period? (e.g. *Immediately* or *30 days notice*)` };
     }
 
     if (state.step === 'GRAD_NOTICE_PERIOD') {
       state.data.noticePeriod = input;
       state.step = 'CONSTRAINT_LOCATION';
       await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where do you stay and are you looking for in-office, hybrid, or remote work?` };
+      return { text: `📍 Where are you located, and what is your preferred work setup? (e.g. *Rosebank, Hybrid or Remote*)` };
     }
 
     if (state.step === 'FIRST_TIME_EDUCATION') {

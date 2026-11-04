@@ -61,6 +61,38 @@ export class WhatsAppUIBuilder {
   }
 
   /**
+   * Apple UX: Calm Job Triage Screen
+   */
+  renderJobTriageScreen() {
+    return {
+      type: 'JOB_TRIAGE_SCREEN',
+      text: `💼 *Find Work or Hire Staff*\n\n` +
+        `We connect verified workers and professionals directly with top employers. How can we help you today?`,
+      buttons: [
+        buildButton('job_path_pro', 'Professional Roles'),
+        buildButton('job_path_trades', 'Service & Trades'),
+        buildButton('job_path_hire', 'I Want to Hire')
+      ]
+    };
+  }
+
+  /**
+   * Apple UX: Work Arrangement Selector
+   */
+  renderWorkArrangementScreen() {
+    return {
+      type: 'WORK_ARRANGEMENT_SCREEN',
+      text: `🏢 *Preferred Work Setup*\n\n` +
+        `Select how you prefer to work so we only introduce relevant roles.`,
+      buttons: [
+        buildButton('work_setup_hybrid', 'Hybrid / Flexible'),
+        buildButton('work_setup_remote', '100% Remote'),
+        buildButton('work_setup_onsite', 'On-Site / Office')
+      ]
+    };
+  }
+
+  /**
    * FLIGHT CONCIERGE PAYMENT LINK SCREEN - SINGLE ALL-IN TOTAL DISPLAY
    */
   renderFlightConciergePaymentScreen({ paymentUrl, flightPriceCents = 95000, feeCents = 35000, totalAllInCents = 130000, expiryMins = 20 }) {

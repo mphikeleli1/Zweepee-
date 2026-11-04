@@ -1775,6 +1775,28 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   assert.equal(afterCloseAttempt.success, false);
   assert.equal(afterCloseAttempt.isClosed, true);
 
+  // 7b. Verify Apple UX Job Triage Screens and Button Caps
+  const jobTriageScreen = await sessionEngine.handleIncomingMessage(u7, '', 'triage_jobs');
+  assert.equal(jobTriageScreen.type, 'JOB_TRIAGE_SCREEN');
+  assert.equal(jobTriageScreen.buttons.length, 3);
+  for (const b of jobTriageScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Job triage button "${b.reply.title}" must be <= 20 chars`);
+  }
+
+  const workSetupScreen = await sessionEngine.handleIncomingMessage(u7, '', 'job_path_pro');
+  assert.equal(workSetupScreen.type, 'WORK_ARRANGEMENT_SCREEN');
+  assert.equal(workSetupScreen.buttons.length, 3);
+  for (const b of workSetupScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Work setup button "${b.reply.title}" must be <= 20 chars`);
+  }
+
+  const proLaunchScreen = await sessionEngine.handleIncomingMessage(u7, '', 'work_setup_hybrid');
+  assert.equal(proLaunchScreen.type, 'PROFESSIONAL_ONBOARDING_LAUNCH');
+  assert.equal(proLaunchScreen.buttons.length, 3);
+  for (const b of proLaunchScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Pro launch button "${b.reply.title}" must be <= 20 chars`);
+  }
+
   // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)
   const u8 = await setupUser('27838880008');
   const bankSelectScreen = await sessionEngine.handleIncomingMessage(u8, '', 'choose_payshap_tx_test_123');

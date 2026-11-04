@@ -2638,6 +2638,54 @@ export class WhatsAppSessionEngine {
         return this.uiBuilder.renderSadcGroceryScreen({ destinationCountry: 'Zimbabwe', bundlePriceCents: 45000 });
       }
 
+      if (buttonPayload === 'triage_jobs' || buttonPayload === 'job_options') {
+        return this.uiBuilder.renderJobTriageScreen();
+      }
+
+      if (buttonPayload === 'job_path_pro') {
+        return this.uiBuilder.renderWorkArrangementScreen();
+      }
+
+      if (buttonPayload === 'job_path_trades') {
+        return {
+          type: 'JOB_TRADE_START_SCREEN',
+          text: `🛠️ *Service & Trades Registration*\n\n` +
+            `Tell us what trade or service you offer, and we will set up your verified profile. (e.g. *Painter, Plumber, Cleaner, Security*)`,
+          buttons: [
+            buildButton('start_cleaner_job', 'Cleaning / Domestic'),
+            buildButton('start_security_job', 'Security Guard'),
+            buildButton('start_artisan_job', 'Artisan / Trade')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'job_path_hire') {
+        return {
+          type: 'EMPLOYER_HIRE_START_SCREEN',
+          text: `👥 *Hire Verified Candidates*\n\n` +
+            `What role are you hiring for, and where is the work located? (e.g. *Cashier Midrand* or *Software Engineer Rosebank*)`,
+          buttons: [
+            buildButton('hire_cashier', 'Hire Cashier / Retail'),
+            buildButton('hire_developer', 'Hire Tech Specialist'),
+            buildButton('hire_driver', 'Hire Code 10/14')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'work_setup_hybrid' || buttonPayload === 'work_setup_remote' || buttonPayload === 'work_setup_onsite') {
+        const mode = buttonPayload === 'work_setup_remote' ? 'Remote' : (buttonPayload === 'work_setup_hybrid' ? 'Hybrid' : 'On-Site');
+        return {
+          type: 'PROFESSIONAL_ONBOARDING_LAUNCH',
+          text: `✨ *${mode} Professional Profile*\n\n` +
+            `What is your qualification, degree, or specialty? (e.g. *BSc CompSci*, *BCom Accounting*, or *Admitted Attorney*)`,
+          buttons: [
+            buildButton('pro_role_tech', 'Tech / Developer'),
+            buildButton('pro_role_finance', 'Finance / Audit'),
+            buildButton('pro_role_legal', 'Legal / Compliance')
+          ]
+        };
+      }
+
       if (buttonPayload === 'triage_licence') {
         return {
           type: 'LICENCE_TRIAGE_SCREEN',
