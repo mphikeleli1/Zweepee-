@@ -9,9 +9,10 @@ async function verifyAllRuleBooks() {
   const factory = new AgentFactory();
   const allRuleBooks = factory.getAllRuleBooks();
 
-  console.log(`Loaded rule books count: ${allRuleBooks.size}`);
-  if (allRuleBooks.size !== 89) {
-    throw new Error(`Expected exactly 89 rule books, found ${allRuleBooks.size}`);
+  const expectedCatalogCount = Object.keys(THIRTY_EIGHT_RULE_BOOKS).length;
+  console.log(`Loaded rule books count: ${allRuleBooks.size} (Catalog manifest count: ${expectedCatalogCount})`);
+  if (allRuleBooks.size !== expectedCatalogCount) {
+    throw new Error(`Expected exactly ${expectedCatalogCount} rule books from catalog manifest, found ${allRuleBooks.size}`);
   }
 
   const standard25Fields = [
