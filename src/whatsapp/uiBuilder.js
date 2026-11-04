@@ -866,4 +866,40 @@ export class WhatsAppUIBuilder {
       ]
     };
   }
+
+  /**
+   * IN-APP PAYSHAP DIRECT BANK APP LAUNCH SCREEN
+   */
+  renderPayShapBankSelectScreen({ transactionId, totalAmountCents }) {
+    const totalRands = centsToRandsFormatted(totalAmountCents);
+    return {
+      type: 'PAYSHAP_BANK_SELECT_SCREEN',
+      text: `📱 *Pay with PayShap (${totalRands})*\n` +
+        `───────────────\n\n` +
+        `Pay directly from your bank app without entering card details or leaving WhatsApp. Select your bank below:`,
+      buttons: [
+        buildButton(`pay_payshap_Capitec_${transactionId}`, '🟢 Capitec App'),
+        buildButton(`pay_payshap_FNB_${transactionId}`, '🟠 FNB App'),
+        buildButton(`pay_payshap_Standard_${transactionId}`, '🔵 Standard Bank')
+      ]
+    };
+  }
+
+  /**
+   * PAYSHAP REQUEST SENT TO BANK APP CONFIRMATION
+   */
+  renderPayShapPushSentScreen({ userBank = 'Capitec', totalAmountCents = 0, reference }) {
+    const totalRands = centsToRandsFormatted(totalAmountCents);
+    return {
+      type: 'PAYSHAP_PUSH_SENT_SCREEN',
+      text: `🔔 *Payment Request Sent to ${userBank}*\n` +
+        `───────────────\n\n` +
+        `A PayShap request for *${totalRands}* was sent directly to your ${userBank} app.\n\n` +
+        `Open your ${userBank} banking app notification and tap *Approve* to settle instantly with zero card fees.`,
+      buttons: [
+        buildButton('my_tasks', '📋 Check Status'),
+        buildButton('menu_home', '🏠 Main Menu')
+      ]
+    };
+  }
 }

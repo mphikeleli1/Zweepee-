@@ -2536,6 +2536,41 @@ export class WhatsAppSessionEngine {
         return this.uiBuilder.renderItemSwapperScreen({ storeName, items });
       }
 
+      // Direct Bank App / PayShap Push Payment Handlers
+      if (buttonPayload.startsWith('choose_payshap_')) {
+        const txId = buttonPayload.replace('choose_payshap_', '');
+        const amountCents = session.pricing?.totalCustomerPaysCents || 6700;
+        return this.uiBuilder.renderPayShapBankSelectScreen({
+          transactionId: txId,
+          totalAmountCents: amountCents
+        });
+      }
+
+      if (buttonPayload.startsWith('pay_payshap_')) {
+        const parts = buttonPayload.replace('pay_payshap_', '').split('_');
+        const userBank = parts[0] || 'Capitec';
+        const txId = parts.slice(1).join('_') || session.transactionId || 'tx_shap';
+        const amountCents = session.pricing?.totalCustomerPaysCents || 6700;
+
+        const shapResult = await this.payshap.sendPayShapRequest({
+          waId,
+          userBank,
+          sessionRef: txId,
+          amountCents,
+          description: 'mrAI 1-Tap Purchase'
+        });
+
+        session.step = 'STATE_LIVE_ORDER';
+        session.transactionId = txId;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderPayShapPushSentScreen({
+          userBank,
+          totalAmountCents: amountCents,
+          reference: shapResult.reference
+        });
+      }
+
       // Apple UX Stage-Aware Triage & Multi-Turn Click Chains
       if (buttonPayload === 'menu_home' || buttonPayload === 'nav_back') {
         return this.uiBuilder.renderHomeCommandCenter({

@@ -1759,6 +1759,23 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
   const afterCloseAttempt = sessionEngine.p2pEngine.relayChatMessage(txP2p, u7, 'Are you still there?');
   assert.equal(afterCloseAttempt.success, false);
   assert.equal(afterCloseAttempt.isClosed, true);
+
+  // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)
+  const u8 = await setupUser('27838880008');
+  const bankSelectScreen = await sessionEngine.handleIncomingMessage(u8, '', 'choose_payshap_tx_test_123');
+  assert.equal(bankSelectScreen.type, 'PAYSHAP_BANK_SELECT_SCREEN');
+  assert.ok(bankSelectScreen.text.includes('Pay directly from your bank app'));
+  for (const b of bankSelectScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `PayShap button "${b.reply.title}" must be <= 20 chars`);
+  }
+
+  // Taps Capitec App -> Push sent directly to mobile banking app
+  const pushSentScreen = await sessionEngine.handleIncomingMessage(u8, '', 'pay_payshap_Capitec_tx_test_123');
+  assert.equal(pushSentScreen.type, 'PAYSHAP_PUSH_SENT_SCREEN');
+  assert.ok(pushSentScreen.text.includes('sent directly to your Capitec app'));
+  for (const b of pushSentScreen.buttons) {
+    assert.ok(b.reply.title.length <= 20, `Push sent button "${b.reply.title}" must be <= 20 chars`);
+  }
 });
 
 test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
