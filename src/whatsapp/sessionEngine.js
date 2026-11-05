@@ -2555,7 +2555,8 @@ export class WhatsAppSessionEngine {
 
       if (buttonPayload.startsWith('pay_payshap_')) {
         const parts = buttonPayload.replace('pay_payshap_', '').split('_');
-        const userBank = parts[0] || 'Capitec';
+        const rawBank = parts[0] || 'Capitec';
+        const userBank = rawBank === 'Standard' ? 'Standard Bank' : rawBank;
         const txId = parts.slice(1).join('_') || session.transactionId || 'tx_shap';
         const amountCents = session.pricing?.totalCustomerPaysCents || 6700;
 
