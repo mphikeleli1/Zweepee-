@@ -79,27 +79,21 @@ export class JobSeekerOnboardingEngine {
         return { text: `🚚 *Driver Profile Setup*\n\nWhat license code do you have? (e.g. *Code 8, Code 10, Code 14*)` };
       }
 
-      if (lower.includes('clean') || lower.includes('domestic') || lower.includes('housekeep') || lower.includes('maid') || lower.includes('char')) {
-        state.seekerType = 'CLEANER_DOMESTIC';
-        state.step = 'CLEANER_EXPERIENCE';
-        await this.saveOnboardingState(waId, state);
-        return { text: `🧹 *Cleaning & Domestic Work Profile*\n\nDo you have experience with home cleaning, office cleaning, or laundry? (e.g. *Home cleaning and ironing for 3 years*)` };
-      }
-
-      // White-collar & specialized professional roles (Tech, Finance, Legal, Health, Management, Corporate)
-      const whiteCollarKeywords = [
-        'grad', 'degree', 'diploma', 'bsc', 'bcom', 'engineer', 'developer', 'software',
-        'advocate', 'legal', 'attorney', 'lawyer', 'accountant', 'ca(sa)', 'audit',
-        'analyst', 'manager', 'executive', 'nurse', 'doctor', 'pharmacist', 'consultant',
-        'white collar', 'office', 'corporate'
-      ];
-
-      const isWhiteCollar = whiteCollarKeywords.some(kw => lower.includes(kw));
-      if (isWhiteCollar) {
+      if (lower.includes('grad') || lower.includes('degree') || lower.includes('diploma') || lower.includes('bsc') || lower.includes('bcom') || lower.includes('engineer') || lower.includes('advocate') || lower.includes('legal')) {
         state.seekerType = 'GRADUATE';
         state.step = 'GRAD_QUALIFICATION';
         await this.saveOnboardingState(waId, state);
-        return { text: `🎓 *Professional Profile Setup*\n\nTell us briefly about your qualification, degree, or specialty. (e.g. *BSc CompSci at Wits*, *BCom Accounting*, or *Admitted Attorney*)` };
+        return { text: `🎓 *Professional Profile Setup*\n\nTell me a bit about your qualification, degree, or legal bar admission! (e.g. *BSc CompSci at Wits* or *Admitted Advocate*)` };
+      }
+
+      if (lower.includes('cleaner') || lower.includes('domestic') || lower.includes('house clean') || lower.includes('housekeeper') || lower.includes('maid')) {
+        state.seekerType = 'CLEANER_DOMESTIC';
+        state.step = 'CLEANER_EXPERIENCE';
+        await this.saveOnboardingState(waId, state);
+        return {
+          text: `🧹 *Cleaning & Domestic Work Profile*\n\n` +
+            `What experience do you have? (e.g. home cleaning, office cleaning, laundry, cooking, or childcare)`
+        };
       }
 
       if (lower.includes('first time') || lower.includes('never worked') || lower.includes('matric')) {
@@ -116,6 +110,37 @@ export class JobSeekerOnboardingEngine {
       return { text: `🏬 *Job Preferences*\n\nAre you open to working weekends and public holidays if required? (Reply *Yes* or *No*)` };
     }
 
+    if (state.step === 'CLEANER_EXPERIENCE') {
+      state.data.experience = input;
+      state.step = 'CLEANER_DAYS';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📅 How many days per week are you looking to work? (e.g. *Full-time 5 days*, or *2-3 days part-time*)` };
+    }
+
+    if (state.step === 'CLEANER_DAYS') {
+      state.data.daysPerWeek = input;
+      state.step = 'CLEANER_LOCATION';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📍 Where do you live and which suburbs are you willing to travel to? (e.g. *Alexandra, willing to travel to Sandton or Rosebank*)` };
+    }
+
+    if (state.step === 'CLEANER_LOCATION') {
+      state.data.locationAndSuburbs = input;
+      state.step = 'COMPLETED';
+      await this.saveOnboardingState(waId, state);
+
+      return {
+        completed: true,
+        seekerType: 'CLEANER_DOMESTIC',
+        candidateProfile: state.data,
+        text: `🎉 *Your Cleaning & Domestic Profile Is Complete!*\n\n` +
+          `• *Experience:* ${state.data.experience}\n` +
+          `• *Availability:* ${state.data.daysPerWeek}\n` +
+          `• *Locations:* ${state.data.locationAndSuburbs}\n\n` +
+          `Your Personal Agent is matching you directly with verified households and employers!`
+      };
+    }
+
     if (state.step === 'CONVERSATIONAL_STORY') {
       state.data.story = input;
       state.step = 'GENTLE_FOLLOWUP_SALARY_LOCATION';
@@ -123,7 +148,9 @@ export class JobSeekerOnboardingEngine {
 
       return {
         text: `That sounds like a wonderful background! 🚀\n\n` +
-          `What target monthly salary are you aiming for, and where are you based? (e.g. *R22,000/mo, Rosebank Hybrid*)`
+          `Just two quick details to round out your profile:\n` +
+          `1. What target monthly salary or retainer are you aiming for?\n` +
+          `2. Where do you stay and what is your preferred work setup? (e.g. *Rosebank, Hybrid / In-Office*)`
       };
     }
 
@@ -138,24 +165,9 @@ export class JobSeekerOnboardingEngine {
         candidateProfile: state.data,
         text: `🎉 *Your Job Candidate Profile Is Complete & Active!*\n\n` +
           `• *Background:* ${state.data.story}\n` +
-          `• *Target & Location:* ${state.data.salaryAndLocation}\n\n` +
-          `Your Personal Agent has generated your Free Employer-Ready CV and shared your profile with top employers. 🚀`
+          `• *Salary & Location:* ${state.data.salaryAndLocation}\n\n` +
+          `Your Personal Agent has generated your Free ATS CV and auto-broadcasted your profile to top employers! 🚀`
       };
-    }
-
-    // Cleaner & Domestic Work Steps
-    if (state.step === 'CLEANER_EXPERIENCE') {
-      state.data.experience = input;
-      state.step = 'CLEANER_DAYS_AVAILABLE';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📅 How many days per week are you looking to work? (e.g. *Full-time Monday to Friday*, or *2 days a week*)` };
-    }
-
-    if (state.step === 'CLEANER_DAYS_AVAILABLE') {
-      state.data.daysAvailable = input;
-      state.step = 'CONSTRAINT_LOCATION';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where do you stay, and which suburbs are you willing to travel to for work? (e.g. *Alexandra, willing to travel to Sandton or Rosebank*)` };
     }
 
     // Step 2: Intent-Adaptive Questioning
@@ -177,14 +189,14 @@ export class JobSeekerOnboardingEngine {
       state.data.qualification = input;
       state.step = 'GRAD_NOTICE_PERIOD';
       await this.saveOnboardingState(waId, state);
-      return { text: `📅 When are you available to start, and what is your notice period? (e.g. *Immediately* or *30 days notice*)` };
+      return { text: `📅 When can you start work, and do you have a notice period? (e.g. *Immediately* or *30 days notice*)` };
     }
 
     if (state.step === 'GRAD_NOTICE_PERIOD') {
       state.data.noticePeriod = input;
       state.step = 'CONSTRAINT_LOCATION';
       await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where are you located, and what is your preferred work setup? (e.g. *Rosebank, Hybrid or Remote*)` };
+      return { text: `📍 Where do you stay and are you looking for in-office, hybrid, or remote work?` };
     }
 
     if (state.step === 'FIRST_TIME_EDUCATION') {

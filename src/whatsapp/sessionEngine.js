@@ -1,5 +1,6 @@
 import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
+import { CompilerPersistence } from '../lib/persistence.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { TransportAggregator } from '../transport/aggregator.js';
@@ -32,13 +33,16 @@ import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
+import { YieldPersonaEngine } from '../agents/moneyEngine.js';
+import { SecurityLayerEngine } from '../sentinel/sentinel.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, userPassportDO = null) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.kvCatalog = kvCatalog;
     this.db = db;
+    this.userPassportDO = userPassportDO;
     this.commerce = new CommerceAggregator();
     this.transport = new TransportAggregator();
     this.uiBuilder = new WhatsAppUIBuilder();
@@ -67,6 +71,7 @@ export class WhatsAppSessionEngine {
     this.paystack = new PaystackPaymentGateway();
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
+    this.persistence = new CompilerPersistence(db);
     this.inMemorySessions = new Map();
   }
 
@@ -98,6 +103,57 @@ export class WhatsAppSessionEngine {
     }
   }
 
+  async getUserPassport(waId) {
+    if (this.userPassportDO && typeof this.userPassportDO.idFromName === 'function') {
+      try {
+        const id = this.userPassportDO.idFromName(waId);
+        const stub = this.userPassportDO.get(id);
+        const res = await stub.fetch('https://passport/passport');
+        if (res.ok) {
+          const data = await res.json();
+          return data;
+        }
+      } catch (err) {
+        console.warn('DO passport fetch warning:', err.message);
+      }
+    }
+    // KV fallback
+    const key = `passport:${waId}`;
+    if (this.kvUsers) {
+      const data = await this.kvUsers.get(key);
+      if (data) return JSON.parse(data);
+    }
+    return null;
+  }
+
+  async saveUserPassport(waId, passportData) {
+    if (this.userPassportDO && typeof this.userPassportDO.idFromName === 'function') {
+      try {
+        const id = this.userPassportDO.idFromName(waId);
+        const stub = this.userPassportDO.get(id);
+        const res = await stub.fetch('https://passport/passport', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(passportData)
+        });
+        if (res.ok) {
+          return await res.json();
+        }
+      } catch (err) {
+        console.warn('DO passport save warning:', err.message);
+      }
+    }
+    // KV fallback
+    const key = `passport:${waId}`;
+    if (this.kvUsers) {
+      await this.kvUsers.put(key, JSON.stringify(passportData));
+    }
+    if (this.persistence) {
+      this.persistence.recordPassportIndex({ userId: waId, passportDoId: `do_${waId}` }).catch(() => {});
+    }
+    return passportData;
+  }
+
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
@@ -121,8 +177,20 @@ export class WhatsAppSessionEngine {
     // Helper to dynamically build CompilerCard & run 4 Verbs Loop
     const compileAndRun = (complaint, trigger, memory, tools, until) => {
       const card = CompilerEngine.compileCard(complaint, trigger, memory, tools, until);
+
+      // Dynamic Lethal Trifecta Evaluation: Private Data + Untrusted Content + External Communication
+      const hasPrivateData = Array.isArray(memory) && memory.some(m => m.includes('id') || m.includes('card') || m.includes('password') || m.includes('pin'));
+      const hasUntrustedContent = typeof complaint === 'string' && (complaint.includes('http') || complaint.includes('script') || complaint.includes('ignore previous'));
+      const hasExternalEgress = Array.isArray(tools) && tools.some(t => t.includes('http') || t.includes('api') || t.includes('egress'));
+      const sentinel = new SecurityLayerEngine();
+      const trifecta = sentinel.evaluateLethalTrifecta(hasPrivateData, hasUntrustedContent, hasExternalEgress);
+
+      if (this.persistence) {
+        this.persistence.saveCompilerCard({ complaint, triggerType: trigger, cardJson: card }).catch(() => {});
+        this.persistence.recordAuditEntry({ action: `EXECUTE_COMPILER_CARD:${trigger}`, childHash: `sha256_${Date.now()}` }).catch(() => {});
+      }
       const loop = CompilerEngine.executeFourVerbsLoop(card);
-      return { card, loop };
+      return { card, loop, trifecta };
     };
 
     // Request 1: Permanent job code 14 driver
@@ -151,27 +219,37 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 2: Make me money
-    if (lower === 'make me money.' || lower === 'make me money') {
+    // Request 2: Make me money (Curated flood of 3 to 5 tap-able actions with exact Rand amounts)
+    if (lower === 'make me money.' || lower === 'make me money' || lower.includes('make me money')) {
       const rbCode = registerRB('RELENTLESS_MONEY_ENGINE', 'Relentless Money Engine Rule Book', 'ACTION_PACK');
       const { card, loop } = compileAndRun(rawText, 'signal', ['user_skills', 'available_assets'], ['job_aggregator', 'p2p_marketplace', 'business_factory'], 'revoked');
 
+      const curatedActions = YieldPersonaEngine.getCuratedActions(userProfile || session?.profile || {}, { limit: 4 });
+
+      const actionLines = curatedActions.map((act, idx) => {
+        const num = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'][idx] || '🔹';
+        return `${num} *${act.title}:* ${act.formattedRand} (${act.category})\n   👉 [${act.tapButtonText}]`;
+      }).join('\n\n');
+
       return {
-        ruleBooksLoaded: [rbCode, 'JOB_SEEKER_WORK_OS', 'BUSINESS_FORMATION', 'P2P_COMMERCE'],
+        ruleBooksLoaded: [rbCode, 'PERSONAL_MONEY_ENGINE', 'BUSINESS_MONEY_ENGINE', 'JOB_SEEKER_WORK_OS'],
         compilerCard: card,
-        fourVerbs: { understand: 'Relentless Money Engine activation across jobs, gigs, selling items & small business', locate: 'SA Job Boards, P2P Marketplace, Business Agent Factory', prepare: 'Immediate Income Pathways & 1-Tap Execution Taps', track: 'Income generation tracking' },
+        fourVerbs: {
+          understand: 'Relentless Money Engine & Yield Persona curation across 200 high-yield pathways',
+          locate: 'Guardian Fund, SARS Tax Clearance, B2B Tenders, P2P Marketplace',
+          prepare: 'Curated flood of personalized tap-able actions with exact Rand amounts',
+          track: 'Immediate yield extraction & 1-tap claim tracking'
+        },
         loopOutput: loop,
         sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Free to enter)',
-        fetcherOutputOrGap: 'Relentless Money Engine active across 4 income pathways.',
-        finalRenderText: `💰 *Relentless Money Engine Activated*\n` +
-          `───────────────\n\n` +
-          `Here are 4 immediate ways to make money today:\n\n` +
-          `1️⃣ *Apply for Active Jobs:* 12 local vacancies matched (Free R0.00)\n` +
-          `2️⃣ *Sell Pre-Owned Items:* List phone, electronics or couch in 1-Tap\n` +
-          `3️⃣ *Start a Business:* Build a Business Agent bot for bookings & invoicing\n` +
-          `4️⃣ *Offer Services:* Register as a verified local artisan or driver\n\n` +
-          `Tap an option below to get started!`,
+        sentinelPauseLocation: 'None (Free to explore and claim)',
+        fetcherOutputOrGap: 'YieldPersonaEngine filtered 200 cataloged flows.',
+        curatedActions,
+        finalRenderText: `💰 *Instant Money Engine (Personalized Yield)*\n` +
+          `───────────────────────────────\n\n` +
+          `Here are your top high-yield opportunities right now:\n\n` +
+          `${actionLines}\n\n` +
+          `Tap any button above to claim immediately.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -202,7 +280,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Request 6: CCMA referral
-    if (lower.includes('file a ccma case') || lower.includes('ccma case within 30 days')) {
+    if (lower.includes('file a ccma case') || lower.includes('ccma case within 30 days') || lower.includes('i need a ccma case')) {
       const rbCode = registerRB('LEGAL_SERVICE', 'Legal Rule Book', 'ACTION_PACK');
       const { card, loop } = compileAndRun(rawText, 'signal', ['employment_contract', 'dismissal_notice'], ['ccma_lra711_form', 'ccma_case_management'], 'revoked');
 

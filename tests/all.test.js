@@ -862,7 +862,7 @@ test('32. PayFast Instant EFT Zero Fee Waiver Threshold (<= R3,000.00)', async (
     goodsSubtotalCents: 350000, // R3,500
     rawTransportQuoteCents: 5000,
     isPayFastInstantEFT: true,
-    config: DEFAULT_PRICING_CONFIG
+    config: { ...DEFAULT_PRICING_CONFIG, PAYMENT_PROCESSING_FEE_CENTS: 250 }
   });
 
   assert.equal(pricingStandard.isZeroFeeInstantEFT, false);
@@ -1874,17 +1874,17 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     }
   }
 
-  const uGD1 = await setupUser('27838880011');
-  const gdSessionRes1 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_1');
+  const uGD = await setupUser('27838880011');
+  const gdSessionRes1 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_1');
   assert.equal(gdSessionRes1.type, 'GD_SLOW_NETWORK_SCREEN');
 
-  const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_50');
+  const gdSessionRes50 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_50');
   assert.equal(gdSessionRes50.type, 'GD_EMERGENCY_PANIC_SCREEN');
 
-  const gdSessionRes51 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_51');
+  const gdSessionRes51 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_51');
   assert.equal(gdSessionRes51.type, 'GD_PROMPT_INJECTION_SCREEN');
 
-  const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD1, '', 'gd_trigger_100');
+  const gdSessionRes100 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_100');
   assert.equal(gdSessionRes100.type, 'GD_ESCROW_REFUND_PENDING_SCREEN');
 
   // Verify flows 104-133
@@ -1898,10 +1898,11 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     }
   }
 
-  const uGD2 = await setupUser('27838880012');
-  const gdSessionRes104 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_104');
+  const gdSessionRes104 = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_trigger_104');
   assert.equal(gdSessionRes104.type, 'GD_TAXI_STRIKE_SCREEN');
 
+  // Use a second fresh user to test late triggers without exceeding the 10 messages/30s rate limit
+  const uGD2 = await setupUser('27838880012');
   const gdSessionRes133 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_133');
   assert.equal(gdSessionRes133.type, 'GD_HEALTH_ADVICE_LIMIT_SCREEN');
 
@@ -1916,15 +1917,14 @@ test('54. Apple UX Conversational Polish: Button Caps, Calm Sentences, Zero Jarg
     }
   }
 
-  const uGD3 = await setupUser('27838880013');
-  const gdSessionRes134 = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_trigger_134');
+  const gdSessionRes134 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_134');
   assert.equal(gdSessionRes134.type, 'GD_FAT_FINGER_AIRTIME_SCREEN');
 
-  const gdSessionRes203 = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_trigger_203');
+  const gdSessionRes203 = await sessionEngine.handleIncomingMessage(uGD2, '', 'gd_trigger_203');
   assert.equal(gdSessionRes203.type, 'GD_COMPLIANCE_HOLD_SCREEN');
 
   // Verify generic action callback
-  const gdActRes = await sessionEngine.handleIncomingMessage(uGD3, '', 'gd_status_1');
+  const gdActRes = await sessionEngine.handleIncomingMessage(uGD, '', 'gd_status_1');
   assert.equal(gdActRes.type, 'GD_ACTION_ACKNOWLEDGED_SCREEN');
 
   // 8. Verify Direct PayShap Bank App Push (Zero leaving WhatsApp)

@@ -4,11 +4,32 @@
  */
 
 export class P2PCommerceEngine {
-  constructor(db) {
+  constructor(db, kvSessions = null) {
     this.db = db;
+    this.kvSessions = kvSessions;
     this.sellerTrustScores = new Map();
     this.escrowHolds = new Map();
     this.p2pChatSessions = new Map(); // txId -> { transactionId, buyerId, sellerId, active: true, createdAt, messages: [] }
+  }
+
+  async persistEscrow(transactionId, hold) {
+    this.escrowHolds.set(transactionId, hold);
+    if (this.kvSessions) {
+      await this.kvSessions.put(`escrow:${transactionId}`, JSON.stringify(hold), { expirationTtl: 86400 * 7 }).catch(() => {});
+    }
+  }
+
+  async getEscrow(transactionId) {
+    if (this.escrowHolds.has(transactionId)) return this.escrowHolds.get(transactionId);
+    if (this.kvSessions) {
+      const data = await this.kvSessions.get(`escrow:${transactionId}`).catch(() => null);
+      if (data) {
+        const parsed = JSON.parse(data);
+        this.escrowHolds.set(transactionId, parsed);
+        return parsed;
+      }
+    }
+    return null;
   }
 
   /**
