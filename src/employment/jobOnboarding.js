@@ -86,6 +86,16 @@ export class JobSeekerOnboardingEngine {
         return { text: `🎓 *Professional Profile Setup*\n\nTell me a bit about your qualification, degree, or legal bar admission! (e.g. *BSc CompSci at Wits* or *Admitted Advocate*)` };
       }
 
+      if (lower.includes('cleaner') || lower.includes('domestic') || lower.includes('house clean') || lower.includes('housekeeper') || lower.includes('maid')) {
+        state.seekerType = 'CLEANER_DOMESTIC';
+        state.step = 'CLEANER_EXPERIENCE';
+        await this.saveOnboardingState(waId, state);
+        return {
+          text: `🧹 *Cleaning & Domestic Work Profile*\n\n` +
+            `What experience do you have? (e.g. home cleaning, office cleaning, laundry, cooking, or childcare)`
+        };
+      }
+
       if (lower.includes('first time') || lower.includes('never worked') || lower.includes('matric')) {
         state.seekerType = 'FIRST_TIME';
         state.step = 'FIRST_TIME_EDUCATION';
@@ -98,6 +108,37 @@ export class JobSeekerOnboardingEngine {
       state.step = 'CONSTRAINT_WEEKENDS';
       await this.saveOnboardingState(waId, state);
       return { text: `🏬 *Job Preferences*\n\nAre you open to working weekends and public holidays if required? (Reply *Yes* or *No*)` };
+    }
+
+    if (state.step === 'CLEANER_EXPERIENCE') {
+      state.data.experience = input;
+      state.step = 'CLEANER_DAYS';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📅 How many days per week are you looking to work? (e.g. *Full-time 5 days*, or *2-3 days part-time*)` };
+    }
+
+    if (state.step === 'CLEANER_DAYS') {
+      state.data.daysPerWeek = input;
+      state.step = 'CLEANER_LOCATION';
+      await this.saveOnboardingState(waId, state);
+      return { text: `📍 Where do you live and which suburbs are you willing to travel to? (e.g. *Alexandra, willing to travel to Sandton or Rosebank*)` };
+    }
+
+    if (state.step === 'CLEANER_LOCATION') {
+      state.data.locationAndSuburbs = input;
+      state.step = 'COMPLETED';
+      await this.saveOnboardingState(waId, state);
+
+      return {
+        completed: true,
+        seekerType: 'CLEANER_DOMESTIC',
+        candidateProfile: state.data,
+        text: `🎉 *Your Cleaning & Domestic Profile Is Complete!*\n\n` +
+          `• *Experience:* ${state.data.experience}\n` +
+          `• *Availability:* ${state.data.daysPerWeek}\n` +
+          `• *Locations:* ${state.data.locationAndSuburbs}\n\n` +
+          `Your Personal Agent is matching you directly with verified households and employers!`
+      };
     }
 
     if (state.step === 'CONVERSATIONAL_STORY') {

@@ -23,6 +23,7 @@ import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
+import { CompilerPersistence } from './lib/persistence.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -119,7 +120,7 @@ export default {
     if (path === '/api/v25/webhook/whatsapp' && method === 'POST') {
       try {
         const body = await request.json();
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env?.USER_PASSPORT_DO);
         const transportAdapter = new WhatsAppTransportAdapter('META_WEBHOOK');
 
         const messageText = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.text?.body || '';
@@ -249,9 +250,15 @@ export default {
     const factory = new AgentFactory(env?.DB);
     const draftResult = await factory.cleanupExpiredDrafts();
 
+    const p2p = new P2PCommerceEngine(env?.DB, env?.SESSIONS_KV);
+    const expiredEscrows = p2p.checkAutoRefundExpiredEscrows ? p2p.checkAutoRefundExpiredEscrows() : [];
+
+    const persistence = new CompilerPersistence(env?.DB);
+    const pulseResult = await persistence.triggerDuePulseLines();
+
     const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
     const healthReport = await sentinel.runHealthCheckAndSelfHeal();
 
-    console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+    console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Escrows: ${expiredEscrows.length}. Pulses: ${pulseResult.triggeredCount}. Report: ${healthReport.ownerAlertMessage}`);
   }
 };

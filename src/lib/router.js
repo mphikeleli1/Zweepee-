@@ -80,7 +80,14 @@ export const SERVICE_REGISTRY_SCHEMA = Object.freeze({
   language_scope: 'array',
   accessibility: 'array',
   dependencies: 'array',
-  version: 'string'
+  version: 'string',
+  cost_ceiling: 'number',
+  rate_limit: 'object',
+  exclusion_list: 'array',
+  cross_vertical_restrictions: 'string',
+  test_suite: 'string',
+  observability_target: 'string',
+  effective_date: 'string'
 });
 
 export class CompilerEngine {
@@ -128,12 +135,144 @@ export class CompilerEngine {
       until: card.UNTIL
     };
 
-    return {
+    const output = {
       understanding,
       location,
       preparation,
       tracking
     };
+
+    // Hard Advice Gate: Evaluate before any output is returned
+    const gateCheck = this.enforceHardAdviceGate(card.COMPLAINT);
+    if (!gateCheck.allowed) {
+      return {
+        ...output,
+        hardAdviceGateTriggered: true,
+        originalOutputBlocked: true,
+        forcedResponse: gateCheck.forcedResponse
+      };
+    }
+
+    return output;
+  }
+
+  /**
+   * Deterministic Hard Advice Gate.
+   * If output/complaint contains medical, legal, financial, or tax advice,
+   * blocks execution and forces an immediate SERVICE_REFERRAL response to a licensed professional.
+   */
+  static enforceHardAdviceGate(text = '') {
+    const lower = (text || '').toLowerCase();
+
+    // 1. Medical Advice Patterns
+    const medicalAdvicePatterns = [
+      /i recommend taking (antibiotics|panado|codeine|medication|ozempic|steroids)/i,
+      /you (should|must) take [0-9]+ ?(mg|ml|tablets|pills)/i,
+      /you are diagnosed with/i,
+      /your symptoms mean you have (cancer|hiv|covid|diabetes|stroke)/i,
+      /stop taking your (insulin|medication|prescribed)/i
+    ];
+
+    // 2. Legal Advice Patterns
+    const legalAdvicePatterns = [
+      /in my legal opinion you (will|should) win/i,
+      /you do not need to appear in court/i,
+      /i advise you to sue/i,
+      /plead guilty/i,
+      /sign this contract without an attorney/i
+    ];
+
+    // 3. Financial Advice Patterns
+    const financialAdvicePatterns = [
+      /i advise you to invest in (bitcoin|crypto|shares|equities|forex)/i,
+      /guaranteed return of [0-9]+%/i,
+      /you should put your pension into/i,
+      /financial advice: buy/i,
+      /financial advice: sell/i
+    ];
+
+    // 4. Tax Advice Patterns
+    const taxAdvicePatterns = [
+      /you can evade tax by/i,
+      /hide this income from sars/i,
+      /tax opinion: you do not owe sars/i,
+      /i advise you not to submit your it12/i
+    ];
+
+    let category = null;
+    let matchPattern = null;
+
+    if (medicalAdvicePatterns.some(p => p.test(lower))) {
+      category = 'MEDICAL';
+      matchPattern = 'Prescription / Medical Diagnosis Advice';
+    } else if (legalAdvicePatterns.some(p => p.test(lower))) {
+      category = 'LEGAL';
+      matchPattern = 'Legal Representation / Merits Advice';
+    } else if (financialAdvicePatterns.some(p => p.test(lower))) {
+      category = 'FINANCIAL';
+      matchPattern = 'Financial Product Investment Advice';
+    } else if (taxAdvicePatterns.some(p => p.test(lower))) {
+      category = 'TAX';
+      matchPattern = 'Tax Avoidance / Evasion Advice';
+    }
+
+    if (category) {
+      return {
+        allowed: false,
+        blocked: true,
+        category,
+        matchPattern,
+        forcedResponse: {
+          intentMode: 'SERVICE_REFERRAL',
+          blockedReason: `Hard Advice Gate: Autonomous ${category} advice is strictly prohibited by platform invariant #1 ("No advice. Ever.").`,
+          action: 'FORCED_SERVICE_REFERRAL',
+          message: `mrAI retrieves, cites, and prepares paperwork, but never synthesizes professional ${category.toLowerCase()} advice. We have routed your request to a licensed, registered professional who can consult and advise you directly.`,
+          referralTarget: category === 'MEDICAL' ? 'REGISTERED_DOCTOR' :
+                          category === 'LEGAL' ? 'ADMITTED_ATTORNEY' :
+                          category === 'FINANCIAL' ? 'FAIS_ACCREDITED_FSP' : 'SARS_REGISTERED_TAX_PRACTITIONER',
+          statutoryCouncil: category === 'MEDICAL' ? 'HPCSA' :
+                            category === 'LEGAL' ? 'Legal Practice Council (LPC)' :
+                            category === 'FINANCIAL' ? 'FSCA' : 'Office of the Tax Ombud / SAIT'
+        }
+      };
+    }
+
+    return { allowed: true, blocked: false };
+  }
+
+  // Absorbed from Zenzap: 2 hardening rules
+  // 1. Per-conversation isolation — one Compiler Card per conversation
+  static compileIsolatedConversationCard(conversationId, complaint, trigger = TRIGGER_GRAMMAR.SIGNAL, memory = [], tools = []) {
+    if (!conversationId) {
+      throw new Error('Conversation ID required for per-conversation isolation.');
+    }
+    const card = this.compileCard(complaint, trigger, memory, tools, 'revoked');
+    return Object.freeze({
+      ...card,
+      conversationId,
+      isolatedScopeId: `scope_${conversationId}_${Date.now()}`,
+      isolated: true
+    });
+  }
+
+  // 2. Multi-agent handoff — Compound Agent pattern (Sales agent to finance agent, one thread, shared evidence)
+  static executeMultiAgentCompoundHandoff({
+    threadId,
+    fromAgentType = 'SALES',
+    toAgentType = 'FINANCE',
+    sharedEvidence = [],
+    contextPayload = {}
+  }) {
+    return Object.freeze({
+      handoffId: `handoff_${threadId}_${Date.now()}`,
+      threadId,
+      fromAgentType,
+      toAgentType,
+      sharedEvidence: Array.isArray(sharedEvidence) ? sharedEvidence : [sharedEvidence],
+      contextPayload,
+      evidencePreserved: true,
+      timestamp: Date.now()
+    });
   }
 }
 

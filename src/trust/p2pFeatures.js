@@ -4,10 +4,99 @@
  */
 
 export class P2PCommerceEngine {
-  constructor(db) {
+  constructor(db, kvSessions = null) {
     this.db = db;
+    this.kvSessions = kvSessions;
     this.sellerTrustScores = new Map();
     this.escrowHolds = new Map();
+    this.p2pChatSessions = new Map(); // txId -> { transactionId, buyerId, sellerId, active: true, createdAt, messages: [] }
+  }
+
+  async persistEscrow(transactionId, hold) {
+    this.escrowHolds.set(transactionId, hold);
+    if (this.kvSessions) {
+      await this.kvSessions.put(`escrow:${transactionId}`, JSON.stringify(hold), { expirationTtl: 86400 * 7 }).catch(() => {});
+    }
+  }
+
+  async getEscrow(transactionId) {
+    if (this.escrowHolds.has(transactionId)) return this.escrowHolds.get(transactionId);
+    if (this.kvSessions) {
+      const data = await this.kvSessions.get(`escrow:${transactionId}`).catch(() => null);
+      if (data) {
+        const parsed = JSON.parse(data);
+        this.escrowHolds.set(transactionId, parsed);
+        return parsed;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Opens an ephemeral, privacy-protected in-app chat between buyer and seller.
+   */
+  openEphemeralChat(transactionId, buyerId, sellerId) {
+    const session = {
+      transactionId,
+      buyerId,
+      sellerId,
+      active: true,
+      createdAt: Date.now(),
+      messages: []
+    };
+    this.p2pChatSessions.set(transactionId, session);
+    return session;
+  }
+
+  /**
+   * Relays a message between buyer and seller while masking private contacts.
+   */
+  relayChatMessage(transactionId, senderId, text) {
+    const session = this.p2pChatSessions.get(transactionId);
+    if (!session || !session.active) {
+      return {
+        success: false,
+        isClosed: true,
+        message: 'This transaction chat has ended. Direct messaging is no longer available for your safety.'
+      };
+    }
+
+    const isBuyer = senderId === session.buyerId;
+    const recipientId = isBuyer ? session.sellerId : session.buyerId;
+    const roleLabel = isBuyer ? 'Buyer' : 'Seller';
+
+    const msgRecord = {
+      senderId,
+      recipientId,
+      roleLabel,
+      text,
+      timestamp: Date.now()
+    };
+    session.messages.push(msgRecord);
+
+    return {
+      success: true,
+      recipientId,
+      roleLabel,
+      text,
+      transactionId
+    };
+  }
+
+  /**
+   * Permanently closes and terminates the ephemeral chat session once the deal concludes.
+   */
+  closeEphemeralChat(transactionId) {
+    const session = this.p2pChatSessions.get(transactionId);
+    if (session) {
+      session.active = false;
+      session.closedAt = Date.now();
+    }
+    return {
+      success: true,
+      transactionId,
+      closed: true
+    };
   }
 
   /**
@@ -95,6 +184,7 @@ export class P2PCommerceEngine {
     hold.status = 'ESCROW_RELEASED_VIA_PIN';
     hold.releasedAt = Date.now();
     this.recordCompletedDeal(hold.sellerId);
+    this.closeEphemeralChat(transactionId);
 
     return {
       success: true,
@@ -126,6 +216,7 @@ export class P2PCommerceEngine {
     hold.status = 'ESCROW_RELEASED_EARLY_BY_BUYER';
     hold.releasedAt = Date.now();
     this.recordCompletedDeal(hold.sellerId);
+    this.closeEphemeralChat(transactionId);
 
     return {
       success: true,

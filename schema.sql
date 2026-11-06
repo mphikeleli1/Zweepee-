@@ -229,13 +229,25 @@ CREATE TABLE IF NOT EXISTS observability_targets (
 
 -- Seed pricing parameters for ALL intent modes
 INSERT OR REPLACE INTO pricing_config (key, value, description, updated_at) VALUES
+('FLAT_FEE_CENTS', '15000', 'Flat fee for once-off service (R150.00)', 1700000000000),
 ('STORE_GOODS_MARKUP_PERCENT', '0', 'Markup on goods for all stores (0%)', 1700000000000),
+('STORE_GOODS_SERVICE_FEE_PERCENT', '5', 'Goods service fee on top non-food/non-grocery (5%)', 1700000000000),
+('FOOD_GROCERY_MARKUP_PERCENT', '0', 'Food and grocery goods markup (0%)', 1700000000000),
+('FOOD_GROCERY_SERVICE_FEE_PERCENT', '0', 'Food and grocery service fee (0%)', 1700000000000),
+('TRANSPORT_MARGIN_PERCENT', '20', 'Transport margin on top of provider fee (20%)', 1700000000000),
 ('STORE_TRANSPORT_MARGIN_LOW_PERCENT', '10', 'Transport margin percentage when cart < threshold (10%)', 1700000000000),
 ('STORE_TRANSPORT_MARGIN_HIGH_PERCENT', '20', 'Transport margin percentage when cart >= threshold (20%)', 1700000000000),
 ('STORE_CART_THRESHOLD_CENTS', '10000', 'Cart threshold in minor units / cents (R100.00)', 1700000000000),
 ('P2P_GOODS_COMMISSION_PERCENT', '5', 'Commission percentage on goods value for P2P/A2A sales (5%)', 1700000000000),
 ('P2P_TRANSPORT_MARGIN_PERCENT', '20', 'Transport margin percentage for P2P/A2A sales (20%)', 1700000000000),
 ('TRANSPORT_ONLY_MARGIN_PERCENT', '20', 'Transport margin percentage for transport-only mode (20%)', 1700000000000),
-('JOB_MATCHING_FLAT_FEE_CENTS', '50000', 'Configurable flat fee for job matching placement (R500.00)', 1700000000000),
+('RECOVERY_PERCENT_CAP', '10', 'Recovery percentage cap declared per service (10%)', 1700000000000),
+('STORE_COMMISSION_PERCENT_CAP', '1.5', 'Store commission capped (1.5%)', 1700000000000),
+('PLATFORM_COMMISSION_PERCENT_CAP', '1.5', 'Platform commission capped (1.5%)', 1700000000000),
+('SOLO_PROFESSIONAL_PLATFORM_CENTS', '29900', 'Solo professional platform subscription (R299.00/mo)', 1700000000000),
+('SME_BACK_OFFICE_CENTS', '29900', 'SME back office subscription (R299.00/mo)', 1700000000000),
+('GROUP_PRACTICE_CENTS', '59900', 'Group practice subscription (R599.00/mo)', 1700000000000),
+('JOB_MATCHING_FLAT_FEE_CENTS', '50000', 'Job matching flat fee for employer placement (R500.00, R0.00 free for job seekers)', 1700000000000),
+('JOB_MATCHING_JOB_SEEKER_FEE_CENTS', '0', 'Job matching fee for job seekers (R0.00 Free by law)', 1700000000000),
 ('SERVICE_REFERRAL_COMMISSION_PERCENT', '5', 'Affiliate referral commission for medical, financial, legal service referrals (5%)', 1700000000000),
-('PAYMENT_PROCESSING_FEE_CENTS', '250', 'Flat payment processing fee in minor units (R2.50)', 1700000000000);
+('PAYMENT_PROCESSING_FEE_CENTS', '0', 'Payment processing fee passed through at cost by licensed provider (0)', 1700000000000);

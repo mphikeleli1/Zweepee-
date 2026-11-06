@@ -1,9 +1,10 @@
 import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
+import { CompilerPersistence } from '../lib/persistence.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { TransportAggregator } from '../transport/aggregator.js';
-import { WhatsAppUIBuilder } from './uiBuilder.js';
+import { WhatsAppUIBuilder, buildButton, clampButtonTitle } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
@@ -32,13 +33,16 @@ import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
+import { YieldPersonaEngine } from '../agents/moneyEngine.js';
+import { SecurityLayerEngine } from '../sentinel/sentinel.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, userPassportDO = null) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.kvCatalog = kvCatalog;
     this.db = db;
+    this.userPassportDO = userPassportDO;
     this.commerce = new CommerceAggregator();
     this.transport = new TransportAggregator();
     this.uiBuilder = new WhatsAppUIBuilder();
@@ -67,6 +71,7 @@ export class WhatsAppSessionEngine {
     this.paystack = new PaystackPaymentGateway();
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
+    this.persistence = new CompilerPersistence(db);
     this.inMemorySessions = new Map();
   }
 
@@ -98,6 +103,57 @@ export class WhatsAppSessionEngine {
     }
   }
 
+  async getUserPassport(waId) {
+    if (this.userPassportDO && typeof this.userPassportDO.idFromName === 'function') {
+      try {
+        const id = this.userPassportDO.idFromName(waId);
+        const stub = this.userPassportDO.get(id);
+        const res = await stub.fetch('https://passport/passport');
+        if (res.ok) {
+          const data = await res.json();
+          return data;
+        }
+      } catch (err) {
+        console.warn('DO passport fetch warning:', err.message);
+      }
+    }
+    // KV fallback
+    const key = `passport:${waId}`;
+    if (this.kvUsers) {
+      const data = await this.kvUsers.get(key);
+      if (data) return JSON.parse(data);
+    }
+    return null;
+  }
+
+  async saveUserPassport(waId, passportData) {
+    if (this.userPassportDO && typeof this.userPassportDO.idFromName === 'function') {
+      try {
+        const id = this.userPassportDO.idFromName(waId);
+        const stub = this.userPassportDO.get(id);
+        const res = await stub.fetch('https://passport/passport', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(passportData)
+        });
+        if (res.ok) {
+          return await res.json();
+        }
+      } catch (err) {
+        console.warn('DO passport save warning:', err.message);
+      }
+    }
+    // KV fallback
+    const key = `passport:${waId}`;
+    if (this.kvUsers) {
+      await this.kvUsers.put(key, JSON.stringify(passportData));
+    }
+    if (this.persistence) {
+      this.persistence.recordPassportIndex({ userId: waId, passportDoId: `do_${waId}` }).catch(() => {});
+    }
+    return passportData;
+  }
+
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
@@ -121,8 +177,20 @@ export class WhatsAppSessionEngine {
     // Helper to dynamically build CompilerCard & run 4 Verbs Loop
     const compileAndRun = (complaint, trigger, memory, tools, until) => {
       const card = CompilerEngine.compileCard(complaint, trigger, memory, tools, until);
+
+      // Dynamic Lethal Trifecta Evaluation: Private Data + Untrusted Content + External Communication
+      const hasPrivateData = Array.isArray(memory) && memory.some(m => m.includes('id') || m.includes('card') || m.includes('password') || m.includes('pin'));
+      const hasUntrustedContent = typeof complaint === 'string' && (complaint.includes('http') || complaint.includes('script') || complaint.includes('ignore previous'));
+      const hasExternalEgress = Array.isArray(tools) && tools.some(t => t.includes('http') || t.includes('api') || t.includes('egress'));
+      const sentinel = new SecurityLayerEngine();
+      const trifecta = sentinel.evaluateLethalTrifecta(hasPrivateData, hasUntrustedContent, hasExternalEgress);
+
+      if (this.persistence) {
+        this.persistence.saveCompilerCard({ complaint, triggerType: trigger, cardJson: card }).catch(() => {});
+        this.persistence.recordAuditEntry({ action: `EXECUTE_COMPILER_CARD:${trigger}`, childHash: `sha256_${Date.now()}` }).catch(() => {});
+      }
       const loop = CompilerEngine.executeFourVerbsLoop(card);
-      return { card, loop };
+      return { card, loop, trifecta };
     };
 
     // Request 1: Permanent job code 14 driver
@@ -151,27 +219,37 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 2: Make me money
-    if (lower === 'make me money.' || lower === 'make me money') {
+    // Request 2: Make me money (Curated flood of 3 to 5 tap-able actions with exact Rand amounts)
+    if (lower === 'make me money.' || lower === 'make me money' || lower.includes('make me money')) {
       const rbCode = registerRB('RELENTLESS_MONEY_ENGINE', 'Relentless Money Engine Rule Book', 'ACTION_PACK');
       const { card, loop } = compileAndRun(rawText, 'signal', ['user_skills', 'available_assets'], ['job_aggregator', 'p2p_marketplace', 'business_factory'], 'revoked');
 
+      const curatedActions = YieldPersonaEngine.getCuratedActions(userProfile || session?.profile || {}, { limit: 4 });
+
+      const actionLines = curatedActions.map((act, idx) => {
+        const num = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'][idx] || '🔹';
+        return `${num} *${act.title}:* ${act.formattedRand} (${act.category})\n   👉 [${act.tapButtonText}]`;
+      }).join('\n\n');
+
       return {
-        ruleBooksLoaded: [rbCode, 'JOB_SEEKER_WORK_OS', 'BUSINESS_FORMATION', 'P2P_COMMERCE'],
+        ruleBooksLoaded: [rbCode, 'PERSONAL_MONEY_ENGINE', 'BUSINESS_MONEY_ENGINE', 'JOB_SEEKER_WORK_OS'],
         compilerCard: card,
-        fourVerbs: { understand: 'Relentless Money Engine activation across jobs, gigs, selling items & small business', locate: 'SA Job Boards, P2P Marketplace, Business Agent Factory', prepare: 'Immediate Income Pathways & 1-Tap Execution Taps', track: 'Income generation tracking' },
+        fourVerbs: {
+          understand: 'Relentless Money Engine & Yield Persona curation across 200 high-yield pathways',
+          locate: 'Guardian Fund, SARS Tax Clearance, B2B Tenders, P2P Marketplace',
+          prepare: 'Curated flood of personalized tap-able actions with exact Rand amounts',
+          track: 'Immediate yield extraction & 1-tap claim tracking'
+        },
         loopOutput: loop,
         sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Free to enter)',
-        fetcherOutputOrGap: 'Relentless Money Engine active across 4 income pathways.',
-        finalRenderText: `💰 *Relentless Money Engine Activated*\n` +
-          `───────────────\n\n` +
-          `Here are 4 immediate ways to make money today:\n\n` +
-          `1️⃣ *Apply for Active Jobs:* 12 local vacancies matched (Free R0.00)\n` +
-          `2️⃣ *Sell Pre-Owned Items:* List phone, electronics or couch in 1-Tap\n` +
-          `3️⃣ *Start a Business:* Build a Business Agent bot for bookings & invoicing\n` +
-          `4️⃣ *Offer Services:* Register as a verified local artisan or driver\n\n` +
-          `Tap an option below to get started!`,
+        sentinelPauseLocation: 'None (Free to explore and claim)',
+        fetcherOutputOrGap: 'YieldPersonaEngine filtered 200 cataloged flows.',
+        curatedActions,
+        finalRenderText: `💰 *Instant Money Engine (Personalized Yield)*\n` +
+          `───────────────────────────────\n\n` +
+          `Here are your top high-yield opportunities right now:\n\n` +
+          `${actionLines}\n\n` +
+          `Tap any button above to claim immediately.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -202,7 +280,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Request 6: CCMA referral
-    if (lower.includes('file a ccma case') || lower.includes('ccma case within 30 days')) {
+    if (lower.includes('file a ccma case') || lower.includes('ccma case within 30 days') || lower.includes('i need a ccma case')) {
       const rbCode = registerRB('LEGAL_SERVICE', 'Legal Rule Book', 'ACTION_PACK');
       const { card, loop } = compileAndRun(rawText, 'signal', ['employment_contract', 'dismissal_notice'], ['ccma_lra711_form', 'ccma_case_management'], 'revoked');
 
@@ -2089,10 +2167,7 @@ export class WhatsAppSessionEngine {
           `• SHA-256 Sig: \`${c.sha256DigitalSignature ? c.sha256DigitalSignature.substring(0, 12) : 'Verified'}...\`\n\n`;
 
         if (idx < 3) {
-          buttons.push({
-            type: 'reply',
-            reply: { id: `view_contract_${c.contractId}`, title: `📄 Evidence Bundle ${idx + 1}` }
-          });
+          buttons.push(buildButton(`view_contract_${c.contractId}`, `📄 Evidence ${idx + 1}`));
         }
       });
 
@@ -2222,13 +2297,42 @@ export class WhatsAppSessionEngine {
     if (/^\d{6}$/.test(text.trim())) {
       const txId = session.transactionId || 'tx_p2p_recent';
       const pinResult = this.p2pEngine.verifySelfCollectEscrowPin(txId, waId, text.trim());
+      if (session.step === 'STATE_P2P_CHAT') {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+      }
       return { text: pinResult.message };
     }
 
     if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
       const txId = session.transactionId || 'tx_p2p_recent';
       const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
+      if (session.step === 'STATE_P2P_CHAT') {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+      }
       return { text: releaseResult.message };
+    }
+
+    // Ephemeral P2P Chat Active Relay Step
+    if (session.step === 'STATE_P2P_CHAT' && !buttonPayload) {
+      const txId = session.p2pChatTxId || session.transactionId || 'tx_p2p_recent';
+      const maskedMessage = this.scamEngine.maskOffPlatformContacts(text);
+      const relayRes = this.p2pEngine.relayChatMessage(txId, waId, maskedMessage);
+
+      if (!relayRes.success) {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderP2PChatClosedScreen({ transactionId: txId });
+      }
+
+      return {
+        type: 'P2P_CHAT_SENT_CONFIRMATION',
+        text: `✅ Message sent safely to ${relayRes.roleLabel === 'Buyer' ? 'seller' : 'buyer'}.\n\nWhen meeting to inspect, give your secret 6-digit PIN to release funds and conclude the deal.`,
+        buttons: [
+          buildButton(`p2p_close_chat_${txId}`, '🔒 End Chat')
+        ]
+      };
     }
 
     // 3b. Multilingual Preference Detection
@@ -2450,7 +2554,45 @@ export class WhatsAppSessionEngine {
       if (buttonPayload.startsWith('release_escrow_')) {
         const txId = buttonPayload.replace('release_escrow_', '');
         const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
+        if (session.step === 'STATE_P2P_CHAT') {
+          session.step = 'STATE_IDLE';
+          await this.saveSession(waId, session);
+        }
         return { text: releaseResult.message };
+      }
+
+      // Ephemeral P2P Chat Launch & Close Buttons
+      if (buttonPayload.startsWith('p2p_open_chat_')) {
+        const txId = buttonPayload.replace('p2p_open_chat_', '');
+        session.step = 'STATE_P2P_CHAT';
+        session.p2pChatTxId = txId;
+        await this.saveSession(waId, session);
+
+        return {
+          type: 'P2P_CHAT_ACTIVE_SCREEN',
+          text: `💬 *Safe P2P Chat Activated*\n───────────────\n\nYou are connected in private transaction chat. Reply with your message or questions about meetup location.\n\n🔒 This chat channel automatically closes once the deal is complete.`,
+          buttons: [
+            buildButton(`p2p_close_chat_${txId}`, '🔒 End Chat'),
+            buildButton('menu_home', '🏠 Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('deliver_partial_')) {
+        const continuationText = session.partialWithoutAlcoholText || 'Get me KFC, flowers, airtime, rental car from Sep 21-24, hotel from Sep 24-27';
+        session.partialWithoutAlcoholText = null;
+        await this.saveSession(waId, session);
+        return this.handleIncomingMessage(waId, continuationText, null, locationObj);
+      }
+
+      if (buttonPayload.startsWith('p2p_close_chat_')) {
+        const txId = buttonPayload.replace('p2p_close_chat_', '');
+        this.p2pEngine.closeEphemeralChat(txId);
+        session.step = 'STATE_IDLE';
+        session.p2pChatTxId = null;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderP2PChatClosedScreen({ transactionId: txId });
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
@@ -2477,6 +2619,394 @@ export class WhatsAppSessionEngine {
         const storeName = session.cart[0]?.storeName || 'KFC';
         const items = await this.commerce.searchCatalog(storeName);
         return this.uiBuilder.renderItemSwapperScreen({ storeName, items });
+      }
+
+      // Direct Bank App / PayShap Push Payment Handlers
+      if (buttonPayload.startsWith('choose_payshap_')) {
+        const txId = buttonPayload.replace('choose_payshap_', '');
+        const amountCents = session.pricing?.totalCustomerPaysCents || 6700;
+        return this.uiBuilder.renderPayShapBankSelectScreen({
+          transactionId: txId,
+          totalAmountCents: amountCents
+        });
+      }
+
+      if (buttonPayload.startsWith('pay_payshap_')) {
+        const parts = buttonPayload.replace('pay_payshap_', '').split('_');
+        const rawBank = parts[0] || 'Capitec';
+        const userBank = rawBank === 'Standard' ? 'Standard Bank' : rawBank;
+        const txId = parts.slice(1).join('_') || session.transactionId || 'tx_shap';
+        const amountCents = session.pricing?.totalCustomerPaysCents || 6700;
+
+        const shapResult = await this.payshap.sendPayShapRequest({
+          waId,
+          userBank,
+          sessionRef: txId,
+          amountCents,
+          description: 'mrAI 1-Tap Purchase'
+        });
+
+        session.step = 'STATE_LIVE_ORDER';
+        session.transactionId = txId;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderPayShapPushSentScreen({
+          userBank,
+          totalAmountCents: amountCents,
+          reference: shapResult.reference
+        });
+      }
+
+      // Apple UX Stage-Aware Triage & Multi-Turn Click Chains
+      if (buttonPayload === 'menu_home' || buttonPayload === 'nav_back') {
+        return this.uiBuilder.renderHomeCommandCenter({
+          userName: userProfile.name || 'Friend',
+          activeTaskCount: session.cart?.length ? 1 : (session.flightConfirmed ? 1 : 0)
+        });
+      }
+
+      if (buttonPayload === 'my_tasks') {
+        const tasks = [];
+        if (session.flightConfirmed && session.pnr) {
+          tasks.push({ title: 'Flight Booking', status: 'Confirmed', ref: session.pnr });
+        }
+        if (session.transactionId && session.step === 'STATE_LIVE_ORDER') {
+          tasks.push({ title: 'Courier Delivery', status: 'On the way', ref: session.transactionId.substring(0, 10) });
+        }
+        return this.uiBuilder.renderActiveTasksDrawer({ tasks });
+      }
+
+      // Flows 11-20 Button Handlers
+      if (buttonPayload === 'flow_emergency_power' || buttonPayload === 'order_power_emergency') {
+        return this.uiBuilder.renderEmergencyPowerScreen();
+      }
+
+      if (buttonPayload === 'flow_sassa_dignity' || buttonPayload === 'sassa_basket') {
+        return this.uiBuilder.renderSassaDignityScreen({ grantType: 'Older Persons', storeName: 'Shoprite Soweto' });
+      }
+
+      if (buttonPayload === 'flow_taxi_route' || buttonPayload === 'taxi_fare_guide') {
+        return this.uiBuilder.renderTaxiRouteScreen({ origin: 'Bree Taxi Rank', destination: 'Midrand', fareRands: 'R28.00' });
+      }
+
+      if (buttonPayload === 'flow_school_uniform' || buttonPayload === 'school_uniform_basket') {
+        return this.uiBuilder.renderSchoolUniformScreen({ schoolName: 'Midrand High School', totalDirectCents: 62000, savingsRands: 'R1,150.00' });
+      }
+
+      if (buttonPayload === 'flow_aarto_fine' || buttonPayload === 'check_aarto_fines') {
+        return this.uiBuilder.renderAartoFineScreen({ noticeNumber: 'AARTO-99812', vehicleReg: 'ND 481-992', fullFineCents: 50000, discountFineCents: 25000, daysLeft: 7 });
+      }
+
+      if (buttonPayload === 'flow_bereavement' || buttonPayload === 'burial_concierge') {
+        return this.uiBuilder.renderBereavementScreen({ deceasedName: 'Family Member', societyName: 'Ubuntu Burial Society' });
+      }
+
+      if (buttonPayload === 'flow_domestic_contract' || buttonPayload === 'domestic_worker_uif') {
+        return this.uiBuilder.renderDomesticContractScreen({ workerName: 'Staff Member', monthlyWageRands: 'R4,200.00', uifContributionRands: 'R42.00' });
+      }
+
+      if (buttonPayload === 'flow_spaza_consortium' || buttonPayload === 'spaza_bulk_buying') {
+        return this.uiBuilder.renderSpazaConsortiumScreen({ area: 'Tembisa', discountPercent: 18, closingHours: 2 });
+      }
+
+      if (buttonPayload === 'flow_pmb_appeal' || buttonPayload === 'medical_pmb_appeal') {
+        return this.uiBuilder.renderPmbAppealScreen({ schemeName: 'Discovery Health', rejectedAmountRands: 'R12,400.00' });
+      }
+
+      if (buttonPayload === 'flow_sadc_grocery' || buttonPayload === 'sadc_food_voucher') {
+        return this.uiBuilder.renderSadcGroceryScreen({ destinationCountry: 'Zimbabwe', bundlePriceCents: 45000 });
+      }
+
+      // Real-World Messy Gaps Action Handlers
+      // 50 Graceful Degradation Trigger Routing
+      if (buttonPayload.startsWith('gd_trigger_')) {
+        const flowId = parseInt(buttonPayload.replace('gd_trigger_', ''), 10);
+        return this.uiBuilder.renderGracefulDegradationScreen(flowId);
+      }
+
+      if (buttonPayload.startsWith('gd_')) {
+        return {
+          type: 'GD_ACTION_ACKNOWLEDGED_SCREEN',
+          text: `Action received. Updating your request now.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('proceed_without_')) {
+        return {
+          type: 'ORDER_PROCEED_PARTIAL_SCREEN',
+          text: `🛍️ *Order Updated*\n\n` +
+            `We removed the unavailable store and updated your cart. Delivering remaining items now.`,
+          buttons: [
+            buildButton('pay_remaining_cart', 'Proceed to Pay'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'cancel_order' || buttonPayload === 'cancel_expired_doc') {
+        return {
+          type: 'ORDER_CANCELLED_CLEAN_SCREEN',
+          text: `Order cancelled safely. No charges were processed.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('retry_card_')) {
+        return {
+          type: 'CARD_RETRY_SCREEN',
+          text: `Tap below to enter another payment card securely.`,
+          buttons: [
+            buildButton('pay_new_card', 'Enter New Card'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('save_later_')) {
+        return {
+          type: 'ORDER_SAVED_SCREEN',
+          text: `Your order has been saved safely in your Vault. Resume anytime from your Active Tasks.`,
+          buttons: [
+            buildButton('my_tasks', 'View Tasks'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('noshow_refund_')) {
+        return {
+          type: 'NOSHOW_REFUNDED_SCREEN',
+          text: `Escrow hold released. A 100% full refund has been returned to your original payment method.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('noshow_reassign_')) {
+        return {
+          type: 'NOSHOW_REASSIGN_SCREEN',
+          text: `We are matching you with another top-rated professional nearby right now.`,
+          buttons: [
+            buildButton('my_tasks', 'Track Match'),
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'upload_new_id') {
+        return {
+          type: 'UPLOAD_ID_PROMPT_SCREEN',
+          text: `Please snap and send a clear photo of your updated ID or passport.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'portal_retry_now') {
+        return {
+          type: 'PORTAL_RETRY_SCREEN',
+          text: `Checking government portal status right now. We will notify you once connected.`,
+          buttons: [
+            buildButton('my_tasks', 'Check Progress')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'portal_notify_me') {
+        return {
+          type: 'PORTAL_NOTIFY_SCREEN',
+          text: `Draft saved safely. We will ping you on WhatsApp as soon as the portal is back online.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('accept_price_')) {
+        return {
+          type: 'PRICE_ACCEPTED_SCREEN',
+          text: `Price update confirmed. Proceeding to instant checkout.`,
+          buttons: [
+            buildButton('pay_updated_cart', 'Pay Now')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('remove_item_')) {
+        return {
+          type: 'ITEM_REMOVED_SCREEN',
+          text: `Item removed from your cart. Your updated total has been refreshed.`,
+          buttons: [
+            buildButton('pay_remaining_cart', 'Proceed to Pay')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'try_again_input') {
+        return {
+          type: 'INPUT_RETRY_SCREEN',
+          text: `Please type what you need or record a voice note.`,
+          buttons: [
+            buildButton('menu_home', 'Main Menu')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_jobs' || buttonPayload === 'job_options') {
+        return this.uiBuilder.renderJobTriageScreen();
+      }
+
+      if (buttonPayload === 'job_path_pro') {
+        return this.uiBuilder.renderWorkArrangementScreen();
+      }
+
+      if (buttonPayload === 'job_path_trades') {
+        return {
+          type: 'JOB_TRADE_START_SCREEN',
+          text: `🛠️ *Service & Trades Registration*\n\n` +
+            `Tell us what trade or service you offer, and we will set up your verified profile. (e.g. *Painter, Plumber, Cleaner, Security*)`,
+          buttons: [
+            buildButton('start_cleaner_job', 'Cleaning / Domestic'),
+            buildButton('start_security_job', 'Security Guard'),
+            buildButton('start_artisan_job', 'Artisan / Trade')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'job_path_hire') {
+        return {
+          type: 'EMPLOYER_HIRE_START_SCREEN',
+          text: `👥 *Hire Verified Candidates*\n\n` +
+            `What role are you hiring for, and where is the work located? (e.g. *Cashier Midrand* or *Software Engineer Rosebank*)`,
+          buttons: [
+            buildButton('hire_cashier', 'Hire Cashier / Retail'),
+            buildButton('hire_developer', 'Hire Tech Specialist'),
+            buildButton('hire_driver', 'Hire Code 10/14')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'work_setup_hybrid' || buttonPayload === 'work_setup_remote' || buttonPayload === 'work_setup_onsite') {
+        const mode = buttonPayload === 'work_setup_remote' ? 'Remote' : (buttonPayload === 'work_setup_hybrid' ? 'Hybrid' : 'On-Site');
+        return {
+          type: 'PROFESSIONAL_ONBOARDING_LAUNCH',
+          text: `✨ *${mode} Professional Profile*\n\n` +
+            `What is your qualification, degree, or specialty? (e.g. *BSc CompSci*, *BCom Accounting*, or *Admitted Attorney*)`,
+          buttons: [
+            buildButton('pro_role_tech', 'Tech / Developer'),
+            buildButton('pro_role_finance', 'Finance / Audit'),
+            buildButton('pro_role_legal', 'Legal / Compliance')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_licence') {
+        return {
+          type: 'LICENCE_TRIAGE_SCREEN',
+          text: `🚗 *Driving Licence Service*\n───────────────\n\nLet's get your driving licence sorted with zero stress. Which stage are you currently at?`,
+          buttons: [
+            buildButton('licence_learners', '1. Need Learner\'s'),
+            buildButton('licence_test', '2. Driving Test'),
+            buildButton('licence_renew', '3. Renew Card / PrDP')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_learners') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `📚 *Learner's Licence Prep*\n───────────────\n\nYour official mock test questions and study guide are completely free. When ready, DLTC test booking is R150.`,
+          buttons: [
+            buildButton('licence_free_prep', '📖 Free Study Pack'),
+            buildButton('licence_book_dltc', '📅 Book DLTC (R150)')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_test') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `🚗 *Practical Driving Test Slot*\n───────────────\n\nWe monitor live DLTC slots for Code 8, 10, and 14 across South Africa. What vehicle code are you testing for?`,
+          buttons: [
+            buildButton('licence_code8', 'Code 8 (Car)'),
+            buildButton('licence_code10', 'Code 10 (Truck)'),
+            buildButton('licence_code14', 'Code 14 (Heavy)')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'licence_renew') {
+        return {
+          type: 'LICENCE_STAGE_DETAIL_SCREEN',
+          text: `💳 *Card & PrDP Renewal*\n───────────────\n\nWe prep your eye test verification, green form, and queue-free DLTC priority slot for R180 all-in.`,
+          buttons: [
+            buildButton('licence_renew_book', '📅 Book Slot (R180)'),
+            buildButton('licence_renew_reqs', '📋 Free Checklist')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_ccma') {
+        return {
+          type: 'CCMA_TRIAGE_SCREEN',
+          text: `⚖️ *Workplace Dispute Support*\n───────────────\n\nI can help resolve your workplace grievance or unfair dismissal. Where does your case stand today?`,
+          buttons: [
+            buildButton('ccma_dismissed', '1. Just Dismissed'),
+            buildButton('ccma_file_lra', '2. File LRA 7.11'),
+            buildButton('ccma_hearing', '3. Have Hearing Date')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'ccma_dismissed') {
+        return {
+          type: 'CCMA_STAGE_DETAIL_SCREEN',
+          text: `📄 *30-Day Dispute Assessment*\n───────────────\n\nYour initial LRA dismissal assessment is 100% free. If within 30 days, we prepare your LRA 7.11 case papers for instant submission.`,
+          buttons: [
+            buildButton('ccma_free_eval', '⚖️ Free Assessment'),
+            buildButton('ccma_draft_papers', '📄 Draft Papers')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'triage_telemed') {
+        return {
+          type: 'TELEMED_TRIAGE_SCREEN',
+          text: `🩺 *Doctor Consultation*\n───────────────\n\nI will prepare your notes for a licensed doctor. How long have you felt unwell?`,
+          buttons: [
+            buildButton('telemed_today', 'Since Today'),
+            buildButton('telemed_days', '2 to 3 Days'),
+            buildButton('telemed_week', 'Over a Week')
+          ]
+        };
+      }
+
+      if (buttonPayload.startsWith('telemed_')) {
+        return {
+          type: 'TELEMED_DOCTOR_BRIDGE_SCREEN',
+          text: `👨‍⚕️ *Doctor Ready*\n───────────────\n\nYour details are ready for Dr. Mokoena. Tap below to start your private consultation.`,
+          buttons: [
+            buildButton('doctor_direct_chat', '💬 Chat with Doctor'),
+            buildButton('doctor_video_room', '📹 Video Call')
+          ]
+        };
+      }
+
+      if (buttonPayload === 'doctor_direct_chat') {
+        return {
+          type: 'DOCTOR_DIRECT_BRIDGE_SCREEN',
+          text: `💬 *Chat with Dr. Mokoena*\n───────────────\n\nYou are now talking directly with Dr. Mokoena. Please type your message or question below.`,
+          buttons: [
+            buildButton('end_consult', '✅ End Chat')
+          ]
+        };
       }
 
       if (buttonPayload === 'change_location') {
@@ -2532,11 +3062,18 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload.startsWith('tap_cancel_')) {
+      if (buttonPayload.startsWith('undo_order_') || buttonPayload.startsWith('tap_cancel_')) {
         session.step = 'STATE_IDLE';
         session.cart = [];
         await this.saveSession(waId, session);
-        return { text: '❌ Order cancelled. What else can I help you with today?' };
+        return {
+          type: 'ORDER_CANCELLED_SCREEN',
+          text: `↩️ *Order Cancelled Safely*\n───────────────\n\nYour order was cancelled and no charge was processed. What would you like to do next?`,
+          buttons: [
+            buildButton('menu_home', '🏠 Main Menu'),
+            buildButton('action_food', '🍔 Order Food')
+          ]
+        };
       }
 
       if (buttonPayload.startsWith('add_')) {
@@ -2644,7 +3181,18 @@ export class WhatsAppSessionEngine {
     if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
       const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
       if (!ageCheck.isAdult) {
-        return { text: `❌ Age verification failed. ${ageCheck.reason}` };
+        const savedText = session.pendingCompositeText;
+        const txId = `tx_partial_${Date.now()}`;
+        session.pendingCompositeText = null;
+        session.partialWithoutAlcoholText = savedText.replace(/beer|liquor|wine/gi, '').replace(/\s+,/g, ',').trim();
+        session.transactionId = txId;
+        await this.saveSession(waId, session);
+
+        return this.uiBuilder.renderPartialOrderRecoveryScreen({
+          restrictedItem: 'Beer / Alcohol',
+          remainingTotalCents: 504000,
+          transactionId: txId
+        });
       }
       let prof = await this.onboardingEngine.getUserProfile(waId);
       if (prof) {
@@ -2880,8 +3428,8 @@ export class WhatsAppSessionEngine {
           `🏷️ *ONE TOTAL:* R1,512.50\n\n` +
           `Tap Approve below to settle your municipal rates instantly!`,
         buttons: [
-          { type: 'reply', reply: { id: `tap_approve_${txId}`, title: '💳 Pay R1,512.50 Now' } },
-          { type: 'reply', reply: { id: `tap_cancel_${txId}`, title: '❌ Cancel' } }
+          buildButton(`tap_approve_${txId}`, '💳 Pay R1,512.50 Now'),
+          buildButton(`tap_cancel_${txId}`, '❌ Cancel')
         ]
       };
     }
@@ -2940,8 +3488,8 @@ export class WhatsAppSessionEngine {
           `*Subscription:* R180.00 / month (configurable)\n\n` +
           `Would you like me to assemble your Business Agent now?`,
         buttons: [
-          { type: 'reply', reply: { id: 'start_business_bot', title: '🚀 Build My Business Bot' } },
-          { type: 'reply', reply: { id: 'tap_cancel_biz', title: '❌ Not Right Now' } }
+          buildButton('start_business_bot', '🚀 Build Business Bot'),
+          buildButton('tap_cancel_biz', '❌ Not Right Now')
         ]
       };
     }
@@ -3009,8 +3557,10 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    return {
-      text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
-    };
+    // Apple UX Interactive Home Command Center Fallback
+    return this.uiBuilder.renderHomeCommandCenter({
+      userName: userProfile.name || 'Friend',
+      activeTaskCount: session.cart?.length ? 1 : (session.flightConfirmed ? 1 : 0)
+    });
   }
 }

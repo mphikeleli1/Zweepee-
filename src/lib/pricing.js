@@ -1,18 +1,30 @@
 import { calculatePercentageCents, addCents } from './money.js';
 
 export const DEFAULT_PRICING_CONFIG = {
+  FLAT_FEE_CENTS: 15000, // R150 for once-off service
   STORE_GOODS_MARKUP_PERCENT: 0,
+  STORE_GOODS_SERVICE_FEE_PERCENT: 5, // 5% on top non-food/non-grocery
+  FOOD_GROCERY_MARKUP_PERCENT: 0,
+  FOOD_GROCERY_SERVICE_FEE_PERCENT: 0,
+  TRANSPORT_MARGIN_PERCENT: 20, // 20% on top of provider fee
   STORE_TRANSPORT_MARGIN_LOW_PERCENT: 10,
   STORE_TRANSPORT_MARGIN_HIGH_PERCENT: 20,
   STORE_CART_THRESHOLD_CENTS: 10000,
   P2P_GOODS_COMMISSION_PERCENT: 5,
   P2P_TRANSPORT_MARGIN_PERCENT: 20,
   TRANSPORT_ONLY_MARGIN_PERCENT: 20,
-  JOB_MATCHING_FLAT_FEE_CENTS: 50000, // R500.00 configurable flat rate
+  RECOVERY_PERCENT_CAP: 10, // Capped percentage, disclosed upfront
+  STORE_COMMISSION_PERCENT_CAP: 1.5, // 1.5% capped
+  PLATFORM_COMMISSION_PERCENT_CAP: 1.5, // 1.5% capped
+  SOLO_PROFESSIONAL_PLATFORM_CENTS: 29900, // R299/month
+  SME_BACK_OFFICE_CENTS: 29900, // R299/month
+  GROUP_PRACTICE_CENTS: 59900, // R599/month
+  JOB_MATCHING_FLAT_FEE_CENTS: 50000, // R500.00 employer placement fee (job seekers R0.00 free by law)
+  JOB_MATCHING_JOB_SEEKER_FEE_CENTS: 0, // R0. Free by law for job seekers
   SERVICE_REFERRAL_COMMISSION_PERCENT: 5, // Default 5% affiliate referral commission
   NON_AFFILIATE_SERVICE_FEE_CENTS: 1000, // R10.00 transparent service fee for municipal bills/fines where no provider affiliate rebate exists
   CONCIERGE_FLIGHT_FEE_CENTS: 35000, // R350.00 configurable flight concierge fee
-  PAYMENT_PROCESSING_FEE_CENTS: 250,
+  PAYMENT_PROCESSING_FEE_CENTS: 0, // 0 passed through at cost by licensed provider
   PAYFAST_ZERO_FEE_THRESHOLD_CENTS: 300000 // R3,000.00 zero payment processing fee threshold for PayFast Instant EFT
 };
 
@@ -134,7 +146,7 @@ export function calculatePricing({
 
   // PayFast Instant EFT Zero Fee override for amounts <= R3,000 (300,000 cents)
   const isZeroFeeEligible = isPayFastInstantEFT && (addCents(finalGoodsCents, finalTransportCents, p2pCommissionCents, jobMatchingFeeCents, serviceConvenienceFeeCents) <= cfg.PAYFAST_ZERO_FEE_THRESHOLD_CENTS);
-  const paymentFeeCents = isZeroFeeEligible ? 0 : cfg.PAYMENT_PROCESSING_FEE_CENTS;
+  const paymentFeeCents = isZeroFeeEligible ? 0 : (cfg.PAYMENT_PROCESSING_FEE_CENTS !== undefined ? cfg.PAYMENT_PROCESSING_FEE_CENTS : 0);
 
   const totalCustomerPaysCents = addCents(finalGoodsCents, finalTransportCents, p2pCommissionCents, jobMatchingFeeCents, serviceConvenienceFeeCents, paymentFeeCents);
 
