@@ -110,26 +110,74 @@ export function toChatId(phoneOrChatId) {
   return `${digits}@c.us`;
 }
 
-/** Extract supported user message fields from Green-API webhook events. */
-export function parseGreenApiIncoming(body) {
-  if (body?.typeWebhook !== 'incomingMessageReceived') return null;
-  const messageData = body?.messageData || {};
-  const sender = body?.senderData?.chatId || body?.senderData?.sender;
-  if (!sender || String(sender).endsWith('@g.us')) return null; // Only reply to direct chats.
+function asObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
 
-  const text = messageData?.textMessageData?.textMessage
-    || messageData?.extendedTextMessageData?.text
-    || messageData?.quotedMessage?.textMessage
-    || '';
-  const buttonPayload = messageData?.buttonsResponseMessage?.buttonId
-    || messageData?.templateButtonReplyMessage?.selectedId
-    || null;
-  const location = messageData?.locationMessageData;
-  const locationObj = location && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))
-    ? { latitude: Number(location.latitude), longitude: Number(location.longitude), address: location.address || '' }
+function firstString(...values) {
+  return values.find((value) => typeof value === 'string' && value.trim()) || '';
+}
+
+/** Safely normalize common Green-API incoming-message envelope variants. */
+export function parseGreenApiIncoming(body) {
+  const envelope = asObject(body);
+  if (envelope.typeWebhook !== 'incomingMessageReceived') return null;
+
+  const senderData = asObject(envelope.senderData);
+  const sender = firstString(senderData.chatId, senderData.sender);
+  if (!sender || sender.endsWith('@g.us')) return null; // Only reply to direct chats.
+
+  const messageData = asObject(envelope.messageData);
+  const textData = asObject(messageData.textMessageData);
+  const extendedText = asObject(messageData.extendedTextMessageData);
+  const quotedMessage = asObject(messageData.quotedMessage);
+  const buttonsResponse = asObject(messageData.buttonsResponseMessage);
+  const templateReply = asObject(messageData.templateButtonReplyMessage);
+  const locationData = asObject(messageData.locationMessageData);
+
+  const text = firstString(
+    textData.textMessage,
+    textData.text,
+    extendedText.text,
+    extendedText.textMessage,
+    quotedMessage.textMessage,
+    quotedMessage.text
+  );
+  const buttonPayload = firstString(buttonsResponse.buttonId, buttonsResponse.selectedButtonId, templateReply.selectedId) || null;
+
+  const latitude = Number(locationData.latitude);
+  const longitude = Number(locationData.longitude);
+  const locationObj = Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? { latitude, longitude, address: firstString(locationData.address, locationData.name) }
     : null;
 
-  // Ignore media/unsupported message types until an explicit handler is added.
-  if (!String(text).trim() && !buttonPayload && !locationObj) return null;
-  return { sender: String(sender).replace(/@c\.us$/, ''), messageText: String(text), buttonPayload, locationObj };
+  // Green-API uses distinct *MessageData objects for media. Forward a safe
+  // description/caption into the existing chat flow; never retain or log media URLs.
+  const mediaTypes = [
+    ['imageMessageData', 'image'],
+    ['documentMessageData', 'document'],
+    ['videoMessageData', 'video'],
+    ['audioMessageData', 'audio'],
+    ['voiceMessageData', 'voice message'],
+    ['stickerMessageData', 'sticker']
+  ];
+  let normalizedText = text;
+  if (!normalizedText) {
+    for (const [field, label] of mediaTypes) {
+      const media = asObject(messageData[field]);
+      if (Object.keys(media).length) {
+        const caption = firstString(media.caption, media.text);
+        normalizedText = caption ? `${label}: ${caption}` : `The user sent a ${label}.`;
+        break;
+      }
+    }
+  }
+
+  if (!normalizedText.trim() && !buttonPayload && !locationObj) return null;
+  return {
+    sender: sender.replace(/@c\.us$/, ''),
+    messageText: normalizedText,
+    buttonPayload,
+    locationObj
+  };
 }

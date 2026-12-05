@@ -13,6 +13,44 @@ test('Green-API text webhook is converted to the app message shape', () => {
   });
 });
 
+test('Green-API accepts safe fallback text fields and sender variants', () => {
+  assert.deepEqual(parseGreenApiIncoming({
+    typeWebhook: 'incomingMessageReceived',
+    senderData: { sender: '27820001111@c.us' },
+    messageData: { extendedTextMessageData: { text: 'Extended message' } }
+  }), {
+    sender: '27820001111', messageText: 'Extended message', buttonPayload: null, locationObj: null
+  });
+  assert.equal(parseGreenApiIncoming({
+    typeWebhook: 'incomingMessageReceived',
+    senderData: { chatId: '27820001111@c.us' },
+    messageData: { textMessageData: { text: 'alternate text field' } }
+  }).messageText, 'alternate text field');
+});
+
+test('Green-API image and document payloads become safe chat descriptions', () => {
+  const base = { typeWebhook: 'incomingMessageReceived', senderData: { chatId: '27820001111@c.us' } };
+  assert.equal(parseGreenApiIncoming({ ...base, messageData: {
+    typeMessage: 'imageMessage', imageMessageData: { downloadUrl: 'https://private.invalid/image', caption: 'Please describe this' }
+  } }).messageText, 'image: Please describe this');
+  assert.equal(parseGreenApiIncoming({ ...base, messageData: {
+    typeMessage: 'documentMessage', documentMessageData: { downloadUrl: 'https://private.invalid/doc', fileName: 'private.pdf' }
+  } }).messageText, 'The user sent a document.');
+});
+
+test('Green-API location, button replies, and other media are normalized', () => {
+  const base = { typeWebhook: 'incomingMessageReceived', senderData: { chatId: '27820001111@c.us' } };
+  assert.equal(parseGreenApiIncoming({ ...base, messageData: {
+    buttonsResponseMessage: { buttonId: 'continue' }
+  } }).buttonPayload, 'continue');
+  assert.deepEqual(parseGreenApiIncoming({ ...base, messageData: {
+    locationMessageData: { latitude: ' -33.9 ', longitude: '18.4', address: 'Cape Town' }
+  } }).locationObj, { latitude: -33.9, longitude: 18.4, address: 'Cape Town' });
+  assert.equal(parseGreenApiIncoming({ ...base, messageData: {
+    typeMessage: 'videoMessage', videoMessageData: { caption: 'Here it is' }
+  } }).messageText, 'video: Here it is');
+});
+
 test('Green-API ignores status events, groups, and unsupported message types', () => {
   assert.equal(parseGreenApiIncoming({ typeWebhook: 'outgoingMessageStatus' }), null);
   assert.equal(parseGreenApiIncoming({
@@ -23,8 +61,20 @@ test('Green-API ignores status events, groups, and unsupported message types', (
   assert.equal(parseGreenApiIncoming({
     typeWebhook: 'incomingMessageReceived',
     senderData: { chatId: '27820001111@c.us' },
-    messageData: { typeMessage: 'imageMessage' }
+    messageData: { typeMessage: 'unknownMessage' }
   }), null);
+});
+
+test('malformed and unexpected Green-API shapes do not throw', () => {
+  for (const payload of [null, undefined, [], 'invalid', 42, { typeWebhook: 'incomingMessageReceived' },
+    { typeWebhook: 'incomingMessageReceived', senderData: [], messageData: 'text' },
+    { typeWebhook: 'incomingMessageReceived', senderData: { chatId: 123 }, messageData: { imageMessageData: [] } },
+    { typeWebhook: 'incomingMessageReceived', senderData: { chatId: '27820001111@c.us' }, messageData: { locationMessageData: { latitude: 'north', longitude: null } } }
+  ]) {
+    assert.doesNotThrow(() => parseGreenApiIncoming(payload));
+  }
+  assert.equal(parseGreenApiIncoming(null), null);
+  assert.equal(parseGreenApiIncoming({ typeWebhook: 'incomingMessageReceived', senderData: { chatId: '27820001111@c.us' }, messageData: [] }), null);
 });
 
 test('Green-API sends plain text to the normalized chat ID', async () => {
