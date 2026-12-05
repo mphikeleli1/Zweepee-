@@ -12,7 +12,7 @@ import { TransportAggregator } from './transport/aggregator.js';
 import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
-import { WhatsAppTransportAdapter } from './whatsapp/transport.js';
+import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
@@ -116,20 +116,45 @@ export default {
       return new Response('Forbidden', { status: 403 });
     }
 
-    if (path === '/api/v25/webhook/whatsapp' && method === 'POST') {
+    // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
+    // events are detected by typeWebhook; unrelated status notifications are ignored.
+    if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
       try {
         const body = await request.json();
+        const greenMessage = parseGreenApiIncoming(body);
+        let sender;
+        let messageText;
+        let buttonPayload;
+        let locationObj;
+        let providerType;
+
+        if (greenMessage) {
+          ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+          providerType = 'GREEN_API';
+        } else if (body?.typeWebhook) {
+          // Green-API status/unsupported events must not be interpreted as user messages.
+          return new Response(JSON.stringify({ success: true, ignored: true }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        } else {
+          const value = body?.entry?.[0]?.changes?.[0]?.value || {};
+          const message = value?.messages?.[0];
+          sender = message?.from;
+          messageText = message?.text?.body || '';
+          buttonPayload = message?.interactive?.button_reply?.id || null;
+          locationObj = message?.location || null;
+          providerType = 'META_WEBHOOK';
+        }
+
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj)) {
+          return new Response(JSON.stringify({ success: true, ignored: true }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const transportAdapter = new WhatsAppTransportAdapter('META_WEBHOOK');
-
-        const messageText = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.text?.body || '';
-        const buttonPayload = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.interactive?.button_reply?.id || null;
-        const locationObj = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.location || null;
-        const sender = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from || '27820000000';
-
+        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
         const screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
-
-        // Dispatch outbound WhatsApp response via Transport Abstraction
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
 
         return new Response(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
