@@ -1,14 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "myai-v25",
+  "name": "mr-everything",
   "main": "src/worker.js",
-  "compatibility_date": "2024-03-01",
+  "compatibility_date": "2024-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  "keep_vars": true,
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "myai-v25-db",
-      "database_id": "myai-v25-db-id"
+      "database_id": "2cdfc577-13bd-4997-94ff-84ebdfed07dc"
     }
   ],
   "kv_namespaces": [
@@ -39,6 +40,12 @@
       }
     ]
   },
+  "exports": {
+    "UserPassportDO": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
   "queues": {
     "producers": [
       {
@@ -58,6 +65,14 @@
         "queue": "myai-v25-dlq"
       }
     ]
+  },
+  "observability": {
+    "logs": {
+      "enabled": true
+    },
+    "issues": {
+      "enabled": false
+    }
   },
   "triggers": {
     "crons": ["0 0 * * *"]
