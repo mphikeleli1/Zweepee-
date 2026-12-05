@@ -131,6 +131,70 @@ export default {
       }), { headers: { 'Content-Type': 'application/json' } });
     }
 
+    // Green-API one-click webhook self-registration. Visiting this URL points the
+    // Green-API instance at this worker (the settings step Lovable performed),
+    // so incoming WhatsApp messages are delivered here without console clicks.
+    if (path === '/api/v25/webhook/greenapi/setup' && method === 'GET') {
+      const instanceId = env?.GREEN_API_INSTANCE_ID;
+      const token = env?.GREEN_API_TOKEN;
+      const apiUrl = env?.GREEN_API_URL;
+
+      if (!instanceId || !token || !apiUrl) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: 'Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables first.'
+        }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      const baseUrl = String(apiUrl).replace(/\/+$/, '');
+      const callbackUrl = `${url.origin}/api/v25/webhook/greenapi`;
+      const settings = {
+        webhookUrl: callbackUrl,
+        webhookUrlToken: '',
+        delaySendMessagesMilliseconds: 500,
+        markIncomingMessagesReaded: 'no',
+        incomingWebhook: 'yes',
+        outgoingWebhook: 'yes',
+        outgoingMessageWebhook: 'yes',
+        outgoingAPIMessageWebhook: 'yes',
+        stateWebhook: 'yes',
+        deviceInfoWebhook: 'no',
+        incomingCallWebhook: 'no'
+      };
+
+      try {
+        const setResponse = await fetch(`${baseUrl}/waInstance${encodeURIComponent(instanceId)}/setSettings/${encodeURIComponent(token)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(settings)
+        });
+        if (!setResponse.ok) {
+          return new Response(JSON.stringify({
+            success: false,
+            error: `Green-API rejected the settings update (HTTP ${setResponse.status}). Check the instance state and token.`,
+            callbackUrl
+          }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const stateResponse = await fetch(`${baseUrl}/waInstance${encodeURIComponent(instanceId)}/getStateInstance/${encodeURIComponent(token)}`);
+        const state = await stateResponse.json().catch(() => ({}));
+
+        return new Response(JSON.stringify({
+          success: true,
+          webhookConfigured: callbackUrl,
+          instanceState: state?.state || 'unknown',
+          nextStep: state?.state === 'authorized'
+            ? 'Done. Send a WhatsApp message to the instance number to test.'
+            : 'Webhook is set. Open your Green-API console and scan the WhatsApp QR code to authorize the instance.'
+        }), { headers: { 'Content-Type': 'application/json' } });
+      } catch (err) {
+        return new Response(JSON.stringify({ success: false, error: err.message, callbackUrl }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
     // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
