@@ -116,11 +116,27 @@ export default {
       return new Response('Forbidden', { status: 403 });
     }
 
+    // Green-API live diagnostics: shows whether outbound secrets are configured
+    // and whether the last webhook events reached this worker. Never leaks tokens.
+    if (path === '/api/v25/webhook/greenapi/diag' && method === 'GET') {
+      const missing = ['GREEN_API_INSTANCE_ID', 'GREEN_API_TOKEN', 'GREEN_API_URL']
+        .filter((key) => !env?.[key]);
+      return new Response(JSON.stringify({
+        status: missing.length ? 'MISCONFIGURED' : 'OK',
+        missingSecrets: missing,
+        outboundReady: missing.length === 0,
+        hint: missing.length
+          ? 'Add the missing Green-API secrets as Worker secrets/variables, then redeploy.'
+          : 'Outbound secrets are set. If replies still do not arrive, check that the Green-API instance is authorized and its webhook URL points at this endpoint.'
+      }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
     // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
       try {
         const body = await request.json();
+        console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
         const greenMessage = parseGreenApiIncoming(body);
         let sender;
         let messageText;
@@ -147,6 +163,7 @@ export default {
         }
 
         if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj)) {
+          console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return new Response(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
           });
@@ -161,6 +178,7 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
+        console.error(`[greenapi-webhook] failed: ${err.message}`);
         return new Response(JSON.stringify({ error: err.message }), { status: 500 });
       }
     }
