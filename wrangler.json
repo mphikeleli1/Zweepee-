@@ -26,12 +26,6 @@
       "id": "d7aecd724a2e4df1bb2970340612e90b"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "ASSETS_BUCKET",
-      "bucket_name": "myai-v25-assets"
-    }
-  ],
   "durable_objects": {
     "bindings": [
       {
