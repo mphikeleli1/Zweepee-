@@ -14,15 +14,15 @@
   "kv_namespaces": [
     {
       "binding": "USERS_KV",
-      "id": "MYAI_V25_USERS"
+      "id": "8b3dca3f23be4f3788e04df580da0eb8"
     },
     {
       "binding": "SESSIONS_KV",
-      "id": "MYAI_V25_SESSIONS"
+      "id": "83ecd4bcca974131a7d61fa1a4e81ca1"
     },
     {
       "binding": "CATALOG_CACHE_KV",
-      "id": "MYAI_V25_CATALOG_CACHE"
+      "id": "d7aecd724a2e4df1bb2970340612e90b"
     }
   ],
   "r2_buckets": [
