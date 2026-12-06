@@ -303,7 +303,7 @@ export class WhatsAppUIBuilder {
 
       itemButtons.push({
         type: 'reply',
-        reply: { id: `add_${item.id}`, title: `🔄 Select ${item.name.substring(0, 15)}` }
+        reply: { id: `add_${item.id}`, title: `🔄 Select ${item.name.substring(0, 15)}`, fullTitle: `🔄 Select ${item.name}` }
       });
     });
 
@@ -396,7 +396,7 @@ export class WhatsAppUIBuilder {
 
       itemButtons.push({
         type: 'reply',
-        reply: { id: `add_${item.id}`, title: `➕ Add ${item.name.substring(0, 15)}` }
+        reply: { id: `add_${item.id}`, title: `➕ Add ${item.name.substring(0, 15)}`, fullTitle: `➕ Add ${item.name}` }
       });
     });
 

@@ -19,7 +19,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
-import { looksLikeGreeting } from './onboarding.js';
+import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2324,6 +2324,14 @@ export class WhatsAppSessionEngine {
       }
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
+    }
+    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    if (nameChange) {
+      const newName = cleanName(nameChange[2]);
+      if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
+        await this.onboardingEngine.saveUserProfile(waId, { name: newName });
+        return { text: `Done. I'll call you *${newName}* from now on. 😊` };
+      }
     }
     if (isGreeting) {
       session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null;

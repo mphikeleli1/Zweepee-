@@ -50,7 +50,7 @@ export class WhatsAppTransportAdapter {
     const buttons = Array.isArray(payload?.buttons) ? payload.buttons : [];
     if (!buttons.length) return text;
     const choices = buttons
-      .map((button) => button?.reply?.title || button?.title)
+      .map((button) => button?.reply?.fullTitle || button?.reply?.title || button?.title)
       .filter(Boolean);
     return choices.length ? `${text}\n\n${choices.map((choice, i) => `${i + 1}. ${choice}`).join('\n')}` : text;
   }
