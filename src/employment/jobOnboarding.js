@@ -8,6 +8,20 @@
  * 4. State Persistence & PAUSE Support (Saves progress to KV after every answer)
  */
 
+const STEP_QUESTIONS = {
+  AWAITING_INTENT: 'What kind of work are you looking for?',
+  CONVERSATIONAL_STORY: 'What kind of work do you do, what did you study or work on recently, and what are you looking for in your next role?',
+  GENTLE_FOLLOWUP_SALARY_LOCATION: 'What target monthly salary are you aiming for, and where do you stay / what work setup do you prefer?',
+  DRIVER_LICENSE_CODE: 'What license code do you have? (e.g. Code 8, Code 10, Code 14)',
+  DRIVER_PDP: 'Do you have a valid PDP (Public Driver Permit)? (Yes or No)',
+  GRAD_QUALIFICATION: 'Tell me about your qualification, degree, or legal bar admission.',
+  GRAD_NOTICE_PERIOD: 'When can you start work, and do you have a notice period?',
+  FIRST_TIME_EDUCATION: 'What is your highest education level? (e.g. Matric 2022)',
+  FIRST_TIME_INTERESTS: 'Do you have any volunteering, school leadership, or sports experience, and what work interests you most?',
+  CONSTRAINT_WEEKENDS: 'Are you open to working weekends and public holidays? (Yes or No)',
+  CONSTRAINT_LOCATION: 'Where do you stay, and how far / how will you travel for work?'
+};
+
 export class JobSeekerOnboardingEngine {
   constructor(kvUsers) {
     this.kvUsers = kvUsers;
@@ -52,7 +66,7 @@ export class JobSeekerOnboardingEngine {
       if (input.toUpperCase() === 'RESUME' || input.toLowerCase().includes('resume')) {
         state.isPaused = false;
         await this.saveOnboardingState(waId, state);
-        return { text: `▶️ *Resumed!* Let's continue where we left off. What license code or qualification do you have?` };
+        return { text: `▶️ *Resumed!* Let's continue where we left off.\n\n${STEP_QUESTIONS[state.step] || 'What kind of work are you looking for?'}` };
       }
       return { text: `⏸️ Onboarding is currently paused. Reply *RESUME* when you're ready to continue!` };
     }
