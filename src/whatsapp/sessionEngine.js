@@ -2265,6 +2265,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
+    if (/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(text)) { session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null; await this.saveSession(waId, session); return { text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!` }; }
 if (/^(hi|hello|hey|menu|cancel|start|help)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
