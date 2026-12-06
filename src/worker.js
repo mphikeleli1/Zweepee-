@@ -235,6 +235,20 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+                const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
+          let incoming = text;
+          if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
+            const s1 = await sessionEngine.getSession(id);
+            const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
+            if (mapped) { btn = mapped; incoming = ''; }
+          }
+          const res = await innerHandle(id, incoming, btn, loc);
+          const s2 = await sessionEngine.getSession(id);
+          s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
+          await sessionEngine.saveSession(id, s2);
+          return res;
+        };
         const screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
 
