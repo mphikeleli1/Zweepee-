@@ -19,6 +19,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
+import { looksLikeGreeting } from './onboarding.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../commerce/checkinAdapter.js';
@@ -2244,6 +2245,9 @@ export class WhatsAppSessionEngine {
         session.onboardingStep = 'ONBOARDING_START';
       }
 
+      if (session.onboardingStep === 'ONBOARDING_START' && !looksLikeGreeting(text) && String(text).trim().length > 3 && !buttonPayload) {
+        session.pendingRequest = String(text).trim();
+      }
       const onboardingResult = await this.onboardingEngine.handleOnboarding(waId, text, session.onboardingStep);
       session.onboardingStep = onboardingResult.nextStep;
 
@@ -2260,13 +2264,61 @@ export class WhatsAppSessionEngine {
         });
         session.onboardingStep = 'ONBOARDING_COMPLETED';
         session.activeAddress = userProfile.address;
+        if (session.pendingRequest) {
+          const pending = session.pendingRequest;
+          session.pendingRequest = null;
+          await this.saveSession(waId, session);
+          const followUp = await this.handleIncomingMessage(waId, pending, null, null);
+          return { ...followUp, text: `🎉 You're all set, ${userProfile.name}! Now, about your request:\n\n${followUp?.text || ''}` };
+        }
       }
 
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
-    if (/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(text)) { session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null; await this.saveSession(waId, session); return { text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!` }; }
-if (/^(hi|hello|hey|menu|cancel|start|help)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
+    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
+    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
+    const isGreeting = looksLikeGreeting(text);
+    // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
+    if (session.jobOnboardingActive && !buttonPayload) {
+      const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      if (exitWords || (isGreeting && !jstate.isPaused)) {
+        session.jobOnboardingActive = false;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
+      } else {
+        const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
+        if (jres.completed) {
+          session.jobOnboardingActive = false;
+          await this.saveSession(waId, session);
+          await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          return { text: `✅ *Your job profile is saved, ${userProfile.name}.*\n\n` +
+            `I'll use it for CVs, applications and job matching.\n` +
+            `ℹ️ Live employer matching is not switched on yet, so I have *not* sent your profile to any employer. I'll only do that with your approval.\n\n` +
+            `Want me to build your CV now? Just say *make my CV*.` };
+        }
+        return { text: jres.text };
+      }
+    }
+    if (!buttonPayload && !session.jobOnboardingActive && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
+      session.jobOnboardingActive = true;
+      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.saveSession(waId, session);
+      const rest = text.replace(JOB_TRIGGER, '').replace(/[^a-z0-9 ]/gi, ' ').trim();
+      if (rest.split(/\s+/).filter(Boolean).length < 2) {
+        return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
+      }
+      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
+      return { text: jres.text };
+    }
+    if (isGreeting) {
+      session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null;
+      await this.saveSession(waId, session);
+      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
+    }
+    if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       session.activeAddress = text;
@@ -2976,6 +3028,12 @@ if (/^(hi|hello|hey|menu|cancel|start|help)\b/i.test(text)) { session.step = 'ST
     // Default: Search catalog
     const items = await this.commerce.searchCatalog(maskedText);
     if (items.length > 0) {
+      const namedItem = items.find((i) => maskedText.toLowerCase().includes(i.name.toLowerCase()));
+      if (!namedItem && items.length > 1) {
+        session.cart = [];
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderProductScreen({ storeName: items[0].storeName || 'Store', items });
+      }
       const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
@@ -3010,6 +3068,7 @@ if (/^(hi|hello|hey|menu|cancel|start|help)\b/i.test(text)) { session.step = 'ST
       });
     }
 
+    return { text: `I don't have "${text.slice(0, 40)}" yet. Right now I can help with KFC, Pick n Pay, Woolworths, Makro, Dis-Chem, Specsavers, Vets and Game, or send me a GPS location pin.` };
     return {
       text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
     };

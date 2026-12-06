@@ -42,6 +42,14 @@ export class UniversalPassportEngine {
   }
 }
 
+const GREETING_RE = /^(hi|hello|hey|hallo|howzit|sawubona|molo|heita|yo|menu|start|help)[\s!.?]*$/i;
+const NON_ANSWER_RE = /^(ok|okay|yes|no|test|thanks|thank you)[\s!.?]*$/i;
+export function looksLikeGreeting(text) { return GREETING_RE.test(String(text || '').trim()); }
+export function looksLikeNonAnswer(text) { const t = String(text || '').trim(); return GREETING_RE.test(t) || NON_ANSWER_RE.test(t); }
+export function cleanName(text) {
+  return String(text || '').trim().replace(/^(my name is|i am|i'm|im|it's|its|call me|name is)\s+/i, '').replace(/[.!]+$/, '').trim();
+}
+
 export class UserOnboardingEngine {
   constructor(kvUsers) {
     this.kvUsers = kvUsers;
@@ -94,6 +102,12 @@ export class UserOnboardingEngine {
 
     if (onboardingStep === 'ONBOARDING_AWAITING_LOCATION') {
       const address = text.trim();
+      if (address.length < 3 || looksLikeNonAnswer(address)) {
+        return {
+          nextStep: 'ONBOARDING_AWAITING_LOCATION',
+          screen: { text: `I need your area so I can find stores and services near you. 📍\n\nReply with your suburb and city (e.g. *Sandton, Johannesburg*) or send a 📍 Location Pin.` }
+        };
+      }
       return {
         nextStep: 'ONBOARDING_AWAITING_NAME',
         draftProfile: { address },
@@ -105,18 +119,20 @@ export class UserOnboardingEngine {
     }
 
     if (onboardingStep === 'ONBOARDING_AWAITING_NAME') {
-      const name = text.trim();
+      const name = cleanName(text);
+      if (name.length < 2 || name.length > 40 || looksLikeNonAnswer(name) || /\d{3,}/.test(name)) {
+        return {
+          nextStep: 'ONBOARDING_AWAITING_NAME',
+          screen: { text: `What should I call you? Just your first name is fine. 😊` }
+        };
+      }
       return {
-        nextStep: 'ONBOARDING_OPTIONAL_PREFS',
+        nextStep: 'ONBOARDING_COMPLETED',
         completedProfile: { name },
         screen: {
           text: `🎉 *Your Personal Helper is Active, ${name}!*\n\n` +
-            `🔒 *Your Privacy Guarantee:* Your details are 100% private and safe under South African privacy laws. We never ask for bank PINs or private documents!\n\n` +
-            `To help me give you a better, more personal service, feel free to tell us a bit about yourself—only what you choose to share!`,
-          buttons: [
-            { type: 'reply', reply: { id: 'tell_about_yourself', title: '💬 Tell us about yourself' } },
-            { type: 'reply', reply: { id: 'skip_prefs', title: '⏱️ Do This Later' } }
-          ]
+            `🔒 *Your Privacy Guarantee:* Your details are private and safe under South African privacy laws. I never ask for bank PINs.\n\n` +
+            `Just tell me what you need, in your own words. For example: *order KFC*, *help me find a job*, *NSFAS appeal*, or *I need a plumber*. You can also send a voice note or a 📍 pin.`
         }
       };
     }
