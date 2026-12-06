@@ -23,6 +23,7 @@ import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
+import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -235,7 +236,7 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-                const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
+        const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
@@ -249,8 +250,27 @@ export default {
           await sessionEngine.saveSession(id, s2);
           return res;
         };
+        if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
+          const entries = await readInterpretations(env?.SESSIONS_KV, sender);
+          const dbg = { text: formatInterpretations(entries) };
+          const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
+          return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
+        }
         const screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+
+        // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
+        if (!buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
+          const shadow = (async () => {
+            try {
+              // Only read messages from people who finished setup (never name/address answers).
+              if (env?.USERS_KV && !(await env.USERS_KV.get(`users:${sender}`))) return;
+              const result = await interpretMessage(env, messageText);
+              await logInterpretation(env?.SESSIONS_KV, sender, messageText, result);
+            } catch (_) { /* never let shadow mode affect the reply */ }
+          })();
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
+        }
 
         return new Response(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
