@@ -2265,7 +2265,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
-
+if (/^(hi|hello|hey|menu|cancel|start|help)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       session.activeAddress = text;
