@@ -33,6 +33,32 @@ export class MockStoreAdapter extends CommerceAdapterInterface {
   }
 }
 
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send',
+  'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with'
+]);
+
+// Which catalog categories each built-in store may sell. A store not listed here
+// has no items yet and is never padded with another store's items.
+const STORE_CATEGORIES = { kfc: ['Food'], pnp: ['Groceries'] };
+
+export function queryTokens(query) {
+  return String(query || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .filter((t) => t && !STOP_WORDS.has(t));
+}
+
+function matchesTokens(item, storeName, tokens) {
+  const words = tokens.filter((t) => !/^\d+$/.test(t));
+  if (!words.length) return false;
+  const hay = `${item.name} ${item.category || ''} ${storeName || ''} ${item.storeId || ''}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
+  return words.every((t) => hay.some((w) => w.startsWith(t)));
+}
+
 export class CommerceAggregator {
   constructor() {
     this.adapters = new Map();
@@ -49,41 +75,41 @@ export class CommerceAggregator {
   }
 
   /**
-   * Hybrid Search Hierarchy:
-   * 1. Check direct merchant adapters (KFC, Steers, Woolies, Pick n Pay).
-   * 2. Query OneCart / Sixty60 Aggregator API for broad store coverage.
-   * 3. Query Universal Click & Collect Adapter for long-tail shops (Makro, Dischem, Specsavers, Vets, etc.).
+   * Deterministic catalog search. The query is split into words (filler words dropped);
+   * an item matches only if every remaining word starts a word in its name, category or
+   * store. Nothing is ever invented: no match means an empty result.
    */
   async searchCatalog(query) {
+    const raw = String(query || '').toLowerCase().trim();
+    const tokens = queryTokens(raw);
+    if (raw && tokens.length === 0) return [];
+
     const results = [];
-    const q = (query || '').toLowerCase().trim();
+    const add = (item) => {
+      if (!results.some((r) => r.id === item.id || r.name === item.name)) results.push(item);
+    };
 
-    // 1. Check direct store adapters
+    // 1. Direct store adapters (only the categories each store is declared to sell)
     for (const [storeId, adapter] of this.adapters.entries()) {
-      const catalog = await adapter.fetchCatalog();
-      for (const item of catalog) {
-        if (!q || item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q) || adapter.storeName.toLowerCase().includes(q)) {
-          results.push(item);
-        }
+      const allowed = STORE_CATEGORIES[storeId];
+      if (!allowed) continue;
+      for (const item of await adapter.fetchCatalog()) {
+        if (!allowed.includes(item.category)) continue;
+        if (!raw || matchesTokens(item, adapter.storeName, tokens)) add(item);
       }
     }
 
-    // 2. Query OneCart API Feed
-    const searchParam = q || 'groceries';
-    const onecartItems = await this.onecartAdapter.fetchCatalog(searchParam);
-    for (const item of onecartItems) {
-      if (!results.some(r => r.id === item.id || r.name === item.name)) {
-        results.push(item);
-      }
+    // 2. OneCart aggregator feed
+    for (const item of await this.onecartAdapter.fetchCatalog('')) {
+      if (!raw || matchesTokens(item, item.storeName, tokens)) add(item);
     }
 
-    // 3. Query Universal Click & Collect Adapter for long-tail stores
+    // 3. Universal Click & Collect long-tail stores (known stores only, no invented items)
+    const searchParam = tokens.join(' ') || 'groceries';
     const universalAdapter = new UniversalClickCollectAdapter(searchParam, 'Click & Collect Store');
-    const universalItems = await universalAdapter.fetchCatalog(searchParam);
-    for (const item of universalItems) {
-      if (!results.some(r => r.id === item.id || r.name === item.name)) {
-        results.push(item);
-      }
+    for (const item of await universalAdapter.fetchCatalog(searchParam)) {
+      if (String(item.id).endsWith('_custom')) continue;
+      add(item);
     }
 
     return results;
