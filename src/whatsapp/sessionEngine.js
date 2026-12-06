@@ -20,6 +20,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting } from './onboarding.js';
+import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../commerce/checkinAdapter.js';
@@ -2302,6 +2303,17 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
+    if (session.cvAwaiting && !buttonPayload) {
+      session.cvAwaiting = false;
+      await this.saveSession(waId, session);
+      if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
+        return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
+      }
+      if (!isGreeting) {
+        const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
+        return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
+      }
+    }
     if (!buttonPayload && !session.jobOnboardingActive && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
@@ -2941,26 +2953,22 @@ export class WhatsAppSessionEngine {
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
     if (intentMode === INTENT_MODES.EMPLOYMENT_PACK) {
-      const candidateData = {
-        fullName: userProfile.name,
-        phone: waId,
-        address: session.activeAddress || userProfile.address || 'Gauteng, South Africa',
-        positionAppliedFor: 'General Staff'
-      };
-
-      const pack = this.employmentEngine.assembleReadinessPack(candidateData);
-      const txId = `tx_emp_${Date.now()}`;
-      session.transactionId = txId;
-      session.employmentPack = pack;
+      if (/z83|government job|apply for/i.test(text)) {
+        return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
+      }
+      if (!hasJobProfile(userProfile)) {
+        session.jobOnboardingActive = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        return { text: `📄 I'll build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
+      }
+      const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
+      session.cvAwaiting = needsExtras;
       await this.saveSession(waId, session);
-
-      return this.uiBuilder.renderEmploymentPackScreen({
-        candidateName: candidateData.fullName,
-        packPriceCents: pack.priceCents,
-        transactionId: txId,
-        cvPreviewUrl: pack.atsCv.pdfDownloadUrl,
-        z83PreviewUrl: pack.z83Form.pdfDownloadUrl
-      });
+      const cv = buildCv({ name: userProfile.name, phone: waId, address: userProfile.address, jobProfile: userProfile.jobProfile, seekerType: userProfile.seekerType, extras: userProfile.cvExtras });
+      return { text: needsExtras
+        ? `${cv}\n\nThis CV only contains what you told me. To complete it, send me your *work history and skills* in your own words, or say *skip*.`
+        : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
     // Job / Hiring Intent
@@ -3026,7 +3034,31 @@ export class WhatsAppSessionEngine {
     }
 
     // Default: Search catalog
-    const items = await this.commerce.searchCatalog(maskedText);
+    let items = await this.commerce.searchCatalog(maskedText);
+    // Several asks in one message ("nandos and kfc pls"): answer what we have, say what we don't.
+    if (items.length === 0) {
+      const parts = String(maskedText).split(/\band\b|&|,|\+|\bplus\b|;/i)
+        .map((p) => p.replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim())
+        .filter((p) => p.length > 1);
+      if (parts.length > 1) {
+        const found = [];
+        const missing = [];
+        for (const part of parts) {
+          const res = await this.commerce.searchCatalog(part);
+          if (res.length) found.push(...res); else missing.push(part);
+        }
+        if (found.length) {
+          const seen = new Set();
+          const uniq = found.filter((i) => (seen.has(i.id) ? false : seen.add(i.id)));
+          session.cart = [];
+          await this.saveSession(waId, session);
+          const storeNames = [...new Set(uniq.map((i) => String(i.storeName || '').replace(/\s*\(via onecart\)/i, '').trim()).filter(Boolean))];
+          const screen = this.uiBuilder.renderProductScreen({ storeName: storeNames.join(' & ') || 'Store', items: uniq });
+          const note = missing.length ? `ℹ️ I don't have ${missing.map((m) => `"${m}"`).join(' or ')} yet, so here is what I can do:\n\n` : '';
+          return { ...screen, text: note + (screen.text || '') };
+        }
+      }
+    }
     if (items.length > 0) {
       const namedItem = items.find((i) => maskedText.toLowerCase().includes(i.name.toLowerCase()));
       if (!namedItem && items.length > 1) {
@@ -3068,7 +3100,7 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    return { text: `I don't have "${text.slice(0, 40)}" yet. Right now I can help with KFC, Pick n Pay, Woolworths, Makro, Dis-Chem, Specsavers, Vets and Game, or send me a GPS location pin.` };
+    return { text: `I don't have "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Right now I can help with KFC, Pick n Pay, Woolworths, Makro, Dis-Chem, Specsavers, Vets and Game, or send me a GPS location pin.` };
     return {
       text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
     };
