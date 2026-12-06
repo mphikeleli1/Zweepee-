@@ -26,7 +26,7 @@ export class WhatsAppTransportAdapter {
   constructor(providerType = 'META_WEBHOOK', env = {}, fetchImpl = globalThis.fetch) {
     this.providerType = providerType;
     this.env = env;
-    this.fetchImpl = fetchImpl;
+    this.fetchImpl = (...args) => fetchImpl(...args);
   }
 
   async sendMessage(toPhoneNumber, messagePayload) {
