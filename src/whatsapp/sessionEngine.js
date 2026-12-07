@@ -3225,6 +3225,7 @@ export class WhatsAppSessionEngine {
         }
       } catch (_) { /* fall through to the normal message */ }
     }
+    if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
     return { text: `I don't have "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Right now I can help with KFC, Pick n Pay, Woolworths, Makro, Dis-Chem, Specsavers, Vets and Game, or send me a GPS location pin.` };
     return {
       text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
