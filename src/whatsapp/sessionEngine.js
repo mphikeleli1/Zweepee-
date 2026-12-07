@@ -24,7 +24,8 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
-import { QUOTE } from '../lib/quoteRuleBook.js';
+import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS } from '../lib/bizLedger.js';
 const RULEBOOK_FLOWS = { NSFAS, QUOTE };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
@@ -2295,9 +2296,18 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
       } else {
+        const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
         session.flow = fres.state;
         await this.saveSession(waId, session);
+        if (fres.done && frb.id === 'QUOTE' && fres.problem) {
+          try {
+            const ledger = await loadLedger(this.kvUsers, waId);
+            const doc = summariseDoc(fres.problem, fres.answers);
+            addDoc(ledger, { ...doc, no: (flowCtx.numbers && flowCtx.numbers[fres.problem]) || nextNumber(ledger, fres.problem) });
+            await saveLedger(this.kvUsers, waId, ledger);
+          } catch (e) { console.error('[ledger] save failed', e && e.message); }
+        }
         return { text: fres.text };
       }
     }
@@ -2307,10 +2317,27 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text };
     }
+    // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
+      const LC = LEDGER_COMMANDS;
+      const wantsOwed = LC.owed.test(text); const wantsPaid = !wantsOwed && LC.paid.test(text);
+      const wantsList = LC.quotes.test(text) ? 'QUOTE' : LC.invoices.test(text) ? 'INVOICE' : null; const wantsCust = LC.customers.test(text);
+      if (wantsOwed || wantsPaid || wantsList || wantsCust) {
+        const ledger = await loadLedger(this.kvUsers, waId);
+        if (wantsOwed) return { text: owedText(ledger) };
+        if (wantsList) return { text: listText(ledger, wantsList) };
+        if (wantsCust) return { text: customersText(ledger) };
+        if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
+          const r = markPaid(ledger, text);
+          if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
+        }
+      }
+    }
     // Back office: quotes and invoices (only on clear "make/send/do a quote or invoice" wording)
     const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && QUOTE_TRIGGER.test(text) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
       const qstart = startFlow(QUOTE, text, userProfile.name);
+      try { const l0 = await loadLedger(this.kvUsers, waId); qstart.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* numbers fall back to a date reference */ }
       session.flow = qstart.state;
       await this.saveSession(waId, session);
       return { text: qstart.text };
