@@ -1,10 +1,8 @@
 /**
  * Generic, data-driven rule-book flow engine.
- * A rule book is DATA: problems, the questions to ask, facts with sources, and a drafter that
- * builds output ONLY from the user's own answers plus cited facts. The engine never invents.
- * Adding a new service or profession = adding a new rule book file; this engine does not change.
+ * Rule Books own the domain rules; this engine handles deterministic question/answer progression.
  */
-const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+const clean = (v) => String(v || '').replace(/\\s+/g, ' ').trim();
 
 export function classifyProblem(rb, text) {
   const t = clean(text).toLowerCase();
@@ -14,11 +12,12 @@ export function classifyProblem(rb, text) {
 
 export function startFlow(rb, text, name = 'there') {
   const problem = classifyProblem(rb, text);
-  const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false };
+  const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false, ctx: {} };
+  if (typeof rb.initialize === 'function') rb.initialize(state, text);
   if (!problem) {
-    return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
+    return { state, text: `${rb.intro(name)}\\n\\n${rb.clarifyQuestion}` };
   }
-  return nextPrompt(rb, state, `${rb.intro(name)}\n\n`);
+  return nextPrompt(rb, state, `${rb.intro(name)}\\n\\n`);
 }
 
 function problemOf(rb, state) { return rb.problems.find((p) => p.id === state.problem); }
@@ -26,7 +25,8 @@ function problemOf(rb, state) { return rb.problems.find((p) => p.id === state.pr
 function nextPrompt(rb, state, prefix = '') {
   const p = problemOf(rb, state);
   const q = p.questions[state.i];
-  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${q.prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
+  const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
+  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\\n\\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
 
 export function stepFlow(rb, state, input) {
@@ -45,10 +45,15 @@ export function stepFlow(rb, state, input) {
   if (/^skip$/i.test(text) && q.optional) {
     state.answers[q.key] = '';
   } else {
-    // Optional per-question hooks: raw keeps line breaks; validate returns an error message or null.
-    const value = q.raw ? String(input || '').replace(/[ \t]+/g, ' ').trim() : text;
-    if (value.length < (q.minLength || 2)) return { state, text: `I need a bit more than that. ${q.prompt}` };
-    if (q.validate) { const err = q.validate(value); if (err) return { state, text: err }; }
+    const value = q.raw ? String(input || '').replace(/[ \\t]+/g, ' ').trim() : text;
+    if (value.length < (q.minLength || 2)) {
+      const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
+      return { state, text: `I need a bit more than that. ${prompt}` };
+    }
+    if (q.validate) {
+      const err = q.validate(value, state);
+      if (err) return { state, text: err };
+    }
     state.answers[q.key] = value.slice(0, q.maxLength || 600);
   }
   state.i += 1;
