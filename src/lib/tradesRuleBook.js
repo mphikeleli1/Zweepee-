@@ -23,6 +23,7 @@ const NOTES = {
   OTHER: []
 };
 
+const tradeValidate = (v) => (/^[A-Za-z][A-Za-z \-\/]{2,29}$/.test(v) && v.trim().split(/\s+/).length <= 3 ? null : 'Please tell me your trade in a word or two, for example *plumber* or *electrician*. (Say *cancel* to stop and ask for something else.)');
 const validDays = (v) => (/^\s*\d{1,2}\s*(days?)?\s*$/.test(v) && parseInt(v, 10) >= 1 && parseInt(v, 10) <= 90 ? null : 'Please send a number of days between 1 and 90, for example *14*.');
 
 const finish = (a, rb, ctx = {}) => {
@@ -68,7 +69,7 @@ export const TRADES = {
       id: 'QUOTE',
       match: /./,
       questions: [
-        { key: 'trade', prompt: 'What trade are you? (plumber, electrician, builder, or other)', minLength: 3, maxLength: 40 },
+        { key: 'trade', prompt: 'What trade are you? (plumber, electrician, builder, or other)', minLength: 3, maxLength: 40, validate: tradeValidate },
         { key: 'business', prompt: 'What is your business name (as it should appear on the quote)?', minLength: 2, maxLength: 80 },
         { key: 'vat', prompt: 'Are you VAT-registered? Send your 10-digit VAT number, or say *no*.', minLength: 2, maxLength: 20, validate: vatValidate },
         { key: 'customer', prompt: 'Who is the quote for? (customer name)', minLength: 2, maxLength: 80 },

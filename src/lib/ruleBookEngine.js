@@ -6,6 +6,10 @@
  */
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
+export const FLOW_IDLE_MS = 30 * 60 * 1000;
+/** An unfinished flow that has been idle for 30 minutes is dropped so it can never swallow a new request. */
+export const flowExpired = (state, now = Date.now()) => !!state && typeof state.at === 'number' && now - state.at > FLOW_IDLE_MS;
+
 export function classifyProblem(rb, text) {
   const t = clean(text).toLowerCase();
   for (const p of rb.problems) if (p.match && p.match.test(t)) return p.id;
@@ -14,7 +18,7 @@ export function classifyProblem(rb, text) {
 
 export function startFlow(rb, text, name = 'there') {
   const problem = classifyProblem(rb, text);
-  const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false };
+  const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false, at: Date.now() };
   if (!problem) {
     return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
   }
@@ -30,6 +34,7 @@ function nextPrompt(rb, state, prefix = '') {
 }
 
 export function stepFlow(rb, state, input) {
+  state.at = Date.now();
   const text = clean(input);
   if (!state.problem) {
     const problem = classifyProblem(rb, text) || (state.askedClarify ? rb.fallbackProblem : null);
