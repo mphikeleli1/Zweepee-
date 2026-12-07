@@ -15,7 +15,7 @@ test('advanced trade language selects structured BOQ prompts', () => {
   const started = startFlow(TRADES, 'Prepare a plumber quote with a detailed BOQ and material take-off', 'B');
   assert.equal(started.state.ctx.profile, 'ADVANCED');
   let state = started.state;
-  for (const answer of ['My Plumbing', 'no', 'Client', 'Replace 150L geyser at Midrand']) {
+  for (const answer of ['My Plumbing', 'no', 'Client']) {
     const next = stepFlow(TRADES, state, answer);
     state = next.state;
   }
