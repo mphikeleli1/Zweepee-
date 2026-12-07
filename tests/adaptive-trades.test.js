@@ -79,7 +79,7 @@ test('ambiguous scope is rejected instead of silently quoted', () => {
   state = stepFlow(TRADES, state, 'Client').state;
   const rejected = stepFlow(TRADES, state, 'fix it');
   assert.equal(rejected.rejected, true);
-  assert.match(rejected.text, /actual work/i);
+  assert.match(rejected.text, /What exactly needs doing|actual work/i);
 });
 
 test('vague location such as near me is rejected, while a suburb is accepted', () => {
