@@ -49,7 +49,9 @@ export function totals(items, vatRegistered) {
   return { sub, vat, total: sub + vat };
 }
 
-const titleName = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t === t.toLowerCase() || t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s\-'])([a-z])/g, (m0, a, b) => a + b.toUpperCase()) : t; };
+const SMALL = new Set(['and', 'of', 'the', 'for', 't/a']);
+// Capitalises the first letter of each word. Never lower-cases anything the user typed (keeps "KFC", "McDonald's").
+const titleName = (s) => String(s || '').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (i > 0 && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 const saDate = () => { const d = new Date(Date.now() + 2 * 3600 * 1000); return { iso: d.toISOString().slice(0, 10), ref: d.toISOString().slice(0, 16).replace(/[-:T]/g, '') }; };
 
 const ITEMS_PROMPT = 'List what you are charging for, one line each, like this:\nTiles 20 x R150\nLabour 2 x R450\nCall-out fee R350\n\n(item, quantity x price. No quantity means 1.)';
