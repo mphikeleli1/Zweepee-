@@ -26,7 +26,7 @@ import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '..
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
-import { isTradesCustomerQuoteRequest } from '../lib/tradesIntent.js';
+import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
@@ -2414,9 +2414,15 @@ export class WhatsAppSessionEngine {
       const fl = fastLane(textIn);
       const pre = {};
       if (prof) { pre.business = prof.business; pre.vat = prof.vat; if (rb.id === 'TRADES' && prof.trade) pre.trade = prof.trade; }
+      Object.assign(pre, fl.prefill);
+      if (rb.id === 'TRADES') {
+        const extracted = extractTradesQuotePrefill(textIn);
+        // Explicit trades extraction takes precedence over generic quote parsing.
+        Object.assign(pre, extracted.prefill);
+        fl.found.push(...extracted.found);
+      }
       const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
       if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
-      Object.assign(pre, fl.prefill);
       const st = startFlow(rb, textIn, userProfile.name, pre);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
