@@ -2364,6 +2364,11 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
     }
+    if (/^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
+      session.step = 'STATE_IDLE'; session.cart = [];
+      await this.saveSession(waId, session);
+      return { text: `Okay, nothing is running now. 👍 What can I help you with, ${userProfile.name}?` };
+    }
     if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
