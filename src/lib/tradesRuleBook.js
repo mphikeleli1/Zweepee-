@@ -25,6 +25,8 @@ const NOTES = {
 
 const tradeValidate = (v) => (/^[A-Za-z][A-Za-z \-\/]{2,29}$/.test(v) && v.trim().split(/\s+/).length <= 3 ? null : 'Please tell me your trade in a word or two, for example *plumber* or *electrician*. (Say *cancel* to stop and ask for something else.)');
 const validDays = (v) => (/^\s*\d{1,2}\s*(days?)?\s*$/.test(v) && parseInt(v, 10) >= 1 && parseInt(v, 10) <= 90 ? null : 'Please send a number of days between 1 and 90, for example *14*.');
+const jobValidate = (v) => (/\\b(at|in|near|around|suburb|area|township|industrial park)\\b/i.test(v) ? null : 'Please add the job location — a suburb or area is enough. For example: replace a 150L geyser in Midrand.');
+const experienceFrom = (text) => /\\b(boq|bill of quantities|material take.?off|take.?off|specification schedule|technical schedule|load schedule|compliance pack|bulk materials|labour breakdown|as.?built|professional engineer|quantity surveyor|site engineer|project engineer|civil engineer|electrical engineer|mechanical engineer)\\b/i.test(String(text || '')) ? 'ADVANCED' : 'TRADE';
 
 const finish = (a, rb, ctx = {}) => {
   const { items } = parseItems(a.items);
@@ -75,7 +77,7 @@ export const TRADES = {
         { key: 'vat', prompt: 'Are you VAT-registered? Send your 10-digit VAT number, or say *no*.', minLength: 2, maxLength: 20, validate: vatValidate },
         { key: 'customer', prompt: 'Who is the quote for? (customer name)', minLength: 2, maxLength: 80, validate: customerValidate },
         { key: 'job', prompt: (state) => state.ctx?.profile === 'ADVANCED' ? 'Give the work scope and site area, including key technical specifications, dimensions/capacities and known constraints.' : 'Describe the work and give the suburb or area where it will happen. Include the important size or model if known.', minLength: 8, maxLength: 500, validate: jobValidate },
-        { key: 'items', prompt: ITEMS_PROMPT.replace('Tiles 20 x R150\nLabour 2 x R450\nCall-out fee R350', 'Geyser 150L 1 x R4500\nLabour 3 x R450\nCall-out fee R350'), minLength: 3, maxLength: 1200, raw: true, validate: itemsValidate },
+        { key: 'items', prompt: (state) => state.ctx?.profile === 'ADVANCED' ? 'Provide your itemised BOQ/material schedule, quantities, unit rates and labour separately. One item per line.' : ITEMS_PROMPT.replace('Tiles 20 x R150\\nLabour 2 x R450\\nCall-out fee R350', 'Geyser 150L 1 x R4500\\nLabour 3 x R450\\nCall-out fee R350'), minLength: 3, maxLength: 3000, raw: true, validate: itemsValidate },
         { key: 'valid', prompt: 'How many days should this quote stay valid? (for example *14*)', minLength: 1, maxLength: 10, validate: validDays },
         { key: 'extra', prompt: 'Any note to add, for example deposit terms or when you can start? Only what you type is shown.', optional: true, minLength: 2, maxLength: 300 }
       ],
