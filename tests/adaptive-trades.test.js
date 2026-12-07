@@ -12,10 +12,13 @@ test('trade already identified in the opening message is not asked again', () =>
 });
 
 test('advanced engineer receives technical scope and BOQ prompts', () => {
-  const started = startFlow(TRADES, "I'm a civil engineer preparing a quote for a client", 'B', { trade: 'builder' });
+  const started = startFlow(TRADES, "I'm a civil engineer preparing a quote for a client", 'B');
   assert.equal(started.state.ctx.profile, 'ADVANCED');
+  assert.match(started.text, /What trade are you/i);
   let state = started.state;
-  let next = stepFlow(TRADES, state, 'Engineering Works');
+  let next = stepFlow(TRADES, state, 'civil engineer');
+  state = next.state;
+  next = stepFlow(TRADES, state, 'Engineering Works');
   state = next.state;
   next = stepFlow(TRADES, state, 'no');
   state = next.state;
