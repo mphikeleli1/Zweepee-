@@ -16,9 +16,10 @@ export function classifyProblem(rb, text) {
   return null;
 }
 
-export function startFlow(rb, text, name = 'there') {
+/** `prefill` = answers already known (saved profile, or read from the person's first message). Those questions are skipped. */
+export function startFlow(rb, text, name = 'there', prefill = null) {
   const problem = classifyProblem(rb, text);
-  const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false, at: Date.now() };
+  const state = { rb: rb.id, problem, i: 0, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now() };
   if (!problem) {
     return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
   }
@@ -27,8 +28,15 @@ export function startFlow(rb, text, name = 'there') {
 
 function problemOf(rb, state) { return rb.problems.find((p) => p.id === state.problem); }
 
+function skipPrefilled(rb, state) {
+  const p = problemOf(rb, state);
+  while (state.i < p.questions.length && (state.prefilled || []).includes(p.questions[state.i].key)) state.i += 1;
+}
+
 function nextPrompt(rb, state, prefix = '') {
   const p = problemOf(rb, state);
+  skipPrefilled(rb, state);
+  if (state.i >= p.questions.length) return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
   const q = p.questions[state.i];
   return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${q.prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
@@ -57,6 +65,7 @@ export function stepFlow(rb, state, input) {
     state.answers[q.key] = value.slice(0, q.maxLength || 600);
   }
   state.i += 1;
+  skipPrefilled(rb, state);
   if (state.i < p.questions.length) return nextPrompt(rb, state);
   return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
 }

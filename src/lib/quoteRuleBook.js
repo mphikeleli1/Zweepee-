@@ -36,10 +36,18 @@ export function parseItemLine(line) {
   return null;
 }
 
+/** One line may hold several items separated by commas ("Tiles 10 x R100, Labour R500"). Split only when EVERY part parses. */
+export function parseLineMulti(l) {
+  const parts = String(l).split(',').map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.every((x) => parseItemLine(x))) return parts.map((x) => parseItemLine(x));
+  const one = parseItemLine(l);
+  return one ? [one] : [];
+}
+
 export function parseItems(text) {
   const lines = String(text).split(/\n|;/).map((x) => x.trim()).filter(Boolean);
   const items = []; const bad = [];
-  for (const ln of lines) { const it = parseItemLine(ln); if (it) items.push(it); else bad.push(ln); }
+  for (const ln of lines) { const got = parseLineMulti(ln); if (got.length) items.push(...got); else bad.push(ln); }
   return { items, bad };
 }
 
@@ -116,3 +124,31 @@ export const QUOTE = {
     { id: 'QUOTE', match: /quot(e|ation)|estimate/, questions: common('QUOTE'), finish: build('QUOTE') }
   ]
 };
+
+const NOT_A_NAME = /^(my|the|a|an|our|his|her|their|this|that|customer|client|him|her|them|someone|somebody)\b/i;
+/**
+ * Reads what the person already put in their first message: item lines, "for <customer>", "valid N days".
+ * Only what parses cleanly is used; everything else is asked. Nothing is guessed.
+ */
+export function fastLane(text) {
+  const lines = String(text || '').split(/\n|;/).map((x) => x.trim()).filter(Boolean);
+  const items = []; const header = [];
+  for (const ln of lines) {
+    const lab = ln.match(/^(.*?):\s*(.+)$/);
+    if (lab && /\b(quote|quotation|invoice|for|to)\b/i.test(lab[1]) && !/\d/.test(lab[1])) { const got = parseLineMulti(lab[2]); if (got.length) { header.push(lab[1]); items.push(...got); continue; } }
+    const got = parseLineMulti(ln);
+    if (got.length) { items.push(...got); continue; }
+    header.push(ln);
+  }
+  const prefill = {}; const found = [];
+  if (items.length) {
+    prefill.items = items.map((it) => `${it.desc} ${it.qty} x R${(it.unit / 100).toFixed(2)}`).join('\n');
+    found.push(`${items.length} item${items.length === 1 ? '' : 's'}`);
+  }
+  const head = header.join(' ');
+  const c = head.match(/\b(?:for|to)\s+([A-Za-z][\w'&. -]{1,40}?)(?=\s+(?:valid|due|by)\b|[,.!?]?\s*$)/i);
+  if (c && !NOT_A_NAME.test(c[1].trim())) { prefill.customer = c[1].trim(); found.push(`customer ${titleName(prefill.customer)}`); }
+  const v = String(text || '').match(/\bvalid(?:\s+for)?\s+(\d{1,2})\s*days?\b/i);
+  if (v && parseInt(v[1], 10) >= 1 && parseInt(v[1], 10) <= 90) { prefill.valid = String(parseInt(v[1], 10)); found.push(`valid ${prefill.valid} days`); }
+  return { prefill, found };
+}
