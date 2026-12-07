@@ -28,7 +28,7 @@ import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
-import { fastLane } from '../lib/quoteRuleBook.js';
+import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
@@ -2297,7 +2297,9 @@ export class WhatsAppSessionEngine {
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
-    if (session.flow && !buttonPayload) {
+    const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       if (fexit || isGreeting || !frb) {
@@ -2358,15 +2360,16 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
+    if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
       const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
       if (wantsOwed || wantsPaid || wantsList || wantsCust) {
         const ledger = await loadLedger(this.kvUsers, waId);
-        if (wantsOwed) return { text: owedText(ledger) };
-        if (wantsList) return { text: listText(ledger, wantsList) };
-        if (wantsCust) return { text: customersText(ledger) };
+        const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
+        if (wantsOwed) return { text: owedText(ledger) + openNote };
+        if (wantsList) return { text: listText(ledger, wantsList) + openNote };
+        if (wantsCust) return { text: customersText(ledger) + openNote };
         if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
           const r = markPaid(ledger, ptext);
           if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
@@ -2391,7 +2394,7 @@ export class WhatsAppSessionEngine {
       const st = startFlow(rb, textIn, userProfile.name, pre);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
-      if (prof) notes.push(`💾 Using your saved details: ${prof.business}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
+      if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
       if (fl.found.length) notes.push(`👀 From your message I picked up: ${fl.found.join(', ')}. Tell me if any of it is wrong.`);
       session.flow = st.state;
       await this.saveSession(waId, session);
