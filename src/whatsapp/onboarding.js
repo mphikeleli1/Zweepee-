@@ -47,7 +47,11 @@ const NON_ANSWER_RE = /^(ok|okay|yes|no|test|thanks|thank you)[\s!.?]*$/i;
 export function looksLikeGreeting(text) { return GREETING_RE.test(String(text || '').trim()); }
 export function looksLikeNonAnswer(text) { const t = String(text || '').trim(); return GREETING_RE.test(t) || NON_ANSWER_RE.test(t); }
 export function cleanName(text) {
-  return String(text || '').trim().replace(/^(my name is|i am|i'm|im|it's|its|call me|name is)\s+/i, '').replace(/[.!]+$/, '').trim();
+  const name = String(text || '').trim().replace(/^(my name is|i am|i'm|im|it's|its|call me|name is)\s+/i, '').replace(/[.!]+$/, '').trim();
+  // "busani" or "BUSANI" becomes "Busani"; mixed-case names like "McDonald" are left alone.
+  return name === name.toLowerCase() || name === name.toUpperCase()
+    ? name.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase())
+    : name;
 }
 
 export class UserOnboardingEngine {

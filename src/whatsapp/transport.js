@@ -134,6 +134,13 @@ export function parseGreenApiIncoming(body) {
   const buttonsResponse = asObject(messageData.buttonsResponseMessage);
   const templateReply = asObject(messageData.templateButtonReplyMessage);
   const locationData = asObject(messageData.locationMessageData);
+  const fileData = asObject(messageData.fileMessageData);
+  const typeMessage = String(messageData.typeMessage || '');
+  const isAudio = typeMessage === 'audioMessage' || /^audio\//i.test(String(fileData.mimeType || ''));
+  const audio = isAudio && typeof fileData.downloadUrl === 'string' && fileData.downloadUrl
+    ? { url: fileData.downloadUrl, mimeType: String(fileData.mimeType || 'audio/ogg') }
+    : null;
+  const mediaKind = ['imageMessage', 'videoMessage', 'documentMessage'].includes(typeMessage) ? typeMessage.replace('Message', '') : null;
 
   const text = firstString(
     textData.textMessage,
@@ -173,11 +180,21 @@ export function parseGreenApiIncoming(body) {
     }
   }
 
-  if (!normalizedText.trim() && !buttonPayload && !locationObj) return null;
-  return {
+  // Real Green-API media arrives under fileMessageData (not the *MessageData names above).
+  let unsupportedMedia = null;
+  if (!normalizedText && !audio && mediaKind) {
+    const caption = firstString(fileData.caption);
+    if (caption) normalizedText = `${mediaKind}: ${caption}`;
+    else unsupportedMedia = mediaKind;
+  }
+  if (!normalizedText.trim() && !buttonPayload && !locationObj && !audio && !unsupportedMedia) return null;
+  const parsed = {
     sender: sender.replace(/@c\.us$/, ''),
     messageText: normalizedText,
     buttonPayload,
     locationObj
   };
+  if (audio) parsed.audio = audio;
+  if (unsupportedMedia) parsed.unsupportedMedia = unsupportedMedia;
+  return parsed;
 }
