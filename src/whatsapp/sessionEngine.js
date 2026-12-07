@@ -22,7 +22,7 @@ import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
+import { startFlow, stepFlow, flowExpired } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
@@ -2294,6 +2294,7 @@ export class WhatsAppSessionEngine {
     const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
+    if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
