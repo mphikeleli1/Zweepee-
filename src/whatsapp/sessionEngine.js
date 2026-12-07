@@ -25,9 +25,10 @@ import { composeReply } from './aiReply.js';
 import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
+import { TRADES } from '../lib/tradesRuleBook.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
-const RULEBOOK_FLOWS = { NSFAS, QUOTE };
+const RULEBOOK_FLOWS = { NSFAS, QUOTE, TRADES };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2301,7 +2302,7 @@ export class WhatsAppSessionEngine {
         const fres = stepFlow(frb, session.flow, text);
         session.flow = fres.state;
         await this.saveSession(waId, session);
-        if (fres.done && frb.id === 'QUOTE' && fres.problem) {
+        if (fres.done && (frb.id === 'QUOTE' || frb.id === 'TRADES') && fres.problem) {
           try {
             const ledger = await loadLedger(this.kvUsers, waId);
             const doc = summariseDoc(fres.problem, fres.answers);
@@ -2357,6 +2358,15 @@ export class WhatsAppSessionEngine {
           if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
         }
       }
+    }
+    // Trades profession: only when the person says THEY are the tradesperson (never when they want to hire one)
+    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && TRADES_TRIGGER.test(text)) {
+      const tstart = startFlow(TRADES, text, userProfile.name);
+      try { const l0 = await loadLedger(this.kvUsers, waId); tstart.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
+      session.flow = tstart.state;
+      await this.saveSession(waId, session);
+      return { text: tstart.text };
     }
     // Back office: quotes and invoices (only on clear "make/send/do a quote or invoice" wording)
     const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
