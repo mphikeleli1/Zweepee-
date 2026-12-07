@@ -24,7 +24,8 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
-const RULEBOOK_FLOWS = { NSFAS };
+import { QUOTE } from '../lib/quoteRuleBook.js';
+const RULEBOOK_FLOWS = { NSFAS, QUOTE };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2305,6 +2306,14 @@ export class WhatsAppSessionEngine {
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text };
+    }
+    // Back office: quotes and invoices (only on clear "make/send/do a quote or invoice" wording)
+    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && QUOTE_TRIGGER.test(text) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+      const qstart = startFlow(QUOTE, text, userProfile.name);
+      session.flow = qstart.state;
+      await this.saveSession(waId, session);
+      return { text: qstart.text };
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
