@@ -2299,6 +2299,8 @@ export class WhatsAppSessionEngine {
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
+    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(text) && fastLane(text).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
