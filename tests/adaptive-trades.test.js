@@ -16,12 +16,12 @@ test('advanced trade language gets a structured BOQ prompt', () => {
   assert.equal(started.state.ctx.profile, 'ADVANCED');
   const state = started.state;
   const answers = ['My Electrical', 'no', 'Client', 'Install new distribution board in Midrand'];
+  let latest;
   for (const answer of answers) {
-    const next = stepFlow(TRADES, state, answer);
-    Object.assign(state, next.state);
+    latest = stepFlow(TRADES, state, answer);
+    Object.assign(state, latest.state);
   }
-  const itemsPrompt = stepFlow(TRADES, state, 'Install new distribution board in Midrand');
-  assert.match(itemsPrompt.text, /BOQ\/material schedule/i);
+  assert.match(latest.text, /BOQ\/material schedule/i);
 });
 
 test('job scope must include a location before the quote can proceed', () => {
