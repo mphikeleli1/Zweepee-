@@ -18,10 +18,10 @@ const validityDays = (value) => {
   const v = String(value || '').trim().toLowerCase().replace(/[.!]$/, '');
   const words = { 'one week': 7, 'a week': 7, 'two weeks': 14, 'a fortnight': 14, 'fortnight': 14 };
   if (words[v]) return words[v];
-  const m = v.match(/^(\d{1,2})\s*(days?|d|weeks?|wks?|months?)?$/);
+  const m = v.match(/^(\d{1,2})\s*(days?|d|weeks?|wks?)?$/);
   if (!m) return null;
   const n = Number(m[1]);
-  const days = /^(week|weeks|wk|wks)$/.test(m[2] || '') ? n * 7 : /^(month|months)$/.test(m[2] || '') ? n * 30 : n;
+  const days = /^(week|weeks|wk|wks)$/.test(m[2] || '') ? n * 7 : n;
   return Number.isInteger(days) && days >= 1 && days <= 90 ? days : null;
 };
 const validDays = (v) => (validityDays(v) ? null : 'Please tell me how long the quote should be valid: a number of days from 1 to 90, *one week*, *two weeks* or *fortnight*. I will not choose a period for you.');
