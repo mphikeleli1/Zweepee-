@@ -2,7 +2,7 @@
  * Generic, data-driven rule-book flow engine.
  * Rule Books own the domain rules; this engine handles deterministic question/answer progression.
  */
-const clean = (v) => String(v || '').replace(/\\s+/g, ' ').trim();
+const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
 export function classifyProblem(rb, text) {
   const t = clean(text).toLowerCase();
@@ -15,9 +15,9 @@ export function startFlow(rb, text, name = 'there') {
   const state = { rb: rb.id, problem, i: 0, answers: {}, askedClarify: false, ctx: {} };
   if (typeof rb.initialize === 'function') rb.initialize(state, text);
   if (!problem) {
-    return { state, text: `${rb.intro(name)}\\n\\n${rb.clarifyQuestion}` };
+    return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
   }
-  return nextPrompt(rb, state, `${rb.intro(name)}\\n\\n`);
+  return nextPrompt(rb, state, `${rb.intro(name)}\n\n`);
 }
 
 function problemOf(rb, state) { return rb.problems.find((p) => p.id === state.problem); }
@@ -26,7 +26,7 @@ function nextPrompt(rb, state, prefix = '') {
   const p = problemOf(rb, state);
   const q = p.questions[state.i];
   const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
-  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\\n\\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
+  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
 
 export function stepFlow(rb, state, input) {
@@ -45,7 +45,7 @@ export function stepFlow(rb, state, input) {
   if (/^skip$/i.test(text) && q.optional) {
     state.answers[q.key] = '';
   } else {
-    const value = q.raw ? String(input || '').replace(/[ \\t]+/g, ' ').trim() : text;
+    const value = q.raw ? String(input || '').replace(/[ \t]+/g, ' ').trim() : text;
     if (value.length < (q.minLength || 2)) {
       const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
       return { state, text: `I need a bit more than that. ${prompt}` };
