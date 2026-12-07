@@ -5,12 +5,15 @@
 export const STT_MODELS = Object.freeze(['@cf/openai/whisper-large-v3-turbo']);
 export const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
 
+// Domains Green API documents for media downloads. Look-alikes such as green-api.com.evil.com stay blocked.
+const GREEN_MEDIA_DOMAINS = Object.freeze(['green-api.com', 'greenapi.com', 'greenapi.net']);
+
 export function isAllowedMediaUrl(url, env = {}) {
   let u;
   try { u = new URL(String(url)); } catch (_) { return false; }
   if (u.protocol !== 'https:') return false;
   const host = u.hostname.toLowerCase();
-  if (host === 'green-api.com' || host.endsWith('.green-api.com')) return true;
+  for (const d of GREEN_MEDIA_DOMAINS) if (host === d || host.endsWith('.' + d)) return true;
   try { if (env.GREEN_API_URL && new URL(env.GREEN_API_URL).hostname.toLowerCase() === host) return true; } catch (_) {}
   return false;
 }
@@ -24,7 +27,7 @@ export function bytesToBase64(bytes) {
 
 export async function transcribeVoiceNote(env, audio, fetchImpl = (...a) => fetch(...a)) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
-  if (!audio?.url || !isAllowedMediaUrl(audio.url, env)) return { ok: false, reason: 'audio link not from an allowed host' };
+  if (!audio?.url || !isAllowedMediaUrl(audio.url, env)) return { ok: false, reason: `audio link host not allowed: ${(() => { try { return new URL(String(audio?.url)).hostname; } catch (_) { return 'unparseable'; } })()}` };
   let bytes;
   try {
     const res = await fetchImpl(audio.url);
