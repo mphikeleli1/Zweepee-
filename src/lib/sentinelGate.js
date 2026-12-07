@@ -1,0 +1,69 @@
+/**
+ * Sentinel approval gate. Anything that leaves the chat on the owner's behalf (a message to a third party)
+ * is first PREPARED, shown word for word, and only released when the owner types YES.
+ * Rules: typed approval only (never voice), single use, expires in 10 minutes, bound to the exact payload
+ * (a hash is stored and re-checked), one pending approval per user, every decision is audit-logged.
+ */
+export const APPROVAL_TTL_MS = 10 * 60 * 1000;
+const mem = new Map();
+const aKey = (w) => `approval:${w}`; const logKey = (w) => `audit:${w}`;
+
+const get = async (kv, k) => { try { return kv ? await kv.get(k) : (mem.get(k) ?? null); } catch { return null; } };
+const put = async (kv, k, v) => { if (kv) await kv.put(k, v, { expirationTtl: 60 * 60 * 24 * 30 }); else mem.set(k, v); };
+const del = async (kv, k) => { if (kv) await kv.delete(k); else mem.delete(k); };
+
+/** South African numbers only: 0821234567, +27 82 123 4567, 27821234567 -> 27821234567. Anything else -> null. */
+export function normaliseZaNumber(raw) {
+  let d = String(raw || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+  if (/^0\d{9}$/.test(d)) d = `27${d.slice(1)}`;
+  return /^27[1-8]\d{8}$/.test(d) ? d : null;
+}
+
+export async function hashPayload(obj) {
+  const data = new TextEncoder().encode(JSON.stringify(obj));
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function audit(kv, waId, entry) {
+  let log = [];
+  try { log = JSON.parse((await get(kv, logKey(waId))) || '[]'); } catch { log = []; }
+  log.push({ at: new Date().toISOString(), ...entry });
+  await put(kv, logKey(waId), JSON.stringify(log.slice(-50)));
+}
+
+export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now()) {
+  const payload = { action, ref, to, text };
+  const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
+  await put(kv, aKey(waId), JSON.stringify(rec));
+  await audit(kv, waId, { event: 'requested', action, ref, to });
+  return [
+    `🛡️ *Approval needed before I send anything.*`,
+    `I will send this exact message to *+${to}*:`,
+    `──────────\n${text}\n──────────`,
+    `Reply *YES* to send it, or *NO* to cancel. This approval expires in 10 minutes and works once.`
+  ].join('\n\n');
+}
+
+export const isYes = (t) => /^\s*(yes|y|yes send|yes please|confirm|approve|send it)\s*[.!]?\s*$/i.test(t);
+export const isNo = (t) => /^\s*(no|n|nope|cancel|stop|don'?t send|do not send)\s*[.!]?\s*$/i.test(t);
+
+/** Returns null when there is nothing pending or the message is not a yes/no. */
+export async function decide(kv, waId, text, { viaVoice = false, now = Date.now() } = {}) {
+  const yes = isYes(text); const no = isNo(text);
+  if (!yes && !no) return null;
+  let rec = null;
+  try { rec = JSON.parse((await get(kv, aKey(waId))) || 'null'); } catch { rec = null; }
+  if (!rec) return null;
+  if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
+  await del(kv, aKey(waId)); // single use: gone before anything is released
+  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
+  if (now > rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
+  if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }
+  await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
+  return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
+}
+
+export async function readAudit(kv, waId) {
+  try { return JSON.parse((await get(kv, logKey(waId))) || '[]'); } catch { return []; }
+}

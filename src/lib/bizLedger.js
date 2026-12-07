@@ -23,9 +23,9 @@ export async function saveLedger(kv, waId, ledger) {
 }
 export const nextNumber = (ledger, kind) => `${PREFIX[kind]}-${pad((ledger.seq[kind] || 0) + 1)}`;
 
-export function addDoc(ledger, { kind, no, customer, total, date, business }) {
+export function addDoc(ledger, { kind, no, customer, total, date, business, text }) {
   ledger.seq[kind] = (ledger.seq[kind] || 0) + 1;
-  ledger.docs.push({ no, kind, customer, total, date, business, paid: false });
+  ledger.docs.push({ no, kind, customer, total, date, business, text: text || '', paid: false });
   return ledger;
 }
 
@@ -70,6 +70,14 @@ export function markPaid(l, text) {
   if (open.length > 1) return { text: `${open[0].customer} has ${open.length} unpaid invoices: ${open.map((d) => d.no).join(', ')}. Which one was paid? For example *${open[0].no} paid*.` };
   return { nomatch: true };
 }
+
+export const SEND_COMMAND = /^\s*send\s+(?:the\s+)?(?:(inv|quo)[-\s]?|(invoice|quote|quotation)\s*(?:no\.?|number|#)?\s*)0*(\d+)\s+to\s+(.+?)\s*$/i;
+export function parseSend(text) {
+  const m = String(text).match(SEND_COMMAND); if (!m) return null;
+  const kind = /^(inv|invoice)/i.test(m[1] || m[2]) ? 'INVOICE' : 'QUOTE';
+  return { kind, no: `${kind === 'INVOICE' ? 'INV' : 'QUO'}-${pad(parseInt(m[3], 10))}`, to: m[4] };
+}
+export function customerMessage(doc) { return `Message from ${doc.business} (sent on their behalf by mrAI):\n\n${doc.text}`; }
 
 export const LEDGER_COMMANDS = {
   owed: /\b(who owes me|who still owes|payments? owed|money owed|unpaid invoices?|outstanding invoices?|what am i owed|who hasn'?t paid|who has not paid)\b/i,
