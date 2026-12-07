@@ -2406,7 +2406,7 @@ export class WhatsAppSessionEngine {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
+    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
     const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     const startBackOffice = async (rb, textIn) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
@@ -2417,7 +2417,7 @@ export class WhatsAppSessionEngine {
       if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
       Object.assign(pre, fl.prefill);
       const st = startFlow(rb, textIn, userProfile.name, pre);
-      try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
+      try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
       if (fl.found.length) notes.push(`👀 From your message I picked up: ${fl.found.join(', ')}. Tell me if any of it is wrong.`);
