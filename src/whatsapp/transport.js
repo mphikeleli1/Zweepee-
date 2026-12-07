@@ -81,6 +81,20 @@ export class WhatsAppTransportAdapter {
     return { success: true, provider: 'GREEN_API', messageId: result.idMessage || null, timestamp: Date.now() };
   }
 
+  /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
+  async checkWhatsapp(toPhoneNumber) {
+    try {
+      const instanceId = this.env?.GREEN_API_INSTANCE_ID; const token = this.env?.GREEN_API_TOKEN; const apiUrl = this.env?.GREEN_API_URL;
+      if (this.providerType !== 'GREEN_API' || !instanceId || !token || !apiUrl) return null;
+      const digits = String(toPhoneNumber).replace(/\D/g, '');
+      const url = `${String(apiUrl).replace(/\/+$/, '')}/waInstance${encodeURIComponent(instanceId)}/checkWhatsapp/${encodeURIComponent(token)}`;
+      const response = await this.fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phoneNumber: Number(digits) }) });
+      if (!response.ok) return null;
+      const result = await response.json().catch(() => ({}));
+      return typeof result.existsWhatsapp === 'boolean' ? result.existsWhatsapp : null;
+    } catch { return null; }
+  }
+
   async sendTextMessage(toPhoneNumber, text) {
     return {
       success: true,
