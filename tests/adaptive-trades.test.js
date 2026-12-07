@@ -20,7 +20,7 @@ test('advanced trade language gets a structured BOQ prompt', () => {
     const next = stepFlow(TRADES, state, answer);
     Object.assign(state, next.state);
   }
-  const itemsPrompt = stepFlow(TRADES, state, 'DB board 1 x R4500\nLabour 4 x R600');
+  const itemsPrompt = stepFlow(TRADES, state, 'Install new distribution board in Midrand');
   assert.match(itemsPrompt.text, /BOQ\/material schedule/i);
 });
 
