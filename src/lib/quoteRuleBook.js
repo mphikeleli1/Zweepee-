@@ -56,7 +56,7 @@ export function parseLineMulti(l) {
 
 /** Messy input with no separators at all ("pipe 5xR80 labour R600"): cut after each R-price. All segments must parse. */
 export function scanByPrices(text) {
-  const segs = String(text).match(/\S[^]*?\bR\s*\d+(?:[ ,]\d{3})*(?:[.,]\d{1,2})?k?(?=\s|$|[,;.!?])/gi) || [];
+  const segs = String(text).match(/\S[^]*?(?:\b|(?<=[xX×*]))R\s*\d+(?:[ ,]\d{3})*(?:[.,]\d{1,2})?k?(?=\s|$|[,;.!?])/gi) || [];
   const items = segs.map((x) => parseItemLine(x.trim()));
   return items.length > 1 && items.every(Boolean) ? items : [];
 }
@@ -88,6 +88,7 @@ export const itemsValidate = (v) => {
   }
   return null;
 };
+export const customerValidate = (v) => (/\bR\s*\d|\d\s*[x×*]\s*R?\d|\b(quote|quotation|invoice|estimate)\b/i.test(v) || v.trim().split(/\s+/).length > 6 ? 'That does not look like a customer name. Who is the customer? (for example *Mrs Zulu* or *Pika Mobile*) Say *cancel* to stop.' : null);
 export const vatValidate = (v) => {
   if (/^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(v)) return null;
   return /^\d{10}$/.test(v.replace(/\s+/g, '')) ? null : 'A VAT number has 10 digits. Send your VAT number, or say *no* if you are not VAT-registered.';
@@ -126,7 +127,7 @@ const build = (kind) => (a, rb, ctx = {}) => {
 const common = (kind) => [
   { key: 'business', prompt: 'What is your business name (as it should appear on the document)?', minLength: 2, maxLength: 80 },
   { key: 'vat', prompt: 'Are you VAT-registered? Send your 10-digit VAT number, or say *no*.', minLength: 2, maxLength: 20, validate: vatValidate },
-  { key: 'customer', prompt: `Who is the ${kind === 'INVOICE' ? 'invoice' : 'quote'} for? (customer name)`, minLength: 2, maxLength: 80 },
+  { key: 'customer', prompt: `Who is the ${kind === 'INVOICE' ? 'invoice' : 'quote'} for? (customer name)`, minLength: 2, maxLength: 80, validate: customerValidate },
   { key: 'items', prompt: ITEMS_PROMPT, minLength: 3, maxLength: 1200, raw: true, validate: itemsValidate },
   { key: 'extra', prompt: kind === 'INVOICE' ? 'Banking or payment details to show on the invoice? Or a due date or note. Only what you type is shown.' : 'Any note to add, for example how long the quote is valid, or deposit terms? Only what you type is shown.', optional: true, minLength: 2, maxLength: 300 }
 ];

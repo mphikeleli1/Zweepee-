@@ -3,7 +3,7 @@
  * Job quote on the generic flow engine. Every figure comes from the owner; maths is calculator-exact.
  * Owner-only notes carry sourced facts. Anything not verified is a declared gap, never guessed.
  */
-import { parseItems, totals, fmt, fmtQty, titleName, saDate, itemsValidate, vatValidate, ITEMS_PROMPT } from './quoteRuleBook.js';
+import { parseItems, totals, fmt, fmtQty, titleName, saDate, itemsValidate, vatValidate, customerValidate, ITEMS_PROMPT } from './quoteRuleBook.js';
 import { polishSentence } from './textPolish.js';
 
 const SRC_CPA = 'Consumer Protection Act regulations, repair and maintenance estimates (acts.co.za summary page; I could not read the full regulation text)';
@@ -72,7 +72,7 @@ export const TRADES = {
         { key: 'trade', prompt: 'What trade are you? (plumber, electrician, builder, or other)', minLength: 3, maxLength: 40, validate: tradeValidate },
         { key: 'business', prompt: 'What is your business name (as it should appear on the quote)?', minLength: 2, maxLength: 80 },
         { key: 'vat', prompt: 'Are you VAT-registered? Send your 10-digit VAT number, or say *no*.', minLength: 2, maxLength: 20, validate: vatValidate },
-        { key: 'customer', prompt: 'Who is the quote for? (customer name)', minLength: 2, maxLength: 80 },
+        { key: 'customer', prompt: 'Who is the quote for? (customer name)', minLength: 2, maxLength: 80, validate: customerValidate },
         { key: 'job', prompt: 'Describe the work in one or two sentences: what will you do, and where? (for example: replace a 150L geyser at 12 Vilakazi Street)', minLength: 8, maxLength: 300 },
         { key: 'items', prompt: ITEMS_PROMPT.replace('Tiles 20 x R150\nLabour 2 x R450\nCall-out fee R350', 'Geyser 150L 1 x R4500\nLabour 3 x R450\nCall-out fee R350'), minLength: 3, maxLength: 1200, raw: true, validate: itemsValidate },
         { key: 'valid', prompt: 'How many days should this quote stay valid? (for example *14*)', minLength: 1, maxLength: 10, validate: validDays },
