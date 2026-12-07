@@ -133,3 +133,23 @@ test('completed quote includes separately captured site location and no invented
   assert.doesNotMatch(done.text, /14 days.*default/i);
   assert.doesNotMatch(done.text, /Consumer Protection Act|PIRB certificates can only/i);
 });
+
+
+test('common plumbing and electrical slang is understood without guessing', () => {
+  const examples = [
+    'the geyser is not heating',
+    'the DB board keeps tripping',
+    'the kitchen tap is dripping',
+    'the toilet is blocked'
+  ];
+  for (const scopeText of examples) {
+    const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+    let state = started.state;
+    state = stepFlow(TRADES, state, 'My Plumbing').state;
+    state = stepFlow(TRADES, state, 'no').state;
+    state = stepFlow(TRADES, state, 'Client').state;
+    const result = stepFlow(TRADES, state, scopeText);
+    assert.equal(result.rejected, undefined, scopeText);
+    assert.match(result.text, /Where is the job/i);
+  }
+});
