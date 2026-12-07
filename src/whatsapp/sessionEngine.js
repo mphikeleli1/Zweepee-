@@ -21,6 +21,7 @@ import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
+import { composeReply } from './aiReply.js';
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -3111,6 +3112,23 @@ export class WhatsAppSessionEngine {
       });
     }
 
+    // AI-assisted fallback: only when nothing deterministic matched. Never replaces a normal answer.
+    if (typeof this.aiInterpreter === 'function' && !buttonPayload && String(text).trim().length > 2) {
+      try {
+        const ai = await this.aiInterpreter(text);
+        if (ai && ai.ok) {
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, searchCatalog: (q) => this.commerce.searchCatalog(q) });
+          if (composed && composed.kind === 'CATALOG') {
+            session.cart = [];
+            await this.saveSession(waId, session);
+            const names = [...new Set(composed.items.map((x) => String(x.storeName || '').replace(/\s*\(via onecart\)/i, '').trim()).filter(Boolean))];
+            const screen = this.uiBuilder.renderProductScreen({ storeName: names.join(' & ') || 'Store', items: composed.items });
+            return { ...screen, text: composed.noteText + (screen.text || '') };
+          }
+          if (composed && composed.text) return { text: composed.text };
+        }
+      } catch (_) { /* fall through to the normal message */ }
+    }
     return { text: `I don't have "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Right now I can help with KFC, Pick n Pay, Woolworths, Makro, Dis-Chem, Specsavers, Vets and Game, or send me a GPS location pin.` };
     return {
       text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
