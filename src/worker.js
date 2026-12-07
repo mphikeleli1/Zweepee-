@@ -289,6 +289,7 @@ export default {
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
+        sessionEngine.lastInputWasVoice = !!voiceHeard;
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
@@ -297,6 +298,25 @@ export default {
         }
         if (voiceHeard) screenResponse = { ...screenResponse, text: `🎙️ I heard: “${voiceHeard.slice(0, 300)}”\n\n${screenResponse.text}` };
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+        // Messages released by the Sentinel gate (only ever after the owner typed YES)
+        if (Array.isArray(screenResponse.outbound)) {
+          for (const o of screenResponse.outbound.slice(0, 1)) {
+            let note;
+            try {
+              const exists = typeof transportAdapter.checkWhatsapp === 'function' ? await transportAdapter.checkWhatsapp(o.to) : null;
+              if (exists === false) {
+                note = `⚠️ +${o.to} does not appear to have WhatsApp, so I did *not* send ${o.ref || 'the message'}. Please check the number.`;
+              } else {
+                const d = await transportAdapter.sendMessage(o.to, { text: o.text });
+                note = `📤 WhatsApp accepted ${o.ref || 'the message'} for +${o.to}${d && d.messageId ? ` (message id ${d.messageId})` : ''}.${exists === null ? ' I could not confirm that the number has WhatsApp.' : ''} I cannot see if it was delivered or read, so please check with them.`;
+              }
+            } catch (e) {
+              console.error('[gate] outbound failed', e && e.message);
+              note = `⚠️ I could not send ${o.ref || 'that message'} to +${o.to}. Nothing was delivered.`;
+            }
+            try { await transportAdapter.sendMessage(sender, { text: note }); } catch (_) { /* ignore */ }
+          }
+        }
 
         // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
         if (!aiUsedForReply && !buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
