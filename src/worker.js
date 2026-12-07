@@ -23,6 +23,7 @@ import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
+import { transcribeVoiceNote } from './voice.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 export default {
@@ -227,6 +228,28 @@ export default {
           providerType = 'META_WEBHOOK';
         }
 
+        // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
+        let voiceHeard = null;
+        if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
+          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
+            await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
+            return new Response(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (greenMessage.audio) {
+            const heard = await transcribeVoiceNote(env, greenMessage.audio);
+            if (heard.ok) {
+              voiceHeard = heard.text;
+              messageText = heard.text;
+            } else {
+              console.error(`[voice] transcription failed: ${heard.reason}`);
+              try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
+              await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
+              return new Response(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+          }
+        }
+
         if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return new Response(JSON.stringify({ success: true, ignored: true }), {
@@ -272,6 +295,7 @@ export default {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
           screenResponse = { text: `Sorry, I couldn't work out how to answer that yet. Please try saying it another way, or tell me what you need in a few words.` };
         }
+        if (voiceHeard) screenResponse = { ...screenResponse, text: `🎙️ I heard: “${voiceHeard.slice(0, 300)}”\n\n${screenResponse.text}` };
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
 
         // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
