@@ -19,7 +19,8 @@ test('advanced trade language selects structured BOQ prompts', () => {
     const next = stepFlow(TRADES, state, answer);
     state = next.state;
   }
-  assert.match(stepFlow(TRADES, state, 'Geyser 1 x R4500\nLabour 3 x R450').text, /BOQ|material schedule/i);
+  const itemsPrompt = stepFlow(TRADES, state, 'Replace 150L geyser in Midrand');
+  assert.match(itemsPrompt.text, /BOQ|material schedule/i);
 });
 
 test('job scope requires at least a suburb or area', () => {
