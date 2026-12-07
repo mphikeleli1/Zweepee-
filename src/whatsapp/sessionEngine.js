@@ -2331,7 +2331,7 @@ export class WhatsAppSessionEngine {
         }
         return { text: dec.text };
       }
-      const sp = parseSend(text);
+      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -2344,16 +2344,16 @@ export class WhatsAppSessionEngine {
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const LC = LEDGER_COMMANDS;
-      const wantsOwed = LC.owed.test(text); const wantsPaid = !wantsOwed && LC.paid.test(text);
-      const wantsList = LC.quotes.test(text) ? 'QUOTE' : LC.invoices.test(text) ? 'INVOICE' : null; const wantsCust = LC.customers.test(text);
+      const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
+      const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
       if (wantsOwed || wantsPaid || wantsList || wantsCust) {
         const ledger = await loadLedger(this.kvUsers, waId);
         if (wantsOwed) return { text: owedText(ledger) };
         if (wantsList) return { text: listText(ledger, wantsList) };
         if (wantsCust) return { text: customersText(ledger) };
         if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
-          const r = markPaid(ledger, text);
+          const r = markPaid(ledger, ptext);
           if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
         }
       }
