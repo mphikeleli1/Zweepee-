@@ -55,3 +55,77 @@ test('quote arithmetic remains exact and independent of conversation profile', (
   assert.equal(totals([{ desc: 'test', qty: 2, unit: 2 }], false).total, 4);
   assert.deepEqual(totals([{ desc: 'test', qty: 2, unit: 2 }], true), { sub: 4, vat: 1, total: 5 });
 });
+
+
+test('advanced concrete scope is accepted and prompts for site details next', () => {
+  const started = startFlow(TRADES, 'I am a civil engineer preparing a quote', 'B');
+  let state = started.state;
+  state = stepFlow(TRADES, state, 'civil engineer').state;
+  state = stepFlow(TRADES, state, 'Engineering Works').state;
+  state = stepFlow(TRADES, state, 'no').state;
+  state = stepFlow(TRADES, state, 'Client').state;
+  const scope = stepFlow(TRADES, state, 'Reinforced concrete foundation, 25 MPa, 300mm thick');
+  assert.equal(scope.rejected, undefined);
+  assert.match(scope.text, /Where is the job/i);
+});
+
+test('ambiguous scope is rejected instead of silently quoted', () => {
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  let state = started.state;
+  state = stepFlow(TRADES, state, 'My Plumbing').state;
+  state = stepFlow(TRADES, state, 'no').state;
+  state = stepFlow(TRADES, state, 'Client').state;
+  const rejected = stepFlow(TRADES, state, 'fix it');
+  assert.equal(rejected.rejected, true);
+  assert.match(rejected.text, /actual work/i);
+});
+
+test('vague location such as near me is rejected, while a suburb is accepted', () => {
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  let state = started.state;
+  state = stepFlow(TRADES, state, 'My Plumbing').state;
+  state = stepFlow(TRADES, state, 'no').state;
+  state = stepFlow(TRADES, state, 'Client').state;
+  state = stepFlow(TRADES, state, 'Replace a leaking kitchen pipe').state;
+  const rejected = stepFlow(TRADES, state, 'near me');
+  assert.equal(rejected.rejected, true);
+  const accepted = stepFlow(TRADES, state, 'Midrand');
+  assert.equal(accepted.rejected, undefined);
+  assert.match(accepted.text, /List what you are charging/i);
+});
+
+test('validity cannot be skipped and common spoken periods are deterministic', () => {
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  let state = started.state;
+  state = stepFlow(TRADES, state, 'My Plumbing').state;
+  state = stepFlow(TRADES, state, 'no').state;
+  state = stepFlow(TRADES, state, 'Client').state;
+  state = stepFlow(TRADES, state, 'Replace a leaking kitchen pipe').state;
+  state = stepFlow(TRADES, state, 'Midrand').state;
+  state = stepFlow(TRADES, state, 'Pipe 1 x R500').state;
+  const missing = stepFlow(TRADES, state, 'skip');
+  assert.equal(missing.rejected, true);
+  assert.match(missing.text, /will not choose a period/i);
+  const valid = stepFlow(TRADES, state, 'fortnight');
+  assert.equal(valid.rejected, undefined);
+  assert.match(valid.text, /optional, say \\*skip\\* to skip/i);
+});
+
+test('completed quote includes separately captured site location and no invented validity', () => {
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  let state = started.state;
+  state = stepFlow(TRADES, state, 'My Plumbing').state;
+  state = stepFlow(TRADES, state, 'no').state;
+  state = stepFlow(TRADES, state, 'Client').state;
+  state = stepFlow(TRADES, state, 'Replace a 150L geyser').state;
+  state = stepFlow(TRADES, state, '71 Kelvin Road, Midrand').state;
+  state = stepFlow(TRADES, state, 'Geyser 1 x R4000\\nLabour 3 x R450\\nCallout fee R300').state;
+  state = stepFlow(TRADES, state, '14 days').state;
+  const done = stepFlow(TRADES, state, 'skip');
+  assert.equal(done.done, true);
+  assert.match(done.text, /Job location:\\* 71 Kelvin Road, Midrand/i);
+  assert.match(done.text, /valid for 14 days/i);
+  assert.match(done.text, /R5 650\\.00/);
+  assert.doesNotMatch(done.text, /14 days.*default/i);
+  assert.doesNotMatch(done.text, /Consumer Protection Act|PIRB certificates can only/i);
+});
