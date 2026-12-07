@@ -131,7 +131,8 @@ const NOT_A_NAME = /^(my|the|a|an|our|his|her|their|this|that|customer|client|hi
  * Only what parses cleanly is used; everything else is asked. Nothing is guessed.
  */
 export function fastLane(text) {
-  const lines = String(text || '').split(/\n|;/).map((x) => x.trim()).filter(Boolean);
+  const stripped = String(text || '').replace(/[,;]?\s*\bvalid(?:\s+for)?\s+\d{1,2}\s*days?\b\.?/gi, '');
+  const lines = stripped.split(/\n|;/).map((x) => x.trim()).filter(Boolean);
   const items = []; const header = [];
   for (const ln of lines) {
     const lab = ln.match(/^(.*?):\s*(.+)$/);
