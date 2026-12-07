@@ -13,6 +13,10 @@ export function isAllowedMediaUrl(url, env = {}) {
   try { u = new URL(String(url)); } catch (_) { return false; }
   if (u.protocol !== 'https:') return false;
   const host = u.hostname.toLowerCase();
+  // Green API stores media for each instance in its own bucket, e.g. do-media-7107.fra1.digitaloceanspaces.com.
+  // Only accept the bucket whose number is the start of OUR instance id.
+  const bucket = host.match(/^do-media-(\d{3,})\.[a-z0-9-]+\.digitaloceanspaces\.com$/);
+  if (bucket && String(env.GREEN_API_INSTANCE_ID || '').startsWith(bucket[1])) return true;
   for (const d of GREEN_MEDIA_DOMAINS) if (host === d || host.endsWith('.' + d)) return true;
   try { if (env.GREEN_API_URL && new URL(env.GREEN_API_URL).hostname.toLowerCase() === host) return true; } catch (_) {}
   return false;
