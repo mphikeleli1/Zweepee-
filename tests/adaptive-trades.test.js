@@ -110,7 +110,7 @@ test('validity cannot be skipped and common spoken periods are deterministic', (
   assert.match(missing.text, /will not choose a period/i);
   const valid = stepFlow(TRADES, state, 'fortnight');
   assert.equal(valid.rejected, undefined);
-  assert.match(valid.text, /optional, say \\*skip\\* to skip/i);
+  assert.match(valid.text, /optional, say \*skip\* to skip/i);
 });
 
 test('completed quote includes separately captured site location and no invented validity', () => {
@@ -121,13 +121,13 @@ test('completed quote includes separately captured site location and no invented
   state = stepFlow(TRADES, state, 'Client').state;
   state = stepFlow(TRADES, state, 'Replace a 150L geyser').state;
   state = stepFlow(TRADES, state, '71 Kelvin Road, Midrand').state;
-  state = stepFlow(TRADES, state, 'Geyser 1 x R4000\\nLabour 3 x R450\\nCallout fee R300').state;
+  state = stepFlow(TRADES, state, 'Geyser 1 x R4000\nLabour 3 x R450\nCallout fee R300').state;
   state = stepFlow(TRADES, state, '14 days').state;
   const done = stepFlow(TRADES, state, 'skip');
   assert.equal(done.done, true);
-  assert.match(done.text, /Job location:\\* 71 Kelvin Road, Midrand/i);
+  assert.match(done.text, /Job location:\* 71 Kelvin Road, Midrand/i);
   assert.match(done.text, /valid for 14 days/i);
-  assert.match(done.text, /R5 650\\.00/);
+  assert.match(done.text, /R5 650\.00/);
   assert.doesNotMatch(done.text, /14 days.*default/i);
   assert.doesNotMatch(done.text, /Consumer Protection Act|PIRB certificates can only/i);
 });
