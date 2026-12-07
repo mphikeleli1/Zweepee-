@@ -2427,7 +2427,7 @@ export class WhatsAppSessionEngine {
     };
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(text);
     const oneMessage = quoteWords && !!fastLane(text).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && TRADES_TRIGGER.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text))) {
       return await startBackOffice(TRADES, text);
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(text) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
