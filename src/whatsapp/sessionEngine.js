@@ -28,6 +28,8 @@ import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
+import { fastLane } from '../lib/quoteRuleBook.js';
+import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = { NSFAS, QUOTE, TRADES };
@@ -2315,6 +2317,13 @@ export class WhatsAppSessionEngine {
             await saveLedger(this.kvUsers, waId, ledger);
           } catch (e) { console.error('[ledger] save failed', e && e.message); }
         }
+        if (fres.done && (frb.id === 'QUOTE' || frb.id === 'TRADES') && fres.answers) {
+          try {
+            const had = await loadBizProfile(this.kvUsers, waId);
+            const saved = await saveBizProfile(this.kvUsers, waId, { business: fres.answers.business, vat: /^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(fres.answers.vat) ? 'no' : String(fres.answers.vat).replace(/\s+/g, ''), trade: fres.answers.trade });
+            if (!had || had.business !== saved.business) return { text: `${fres.text}\n\n💾 I have saved your business name and VAT details so I do not ask again. Say *change business details* to reset them.` };
+          } catch (e) { console.error('[bizprofile] save failed', e && e.message); }
+        }
         return { text: fres.text };
       }
     }
@@ -2364,23 +2373,38 @@ export class WhatsAppSessionEngine {
         }
       }
     }
-    // Trades profession: only when the person says THEY are the tradesperson (never when they want to hire one)
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && TRADES_TRIGGER.test(text)) {
-      const tstart = startFlow(TRADES, text, userProfile.name);
-      try { const l0 = await loadLedger(this.kvUsers, waId); tstart.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
-      session.flow = tstart.state;
-      await this.saveSession(waId, session);
-      return { text: tstart.text };
+    // Back office / trades: saved business profile, one-message quotes, and the guided flows
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+      await clearBizProfile(this.kvUsers, waId);
+      return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    // Back office: quotes and invoices (only on clear "make/send/do a quote or invoice" wording)
+    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
     const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && QUOTE_TRIGGER.test(text) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
-      const qstart = startFlow(QUOTE, text, userProfile.name);
-      try { const l0 = await loadLedger(this.kvUsers, waId); qstart.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* numbers fall back to a date reference */ }
-      session.flow = qstart.state;
+    const startBackOffice = async (rb, textIn) => {
+      const prof = await loadBizProfile(this.kvUsers, waId);
+      const fl = fastLane(textIn);
+      const pre = {};
+      if (prof) { pre.business = prof.business; pre.vat = prof.vat; if (rb.id === 'TRADES' && prof.trade) pre.trade = prof.trade; }
+      const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
+      if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
+      Object.assign(pre, fl.prefill);
+      const st = startFlow(rb, textIn, userProfile.name, pre);
+      try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
+      const notes = [];
+      if (prof) notes.push(`💾 Using your saved details: ${prof.business}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
+      if (fl.found.length) notes.push(`👀 From your message I picked up: ${fl.found.join(', ')}. Tell me if any of it is wrong.`);
+      session.flow = st.state;
       await this.saveSession(waId, session);
-      return { text: qstart.text };
+      return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
+    };
+    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(text);
+    const oneMessage = quoteWords && !!fastLane(text).prefill.items;
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && TRADES_TRIGGER.test(text)) {
+      return await startBackOffice(TRADES, text);
+    }
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(text) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+      const prof0 = await loadBizProfile(this.kvUsers, waId);
+      return await startBackOffice(!/invoice/i.test(text) && prof0 && prof0.trade ? TRADES : QUOTE, text);
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
