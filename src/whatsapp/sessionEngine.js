@@ -2406,7 +2406,7 @@ export class WhatsAppSessionEngine {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
+    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
     const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     const startBackOffice = async (rb, textIn) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
