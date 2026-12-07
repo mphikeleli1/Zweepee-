@@ -60,8 +60,9 @@ export function stepFlow(rb, state, input) {
   } else {
     // Optional per-question hooks: raw keeps line breaks; validate returns an error message or null.
     const value = q.raw ? String(input || '').replace(/[ \t]+/g, ' ').trim() : text;
-    if (value.length < (q.minLength || 2)) return { state, text: `I need a bit more than that. ${q.prompt}` };
-    if (q.validate) { const err = q.validate(value); if (err) return { state, text: err }; }
+    if (value.length < (q.minLength || 2)) { state.fails = (state.fails || 0) + 1; return { state, rejected: true, text: `I need a bit more than that. ${q.prompt}` }; }
+    if (q.validate) { const err = q.validate(value); if (err) { state.fails = (state.fails || 0) + 1; return { state, rejected: true, text: err }; } }
+    state.fails = 0;
     state.answers[q.key] = value.slice(0, q.maxLength || 600);
   }
   state.i += 1;
@@ -69,3 +70,9 @@ export function stepFlow(rb, state, input) {
   if (state.i < p.questions.length) return nextPrompt(rb, state);
   return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
 }
+
+/** The current question again (used when a paused flow is resumed). */
+export function reask(rb, state) { return nextPrompt(rb, state, 'Okay, let\'s carry on.\n\n').text; }
+
+/** True when a message looks like a NEW question or request rather than an answer. */
+export const looksLikeNewRequest = (text) => /^\s*(who|what|when|where|why|how|which|menu|help|can you|could you)\b|\?\s*$/i.test(String(text || ''));
