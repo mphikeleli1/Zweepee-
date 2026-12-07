@@ -26,6 +26,8 @@ test('advanced engineer receives technical scope and BOQ prompts', () => {
   state = next.state;
   assert.match(next.text, /technical specifications|dimensions/i);
   next = stepFlow(TRADES, state, 'Reinforced concrete work in Midrand, 25 MPa concrete');
+  assert.match(next.text, /Where is the job/i);
+  next = stepFlow(TRADES, next.state, 'Midrand');
   assert.match(next.text, /BOQ\/material schedule/i);
 });
 
@@ -77,7 +79,7 @@ test('ambiguous scope is rejected instead of silently quoted', () => {
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
   state = stepFlow(TRADES, state, 'Client').state;
-  const rejected = stepFlow(TRADES, state, 'fix it');
+  const rejected = stepFlow(TRADES, state, 'sort it out');
   assert.equal(rejected.rejected, true);
   assert.match(rejected.text, /What exactly needs doing|actual work/i);
 });
