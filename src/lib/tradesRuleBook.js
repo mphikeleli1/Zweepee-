@@ -31,8 +31,8 @@ const scopeValidate = (v) => {
   if (/^(fix it|repair it|sort it out|same as discussed|as discussed|the job|plumbing|electrical|maintenance)$/i.test(t)) {
     return 'I need the actual work, not just “fix it”. What is wrong, and which fitting or part needs attention? For example: “the kitchen tap is dripping”.';
   }
-  const taskSignal = /\\b(replac\\w*|repair\\w*|fix\\w*|install\\w*|fit\\w*|supply\\w*|service\\w*|clear\\w*|unblock\\w*|maintain\\w*|inspect\\w*|test\\w*|upgrade\\w*|rewir\\w*|paint\\w*|build\\w*|tile\\w*|roof\\w*|leak\\w*|burst\\w*|block\\w*|broken|faulty|renovat\\w*|remove\\w*|connect\\w*|disconnect\\w*|dripp?ing|clogg?ed|tripp?ing|not\\s+heating|no\\s+hot\\s+water|not\\s+working|keeps?\\s+tripping|reinforc\\w*|structural|concrete)\\b/i.test(t);
-  const subject = /\\b(geyser|hot water cylinder|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window|foundation|excavation|formwork|db\\s*board|distribution board|circuit|light|plug|gate|motor|roof|tile|bath|shower|sink|boiler|concrete)\\b/i.test(t);
+  const taskSignal = /\b(replac\w*|repair\w*|fix\w*|install\w*|fit\w*|supply\w*|service\w*|clear\w*|unblock\w*|maintain\w*|inspect\w*|test\w*|upgrade\w*|rewir\w*|paint\w*|build\w*|tile\w*|roof\w*|leak\w*|burst\w*|block\w*|broken|faulty|renovat\w*|remove\w*|connect\w*|disconnect\w*|dripp?ing|clogg?ed|tripp?ing|not\s+heating|no\s+hot\s+water|not\s+working|keeps?\s+tripping|reinforc\w*|structural|concrete)\b/i.test(t);
+  const subject = /\b(geyser|hot water cylinder|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window|foundation|excavation|formwork|db\s*board|distribution board|circuit|light|plug|gate|motor|roof|tile|bath|shower|sink|boiler|concrete)\b/i.test(t);
   if (!taskSignal || !subject) {
     return 'Please tell me both what is wrong or what work is needed, and which item is involved. For example: “the geyser is not heating”, “the DB board keeps tripping” or “replace a leaking kitchen pipe”.';
   }
