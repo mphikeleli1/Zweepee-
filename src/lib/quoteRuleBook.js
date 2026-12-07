@@ -68,7 +68,13 @@ const vatValidate = (v) => {
   return /^\d{10}$/.test(v.replace(/\s+/g, '')) ? null : 'A VAT number has 10 digits. Send your VAT number, or say *no* if you are not VAT-registered.';
 };
 
-const build = (kind) => (a) => {
+export function summarise(kind, a) {
+  const { items } = parseItems(a.items);
+  const vatNo = /^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(a.vat) ? '' : a.vat.replace(/\s+/g, '');
+  return { kind, customer: titleName(a.customer), business: titleName(a.business), total: totals(items, !!vatNo).total, date: saDate().iso };
+}
+
+const build = (kind) => (a, rb, ctx = {}) => {
   const { items } = parseItems(a.items);
   const vatNo = /^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(a.vat) ? '' : a.vat.replace(/\s+/g, '');
   const t = totals(items, !!vatNo);
@@ -79,7 +85,7 @@ const build = (kind) => (a) => {
     `📄 *${doc} (DRAFT, not sent)*`,
     `*From:* ${titleName(a.business)}${vatNo ? `  (VAT no. ${vatNo})` : ''}`,
     `*To:* ${titleName(a.customer)}`,
-    `*Date:* ${d.iso}   *Ref:* ${kind === 'INVOICE' ? 'INV' : 'QUO'}-${d.ref}`,
+    `*Date:* ${d.iso}   *Ref:* ${(ctx.numbers && ctx.numbers[kind]) || `${kind === 'INVOICE' ? 'INV' : 'QUO'}-${d.ref}`}`,
     '',
     lines.join('\n'),
     '',

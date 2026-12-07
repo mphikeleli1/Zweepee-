@@ -53,5 +53,5 @@ export function stepFlow(rb, state, input) {
   }
   state.i += 1;
   if (state.i < p.questions.length) return nextPrompt(rb, state);
-  return { state: null, done: true, text: p.finish(state.answers, rb) };
+  return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
 }
