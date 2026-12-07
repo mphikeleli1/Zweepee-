@@ -250,6 +250,16 @@ export default {
           await sessionEngine.saveSession(id, s2);
           return res;
         };
+        // Let the engine consult the AI only for messages it could not otherwise answer.
+        let aiUsedForReply = false;
+        if (env?.AI && env?.USERS_KV) {
+          sessionEngine.aiInterpreter = async (txt) => {
+            aiUsedForReply = true;
+            const result = await interpretMessage(env, txt);
+            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
+            return result;
+          };
+        }
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
           const dbg = { text: formatInterpretations(entries) };
@@ -265,7 +275,7 @@ export default {
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
 
         // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
-        if (!buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
+        if (!aiUsedForReply && !buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
           const shadow = (async () => {
             try {
               // Only read messages from people who finished setup (never name/address answers).
