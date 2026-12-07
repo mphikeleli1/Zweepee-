@@ -256,7 +256,12 @@ export default {
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
           return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
-        const screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
+        if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
+          console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
+          screenResponse = { text: `Sorry, I couldn't work out how to answer that yet. Please try saying it another way, or tell me what you need in a few words.` };
+        }
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
 
         // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
