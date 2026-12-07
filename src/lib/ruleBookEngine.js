@@ -39,7 +39,8 @@ function nextPrompt(rb, state, prefix = '') {
   skipPrefilled(rb, state);
   if (state.i >= p.questions.length) return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
   const q = p.questions[state.i];
-  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${q.prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
+  const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
+  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
 
 export function stepFlow(rb, state, input) {
