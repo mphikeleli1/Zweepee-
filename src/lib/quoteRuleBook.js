@@ -7,6 +7,7 @@ export const VAT_RATE_PERCENT = 15;
 
 const toCents = (raw) => {
   let t = String(raw).replace(/[Rr]\s*/g, '').replace(/\s+/g, '');
+  const kk = t.match(/^(\d+(?:[.,]\d+)?)[kK]$/); if (kk) return Math.round(parseFloat(kk[1].replace(',', '.')) * 1000 * 100);
   if (/,\d{1,2}$/.test(t) && !t.includes('.')) t = t.replace(',', '.'); else t = t.replace(/,/g, '');
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
   return Math.round(parseFloat(t) * 100);
@@ -21,14 +22,20 @@ const tidyDesc = (d) => { const t = d.replace(/^[\s\-–•*\d.)]+(?=[A-Za-z])/,
 
 /** Parse one line: "Tiles 20 x R150", "Labour 2 x 450", "Call-out fee R350", "Paint, 5, 120". */
 export function parseItemLine(line) {
+  const r = parseItemLineRaw(line);
+  // A description that still contains a price means several items ran together: refuse rather than guess.
+  return r && !/\bR\s*\d|\d\s*(?:x|×|\*)\s*R?\s*\d/i.test(r.desc) ? r : null;
+}
+
+function parseItemLineRaw(line) {
   const l = line.trim();
   if (!l) return null;
-  let m = l.match(/^(.*?)[\s,\-–:@]*?(\d+(?:[.,]\d+)?)\s*(?:x|×|@|,)\s*R?\s*(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:each|ea|per unit)?$/i);
+  let m = l.match(/^(.*?)[\s,\-–:@]*?(\d+(?:[.,]\d+)?)\s*(?:x|×|\*|@|,\s)\s*R?\s*(\d[\d\s]*(?:,\d{3})*(?:[.,]\d{1,2})?k?)\s*(?:each|ea|per unit)?$/i);
   if (m && m[1].trim()) {
     const qty = parseFloat(m[2].replace(',', '.')); const unit = toCents(m[3]);
     if (qty > 0 && unit !== null) return { desc: tidyDesc(m[1]), qty, unit };
   }
-  m = l.match(/^(.*?)[\s,\-–:@]*R\s*(\d[\d\s]*(?:[.,]\d{1,2})?)$/i) || l.match(/^(.*?)[\s,\-–:@]+(\d[\d\s]*(?:[.,]\d{1,2})?)$/);
+  m = l.match(/^(.*?)[\s,\-–:@]*R\s*(\d[\d\s]*(?:,\d{3})*(?:[.,]\d{1,2})?k?)$/i) || l.match(/^(.*?)[\s,\-–:@]+(\d[\d\s]*(?:,\d{3})*(?:[.,]\d{1,2})?k?)$/);
   if (m && m[1].trim() && /[A-Za-z]/.test(m[1])) {
     const unit = toCents(m[2]);
     if (unit !== null) return { desc: tidyDesc(m[1]), qty: 1, unit };
@@ -36,12 +43,22 @@ export function parseItemLine(line) {
   return null;
 }
 
-/** One line may hold several items separated by commas ("Tiles 10 x R100, Labour R500"). Split only when EVERY part parses. */
+/** One line may hold several items. Split on a separator only when EVERY part parses; otherwise keep it as one line. */
+const SEPARATORS = [/\s*,\s*/, /\s+and\s+/i, /\s*&\s*/, /\s*\+\s*/, /\s+plus\s+/i, /\s+[-–]\s+/];
 export function parseLineMulti(l) {
-  const parts = String(l).split(',').map((x) => x.trim()).filter(Boolean);
-  if (parts.length > 1 && parts.every((x) => parseItemLine(x))) return parts.map((x) => parseItemLine(x));
-  const one = parseItemLine(l);
-  return one ? [one] : [];
+  const whole = parseItemLine(l);
+  for (const sep of [...SEPARATORS, /\s*,\s*|\s+and\s+|\s*&\s*|\s*\+\s*|\s+plus\s+|\s+[-–]\s+/i]) {
+    const parts = String(l).split(sep).map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 1 && parts.every((x) => parseItemLine(x))) return parts.map((x) => parseItemLine(x));
+  }
+  return whole ? [whole] : [];
+}
+
+/** Messy input with no separators at all ("pipe 5xR80 labour R600"): cut after each R-price. All segments must parse. */
+export function scanByPrices(text) {
+  const segs = String(text).match(/\S[^]*?\bR\s*\d+(?:[ ,]\d{3})*(?:[.,]\d{1,2})?k?(?=\s|$|[,;.!?])/gi) || [];
+  const items = segs.map((x) => parseItemLine(x.trim()));
+  return items.length > 1 && items.every(Boolean) ? items : [];
 }
 
 export function parseItems(text) {
@@ -130,16 +147,24 @@ const NOT_A_NAME = /^(my|the|a|an|our|his|her|their|this|that|customer|client|hi
  * Reads what the person already put in their first message: item lines, "for <customer>", "valid N days".
  * Only what parses cleanly is used; everything else is asked. Nothing is guessed.
  */
+const CMD_PHRASE = /^\s*(?:please\s+|pls\s+|can you\s+|could you\s+)?(?:send|make|create|do|draft|give|prepare|write)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:quote|quotation|invoice|estimate)\b\s*/i;
+const TITLE_START = /^(mr|mrs|ms|miss|dr|prof|mnr|mev|mme|ntate|bra|sis)\b/i;
 export function fastLane(text) {
   const stripped = String(text || '').replace(/[,;]?\s*\bvalid(?:\s+for)?\s+\d{1,2}\s*days?\b\.?/gi, '');
   const lines = stripped.split(/\n|;/).map((x) => x.trim()).filter(Boolean);
-  const items = []; const header = [];
+  let items = []; const header = [];
   for (const ln of lines) {
-    const lab = ln.match(/^(.*?):\s*(.+)$/);
-    if (lab && /\b(quote|quotation|invoice|for|to)\b/i.test(lab[1]) && !/\d/.test(lab[1])) { const got = parseLineMulti(lab[2]); if (got.length) { header.push(lab[1]); items.push(...got); continue; } }
+    const lab = ln.match(/^(.*?)(?::|\s[-–]\s)\s*(.+)$/);
+    if (lab && /\b(quote|quotation|invoice|estimate|for|to)\b/i.test(lab[1]) && !/\d/.test(lab[1])) { const got = parseLineMulti(lab[2]); if (got.length) { header.push(lab[1]); items.push(...got); continue; } }
     const got = parseLineMulti(ln);
     if (got.length) { items.push(...got); continue; }
     header.push(ln);
+  }
+  if (!items.length) {
+    const body = stripped.replace(CMD_PHRASE, '');
+    const scanned = scanByPrices(body);
+    // Without a separator we cannot tell where a customer name ends, so only accept when the first item looks like an item.
+    if (scanned.length && scanned[0].desc.split(/\s+/).length <= 4 && !TITLE_START.test(scanned[0].desc) && !/\b(for|to)\b/i.test(scanned[0].desc)) items = scanned;
   }
   const prefill = {}; const found = [];
   if (items.length) {
@@ -148,7 +173,7 @@ export function fastLane(text) {
   }
   const head = header.join(' ');
   const c = head.match(/\b(?:for|to)\s+([A-Za-z][\w'&. -]{1,40}?)(?=\s+(?:valid|due|by)\b|[,.!?]?\s*$)/i);
-  if (c && !NOT_A_NAME.test(c[1].trim())) { prefill.customer = c[1].trim(); found.push(`customer ${titleName(prefill.customer)}`); }
+  if (c && !/\d/.test(c[1]) && !NOT_A_NAME.test(c[1].trim())) { prefill.customer = c[1].trim(); found.push(`customer ${titleName(prefill.customer)}`); }
   const v = String(text || '').match(/\bvalid(?:\s+for)?\s+(\d{1,2})\s*days?\b/i);
   if (v && parseInt(v[1], 10) >= 1 && parseInt(v[1], 10) <= 90) { prefill.valid = String(parseInt(v[1], 10)); found.push(`valid ${prefill.valid} days`); }
   return { prefill, found };
