@@ -22,6 +22,9 @@ import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
+import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
+import { NSFAS } from '../lib/nsfasRuleBook.js';
+const RULEBOOK_FLOWS = { NSFAS };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2282,6 +2285,27 @@ export class WhatsAppSessionEngine {
     const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
     const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
     const isGreeting = looksLikeGreeting(text);
+    // Data-driven rule-book flows (NSFAS and later services): active conversation
+    if (session.flow && !buttonPayload) {
+      const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const frb = RULEBOOK_FLOWS[session.flow.rb];
+      if (fexit || isGreeting || !frb) {
+        session.flow = null;
+        await this.saveSession(waId, session);
+        if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
+      } else {
+        const fres = stepFlow(frb, session.flow, text);
+        session.flow = fres.state;
+        await this.saveSession(waId, session);
+        return { text: fres.text };
+      }
+    }
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && /\bnsfas\b/i.test(text)) {
+      const fstart = startFlow(NSFAS, text, userProfile.name);
+      session.flow = fstart.state;
+      await this.saveSession(waId, session);
+      return { text: fstart.text };
+    }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
@@ -3117,6 +3141,12 @@ export class WhatsAppSessionEngine {
       try {
         const ai = await this.aiInterpreter(text);
         if (ai && ai.ok) {
+          if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
+            const fstart = startFlow(NSFAS, text, userProfile.name);
+            session.flow = fstart.state;
+            await this.saveSession(waId, session);
+            return { text: fstart.text };
+          }
           const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, searchCatalog: (q) => this.commerce.searchCatalog(q) });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
