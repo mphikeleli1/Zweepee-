@@ -16,7 +16,7 @@ const tradeValidate = (t) => (validTradeNames[String(t || '').trim().toLowerCase
 
 const validityDays = (value) => {
   const v = String(value || '').trim().toLowerCase().replace(/[.!]$/, '');
-  const words = { 'one week': 7, 'a week': 7, 'two weeks': 14, 'a fortnight': 14, 'fortnight': 14, 'one month': 30, 'a month': 30 };
+  const words = { 'one week': 7, 'a week': 7, 'two weeks': 14, 'a fortnight': 14, 'fortnight': 14 };
   if (words[v]) return words[v];
   const m = v.match(/^(\d{1,2})\s*(days?|d|weeks?|wks?|months?)?$/);
   if (!m) return null;
@@ -29,10 +29,12 @@ const validDays = (v) => (validityDays(v) ? null : 'Please tell me how long the 
 const scopeValidate = (v) => {
   const t = String(v || '').trim().toLowerCase();
   if (/^(fix it|repair it|sort it out|same as discussed|as discussed|the job|plumbing|electrical|maintenance)$/i.test(t)) {
-    return 'I need the actual work, not just “fix it”. What needs repairing, replacing, installing or checking? Include the size/model if known.';
+    return 'I need the actual work, not just “fix it”. What is wrong, and which fitting or part needs attention? For example: “the kitchen tap is dripping”.';
   }
-  if (!/\b(replac|repair|fix|install|fit|supply|service|clear|unblock|maintain|inspect|test|upgrade|rewir|paint|build|tile|roof|leak|burst|block|broken|faulty|renovat|remove|connect|disconnect|geyser|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window|concret|foundat|excavat|formwork|structural)\w*\b/i.test(t)) {
-    return 'Please describe the actual task — for example, “replace a 150L geyser” or “repair a leaking copper pipe”.';
+  const taskSignal = /\\b(replac\\w*|repair\\w*|fix\\w*|install\\w*|fit\\w*|supply\\w*|service\\w*|clear\\w*|unblock\\w*|maintain\\w*|inspect\\w*|test\\w*|upgrade\\w*|rewir\\w*|paint\\w*|build\\w*|tile\\w*|roof\\w*|leak\\w*|burst\\w*|block\\w*|broken|faulty|renovat\\w*|remove\\w*|connect\\w*|disconnect\\w*|dripp?ing|clogg?ed|tripp?ing|not\\s+heating|no\\s+hot\\s+water|not\\s+working|keeps?\\s+tripping|reinforc\\w*|structural|concrete)\\b/i.test(t);
+  const subject = /\\b(geyser|hot water cylinder|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window|foundation|excavation|formwork|db\\s*board|distribution board|circuit|light|plug|gate|motor|roof|tile|bath|shower|sink|boiler|concrete)\\b/i.test(t);
+  if (!taskSignal || !subject) {
+    return 'Please tell me both what is wrong or what work is needed, and which item is involved. For example: “the geyser is not heating”, “the DB board keeps tripping” or “replace a leaking kitchen pipe”.';
   }
   return null;
 };
