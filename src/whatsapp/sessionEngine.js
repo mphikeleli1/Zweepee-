@@ -25,7 +25,8 @@ import { composeReply } from './aiReply.js';
 import { startFlow, stepFlow } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS } from '../lib/bizLedger.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 const RULEBOOK_FLOWS = { NSFAS, QUOTE };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
@@ -2304,7 +2305,7 @@ export class WhatsAppSessionEngine {
           try {
             const ledger = await loadLedger(this.kvUsers, waId);
             const doc = summariseDoc(fres.problem, fres.answers);
-            addDoc(ledger, { ...doc, no: (flowCtx.numbers && flowCtx.numbers[fres.problem]) || nextNumber(ledger, fres.problem) });
+            addDoc(ledger, { ...doc, text: fres.text.split(/\n\n✅/)[0].replace(' (DRAFT, not sent)', ''), no: (flowCtx.numbers && flowCtx.numbers[fres.problem]) || nextNumber(ledger, fres.problem) });
             await saveLedger(this.kvUsers, waId, ledger);
           } catch (e) { console.error('[ledger] save failed', e && e.message); }
         }
@@ -2316,6 +2317,30 @@ export class WhatsAppSessionEngine {
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text };
+    }
+    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
+      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice });
+      if (dec) {
+        if (dec.approved) {
+          try {
+            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
+            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
+          } catch { /* the send still goes ahead; the record is a convenience */ }
+          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
+        }
+        return { text: dec.text };
+      }
+      const sp = parseSend(text);
+      if (sp) {
+        const ledger = await loadLedger(this.kvUsers, waId);
+        const doc = ledger.docs.find((x) => x.no === sp.no);
+        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
+        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
+        const to = normaliseZaNumber(sp.to);
+        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }) };
+      }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
