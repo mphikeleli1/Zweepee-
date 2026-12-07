@@ -16,7 +16,7 @@ export const fmt = (cents) => {
   const rands = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return `${neg ? '-' : ''}R${rands}.${String(c % 100).padStart(2, '0')}`;
 };
-const fmtQty = (q) => (Number.isInteger(q) ? String(q) : String(q));
+export const fmtQty = (q) => (Number.isInteger(q) ? String(q) : String(q));
 const tidyDesc = (d) => { const t = d.replace(/^[\s\-–•*\d.)]+(?=[A-Za-z])/, '').replace(/[\s\-–:,@]+$/, '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
 
 /** Parse one line: "Tiles 20 x R150", "Labour 2 x 450", "Call-out fee R350", "Paint, 5, 120". */
@@ -51,19 +51,19 @@ export function totals(items, vatRegistered) {
 
 const SMALL = new Set(['and', 'of', 'the', 'for', 't/a']);
 // Capitalises the first letter of each word. Never lower-cases anything the user typed (keeps "KFC", "McDonald's").
-const titleName = (s) => String(s || '').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (i > 0 && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
-const saDate = () => { const d = new Date(Date.now() + 2 * 3600 * 1000); return { iso: d.toISOString().slice(0, 10), ref: d.toISOString().slice(0, 16).replace(/[-:T]/g, '') }; };
+export const titleName = (s) => String(s || '').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (i > 0 && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+export const saDate = () => { const d = new Date(Date.now() + 2 * 3600 * 1000); return { iso: d.toISOString().slice(0, 10), ref: d.toISOString().slice(0, 16).replace(/[-:T]/g, '') }; };
 
-const ITEMS_PROMPT = 'List what you are charging for, one line each, like this:\nTiles 20 x R150\nLabour 2 x R450\nCall-out fee R350\n\n(item, quantity x price. No quantity means 1.)';
+export const ITEMS_PROMPT = 'List what you are charging for, one line each, like this:\nTiles 20 x R150\nLabour 2 x R450\nCall-out fee R350\n\n(item, quantity x price. No quantity means 1.)';
 
-const itemsValidate = (v) => {
+export const itemsValidate = (v) => {
   const { items, bad } = parseItems(v);
   if (!items.length || bad.length) {
     return `I could not read ${bad.length ? `this line: "${bad[0]}"` : 'any items'}. I will not guess prices.\n\nPlease send each item on its own line, for example:\nTiles 20 x R150\nCall-out fee R350`;
   }
   return null;
 };
-const vatValidate = (v) => {
+export const vatValidate = (v) => {
   if (/^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(v)) return null;
   return /^\d{10}$/.test(v.replace(/\s+/g, '')) ? null : 'A VAT number has 10 digits. Send your VAT number, or say *no* if you are not VAT-registered.';
 };
