@@ -28,6 +28,8 @@ import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
+// Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
+const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = { NSFAS, QUOTE, TRADES };
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
@@ -48,6 +50,7 @@ export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
+    this.flightsLive = false; // stays off until a real airline feed is connected
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.commerce = new CommerceAggregator();
@@ -2069,6 +2072,7 @@ export class WhatsAppSessionEngine {
 
     // Flight search retry command
     if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
+      if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
       session.pendingFlight = flight;
       await this.saveSession(waId, session);
@@ -2508,6 +2512,7 @@ export class WhatsAppSessionEngine {
         return this.uiBuilder.renderGroundTransferScreen({ transfer });
       }
 
+      if (!this.flightsLive && /^(request_tax_invoice_|flight_free_|flight_concierge_)/.test(buttonPayload)) return { text: FLIGHTS_NOT_LIVE_TEXT };
       if (buttonPayload.startsWith('request_tax_invoice_')) {
         const pnr = buttonPayload.replace('request_tax_invoice_', '');
         const config = await getPricingConfig(this.db);
@@ -2799,6 +2804,7 @@ export class WhatsAppSessionEngine {
 
     // Direct Flight Search Request Handler with multi-airline support & regional route parsing
     if (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink')) {
+      if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       let destinationCode = 'CPT';
       if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
       if (lowerText.includes('skukuza') || lowerText.includes('szk') || lowerText.includes('kruger')) destinationCode = 'SZK';
