@@ -19,7 +19,8 @@ export function classifyProblem(rb, text) {
 /** `prefill` = answers already known (saved profile, or read from the person's first message). Those questions are skipped. */
 export function startFlow(rb, text, name = 'there', prefill = null) {
   const problem = classifyProblem(rb, text);
-  const state = { rb: rb.id, problem, i: 0, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now() };
+  const context = typeof rb.contextFrom === 'function' ? rb.contextFrom(text) : {};
+  const state = { rb: rb.id, problem, i: 0, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now(), ctx: { ...(context || {}) } };
   if (!problem) {
     return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
   }
@@ -38,7 +39,8 @@ function nextPrompt(rb, state, prefix = '') {
   skipPrefilled(rb, state);
   if (state.i >= p.questions.length) return { state: null, done: true, problem: state.problem, answers: state.answers, text: p.finish(state.answers, rb, state.ctx || {}) };
   const q = p.questions[state.i];
-  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${q.prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
+  const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt;
+  return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
 
 export function stepFlow(rb, state, input) {
@@ -60,8 +62,8 @@ export function stepFlow(rb, state, input) {
   } else {
     // Optional per-question hooks: raw keeps line breaks; validate returns an error message or null.
     const value = q.raw ? String(input || '').replace(/[ \t]+/g, ' ').trim() : text;
-    if (value.length < (q.minLength || 2)) { state.fails = (state.fails || 0) + 1; return { state, rejected: true, text: `I need a bit more than that. ${q.prompt}` }; }
-    if (q.validate) { const err = q.validate(value); if (err) { state.fails = (state.fails || 0) + 1; return { state, rejected: true, text: err }; } }
+    if (value.length < (q.minLength || 2)) { state.fails = (state.fails || 0) + 1; const prompt = typeof q.prompt === 'function' ? q.prompt(state) : q.prompt; return { state, rejected: true, text: `I need a bit more than that. ${prompt}` }; }
+    if (q.validate) { const err = q.validate(value, state); if (err) { state.fails = (state.fails || 0) + 1; return { state, rejected: true, text: err }; } }
     state.fails = 0;
     state.answers[q.key] = value.slice(0, q.maxLength || 600);
   }
