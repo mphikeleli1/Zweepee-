@@ -37,18 +37,20 @@ test('ordinary tradesperson receives plain-language scope prompt', () => {
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
   const next = stepFlow(TRADES, state, 'Client');
-  assert.match(next.text, /suburb or area/i);
+  assert.match(next.text, /What exactly needs doing/i);
 });
 
-test('job scope cannot proceed without a site area', () => {
+test('job scope and site location are collected as separate required answers', () => {
   const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
   state = stepFlow(TRADES, state, 'Client').state;
-  const rejected = stepFlow(TRADES, state, 'Replace a 150L geyser');
-  assert.equal(rejected.rejected, true);
-  assert.match(rejected.text, /job location/i);
+  const scope = stepFlow(TRADES, state, 'Replace a 150L geyser');
+  assert.equal(scope.rejected, undefined);
+  const location = stepFlow(TRADES, scope.state, 'near me');
+  assert.equal(location.rejected, true);
+  assert.match(location.text, /job location/i);
 });
 
 test('quote arithmetic remains exact and independent of conversation profile', () => {
