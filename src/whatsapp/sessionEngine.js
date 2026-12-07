@@ -26,6 +26,7 @@ import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '..
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
+import { isTradesCustomerQuoteRequest } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
