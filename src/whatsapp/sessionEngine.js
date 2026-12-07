@@ -26,6 +26,7 @@ import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '..
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
+import { isTradesCustomerQuoteRequest } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
@@ -2427,7 +2428,7 @@ export class WhatsAppSessionEngine {
     };
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(text);
     const oneMessage = quoteWords && !!fastLane(text).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && TRADES_TRIGGER.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text))) {
       return await startBackOffice(TRADES, text);
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(text) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
