@@ -5,7 +5,19 @@
  * It never executes anything, never chooses prices/stores/people, and its output is
  * validated against a fixed whitelist. Deterministic rule books stay in charge.
  */
-export const AI_MODEL = '@cf/meta/llama-3.1-8b-instruct';
+// Tried in order. If Cloudflare retires one, the next is used automatically.
+// Set a Worker variable AI_MODEL to force a specific model first.
+export const AI_MODELS = Object.freeze([
+  '@cf/zai-org/glm-4.7-flash',
+  '@cf/meta/llama-3.1-8b-instruct-fp8',
+  '@cf/meta/llama-3.1-8b-instruct-fast'
+]);
+
+function pickText(out) {
+  if (out == null) return '';
+  if (typeof out === 'string') return out;
+  return out.response ?? out.result?.response ?? out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? out;
+}
 
 export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
@@ -68,15 +80,19 @@ export async function interpretMessage(env, userText) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
   const started = Date.now();
-  try {
-    const out = await env.AI.run(AI_MODEL, { messages: buildMessages(userText), max_tokens: 400, temperature: 0.1 });
-    const parsed = extractJson(out?.response ?? out);
-    const interpretation = normalizeInterpretation(parsed);
-    if (!interpretation) return { ok: false, reason: 'model output not usable', ms: Date.now() - started };
-    return { ok: true, interpretation, ms: Date.now() - started, model: AI_MODEL };
-  } catch (err) {
-    return { ok: false, reason: `AI error: ${String(err?.message || err).slice(0, 120)}`, ms: Date.now() - started };
+  const models = [env.AI_MODEL, ...AI_MODELS].filter((m, i, arr) => typeof m === 'string' && m && arr.indexOf(m) === i);
+  const errors = [];
+  for (const model of models) {
+    try {
+      const out = await env.AI.run(model, { messages: buildMessages(userText), max_tokens: 600, temperature: 0.1 });
+      const interpretation = normalizeInterpretation(extractJson(pickText(out)));
+      if (interpretation) return { ok: true, interpretation, ms: Date.now() - started, model };
+      errors.push(`${model}: output not usable`);
+    } catch (err) {
+      errors.push(`${model}: ${String(err?.message || err).slice(0, 80)}`);
+    }
   }
+  return { ok: false, reason: errors.join(' || ').slice(0, 400), ms: Date.now() - started };
 }
 
 const LOG_KEY = (waId) => `ailog:${waId}`;
