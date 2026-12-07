@@ -1,0 +1,110 @@
+/**
+ * Back office: quotes and invoices (data on the generic flow engine).
+ * Maths is done in whole cents, no AI. Nothing is invented: every figure comes from the user's own lines.
+ * VAT (15%) is added ONLY if the user gives a VAT number. Everything is a DRAFT: nothing is sent to anyone.
+ */
+export const VAT_RATE_PERCENT = 15;
+
+const toCents = (raw) => {
+  let t = String(raw).replace(/[Rr]\s*/g, '').replace(/\s+/g, '');
+  if (/,\d{1,2}$/.test(t) && !t.includes('.')) t = t.replace(',', '.'); else t = t.replace(/,/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  return Math.round(parseFloat(t) * 100);
+};
+export const fmt = (cents) => {
+  const neg = cents < 0; const c = Math.abs(cents);
+  const rands = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${neg ? '-' : ''}R${rands}.${String(c % 100).padStart(2, '0')}`;
+};
+const fmtQty = (q) => (Number.isInteger(q) ? String(q) : String(q));
+const tidyDesc = (d) => { const t = d.replace(/^[\s\-–•*\d.)]+(?=[A-Za-z])/, '').replace(/[\s\-–:,@]+$/, '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
+
+/** Parse one line: "Tiles 20 x R150", "Labour 2 x 450", "Call-out fee R350", "Paint, 5, 120". */
+export function parseItemLine(line) {
+  const l = line.trim();
+  if (!l) return null;
+  let m = l.match(/^(.*?)[\s,\-–:@]*?(\d+(?:[.,]\d+)?)\s*(?:x|×|@|,)\s*R?\s*(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:each|ea|per unit)?$/i);
+  if (m && m[1].trim()) {
+    const qty = parseFloat(m[2].replace(',', '.')); const unit = toCents(m[3]);
+    if (qty > 0 && unit !== null) return { desc: tidyDesc(m[1]), qty, unit };
+  }
+  m = l.match(/^(.*?)[\s,\-–:@]*R\s*(\d[\d\s]*(?:[.,]\d{1,2})?)$/i) || l.match(/^(.*?)[\s,\-–:@]+(\d[\d\s]*(?:[.,]\d{1,2})?)$/);
+  if (m && m[1].trim() && /[A-Za-z]/.test(m[1])) {
+    const unit = toCents(m[2]);
+    if (unit !== null) return { desc: tidyDesc(m[1]), qty: 1, unit };
+  }
+  return null;
+}
+
+export function parseItems(text) {
+  const lines = String(text).split(/\n|;/).map((x) => x.trim()).filter(Boolean);
+  const items = []; const bad = [];
+  for (const ln of lines) { const it = parseItemLine(ln); if (it) items.push(it); else bad.push(ln); }
+  return { items, bad };
+}
+
+export function totals(items, vatRegistered) {
+  const sub = items.reduce((s, it) => s + Math.round(it.qty * it.unit), 0);
+  const vat = vatRegistered ? Math.round((sub * VAT_RATE_PERCENT) / 100) : 0;
+  return { sub, vat, total: sub + vat };
+}
+
+const titleName = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t === t.toLowerCase() || t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s\-'])([a-z])/g, (m0, a, b) => a + b.toUpperCase()) : t; };
+const saDate = () => { const d = new Date(Date.now() + 2 * 3600 * 1000); return { iso: d.toISOString().slice(0, 10), ref: d.toISOString().slice(0, 16).replace(/[-:T]/g, '') }; };
+
+const ITEMS_PROMPT = 'List what you are charging for, one line each, like this:\nTiles 20 x R150\nLabour 2 x R450\nCall-out fee R350\n\n(item, quantity x price. No quantity means 1.)';
+
+const itemsValidate = (v) => {
+  const { items, bad } = parseItems(v);
+  if (!items.length || bad.length) {
+    return `I could not read ${bad.length ? `this line: "${bad[0]}"` : 'any items'}. I will not guess prices.\n\nPlease send each item on its own line, for example:\nTiles 20 x R150\nCall-out fee R350`;
+  }
+  return null;
+};
+const vatValidate = (v) => {
+  if (/^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(v)) return null;
+  return /^\d{10}$/.test(v.replace(/\s+/g, '')) ? null : 'A VAT number has 10 digits. Send your VAT number, or say *no* if you are not VAT-registered.';
+};
+
+const build = (kind) => (a) => {
+  const { items } = parseItems(a.items);
+  const vatNo = /^(no|nope|n|not registered|not vat registered|none)[\s.!]*$/i.test(a.vat) ? '' : a.vat.replace(/\s+/g, '');
+  const t = totals(items, !!vatNo);
+  const d = saDate();
+  const doc = kind === 'INVOICE' ? 'INVOICE' : 'QUOTATION';
+  const lines = items.map((it, i) => `${i + 1}. ${it.desc}: ${fmtQty(it.qty)} x ${fmt(it.unit)} = ${fmt(Math.round(it.qty * it.unit))}`);
+  const out = [
+    `📄 *${doc} (DRAFT, not sent)*`,
+    `*From:* ${titleName(a.business)}${vatNo ? `  (VAT no. ${vatNo})` : ''}`,
+    `*To:* ${titleName(a.customer)}`,
+    `*Date:* ${d.iso}   *Ref:* ${kind === 'INVOICE' ? 'INV' : 'QUO'}-${d.ref}`,
+    '',
+    lines.join('\n'),
+    '',
+    vatNo ? `Subtotal (excl. VAT): ${fmt(t.sub)}\nVAT ${VAT_RATE_PERCENT}%: ${fmt(t.vat)}\n*Total: ${fmt(t.total)}*` : `*Total: ${fmt(t.total)}*  (no VAT charged)`
+  ];
+  if (a.extra) out.push('', `*Notes / payment details:* ${a.extra}`);
+  out.push('', '✅ I only used the lines and numbers you gave me, and the maths was done by calculator, not guessed.');
+  if (vatNo) out.push('Your prices were treated as *excluding* VAT. If they already include VAT, tell me and I will redo it.');
+  out.push('I have *not* sent this to anyone. Copy it to send, or tell me if something needs changing.');
+  return out.join('\n');
+};
+
+const common = (kind) => [
+  { key: 'business', prompt: 'What is your business name (as it should appear on the document)?', minLength: 2, maxLength: 80 },
+  { key: 'vat', prompt: 'Are you VAT-registered? Send your 10-digit VAT number, or say *no*.', minLength: 2, maxLength: 20, validate: vatValidate },
+  { key: 'customer', prompt: `Who is the ${kind === 'INVOICE' ? 'invoice' : 'quote'} for? (customer name)`, minLength: 2, maxLength: 80 },
+  { key: 'items', prompt: ITEMS_PROMPT, minLength: 3, maxLength: 1200, raw: true, validate: itemsValidate },
+  { key: 'extra', prompt: kind === 'INVOICE' ? 'Banking or payment details to show on the invoice? Or a due date or note. Only what you type is shown.' : 'Any note to add, for example how long the quote is valid, or deposit terms? Only what you type is shown.', optional: true, minLength: 2, maxLength: 300 }
+];
+
+export const QUOTE = {
+  id: 'QUOTE',
+  intro: (name) => `🧾 *Let's do it, ${name}.* I'll ask a few short questions and prepare a clean draft with the maths done properly.`,
+  clarifyQuestion: 'Is this a *quote* (before the work) or an *invoice* (asking to be paid)?',
+  fallbackProblem: 'QUOTE',
+  problems: [
+    { id: 'INVOICE', match: /invoice/, questions: common('INVOICE'), finish: build('INVOICE') },
+    { id: 'QUOTE', match: /quot(e|ation)|estimate/, questions: common('QUOTE'), finish: build('QUOTE') }
+  ]
+};

@@ -45,8 +45,11 @@ export function stepFlow(rb, state, input) {
   if (/^skip$/i.test(text) && q.optional) {
     state.answers[q.key] = '';
   } else {
-    if (text.length < (q.minLength || 2)) return { state, text: `I need a bit more than that. ${q.prompt}` };
-    state.answers[q.key] = text.slice(0, q.maxLength || 600);
+    // Optional per-question hooks: raw keeps line breaks; validate returns an error message or null.
+    const value = q.raw ? String(input || '').replace(/[ \t]+/g, ' ').trim() : text;
+    if (value.length < (q.minLength || 2)) return { state, text: `I need a bit more than that. ${q.prompt}` };
+    if (q.validate) { const err = q.validate(value); if (err) return { state, text: err }; }
+    state.answers[q.key] = value.slice(0, q.maxLength || 600);
   }
   state.i += 1;
   if (state.i < p.questions.length) return nextPrompt(rb, state);
