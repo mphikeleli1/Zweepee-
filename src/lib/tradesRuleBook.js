@@ -31,7 +31,7 @@ const scopeValidate = (v) => {
   if (/^(fix it|repair it|sort it out|same as discussed|as discussed|the job|plumbing|electrical|maintenance)$/i.test(t)) {
     return 'I need the actual work, not just “fix it”. What needs repairing, replacing, installing or checking? Include the size/model if known.';
   }
-  if (!/\\b(replac|repair|fix|install|fit|supply|service|clear|unblock|maintain|inspect|test|upgrade|rewir|paint|build|tile|roof|leak|burst|block|broken|faulty|renovat|remove|connect|disconnect|geyser|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window)\\w*\\b/i.test(t)) {
+  if (!/\\b(replac|repair|fix|install|fit|supply|service|clear|unblock|maintain|inspect|test|upgrade|rewir|paint|build|tile|roof|leak|burst|block|broken|faulty|renovat|remove|connect|disconnect|geyser|tap|toilet|pipe|drain|pump|fence|wall|ceiling|door|window|concret|foundat|excavat|formwork|structural)\\w*\\b/i.test(t)) {
     return 'Please describe the actual task — for example, “replace a 150L geyser” or “repair a leaking copper pipe”.';
   }
   return null;
