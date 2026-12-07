@@ -2,6 +2,8 @@
  * NSFAS rule book (data). Facts carry their source. Anything not verified is a declared gap.
  * Output is drafted ONLY from the user's own answers. Nothing is filed or sent by us.
  */
+import { polishInstitution, polishPhrase, polishSentence } from './textPolish.js';
+
 const SRC_STELLENBOSCH = 'Stellenbosch University NSFAS appeals page';
 const SRC_NSFAS_NEWS = 'NSFAS statement reported by TimesLive (6 Jan 2026)';
 const TOLL_FREE = '08000 67327 (0800 067 327)';
@@ -10,10 +12,10 @@ const footer = `\n\n✅ I used only what you told me. I have *not* submitted, se
 const val = (v, fallback = 'not provided') => (v && String(v).trim() ? String(v).trim() : fallback);
 
 function appealMotivation(a) {
-  const head = `I am appealing the unsuccessful outcome of my NSFAS application for ${val(a.year, 'the relevant year')}. The portal gave this reason: "${val(a.portalReason)}". `;
+  const head = `I am appealing the unsuccessful outcome of my NSFAS application for ${polishPhrase(val(a.year, 'the relevant year'))}. The portal gave this reason: "${val(a.portalReason)}". `;
   const tail = ` I respectfully ask NSFAS to reconsider my application.`;
   const room = 1000 - head.length - tail.length;
-  let body = `My circumstances: ${val(a.circumstances)}.`;
+  let body = `My circumstances: ${polishSentence(val(a.circumstances))}`;
   let trimmed = false;
   if (body.length > room) { body = body.slice(0, Math.max(0, room - 1)).trimEnd() + '…'; trimmed = true; }
   const text = head + body + tail;
@@ -42,7 +44,7 @@ export const NSFAS = {
           '📝 *Your NSFAS appeal draft*', '',
           `*Motivation (${m.text.length}/1000 characters):*`, m.text, '',
           m.trimmed ? '⚠️ I had to shorten your circumstances to fit the 1000-character limit. Check it still says what matters most.\n' : '',
-          `📎 *Documents:* ${val(a.docs, 'none listed yet')}. Upload up to 5 certified copies that back up your motivation.`, '',
+          `📎 *Documents:* ${polishPhrase(val(a.docs, 'none listed yet'))}. Upload up to 5 certified copies that back up your motivation.`, '',
           '*How to submit (do it yourself in the portal):*',
           '1. Log in to your myNSFAS account on nsfas.org.za',
           '2. Choose *Track Funding Progress*',
@@ -66,10 +68,11 @@ export const NSFAS = {
         { key: 'contacted', prompt: 'Have you already contacted your institution\'s financial aid office? When, and what did they say?', optional: true, maxLength: 300 }
       ],
       finish: (a) => {
-        const msg = `Good day. I am a student at ${val(a.institution)}. I have not received my NSFAS payment for "${val(a.which)}" for the following period: ${val(a.since)}. ${a.contacted ? `I have already contacted you: ${a.contacted}. ` : ''}Please confirm the status of this payment and when I can expect it. Kind regards.`;
+        const inst = polishInstitution(val(a.institution)); const which = polishPhrase(val(a.which)); const since = polishPhrase(val(a.since));
+        const msg = `Good day. I am a student at ${inst}. I have not received my NSFAS payment for "${which}" for the following period: ${since}. ${a.contacted ? `I have already contacted you: ${polishSentence(a.contacted)} ` : ''}Please confirm the status of this payment and when I can expect it. Kind regards.`;
         return [
           '📨 *Message to your institution\'s financial aid office (copy and send):*', msg,
-          `📞 *If they cannot help, call NSFAS:* ${TOLL_FREE}. Say: "My NSFAS payment for ${val(a.which)} is missing for ${val(a.since)}. Please give me a reference number for this query."`,
+          `📞 *If they cannot help, call NSFAS:* ${TOLL_FREE}. Say: "My NSFAS payment for ${which} is missing for ${since}. Please give me a reference number for this query."`,
           '*Suggested order:* 1) message your institution\'s financial aid office, 2) if no answer, call NSFAS and ask for a reference number, 3) keep screenshots of your bank statements for the missing months.',
           '_Sources: NSFAS toll-free number as published on its contact pages. The best-known WhatsApp number and USSD code are conflicting in public sources, so I have left them out._'
         ].join('\n\n') + footer;
@@ -85,7 +88,7 @@ export const NSFAS = {
       ],
       finish: (a) => [
         '📝 *Your NSFAS query, ready to use:*',
-        `At ${val(a.institution)}: ${val(a.what)}. What I need: ${val(a.want)}.`,
+        `At ${polishInstitution(val(a.institution))}: ${polishSentence(val(a.what))} What I need: ${polishSentence(val(a.want))}`,
         `📞 *Call NSFAS:* ${TOLL_FREE} and ask for a reference number.`,
         'You can also take this to your institution\'s financial aid office.',
         '_Source: NSFAS toll-free number as published on its contact pages._'
