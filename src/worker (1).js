@@ -1,0 +1,447 @@
+import { classifyIntent } from './lib/router.js';
+import { calculatePricing, getPricingConfig } from './lib/pricing.js';
+import { DoubleEntryLedger } from './lib/ledger.js';
+import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
+import { IdempotencyManager } from './lib/idempotency.js';
+import { PersonalAgent, UserPassportDO } from './agents/personalAgent.js';
+
+export { UserPassportDO };
+import { AgentFactory } from './agents/factory.js';
+import { CommerceAggregator } from './commerce/aggregator.js';
+import { TransportAggregator } from './transport/aggregator.js';
+import { PaystackPaymentGateway } from './payments/paystack.js';
+import { PayFastPaymentGateway } from './payments/payfast.js';
+import { ScamPreventionEngine } from './trust/scamPrevention.js';
+import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
+import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
+import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
+import { ExternalAgentInteropAdapter } from './network/interop.js';
+import { AgentMatchingEngine } from './network/matching.js';
+import { NetworkDiscovery } from './network/discovery.js';
+import { MCPServerAdapter } from './network/mcpServer.js';
+import { P2PCommerceEngine } from './trust/p2pFeatures.js';
+import { A2ACommerceEngine } from './trust/a2aCommerce.js';
+import { RecruitmentContractEngine } from './employment/msaContract.js';
+import { transcribeVoiceNote } from './voice.js';
+import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+
+    if (path === '/' || path === '/health') {
+      return new Response(JSON.stringify({ status: 'ok', service: 'myAI v25 Network Node' }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    // Route: Employer Contracts & Legal Evidence Bundles API
+    if (path === '/api/v25/employer/contracts' && method === 'GET') {
+      try {
+        const employerId = url.searchParams.get('employerId') || '27820000000';
+        const contractId = url.searchParams.get('contractId');
+        const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
+
+        if (contractId) {
+          const bundle = await contractEngine.getContractEvidenceBundle(contractId);
+          return new Response(JSON.stringify(bundle), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        const contracts = await contractEngine.getEmployerContracts(employerId);
+        return new Response(JSON.stringify({ success: true, employerId, count: contracts.length, contracts }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+      }
+    }
+
+    // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint
+    if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
+      try {
+        const body = await request.json();
+        const discovery = new NetworkDiscovery();
+        const matching = new AgentMatchingEngine(discovery);
+        const p2p = new P2PCommerceEngine(env?.DB);
+        const a2a = new A2ACommerceEngine();
+        const mcpServer = new MCPServerAdapter(matching, p2p, a2a);
+
+        const rpcResponse = await mcpServer.handleJSONRPCRequest(body);
+        return new Response(JSON.stringify(rpcResponse), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: err.message } }), { status: 500 });
+      }
+    }
+
+    // Route: External Agent Interoperability Protocol (Google A2A / Meta / Open Protocols)
+    if (path === '/api/v25/a2a/interop' && method === 'POST') {
+      try {
+        const body = await request.json();
+        const discovery = new NetworkDiscovery();
+        const matching = new AgentMatchingEngine(discovery);
+        const interop = new ExternalAgentInteropAdapter(matching);
+
+        const response = await interop.handleExternalAgentQuery(body);
+        return new Response(JSON.stringify(response), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+      }
+    }
+
+    if (path === '/api/v25/sentinel/health' && method === 'GET') {
+      const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
+      const report = await sentinel.runHealthCheckAndSelfHeal();
+      return new Response(JSON.stringify(report), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    if (path === '/api/v25/webhook/whatsapp' && method === 'GET') {
+      const mode = url.searchParams.get('hub.mode');
+      const token = url.searchParams.get('hub.verify_token');
+      const challenge = url.searchParams.get('hub.challenge');
+
+      const verifyToken = env?.VERIFY_TOKEN || 'myai_verify_token_2025';
+
+      if (mode === 'subscribe' && token === verifyToken) {
+        return new Response(challenge, { status: 200 });
+      }
+      return new Response('Forbidden', { status: 403 });
+    }
+
+    // Green-API live diagnostics: shows whether outbound secrets are configured
+    // and whether the last webhook events reached this worker. Never leaks tokens.
+    if (path === '/api/v25/webhook/greenapi/diag' && method === 'GET') {
+      const missing = ['GREEN_API_INSTANCE_ID', 'GREEN_API_TOKEN', 'GREEN_API_URL']
+        .filter((key) => !env?.[key]);
+      return new Response(JSON.stringify({
+        status: missing.length ? 'MISCONFIGURED' : 'OK',
+        missingSecrets: missing,
+        outboundReady: missing.length === 0,
+        hint: missing.length
+          ? 'Add the missing Green-API secrets as Worker secrets/variables, then redeploy.'
+          : 'Outbound secrets are set. If replies still do not arrive, check that the Green-API instance is authorized and its webhook URL points at this endpoint.'
+      }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    // Green-API one-click webhook self-registration. Visiting this URL points the
+    // Green-API instance at this worker (the settings step Lovable performed),
+    // so incoming WhatsApp messages are delivered here without console clicks.
+    if (path === '/api/v25/webhook/greenapi/setup' && method === 'GET') {
+      const instanceId = env?.GREEN_API_INSTANCE_ID;
+      const token = env?.GREEN_API_TOKEN;
+      const apiUrl = env?.GREEN_API_URL;
+
+      if (!instanceId || !token || !apiUrl) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: 'Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables first.'
+        }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      const baseUrl = String(apiUrl).replace(/\/+$/, '');
+      const callbackUrl = `${url.origin}/api/v25/webhook/greenapi`;
+      const settings = {
+        webhookUrl: callbackUrl,
+        webhookUrlToken: '',
+        delaySendMessagesMilliseconds: 500,
+        markIncomingMessagesReaded: 'no',
+        incomingWebhook: 'yes',
+        outgoingWebhook: 'yes',
+        outgoingMessageWebhook: 'yes',
+        outgoingAPIMessageWebhook: 'yes',
+        stateWebhook: 'yes',
+        deviceInfoWebhook: 'no',
+        incomingCallWebhook: 'no'
+      };
+
+      try {
+        const setResponse = await fetch(`${baseUrl}/waInstance${encodeURIComponent(instanceId)}/setSettings/${encodeURIComponent(token)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(settings)
+        });
+        if (!setResponse.ok) {
+          return new Response(JSON.stringify({
+            success: false,
+            error: `Green-API rejected the settings update (HTTP ${setResponse.status}). Check the instance state and token.`,
+            callbackUrl
+          }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const stateResponse = await fetch(`${baseUrl}/waInstance${encodeURIComponent(instanceId)}/getStateInstance/${encodeURIComponent(token)}`);
+        const state = await stateResponse.json().catch(() => ({}));
+
+        return new Response(JSON.stringify({
+          success: true,
+          webhookConfigured: callbackUrl,
+          instanceState: state?.state || 'unknown',
+          nextStep: state?.state === 'authorized'
+            ? 'Done. Send a WhatsApp message to the instance number to test.'
+            : 'Webhook is set. Open your Green-API console and scan the WhatsApp QR code to authorize the instance.'
+        }), { headers: { 'Content-Type': 'application/json' } });
+      } catch (err) {
+        return new Response(JSON.stringify({ success: false, error: err.message, callbackUrl }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
+    // events are detected by typeWebhook; unrelated status notifications are ignored.
+    if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
+      try {
+        const body = await request.json();
+        console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
+        const greenMessage = parseGreenApiIncoming(body);
+        let sender;
+        let messageText;
+        let buttonPayload;
+        let locationObj;
+        let providerType;
+
+        if (greenMessage) {
+          ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+          providerType = 'GREEN_API';
+        } else if (body?.typeWebhook) {
+          // Green-API status/unsupported events must not be interpreted as user messages.
+          return new Response(JSON.stringify({ success: true, ignored: true }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        } else {
+          const value = body?.entry?.[0]?.changes?.[0]?.value || {};
+          const message = value?.messages?.[0];
+          sender = message?.from;
+          messageText = message?.text?.body || '';
+          buttonPayload = message?.interactive?.button_reply?.id || null;
+          locationObj = message?.location || null;
+          providerType = 'META_WEBHOOK';
+        }
+
+        // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
+        let voiceHeard = null;
+        if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
+          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
+            await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
+            return new Response(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (greenMessage.audio) {
+            const heard = await transcribeVoiceNote(env, greenMessage.audio);
+            if (heard.ok) {
+              voiceHeard = heard.text;
+              messageText = heard.text;
+            } else {
+              console.error(`[voice] transcription failed: ${heard.reason}`);
+              try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
+              await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
+              return new Response(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+            }
+          }
+        }
+
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj)) {
+          console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
+          return new Response(JSON.stringify({ success: true, ignored: true }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
+          let incoming = text;
+          if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
+            const s1 = await sessionEngine.getSession(id);
+            const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
+            if (mapped) { btn = mapped; incoming = ''; }
+          }
+          const res = await innerHandle(id, incoming, btn, loc);
+          const s2 = await sessionEngine.getSession(id);
+          s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
+          await sessionEngine.saveSession(id, s2);
+          return res;
+        };
+        // Let the engine consult the AI only for messages it could not otherwise answer.
+        let aiUsedForReply = false;
+        if (env?.AI && env?.USERS_KV) {
+          sessionEngine.aiInterpreter = async (txt) => {
+            aiUsedForReply = true;
+            const result = await interpretMessage(env, txt);
+            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
+            return result;
+          };
+        }
+        if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
+          const entries = await readInterpretations(env?.SESSIONS_KV, sender);
+          const dbg = { text: formatInterpretations(entries) };
+          const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
+          return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        sessionEngine.lastInputWasVoice = !!voiceHeard;
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
+        if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
+          console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
+          screenResponse = { text: `Sorry, I couldn't work out how to answer that yet. Please try saying it another way, or tell me what you need in a few words.` };
+        }
+        if (voiceHeard) screenResponse = { ...screenResponse, text: `🎙️ I heard: “${voiceHeard.slice(0, 300)}”\n\n${screenResponse.text}` };
+        const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+        // Messages released by the Sentinel gate (only ever after the owner typed YES)
+        if (Array.isArray(screenResponse.outbound)) {
+          for (const o of screenResponse.outbound.slice(0, 1)) {
+            try { await transportAdapter.sendMessage(o.to, { text: o.text }); }
+            catch (e) { console.error('[gate] outbound failed', e && e.message); await transportAdapter.sendMessage(sender, { text: `⚠️ I could not send ${o.ref || 'that message'} to +${o.to}. Nothing was delivered.` }); }
+          }
+        }
+
+        // AI intent layer: SHADOW MODE. Runs after the reply is sent and changes nothing the user sees.
+        if (!aiUsedForReply && !buttonPayload && !locationObj && String(messageText).trim().length > 3 && env?.AI && !/^(hi|hello|hey|hallo|howzit|menu|start|help)[\s!.?]*$/i.test(String(messageText).trim())) {
+          const shadow = (async () => {
+            try {
+              // Only read messages from people who finished setup (never name/address answers).
+              if (env?.USERS_KV && !(await env.USERS_KV.get(`users:${sender}`))) return;
+              const result = await interpretMessage(env, messageText);
+              await logInterpretation(env?.SESSIONS_KV, sender, messageText, result);
+            } catch (_) { /* never let shadow mode affect the reply */ }
+          })();
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
+        }
+
+        return new Response(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (err) {
+        // Always answer 200: a 500 makes Green API mark the webhook as failing
+        // and can disable deliveries entirely. Log for Worker diagnostics instead.
+        console.error(`[greenapi-webhook] failed: ${err.message}`);
+        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 200 });
+      }
+    }
+
+    if (path === '/api/v25/webhook/paystack' && method === 'POST') {
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      const rawBody = await request.text();
+      const sig = request.headers.get('x-paystack-signature');
+
+      if (!await paystack.verifyWebhookSignature(rawBody, sig)) {
+        return new Response('Invalid signature', { status: 400 });
+      }
+
+      let payload = {};
+      try { payload = JSON.parse(rawBody); } catch (_) {}
+
+      const eventType = payload?.event || 'charge.success';
+      const eventId = payload?.data?.id || sig || Date.now();
+
+      const idempotency = new IdempotencyManager(env?.SESSIONS_KV);
+      const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
+      if (lock.isDuplicate) {
+        return new Response('Duplicate event ignored', { status: 200 });
+      }
+
+      if (eventType === 'charge.success') {
+        const txId = payload?.data?.reference || `tx_paystack_${Date.now()}`;
+        const amountCents = payload?.data?.amount || 0;
+        const ledger = new DoubleEntryLedger(env?.DB);
+
+        await ledger.recordTransaction({
+          transactionId: txId,
+          idempotencyKey: `idem_paystack_${eventId}`,
+          entries: [
+            { account: 'ASSETS:PAYSTACK_CLEARING', type: 'DEBIT', amountCents: amountCents || 10000 },
+            { account: 'LIABILITIES:MERCHANT_PAYABLE', type: 'CREDIT', amountCents: Math.round((amountCents || 10000) * 0.7) },
+            { account: 'REVENUE:MYAI_MARGIN', type: 'CREDIT', amountCents: Math.round((amountCents || 10000) * 0.3) }
+          ],
+          description: 'Paystack Charge Success Payment Webhook Settlement'
+        });
+
+        // Check if reference is a R350 flight concierge fee
+        if (txId.includes('concierge')) {
+          const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+          const flightScreen = await sessionEngine.processConciergePaymentWebhook({
+            reference: txId,
+            amountCents: amountCents || 35000,
+            gateway: 'PAYSTACK',
+            isSuccess: true
+          });
+
+          await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
+          return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+
+      await idempotency.complete(`paystack_${eventId}`, { processed: true });
+      return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/webhook/payfast' && method === 'POST') {
+      const rawText = await request.text();
+      const params = Object.fromEntries(new URLSearchParams(rawText));
+      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID || '10000100');
+
+      if (!payfast.verifyWebhookSignature(params)) {
+        return new Response('Invalid PayFast Signature', { status: 400 });
+      }
+
+      const txId = params.m_payment_id || `tx_pf_${Date.now()}`;
+      const amountCents = Math.round(parseFloat(params.amount_gross || '0') * 100);
+      const ledger = new DoubleEntryLedger(env?.DB);
+
+      await ledger.recordTransaction({
+        transactionId: txId,
+        idempotencyKey: `idem_payfast_${txId}`,
+        entries: [
+          { account: 'ASSETS:PAYFAST_CLEARING', type: 'DEBIT', amountCents: amountCents || 10000 },
+          { account: 'REVENUE:MYAI_MARGIN', type: 'CREDIT', amountCents: amountCents || 10000 }
+        ],
+        description: 'PayFast Instant EFT Webhook Settlement'
+      });
+
+      if (txId.includes('concierge')) {
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
+          reference: txId,
+          amountCents: amountCents || 35000,
+          gateway: 'PAYFAST',
+          isSuccess: true
+        });
+
+        return new Response(JSON.stringify({ status: 'success', transactionId: txId, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
+      }
+
+      return new Response(JSON.stringify({ status: 'success', transactionId: txId }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/webhook/picup' && method === 'POST') {
+      const body = await request.json();
+      const waybillNo = body?.waybill_number || `picup_${Date.now()}`;
+      const status = body?.status || 'COLLECTED';
+
+      return new Response(JSON.stringify({ status: 'success', waybillNo, deliveryStatus: status }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    return new Response('Not Found', { status: 404 });
+  },
+
+  async scheduled(event, env, ctx) {
+    const factory = new AgentFactory(env?.DB);
+    const draftResult = await factory.cleanupExpiredDrafts();
+
+    const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
+    const healthReport = await sentinel.runHealthCheckAndSelfHeal();
+
+    console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+  }
+};
