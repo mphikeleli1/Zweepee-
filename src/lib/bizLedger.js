@@ -56,7 +56,7 @@ export function customersText(l) {
 /** Mark paid by number ("INV-0003 paid", "invoice 3 paid") or by customer name ("Pika Mobile paid"). */
 export function markPaid(l, text) {
   const t = String(text);
-  const num = t.match(/\bINV[-\s]?0*(\d+)\b/i) || t.match(/\binvoice\s*(?:no\.?|number|#)?\s*0*(\d+)\b/i);
+  const num = t.match(/\bINV\s*-?\s*0*(\d+)\b/i) || t.match(/\binvoice\s*(?:no\.?|number|#)?\s*0*(\d+)\b/i);
   if (num) {
     const no = `INV-${pad(parseInt(num[1], 10))}`;
     const d = l.docs.find((x) => x.no === no);
@@ -71,7 +71,7 @@ export function markPaid(l, text) {
   return { nomatch: true };
 }
 
-export const SEND_COMMAND = /^\s*send\s+(?:the\s+)?(?:(inv|quo)[-\s]?|(invoice|quote|quotation)\s*(?:no\.?|number|#)?\s*)0*(\d+)\s+to\s+(.+?)\s*$/i;
+export const SEND_COMMAND = /^\s*send\s+(?:the\s+)?(?:(inv|quo)\s*-?\s*|(invoice|quote|quotation)\s*(?:no\.?|number|#)?\s*)0*(\d+)\s+to\s+(.+?)\s*$/i;
 export function parseSend(text) {
   const m = String(text).match(SEND_COMMAND); if (!m) return null;
   const kind = /^(inv|invoice)/i.test(m[1] || m[2]) ? 'INVOICE' : 'QUOTE';
@@ -81,7 +81,7 @@ export function customerMessage(doc) { return `Message from ${doc.business} (sen
 
 export const LEDGER_COMMANDS = {
   owed: /\b(who owes me|who still owes|payments? owed|money owed|unpaid invoices?|outstanding invoices?|what am i owed|who hasn'?t paid|who has not paid)\b/i,
-  paid: /^\s*(?:(?:invoice\s*)?(?:inv[-\s]?\d+|(?:no\.?\s*)?\d+)\s+(?:is\s+|was\s+|has been\s+)?paid|(?:mark|tick)\s+(?:invoice\s+)?(?:inv[-\s]?)?\d+\s+(?:as\s+)?paid|[a-z][\w\s'&.-]{1,40}\s+(?:has\s+)?(?:just\s+)?paid(?:\s+me)?|mark\s+[\w\s'&.-]{1,40}\s+(?:as\s+)?paid)\s*[.!]?\s*$/i,
+  paid: /^\s*(?:(?:invoice\s*)?(?:inv\s*-?\s*\d+|(?:no\.?\s*)?\d+)\s+(?:is\s+|was\s+|has been\s+)?paid|(?:mark|tick)\s+(?:invoice\s+)?(?:inv\s*-?\s*)?\d+\s+(?:as\s+)?paid|[a-z][\w\s'&.-]{1,40}\s+(?:has\s+)?(?:just\s+)?paid(?:\s+me)?|mark\s+[\w\s'&.-]{1,40}\s+(?:as\s+)?paid)\s*[.!]?\s*$/i,
   quotes: /^\s*(my|show( me)?( my)?|list( my)?)\s+quotes?\s*[.!]?\s*$/i,
   invoices: /^\s*(my|show( me)?( my)?|list( my)?)\s+invoices?\s*[.!]?\s*$/i,
   customers: /^\s*(my|show( me)?( my)?|list( my)?)\s+customers?\s*[.!]?\s*$/i
