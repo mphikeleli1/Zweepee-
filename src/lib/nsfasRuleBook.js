@@ -4,6 +4,10 @@
  */
 import { polishInstitution, polishPhrase, polishSentence } from './textPolish.js';
 
+// Fixed list: bare one-word answers become the proper payment name. Anything else is kept as typed (lower-cased).
+const PAYMENT_NAMES = { book: 'book allowance', books: 'book allowance', living: 'living allowance', allowance: 'allowance', transport: 'transport allowance', travel: 'transport allowance', accommodation: 'accommodation allowance', rent: 'accommodation allowance', learning: 'learning-material allowance' };
+function paymentName(t) { const k = String(t || '').trim().toLowerCase().replace(/[^a-z]/g, ''); return PAYMENT_NAMES[k] || polishPhrase(t).toLowerCase(); }
+
 const SRC_STELLENBOSCH = 'Stellenbosch University NSFAS appeals page';
 const SRC_NSFAS_NEWS = 'NSFAS statement reported by TimesLive (6 Jan 2026)';
 const TOLL_FREE = '08000 67327 (0800 067 327)';
@@ -68,8 +72,8 @@ export const NSFAS = {
         { key: 'contacted', prompt: 'Have you already contacted your institution\'s financial aid office? When, and what did they say?', optional: true, maxLength: 300 }
       ],
       finish: (a) => {
-        const inst = polishInstitution(val(a.institution)); const which = polishPhrase(val(a.which)); const since = polishPhrase(val(a.since));
-        const msg = `Good day. I am a student at ${inst}. I have not received my NSFAS payment for "${which}" for the following period: ${since}. ${a.contacted ? `I have already contacted you: ${polishSentence(a.contacted)} ` : ''}Please confirm the status of this payment and when I can expect it. Kind regards.`;
+        const inst = polishInstitution(val(a.institution)); const which = paymentName(val(a.which)); const since = polishPhrase(val(a.since));
+        const msg = `Good day. I am a student at ${inst}. I have not received my NSFAS payment for ${which} for the following period: ${since}. ${a.contacted ? `I have already contacted you: ${polishSentence(a.contacted)} ` : ''}Please confirm the status of this payment and when I can expect it. Kind regards.`;
         return [
           '📨 *Message to your institution\'s financial aid office (copy and send):*', msg,
           `📞 *If they cannot help, call NSFAS:* ${TOLL_FREE}. Say: "My NSFAS payment for ${which} is missing for ${since}. Please give me a reference number for this query."`,
