@@ -20,6 +20,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
+import { renderRuleBook } from './ruleBookRender.js';
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2807,7 +2808,9 @@ export class WhatsAppSessionEngine {
     const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
     if (heavyweightMatch) {
       await this.saveSession(waId, session);
-      return heavyweightMatch;
+      // Rule-book matches are internal data objects with no message text; render them honestly.
+      const rendered = heavyweightMatch.text ? heavyweightMatch.text : renderRuleBook(heavyweightMatch);
+      if (rendered) return { ...heavyweightMatch, text: rendered };
     }
 
     // 6. Text Message NLU Intent & Advice Prohibition Intercept
