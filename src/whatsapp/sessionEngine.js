@@ -22,7 +22,7 @@ import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { startFlow, stepFlow, flowExpired } from '../lib/ruleBookEngine.js';
+import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
@@ -2299,11 +2299,29 @@ export class WhatsAppSessionEngine {
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    // Resume a paused flow ("continue")
+    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+      const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
+      session.flow = null;
+      const prb = RULEBOOK_FLOWS[pf.rb];
+      if (!prb || Date.now() - (pf.parkedAt || 0) > 2 * 60 * 60 * 1000) { await this.saveSession(waId, session); return { text: 'That one has expired, so let us start fresh. Just tell me what you need. 👍' }; }
+      session.flow = pf; await this.saveSession(waId, session);
+      return { text: reask(prb, pf) };
+    }
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(text) && fastLane(text).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
+      // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
+      if (!fexit && !isGreeting && frb && looksLikeNewRequest(text) && !this._parking) {
+        session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
+        await this.saveSession(waId, session);
+        this._parking = true;
+        let inner; try { inner = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); } finally { this._parking = false; }
+        const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
+        return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
+      }
       if (fexit || isGreeting || !frb) {
         session.flow = null;
         await this.saveSession(waId, session);
@@ -2312,6 +2330,11 @@ export class WhatsAppSessionEngine {
         const flowCtx = session.flow.ctx || {};
         const fres = stepFlow(frb, session.flow, text);
         session.flow = fres.state;
+        if (fres.rejected && fres.state && fres.state.fails >= 2) { // two refused answers in a row: pause instead of nagging
+          session.parkedFlow = { ...fres.state, parkedAt: Date.now() }; session.flow = null;
+          await this.saveSession(waId, session);
+          return { text: `I am not getting this one right, so I have paused it. Say *continue* to pick up where we were, or just tell me what you need. 👍` };
+        }
         await this.saveSession(waId, session);
         if (fres.done && (frb.id === 'QUOTE' || frb.id === 'TRADES') && fres.problem) {
           try {
