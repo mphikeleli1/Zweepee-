@@ -90,7 +90,7 @@ test('employer integration verification is admin-only, evidence-backed and revoc
     USERS_KV: { delete: async (key) => updates.push(['delete', key]) },
     DB: { prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => ({ employer_id: args[0], active: 1 }),
+        first: async () => ({ employer_id: args[0], active: 1, company_verified_at: 100, representative_verified_at: 101 }),
         run: async () => { if (sql.includes('INSERT INTO employment_employer_verification_audit')) audit.push(args); else updates.push(args); return { meta: { changes: 1 } }; }
       })
     }) }
@@ -348,4 +348,29 @@ test('Lever public-board ownership links can be revoked with an audit event', as
   assert.equal(result.body.status, 'VACANCY_SOURCE_LINK_REVOKED');
   assert.match(batches[0][0].sql, /SET active = 0/);
   assert.match(batches[0][1].sql, /'REVOKED'/);
+});
+
+test('ATS authorisation is blocked until company and representative identities are verified', async () => {
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    DB: { prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ employer_id: args[0], active: 1, company_verified_at: null, representative_verified_at: null }),
+        run: async () => ({ meta: { changes: 1 } })
+      })
+    }) }
+  };
+  const result = await reviewLeverEmployerVerification({
+    request: new Request('https://mrai.test/api/v25/employer/integrations/verification', {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token-test', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        employerId: 'registered_unverified', action: 'verify',
+        verificationMethod: 'direct_confirmation',
+        evidenceReference: 'ATS access confirmation reference 2026'
+      })
+    }), env
+  });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.status, 'COMPANY_AND_REPRESENTATIVE_VERIFICATION_REQUIRED');
 });
