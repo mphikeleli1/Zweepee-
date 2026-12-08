@@ -1701,7 +1701,7 @@ test('Heavyweight adapters reject unverified provider data and accept explicitly
   const manager = new SAApiStackManager({
     adapters: {
       sassa: { queryGrantStatus: async () => ({ status: 'APPROVED', verified: false, grantAmount: 370 }) },
-      cipc: { queryCompanyOrFiling: async () => ({ status: 'RECEIVED', verified: true, receipt: 'provider-receipt-1' }) }
+      cipc: { queryCompanyOrFiling: async () => ({ status: 'RECEIVED', verified: true, receipt: 'provider-receipt-1', verification: { providerRequestId: 'req-123', checkedAt: '2026-12-08T16:00:00Z', sourceUrl: 'https://www.cipc.co.za/' } }) }
     }
   });
   const unverified = await manager.querySassa({ grant: 'SRD' });
@@ -1710,5 +1710,16 @@ test('Heavyweight adapters reject unverified provider data and accept explicitly
   const verified = await manager.queryCipc({ task: 'annual-return' });
   assert.equal(verified.executed, true);
   assert.equal(verified.provider, 'Companies and Intellectual Property Commission');
-  assert.equal(verified.receipt, 'provider-receipt-1');
+  assert.equal(verified.receipt, 'provider-receipt-1');\n  assert.equal(manager.getIntegrationStatus('cipc').status, 'LIVE_VERIFIED');\n  assert.equal(manager.getIntegrationStatus('cipc').active, true);
+});
+
+test('A verified flag alone cannot activate a provider without traceable source evidence', async () => {
+  const manager = new SAApiStackManager({
+    adapters: { dha: { queryService: async () => ({ status: 'APPOINTMENT_CONFIRMED', verified: true }) } }
+  });
+  const result = await manager.queryHomeAffairs({ service: 'passport' });
+  assert.equal(result.status, 'UNVERIFIED_PROVIDER_RESPONSE');
+  assert.equal(result.executed, false);
+  assert.equal(manager.getIntegrationStatus('dha').active, false);
+  assert.equal(manager.getIntegrationStatus('dha').status, 'CONFIGURED_UNVERIFIED');
 });
