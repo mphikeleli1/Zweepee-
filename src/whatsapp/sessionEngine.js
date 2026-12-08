@@ -130,8 +130,17 @@ export class WhatsAppSessionEngine {
     const activeJourney = session?.heavyweightJourney;
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
+        const taskId = activeJourney.orchestrationTaskId;
+        const plan = session.pendingOrchestration;
+        const task = plan?.tasks?.find((item) => item.id === taskId);
+        if (task) {
+          task.status = 'PAUSED';
+          task.updatedAt = Date.now();
+          if (plan.activeTaskId === taskId) plan.activeTaskId = null;
+          plan.status = 'AWAITING_TASK_SELECTION';
+        }
         session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Nothing was submitted or changed with the official provider.' };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
       const newlyDetected = resolveDestination(incoming);
       if (newlyDetected && newlyDetected.id !== activeJourney.destinationId) {
@@ -158,6 +167,16 @@ export class WhatsAppSessionEngine {
             };
           }
           const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
+          const taskId = activeJourney.orchestrationTaskId;
+          const plan = session.pendingOrchestration;
+          const task = plan?.tasks?.find((item) => item.id === taskId);
+          if (task) {
+            task.status = 'PREPARATION_READY';
+            task.preparedAt = Date.now();
+            task.updatedAt = Date.now();
+            if (plan.activeTaskId === taskId) plan.activeTaskId = null;
+            plan.status = plan.tasks.some((item) => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
+          }
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
@@ -190,8 +209,10 @@ export class WhatsAppSessionEngine {
           destinationLabel: destination.label,
           stepIndex: 0,
           answers: {},
+          orchestrationTaskId: session.activeOrchestrationTaskId || null,
           startedAt: new Date().toISOString()
         };
+        delete session.activeOrchestrationTaskId;
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           ruleBooksLoaded: [destination.id],
@@ -2136,11 +2157,13 @@ export class WhatsAppSessionEngine {
       return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
       const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
       if (guided?.text) {
         await this.saveSession(waId, session);
-        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\\n\\n${guided.text}` };
+        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
       }
+      delete session.activeOrchestrationTaskId;
     }
     if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
       const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
