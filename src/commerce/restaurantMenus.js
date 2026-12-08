@@ -33,6 +33,97 @@ export class RestaurantMenuService {
     return { restaurantName: row.restaurant_name, items, status: row.status, pickupAddress: row.pickup_address || null };
   }
 
+  async setPaystackSubaccount(ownerPhone, subaccountCode) {
+    const code = clean(subaccountCode);
+    if (!this.db || !/^ACCT_[A-Za-z0-9]{6,}$/.test(code)) return false;
+    const result = await this.db.prepare('UPDATE restaurant_menus SET paystack_subaccount_code=?, updated_at=? WHERE owner_phone=?')
+      .bind(code, Date.now(), String(ownerPhone)).run();
+    return Number(result?.meta?.changes || 0) > 0;
+  }
+
+  async getCustomerOrder(orderId, customerPhone) {
+    if (!this.db) return null;
+    return this.db.prepare(`SELECT o.*, m.paystack_subaccount_code, m.owner_phone
+      FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+      WHERE o.order_id=? AND o.customer_phone=? LIMIT 1`)
+      .bind(String(orderId), String(customerPhone)).first();
+  }
+
+  async savePaymentInitialization({ orderId, customerPhone, email, reference, authorizationUrl }) {
+    if (!this.db || !/^https:\/\/checkout\.paystack\.com\//i.test(String(authorizationUrl || '')) ||
+        !String(reference || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''))) {
+      throw new TypeError('A valid Paystack checkout URL, reference and customer email are required.');
+    }
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET customer_email=?, payment_reference=?, payment_authorization_url=?,
+          payment_status='PENDING', status='PAYMENT_PENDING', updated_at=?
+      WHERE order_id=? AND customer_phone=? AND status='ACCEPTED_BY_RESTAURANT'
+        AND payment_status='NOT_STARTED' AND quote_expires_at>?`)
+      .bind(String(email).toLowerCase(), String(reference), String(authorizationUrl), Date.now(),
+        String(orderId), String(customerPhone), Date.now()).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async getOrderByPaymentReference(reference) {
+    if (!this.db) return null;
+    return this.db.prepare(`SELECT o.*, m.owner_phone FROM restaurant_orders o
+      JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+      WHERE o.payment_reference=? LIMIT 1`)
+      .bind(String(reference)).first();
+  }
+
+  async markPaymentVerified({ reference, amountCents, eventId, paidAt = Date.now() }) {
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
+      return { updated: false, reason: 'INVALID_PAYMENT' };
+    }
+    const row = await this.getOrderByPaymentReference(reference);
+    if (!row) return { updated: false, reason: 'ORDER_NOT_FOUND' };
+    if (Number(row.customer_total_cents) !== Number(amountCents)) return { updated: false, reason: 'AMOUNT_MISMATCH' };
+    if (row.payment_status === 'PAID' || row.status === 'PAID' || row.status === 'COURIER_BOOKED' || row.status === 'DELIVERED') {
+      return { updated: false, duplicate: true, reason: 'ALREADY_PAID', order: row };
+    }
+    if (row.status !== 'PAYMENT_PENDING' || row.payment_status !== 'PENDING') {
+      return { updated: false, reason: 'ORDER_NOT_PAYABLE' };
+    }
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_status='PAID', payment_event_id=?, paid_at=?, status='PAID', updated_at=?
+      WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
+        AND payment_status='PENDING' AND customer_total_cents=?`)
+      .bind(String(eventId), Number(paidAt), Date.now(), row.order_id, String(reference), Number(amountCents)).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, duplicate: true, reason: 'PAYMENT_RACE' };
+    return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
+  }
+
+  async recordCourierBooking({ orderId, bookingId, trackingUrl, etaMinutes }) {
+    if (!this.db || !String(bookingId || '').trim() || !Number.isSafeInteger(etaMinutes) || etaMinutes <= 0) {
+      return { updated: false, reason: 'INVALID_BOOKING' };
+    }
+    const safeTracking = /^https:\/\//i.test(String(trackingUrl || '')) ? String(trackingUrl) : null;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
+          delivery_status='BOOKED', status='COURIER_BOOKED', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID' AND courier_booking_id IS NULL`)
+      .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId)).run();
+    return { updated: Number(result?.meta?.changes || 0) === 1 };
+  }
+
+  async updateCourierStatus({ bookingId, status }) {
+    const allowed = { PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 4 };
+    const normalized = String(status || '').toUpperCase();
+    if (!this.db || !allowed[normalized]) return { updated: false, reason: 'INVALID_STATUS' };
+    const row = await this.db.prepare('SELECT order_id, delivery_status FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1')
+      .bind(String(bookingId)).first();
+    if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
+    const current = allowed[String(row.delivery_status || '').toUpperCase()] || 0;
+    if (allowed[normalized] < current || row.delivery_status === 'DELIVERED') return { updated: false, reason: 'STATUS_REGRESSION' };
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
+      WHERE courier_booking_id=? AND delivery_status=?`)
+      .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
+        normalized, Date.now(), Date.now(), String(bookingId), row.delivery_status).run();
+    return { updated: Number(result?.meta?.changes || 0) === 1, orderId: row.order_id };
+  }
+
   async updatePickupAddress(ownerPhone, pickupAddress) {
     const address = clean(pickupAddress);
     if (!this.db || address.length < 8 || address.length > 240) return false;
@@ -147,7 +238,9 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_DECISION' };
     }
     const row = await this.db.prepare(
-      'SELECT * FROM restaurant_orders WHERE order_id=? AND status=\'PENDING_RESTAURANT\' LIMIT 1'
+      `SELECT o.*, m.paystack_subaccount_code FROM restaurant_orders o
+       JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+       WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
     ).bind(String(orderId)).first();
     if (!row) return { updated: false, reason: 'NOT_PENDING' };
     const owner = await this.db.prepare(

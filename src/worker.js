@@ -15,6 +15,7 @@ import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -449,10 +450,69 @@ export default {
         return new Response('Duplicate event ignored', { status: 200 });
       }
 
+      // Restaurant payments are matched to the persisted order and exact total.
+      // Paystack's signed charge.success event is the payment evidence; no
+      // generic ledger split or caller-supplied amount is trusted.
+      const restaurantOrders = new RestaurantMenuService(env?.DB);
+      const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
+      if (foodOrder) {
+        if (Number(foodOrder.customer_total_cents) !== amountCents ||
+            foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING') {
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
+          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        }
+        const paid = await restaurantOrders.markPaymentVerified({
+          reference: txId, amountCents, eventId: String(eventId), paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+        });
+        if (!paid.updated && !paid.duplicate) {
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: paid.reason });
+          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: paid.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        }
+        const order = paid.order || foodOrder;
+        let booking = null;
+        if (paid.updated) {
+          const courier = new TransportAggregator({ env });
+          booking = Number(order.quote_expires_at) > Date.now()
+            ? await courier.bookLiveDelivery({
+            orderId: order.order_id,
+            providerId: order.courier_provider,
+            providerQuoteId: order.courier_quote_id,
+            pickupLocation: order.pickup_address,
+            dropoffLocation: order.delivery_address,
+            items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+          })
+            : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+          if (booking?.success) {
+            await restaurantOrders.recordCourierBooking({
+              orderId: order.order_id, bookingId: booking.bookingId,
+              trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+            });
+          }
+          try {
+            const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+            const message = booking?.success
+              ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
+              : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
+                ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
+                : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry the courier booking.`;
+            await whatsapp.sendMessage(order.customer_phone, { text: message });
+            if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
+          } catch (notifyError) {
+            console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
+          }
+        }
+        await idempotency.complete(`paystack_${eventId}`, {
+          processed: true, orderId: order.order_id, paymentRecorded: true,
+          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+        });
+        return new Response(JSON.stringify({
+          status: 'success', orderId: order.order_id, paymentRecorded: true,
+          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
-      // A payment is recorded only by a future order-specific handler after it
-      // matches a stored order, expected amount and configured payout split.
       if (txId.includes('concierge')) {
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
         const flightScreen = await sessionEngine.processConciergePaymentWebhook({
@@ -496,14 +556,30 @@ export default {
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
-      // A delivery status callback must be authenticated and matched to a stored
-      // courier booking before it can update an order. This legacy endpoint has
-      // neither control, so fail closed instead of inventing a waybill/status.
-      return new Response(JSON.stringify({
-        status: 'not_processed',
-        deliveryUpdated: false,
-        message: 'Courier status callbacks are not enabled until provider authentication and booking matching are configured.'
-      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+      const supplied = request.headers.get('x-mrai-courier-token') || '';
+      const expected = env?.COURIER_WEBHOOK_TOKEN || '';
+      if (!expected || supplied !== expected) return new Response('Unauthorised', { status: 401 });
+      let body;
+      try { body = await request.json(); } catch { return new Response('Invalid JSON', { status: 400 }); }
+      const orders = new RestaurantMenuService(env?.DB);
+      const result = await orders.updateCourierStatus({
+        bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
+        status: body?.status
+      });
+      if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+      const order = await env.DB.prepare('SELECT customer_phone, order_id FROM restaurant_orders WHERE order_id=? LIMIT 1')
+        .bind(result.orderId).first();
+      if (order) {
+        try {
+          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+          await whatsapp.sendMessage(order.customer_phone, { text: body.status === 'DELIVERED'
+            ? `🎉 *Order delivered*\n\nYour restaurant order *${order.order_id}* has been marked delivered by the courier.`
+            : `🚚 *Delivery update*\n\nYour order *${order.order_id}* status: *${String(body.status).toUpperCase()}*.` });
+        } catch (error) {
+          console.error('[courier-status-notification] WhatsApp send failed:', error?.message || 'unknown');
+        }
+      }
+      return new Response(JSON.stringify({ status: 'success', deliveryUpdated: true, orderId: result.orderId }), { headers: { 'Content-Type': 'application/json' } });
     }
 
     return new Response('Not Found', { status: 404 });
@@ -522,6 +598,41 @@ export default {
     const employment = new EmploymentJourneyEngine(env?.DB);
     const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
     console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+
+    // Retry courier booking for orders whose Paystack payment was verified
+    // but whose courier provider was temporarily unavailable.
+    if (env?.DB) {
+      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
+        restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
+        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
+      const menuService = new RestaurantMenuService(env.DB);
+      const courier = new TransportAggregator({ env });
+      for (const order of pendingCourierOrders.results || []) {
+        const booking = await courier.bookLiveDelivery({
+          orderId: order.order_id, providerId: order.courier_provider,
+          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
+          dropoffLocation: order.delivery_address,
+          items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+        });
+        if (!booking?.success) continue;
+        const saved = await menuService.recordCourierBooking({
+          orderId: order.order_id, bookingId: booking.bookingId,
+          trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+        });
+        if (!saved.updated) continue;
+        try {
+          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+          const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
+          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
+          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+            .bind(order.restaurant_id).first();
+          if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
+        } catch (error) {
+          console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
+        }
+      }
+    }
 
     const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
     const healthReport = await sentinel.runHealthCheckAndSelfHeal();
