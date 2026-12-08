@@ -239,7 +239,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = String(evidence || '').trim() ? ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC', LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null;
+  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
   const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
   if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
     if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
