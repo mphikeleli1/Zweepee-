@@ -30,6 +30,7 @@ export function calculateFoodDeliveryPrice({ foodSubtotalCents, courierQuoteCent
     courierMarginCents,
     courierSettlementCents: courier,
     platformSettlementCents: courierMarginCents,
-    customerTotalCents
+    customerTotalCents,
+    totalCustomerPaysCents: customerTotalCents
   });
 }
