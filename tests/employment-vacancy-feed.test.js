@@ -113,7 +113,7 @@ test('Lever public feed stores only direct, published employer postings with sub
   assert.equal(result.success, true);
   assert.equal(result.fetched, 1);
   assert.equal(result.stored, 1);
-  assert.equal(saved.length, 2);
+  assert.equal(saved.length, 3);
   assert.match(saved[0].sql, /INSERT INTO employment_employers/);
   assert.equal(saved[0].args[0], 'lever_exampleco');
   assert.equal(saved[0].args[1], 'Example Co');
@@ -126,6 +126,7 @@ test('Lever public feed stores only direct, published employer postings with sub
   assert.equal(saved[1].args[7], 1600000);
   assert.equal(saved[1].args[8], 'https://jobs.lever.co/exampleco/posting-abc/apply');
   assert.match(saved[1].sql, /source_verified, posted_at, expires_at/);
+  assert.match(saved[2].sql, /UPDATE employment_vacancies[\s\S]*status = 'CLOSED'/);
   const raw = JSON.parse(saved[1].args[13]);
   assert.equal(raw.lever.provider, 'LEVER');
   assert.equal(raw.lever.postingId, 'posting-abc');
@@ -151,7 +152,7 @@ test('Lever public feed rejects untrusted apply URLs', async () => {
   const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 1);
-  assert.equal(saved.length, 0);
+  assert.equal(saved.filter((item) => item.sql.includes('INSERT INTO employment_vacancies')).length, 0);
 });
 
 test('Lever public feed attaches vacancies to an independently verified employer source link', async () => {
@@ -183,8 +184,10 @@ test('Lever public feed attaches vacancies to an independently verified employer
   }));
   const result = await feed.collect(db, { sites: ['acmeza:Unverified Feed Label'] });
   assert.equal(result.fetched, 1);
-  assert.equal(saved.length, 1);
+  assert.equal(saved.length, 2);
+  assert.match(saved[0].sql, /INSERT INTO employment_vacancies/);
   assert.doesNotMatch(saved[0].sql, /INSERT INTO employment_employers/);
   assert.equal(saved[0].args[1], 'registered_acme');
   assert.equal(saved[0].args[3], 'Acme Engineering (Pty) Ltd');
+  assert.match(saved[1].sql, /UPDATE employment_vacancies[\s\S]*status = 'CLOSED'/);
 });
