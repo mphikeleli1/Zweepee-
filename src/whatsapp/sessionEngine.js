@@ -2170,8 +2170,8 @@ export class WhatsAppSessionEngine {
         answer.includes(candidate.label.toLowerCase())
       );
       if (!choice) {
-        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
-        return { text: `I need you to choose the correct destination before I start this task:\\n\\n${options}\\n\\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
       }
       if (!task) {
         delete session.pendingDestinationClarification;
@@ -3709,8 +3709,8 @@ export class WhatsAppSessionEngine {
           const candidates = item.route.candidates || item.destinationOptions || [];
           session.pendingDestinationClarification = { taskId: item.id, candidates };
           await this.saveSession(waId, session);
-          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
-          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\\n\\n${options}\\n\\nReply with the number or exact service name. Nothing has started.` };
+          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
         }
         const restartSelected = /^restart\\s+task\\s+\\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
