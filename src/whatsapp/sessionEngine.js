@@ -17,6 +17,7 @@ import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
 import { AgentExecutionEngine } from '../lib/executionEngine.js';
+import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
@@ -2175,7 +2176,11 @@ export class WhatsAppSessionEngine {
         }
         await this.saveSession(waId, pendingSession);
         if (result.status === 'PROVIDER_NOT_CONNECTED') {
-          return { text: 'I have your instruction, but this destination has no verified submission connection yet. *Nothing has been submitted or lodged.* Your prepared pack is saved; I will not pretend the authority received it.', execution: result };
+          const channel = getSubmissionChannel(pending.destinationId);
+          const portalText = channel?.portalUrls?.length
+            ? `\\n\\n*Official channel to continue:*\\n${channel.portalUrls.join('\\n')}\\n\\n${channel.note || ''}`
+            : '';
+          return { text: `I have your instruction, but this destination has no verified submission connection yet. *Nothing has been submitted or lodged.* Your prepared pack is saved; I will not pretend the authority received it.${portalText}`, execution: result };
         }
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
       }
