@@ -134,3 +134,26 @@ Content-Type: application/json
 Accepted company methods: `company_registry`, `domain_control`, `direct_confirmation`. Accepted representative methods: `domain_control`, `direct_confirmation`. Both evidence references are mandatory. The operation creates an employer record with separate company and representative verification fields and an audit entry. It deliberately leaves `integration_verified_at` unset and does not connect Lever.
 
 To reject a request, send `action: "reject"` with the same request reference. A rejection is also audited.
+
+## Linking a public Lever job board to a verified employer
+
+Public Lever feeds are imported independently of ATS application permissions. To assign a board's vacancies to a registered mrAI employer, an authorised reviewer must establish source-account ownership:
+
+```http
+POST /api/v25/employer/vacancy-source/link
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+Content-Type: application/json
+
+{
+  "action": "link",
+  "provider": "LEVER",
+  "sourceAccountId": "lever-board-slug",
+  "employerId": "registered_employer_id",
+  "verificationMethod": "lever_admin_confirmation",
+  "evidenceReference": "Internal reference to independently checked board ownership"
+}
+```
+
+The target employer must be active and have both company and representative verification timestamps. Supported evidence methods are `lever_admin_confirmation`, `domain_control`, and `direct_confirmation`. A successful link is audited. Subsequent feed syncs attach the board's vacancies to that canonical employer record and use its registered company name, rather than creating a duplicate Lever-only employer. The link can be revoked with `action: "revoke"` plus the same provider and source account ID; revocation is audited.
+
+This link establishes ownership of the public vacancy source only. It does not authorise ATS access, applicant-data access, or application submission; those remain separately gated by the employer's ATS integration verification and credentials.
