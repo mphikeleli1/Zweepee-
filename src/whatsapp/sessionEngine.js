@@ -2721,6 +2721,11 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
 
       const explicitItem = session.cart[0] || (await this.commerce.searchCatalog('kfc'))[0];
+      if (!explicitItem) {
+        session.step = 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        return { text: 'Live restaurant pricing and courier booking are not connected yet. I cannot calculate a safe delivery total without a real menu item and live courier quote. Nothing has been ordered or paid.' };
+      }
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
       if (!quotes.cheapestQuote?.isLive) {
         return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
@@ -3546,6 +3551,6 @@ export class WhatsAppSessionEngine {
       } catch (_) { /* fall through to the normal message */ }
     }
     if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
-    return { text: `I couldn't find a verified live listing for "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Live restaurant pricing and courier booking are not connected yet. I won't show sample prices or pretend a retailer is connected. Independent restaurants can publish owner-confirmed menus directly through WhatsApp. You can also send me a GPS location pin.` };
+    return { text: `I couldn't find a verified live listing for "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Live restaurant pricing and courier booking are not connected yet. I won't show sample prices or pretend a retailer is connected. Independent restaurants can publish their own menus and prices directly through WhatsApp. You can also send me a GPS location pin.` };
   }
 }
