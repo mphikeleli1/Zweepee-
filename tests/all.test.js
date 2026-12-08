@@ -430,9 +430,8 @@ test('19. Apple-Level 1-Tap Instant Checkout', async () => {
   await sessionEngine.handleIncomingMessage('27844444444', 'Kagiso');
 
   const screen = await sessionEngine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
-  assert.equal(screen.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.ok(screen.text.includes('Instant Checkout'));
-  assert.ok(screen.buttons[0].reply.title.includes('Pay R'));
+  assert.match(screen.text, /live restaurant pricing and courier booking are not connected yet/i);
+  assert.doesNotMatch(screen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
 test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
@@ -443,14 +442,14 @@ test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
   await sessionEngine.handleIncomingMessage('27855555555', 'Lindiwe');
 
   const screen1 = await sessionEngine.handleIncomingMessage('27855555555', 'Get me KFC Streetwise 2');
-  assert.ok(screen1.text.includes('Home: Sandton'));
+  assert.match(screen1.text, /live restaurant pricing and courier booking are not connected yet/i);
 
   const promptScreen = await sessionEngine.handleIncomingMessage('27855555555', '', 'change_location');
   assert.equal(promptScreen.type, 'LOCATION_PROMPT_SCREEN');
 
   const screen2 = await sessionEngine.handleIncomingMessage('27855555555', 'Work: Rosebank Office Park');
-  assert.equal(screen2.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.ok(screen2.text.includes('Work: Rosebank Office Park'));
+  assert.match(screen2.text, /live restaurant pricing and courier booking are not connected yet/i);
+  assert.doesNotMatch(screen2.text, /CONFIRMED|DISPATCHED/i);
 });
 
 test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', async () => {
@@ -474,14 +473,13 @@ test('22. Frictionless Item Swapping (Zinger Burger to Streetwise 2)', async () 
   await sessionEngine.handleIncomingMessage('27866666666', 'Sipho');
 
   const checkout1 = await sessionEngine.handleIncomingMessage('27866666666', 'Zinger Burger Meal');
-  assert.ok(checkout1.text.includes('Zinger Burger Meal'));
+  assert.match(checkout1.text, /live restaurant pricing and courier booking are not connected yet/i);
 
   const swapperScreen = await sessionEngine.handleIncomingMessage('27866666666', '', 'swap_item');
   assert.equal(swapperScreen.type, 'ITEM_SWAPPER_SCREEN');
 
   const checkout2 = await sessionEngine.handleIncomingMessage('27866666666', 'Streetwise Two');
-  assert.equal(checkout2.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.ok(checkout2.text.includes('Streetwise Two'));
+  assert.match(checkout2.text, /live restaurant pricing and courier booking are not connected yet/i);
 });
 
 test('23. A2A Commerce Autonomous Price Negotiation', () => {
@@ -731,7 +729,7 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   const burgerResponse = await sessionEngine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
   assert.ok(!burgerResponse.text.includes('R180.00'));
   assert.ok(!burgerResponse.text.includes('Business AI Employee'));
-  assert.ok(burgerResponse.text.includes('Instant Checkout'));
+  assert.match(burgerResponse.text, /live restaurant pricing and courier booking are not connected yet/i);
 
   // Explicit Business Management Intent launches consultative Agent Factory
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
@@ -1276,9 +1274,8 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
 
   // User submits valid adult RSA ID (29 years old)
   const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800088');
-  assert.equal(checkoutScreen.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.ok(checkoutScreen.text.includes('KFC, Flowers, Beer, R50 Airtime'));
-  assert.equal(checkoutScreen.text.includes('🏍️'), true, 'Light multi-item order must use BIKE');
+  assert.match(checkoutScreen.text, /live restaurant pricing and courier booking are not connected yet/i);
+  assert.doesNotMatch(checkoutScreen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
 test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Retrieval', async () => {
