@@ -43,7 +43,7 @@ function fieldValue(profile, field, kind) {
   return undefined;
 }
 
-function buildApplicationPayload(form, candidate) {
+function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
   const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
   const personalInformation = (form.personalInformation || []).map((field) => {
@@ -55,7 +55,12 @@ function buildApplicationPayload(form, candidate) {
   const customQuestions = (form.customQuestions || []).map((set) => ({
     id: set.id,
     fields: (set.fields || []).map((field) => {
-      const value = fieldValue(profile, field, 'custom');
+      const isFile = String(field.type || '').toLowerCase() === 'file-upload';
+      const suppliedFile = isFile
+        ? (profile.leverFiles?.[field.id] || profile.leverFiles?.[field.text] ||
+          (/\\b(resume|cv)\\b/i.test(String(field.text || field.description || '')) ? uploadedResumeUri : null))
+        : null;
+      const value = isFile ? suppliedFile : fieldValue(profile, field, 'custom');
       if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.id);
       return { value: value ?? null };
     })
@@ -125,7 +130,57 @@ export class LeverApplicationAdapter {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_INVALID' };
     }
-    const payload = buildApplicationPayload(form?.data || {}, candidate || {});
+    let uploadedResumeUri = null;
+    const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
+    const hasResumeField = formFields.some((field) =>
+      String(field.type || '').toLowerCase() === 'file-upload' &&
+      /\\b(resume|cv)\\b/i.test(String(field.text || field.description || ''))
+    );
+    const resumeKey = clean(candidate?.profile?.resumeObjectKey);
+    if (hasResumeField && resumeKey) {
+      if (!this.resumesBucket?.get) {
+        clearTimeout(timeout);
+        return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
+      }
+      let stored;
+      try { stored = await this.resumesBucket.get(resumeKey); } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
+      }
+      if (!stored) {
+        clearTimeout(timeout);
+        return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
+      }
+      try {
+        const bytes = await stored.arrayBuffer();
+        if (!bytes.byteLength || bytes.byteLength > 10 * 1024 * 1024) {
+          clearTimeout(timeout);
+          return { success: false, status: 'RESUME_FILE_INVALID' };
+        }
+        const fileName = clean(candidate.profile.resumeFileName) || 'candidate-cv.pdf';
+        const contentType = clean(candidate.profile.resumeContentType) || 'application/pdf';
+        const uploadForm = new FormData();
+        uploadForm.append('file', new Blob([bytes], { type: contentType }), fileName);
+        const uploadResponse = await this.fetch('https://api.lever.co/v1/uploads', {
+          method: 'POST', headers, body: uploadForm, redirect: 'error', signal: controller.signal
+        });
+        if (!uploadResponse.ok) {
+          clearTimeout(timeout);
+          return { success: false, status: 'LEVER_RESUME_UPLOAD_FAILED', httpStatus: uploadResponse.status };
+        }
+        const uploadResult = await uploadResponse.json();
+        uploadedResumeUri = clean(uploadResult?.data?.uri);
+        if (!uploadedResumeUri || !uploadedResumeUri.startsWith('https://api.lever.co/v1/uploads/')) {
+          clearTimeout(timeout);
+          return { success: false, status: 'LEVER_RESUME_UPLOAD_RECEIPT_INVALID' };
+        }
+      } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_RESUME_UPLOAD_UNCERTAIN', uncertain: true };
+      }
+    }
+
+    const payload = buildApplicationPayload(form?.data || {}, candidate || {}, uploadedResumeUri);
     if (payload.missing) {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing };
