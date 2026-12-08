@@ -139,8 +139,8 @@ export class AgentExecutionEngine {
     }
     await this.db.prepare(`
       UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
-        portal_url=?, updated_at=? WHERE execution_id=? AND actor_id=?
-    `).bind(portalUrl, this.clock(), executionId, actorId).run();
+        portal_url=?, expires_at=?, updated_at=? WHERE execution_id=? AND actor_id=?
+    `).bind(portalUrl, new Date(Date.parse(this.clock()) + 30 * 24 * 60 * 60 * 1000).toISOString(), this.clock(), executionId, actorId).run();
     return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl };
   }
 
