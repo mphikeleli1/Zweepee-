@@ -143,6 +143,18 @@ export class LeverApplicationAdapter {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_INVALID' };
     }
+    const requiredEeo = Object.entries(form?.data?.eeoQuestions || {})
+      .filter(([, question]) => question?.required === true)
+      .map(([key, question]) => clean(question.text || question.prompt || key));
+    if (requiredEeo.length) {
+      clearTimeout(timeout);
+      return {
+        success: false,
+        status: 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL',
+        missing: requiredEeo
+      };
+    }
+
     let uploadedResumeUri = null;
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const hasResumeField = formFields.some((field) =>
