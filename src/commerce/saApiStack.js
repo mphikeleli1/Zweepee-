@@ -21,7 +21,14 @@ const PROVIDERS = [
   ['takealot', 'Takealot Marketplace & Fresh API', 'GROCERY_RETAIL_AFFILIATE'],
   ['payjustnow', 'PayJustNow / Mobicred BNPL API', 'BNPL_PAYMENTS'],
   ['mukuru', 'Mukuru / Mama Money Remittance API', 'MONEY_REMITTANCE'],
-  ['payprop', 'PayProp Rent API', 'PROPERTY_RENT_COLLECTION']
+  ['payprop', 'PayProp Rent API', 'PROPERTY_RENT_COLLECTION'],
+  ['dha', 'Department of Home Affairs', 'CIVIC_SERVICES_AND_IMMIGRATION'],
+  ['sassa', 'South African Social Security Agency', 'SOCIAL_GRANTS'],
+  ['sars', 'South African Revenue Service', 'TAX_AND_CUSTOMS'],
+  ['cipc', 'Companies and Intellectual Property Commission', 'COMPANY_REGISTRATION_AND_FILINGS'],
+  ['rht', 'Rental Housing Tribunal', 'RENTAL_DISPUTES'],
+  ['municipal', 'Municipal billing and service providers', 'MUNICIPAL_ACCOUNTS_AND_SERVICES'],
+  ['etenders', 'National Treasury eTenders', 'PUBLIC_TENDERS']
 ];
 
 export class SAApiStackManager {
@@ -72,6 +79,13 @@ export class SAApiStackManager {
   queryPayJustNowBNPL(input = {}) { return this.invoke('payjustnow', 'queryBNPL', input); }
   queryMukuruRemittance(input = {}) { return this.invoke('mukuru', 'queryRemittance', input); }
   queryPayPropRentCollection(input = {}) { return this.invoke('payprop', 'queryRentCollection', input); }
+  queryHomeAffairs(input = {}) { return this.invoke('dha', 'queryService', input); }
+  querySassa(input = {}) { return this.invoke('sassa', 'queryGrantStatus', input); }
+  querySars(input = {}) { return this.invoke('sars', 'queryTaxOrCustoms', input); }
+  queryCipc(input = {}) { return this.invoke('cipc', 'queryCompanyOrFiling', input); }
+  queryRentalHousingTribunal(input = {}) { return this.invoke('rht', 'queryComplaintRoute', input); }
+  queryMunicipalService(input = {}) { return this.invoke('municipal', 'queryAccountOrService', input); }
+  queryGovernmentTenders(input = {}) { return this.invoke('etenders', 'searchTenders', input); }
   async executeBrowserRenderingFallback({ portalName, targetUrl } = {}) {
     return {
       type: 'BROWSER_RENDERING_FALLBACK',
@@ -88,6 +102,9 @@ export class SAApiStackManager {
       { domain: 'Health', source: 'HPCSA Register', url: 'https://www.hpcsa.co.za/Search', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Legal', source: 'LPC Register', url: 'https://lpc.org.za/find-a-legal-practitioner', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'SASSA', source: 'SASSA Grant Portal', url: 'https://srd.sassa.gov.za/sc19/status', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
+      { domain: 'SARS', source: 'SARS eFiling', url: 'https://www.sarsefiling.co.za/', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
+      { domain: 'CIPC', source: 'CIPC', url: 'https://www.cipc.co.za/', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
+      { domain: 'Accommodation', source: 'Rental Housing Tribunals via provincial government portals', url: 'https://www.gov.za/', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Home Affairs', source: 'DHA eHomeAffairs', url: 'https://ehome.dha.gov.za/eHomeAffairs', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Municipal', source: 'PayAt Municipal Gateway', url: 'https://api.payat.co.za/v2/municipal', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
       { domain: 'Tenders', source: 'National Treasury eTenders', url: 'https://www.etenders.gov.za', status: 'SOURCE_DECLARED_NOT_CONNECTED' },
