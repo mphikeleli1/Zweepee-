@@ -129,7 +129,7 @@ export class WhatsAppSessionEngine {
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]|\\bthen\\b|\\band\\b/i.test(String(rawText || ''))) {
+    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]|\bthen\b|\band\b/i.test(String(rawText || ''))) {
       const complaint = String(rawText || '').trim();
       const card = {
         COMPLAINT: complaint,
@@ -151,7 +151,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before any external submission, payment, booking or legal filing',
         fetcherOutputOrGap: 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken.\n\nYour approval will be required before lodging anything. Tell me a little more about what you need, and I’ll prepare the next steps without inventing information.${destination.id === 'ACCOMMODATION' ? '\\n\\nNo complaint has been filed.' : ''}${destination.id === 'HOME_AFFAIRS' && /visa/i.test(String(rawText || '')) ? '\\n\\nNo visa application or appointment has been submitted or booked.' : ''}${destination.id === 'HOME_AFFAIRS' && /birth|paternity|amendment/i.test(String(rawText || '')) ? '\\n\\nNo DHA form has been lodged.' : ''}`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken.\n\nYour approval will be required before lodging anything. Tell me a little more about what you need, and I’ll prepare the next steps without inventing information.${destination.id === 'ACCOMMODATION' ? '\n\nNo complaint has been filed.' : ''}${destination.id === 'HOME_AFFAIRS' && /visa/i.test(String(rawText || '')) ? '\n\nNo visa application or appointment has been submitted or booked.' : ''}${destination.id === 'HOME_AFFAIRS' && /birth|paternity|amendment/i.test(String(rawText || '')) ? '\n\nNo DHA form has been lodged.' : ''}`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -2150,8 +2150,8 @@ export class WhatsAppSessionEngine {
             to: result.customerPhone,
             ref: result.order.order_id,
             text: accepted
-              ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\\n*PAY ORDER ${result.order.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
-              : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
+              ? `🍽️ *Restaurant accepted your order*\n\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\n*PAY ORDER ${result.order.order_id} your@email.com*\n\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
+              : `❌ *Restaurant could not accept your order*\n\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
           }]
         };
       }
@@ -2174,7 +2174,7 @@ export class WhatsAppSessionEngine {
           outbound: result.ownerPhone ? [{
             to: result.ownerPhone,
             ref: customerCancel[1],
-            text: `❌ *Customer cancelled order request*\\n\\nOrder: *${customerCancel[1]}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+            text: `❌ *Customer cancelled order request*\n\nOrder: *${customerCancel[1]}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
           }] : []
         };
       }
@@ -2363,7 +2363,7 @@ export class WhatsAppSessionEngine {
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
-      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this application link: ${result.applicationUrl}\\n\\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\\n\\n` : 'This vacancy has no direct application link, so I cannot submit it automatically.\\n\\n'}Nothing has been submitted by mrAI.` };
+      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'This vacancy has no direct application link, so I cannot submit it automatically.\n\n'}Nothing has been submitted by mrAI.` };
       if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
       return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
     }
@@ -2809,7 +2809,7 @@ export class WhatsAppSessionEngine {
           session.offer = { command: 'make my cv', at: Date.now() }; await this.saveSession(waId, session);
           return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
             `I'll build your CV and look for credible, current vacancies. You will approve every individual application before your CV is shared or anything is submitted. Nothing is sent automatically.\n\n` +
-            `${approvalList.length ? '*Your first matching opportunities*\\n\\n' + approvalList.join('\\n\\n') : 'I do not yet have verified matching vacancies in the connected registry. I will not invent job listings.'}\n\n` +
+            `${approvalList.length ? '*Your first matching opportunities*\n\n' + approvalList.join('\n\n') : 'I do not yet have verified matching vacancies in the connected registry. I will not invent job listings.'}\n\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
         return { text: jres.text };
@@ -3177,11 +3177,11 @@ export class WhatsAppSessionEngine {
               return { text: `Your order request *${order.order_id}* has already been sent to the restaurant. It is still awaiting their decision. No payment has been taken.` };
             }
             return {
-              text: `📨 *Order request sent to ${order.restaurant_name}.*\\n\\nOrder: *${order.order_id}*\\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet. Reply *CANCEL ORDER ${order.order_id}* if you change your mind.`,
+              text: `📨 *Order request sent to ${order.restaurant_name}.*\n\nOrder: *${order.order_id}*\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet. Reply *CANCEL ORDER ${order.order_id}* if you change your mind.`,
               outbound: [{
                 to: order.ownerPhone,
                 ref: order.order_id,
-                text: `🍽️ *New mrAI order request*\\n\\nOrder: *${order.order_id}*\\nCustomer: ${waId}\\nItem: ${item.name}\\nItem price: R${(item.priceCents / 100).toFixed(2)}\\nDelivery: ${session.activeAddress}\\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\\n\\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\\n\\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
+                text: `🍽️ *New mrAI order request*\n\nOrder: *${order.order_id}*\nCustomer: ${waId}\nItem: ${item.name}\nItem price: R${(item.priceCents / 100).toFixed(2)}\nDelivery: ${session.activeAddress}\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\n\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
               }]
             };
           } catch (error) {
