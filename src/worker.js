@@ -792,7 +792,7 @@ export default {
     // Applications remain individually approved. No adapter means no false
     // submission claim; candidates still receive the original verified apply link.
     const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
-    const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
+    const dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
     console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
 
     const employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
