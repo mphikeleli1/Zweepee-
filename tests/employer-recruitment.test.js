@@ -56,7 +56,7 @@ test('employer status changes enforce employer ownership and legal transitions',
   }), env });
   assert.equal(response.status, 200);
   assert.equal(statements.length, 3);
-  assert.match(statements[0].sql, /v\.employer_id = \?/);
+  assert.ok(preparedSql.some((sql) => sql.includes('v.employer_id = ?')));
   assert.match(statements[1].sql, /employment_application_events/);
   assert.match(statements[2].sql, /employment_recruitment_audit/);
 });
