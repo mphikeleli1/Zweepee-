@@ -57,7 +57,7 @@ export class HttpSubmissionPartnerAdapter {
     const sentAt = new Date().toISOString();
     const body = JSON.stringify({
       schemaVersion: 1, executionId, destination: destinationId,
-      action, actorId, payload, sentAt
+      action, payload, sentAt
     });
     const requestSignature = await hmacHex(this.secret, sentAt + '.' + body);
     const controller = new AbortController();
