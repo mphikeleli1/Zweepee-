@@ -46,9 +46,21 @@ function fieldValue(profile, field, kind) {
 function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
   const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
+  const missingFields = [];
+  const rememberMissing = (field, kind) => {
+    const label = clean(field.text || field.label || field.description || field.name || field.id) || 'Additional information';
+    missing.push(label);
+    missingFields.push({
+      kind, fieldId: clean(field.id), fieldName: clean(field.name), label,
+      type: clean(field.type) || 'text', required: true,
+      options: Array.isArray(field.options)
+        ? field.options.map((option) => clean(option.text || option.label || option.value || option)).filter(Boolean).slice(0, 20)
+        : []
+    });
+  };
   const personalInformation = (form.personalInformation || []).map((field) => {
     const value = fieldValue(profile, field, 'personal');
-    if (field.required && (value === undefined || value === null || String(value).trim() === '')) missing.push(field.text || field.name);
+    if (field.required && (value === undefined || value === null || String(value).trim() === '')) rememberMissing(field, 'personal');
     return { name: field.name, value: value ?? null };
   });
 
@@ -61,20 +73,20 @@ function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
           (/\b(resume|cv)\b/i.test(String(field.text || field.description || '')) ? uploadedResumeUri : null))
         : null;
       const value = isFile ? suppliedFile : fieldValue(profile, field, 'custom');
-      if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.id);
+      if (field.required && (value === undefined || value === null || value === '')) rememberMissing(field, 'custom');
       return { value: value ?? null };
     })
   }));
 
   const urls = (form.urls || []).map((field) => {
     const value = fieldValue(profile, field, 'url');
-    if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.name);
+    if (field.required && (value === undefined || value === null || value === '')) rememberMissing(field, 'url');
     return { name: field.name, value: value ?? null };
   });
 
   if (!clean(candidate.fullName)) missing.push('Full name');
   if (!clean(profile.email)) missing.push('Email address');
-  if (missing.length) return { missing: [...new Set(missing)] };
+  if (missing.length) return { missing: [...new Set(missing)], missingFields };
 
   return {
     personalInformation,
@@ -197,7 +209,7 @@ export class LeverApplicationAdapter {
     const payload = buildApplicationPayload(form?.data || {}, candidate || {}, uploadedResumeUri);
     if (payload.missing) {
       clearTimeout(timeout);
-      return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing };
+      return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing, missingFields: payload.missingFields };
     }
 
     let response;
