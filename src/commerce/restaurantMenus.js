@@ -126,7 +126,7 @@ export class RestaurantMenuService {
       throw new Error('The restaurant is not active or has no authorised WhatsApp contact.');
     }
     const now = Date.now();
-    await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
+    const insertResult = await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
       (order_id, transaction_id, customer_phone, restaurant_id, restaurant_name, item_name,
        item_price_cents, delivery_address, pickup_address, courier_provider, courier_quote_id,
        courier_amount_cents, customer_total_cents, quote_expires_at, status, created_at, updated_at)
@@ -139,7 +139,7 @@ export class RestaurantMenuService {
       'SELECT * FROM restaurant_orders WHERE transaction_id=? LIMIT 1'
     ).bind(order.transactionId).first();
     if (!saved) throw new Error('The restaurant order could not be saved.');
-    return { ...saved, ownerPhone: restaurant.owner_phone, created: saved.order_id === order.orderId };
+    return { ...saved, ownerPhone: restaurant.owner_phone, created: Number(insertResult?.meta?.changes || 0) === 1 };
   }
 
   async decideOrder(ownerPhone, orderId, decision) {
