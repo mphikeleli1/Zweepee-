@@ -2749,7 +2749,7 @@ export class WhatsAppSessionEngine {
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING' && dispatch?.missingQuestions?.length) {
           const sensitiveQuestion = dispatch.missingQuestions.find((item) =>
-            /\\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\\b/i.test(item.label || '')
+            /\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\b/i.test(item.label || '')
           );
           if (sensitiveQuestion) {
             return { text: `Your approval is recorded, but the employer requires sensitive information (${sensitiveQuestion.label}) that I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}. Nothing has been submitted by mrAI.` };
