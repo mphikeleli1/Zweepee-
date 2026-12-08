@@ -235,8 +235,12 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
 });
 
-export function resolveOrchestrationRoute(intent) {
+export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
+  const matchedDestination = resolveDestination(evidence);
+  if (matchedDestination && ['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
+    return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+  }
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
   if (!binding) return null;
   // A flow route is executable only if its actual deterministic Rule Book module
@@ -276,11 +280,11 @@ export function buildOrchestrationTasks(interpretation) {
       intent: task.intent,
       summary: str(task.summary, 160) || task.intent,
       evidence: str(task.evidence, 200),
-      destination: INTENT_DESTINATIONS[task.intent] || resolveDestination(task.evidence + ' ' + task.summary)?.label || 'Guided destination',
+      destination: resolveDestination(task.evidence + ' ' + task.summary)?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
       destinationId: resolveDestination(task.evidence + ' ' + task.summary)?.id || null,
       capability: resolveDestination(task.evidence + ' ' + task.summary)?.capability || 'ROUTE_CHECK_REQUIRED',
-      providerStatus: getTaskOperationalStatus(resolveOrchestrationRoute(task.intent)),
-      route: resolveOrchestrationRoute(task.intent),
+      providerStatus: getTaskOperationalStatus(resolveOrchestrationRoute(task.intent, task.evidence + ' ' + task.summary)),
+      route: resolveOrchestrationRoute(task.intent, task.evidence + ' ' + task.summary),
       missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
       status: 'PENDING'
     }));
