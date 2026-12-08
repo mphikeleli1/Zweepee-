@@ -1662,3 +1662,11 @@ test('Rule books answer with an honest message, never silence and never invented
   const ccma = renderRuleBook(engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' }));
   assert.ok(ccma.includes('Your approval') && ccma.includes('before lodging'));
 });
+
+
+test('Configured provider adapters are not marked active before a verified response', () => {
+  const configured = new SAApiStackManager({ adapters: { flash: { queryPrepaid: async () => ({ status: 'QUOTE', verified: false, priceCents: 1234 }) } } });
+  const status = configured.getIntegrationStatus('flash');
+  assert.equal(status.active, false);
+  assert.equal(status.status, 'CONFIGURED_UNVERIFIED');
+});
