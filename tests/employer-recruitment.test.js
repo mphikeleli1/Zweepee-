@@ -44,9 +44,10 @@ test('employer applicant list is scoped to its own employer and excludes unsubmi
 
 test('employer status changes enforce employer ownership and legal transitions', async () => {
   const statements = [];
+  const preparedSql = [];
   const token = 'mrai_emp_example-token';
   const env = { DB: {
-    prepare: (sql) => ({ bind: (...args) => ({ first: async () => ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }),
+    prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
     batch: async (items) => { statements.push(...items); return []; }
   } };
   const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
