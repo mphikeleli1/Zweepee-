@@ -288,8 +288,8 @@ export class WhatsAppUIBuilder {
    * Item Swapper Menu Screen
    */
   renderItemSwapperScreen({ storeName, items = [] }) {
-    let text = `🏬 *${storeName.toUpperCase()}* — Select Item\n` +
-      `───────────────\n\n`;
+    let text = `🛍️ *${storeName}*\n` +
+      `*CHANGE YOUR ITEM*\n\n`;
 
     const itemButtons = [];
 
@@ -309,8 +309,7 @@ export class WhatsAppUIBuilder {
       });
     });
 
-    text += `───────────────\n` +
-      `💬 *Tap below to swap item instantly:*`;
+    text += `\n✨ Select a replacement below.`;
 
     return {
       type: 'ITEM_SWAPPER_SCREEN',
@@ -350,9 +349,9 @@ export class WhatsAppUIBuilder {
    * SCREEN 1: DISCOVER STORES & MERCHANTS
    */
   renderDiscoverScreen({ stores = [] }) {
-    let text = `✨ *myAI™ Storefront* ✨\n` +
-      `───────────────\n\n` +
-      `📍 *Nearby Stores (0% Price Markup)*\n\n`;
+    let text = `✨ *mrAI STOREFRONT*\n` +
+      `Discover places to shop\n\n` +
+      `📍 *NEARBY STORES*\n\n`;
 
     const storeButtons = [];
 
@@ -368,7 +367,7 @@ export class WhatsAppUIBuilder {
     });
 
     text += `───────────────\n` +
-      `💡 *0% Markup:* You pay exact in-store prices across all merchants!`;
+      `✨ Choose a store to explore its available products.`;
 
     return {
       type: 'DISCOVER_SCREEN',
@@ -381,8 +380,8 @@ export class WhatsAppUIBuilder {
    * SCREEN 2: ELITE STOREFRONT / PRODUCT CATALOG
    */
   renderProductScreen({ storeName, items = [] }) {
-    let text = `🏬 *${storeName.toUpperCase()}* — Catalog\n` +
-      `───────────────\n\n`;
+    let text = `🛍️ *${storeName}*\n` +
+      `*STORE COLLECTION*  ·  Choose your items\n\n`;
 
     const itemButtons = [];
 
@@ -402,8 +401,7 @@ export class WhatsAppUIBuilder {
       });
     });
 
-    text += `───────────────\n` +
-      `💬 *Tap any item below to order:*`;
+    text += `\n✨ *Choose an item below to add it to your cart.*`;
 
     return {
       type: 'PRODUCT_SCREEN',
@@ -416,16 +414,16 @@ export class WhatsAppUIBuilder {
    * SCREEN 3: UNIFIED CART
    */
   renderCartScreen({ items = [], goodsSubtotalCents }) {
-    let text = `🛒 *Your Shopping Cart*\n` +
-      `───────────────\n\n`;
+    let text = `🛒 *YOUR CART*\n` +
+      `Review your selection\n\n`;
 
     items.forEach((item) => {
       text += `• *${item.name}* — ${centsToRandsFormatted(item.priceCents)}\n`;
     });
 
-    text += `\n───────────────\n` +
-      `🏷️ *Subtotal:* ${centsToRandsFormatted(goodsSubtotalCents)} *(0% Markup)*\n\n` +
-      `Ready to arrange courier delivery?`;
+    text += `\n━━━━━━━━━━━━━━\n` +
+      `*ITEMS TOTAL*  ${centsToRandsFormatted(goodsSubtotalCents)}\n\n` +
+      `Ready for delivery?`;
 
     return {
       type: 'CART_SCREEN',
@@ -442,14 +440,13 @@ export class WhatsAppUIBuilder {
   renderDeliveryScreen({ vehicleClass, providerName, transportCostCents, etaMinutes }) {
     const vehicleIcon = vehicleClass === 'BIKE' ? '🏍️' : '🚛';
 
-    const text = `🚚 *Delivery Quote*\n` +
-      `───────────────\n\n` +
+    const text = `🚚 *DELIVERY OPTION*\n` +
+      `Your order, on its way\n\n` +
       `${vehicleIcon} *Vehicle:* ${vehicleClass}\n` +
       `🏢 *Courier:* ${providerName}\n` +
       `💵 *Delivery Cost:* ${centsToRandsFormatted(transportCostCents)}\n` +
       `⏱️ *ETA:* ~${etaMinutes} mins\n\n` +
-      `───────────────\n` +
-      `Tap below to accept delivery quote:`;
+      `\n✨ Confirm this delivery option to continue.`;
 
     return {
       type: 'DELIVERY_SCREEN',
@@ -464,8 +461,8 @@ export class WhatsAppUIBuilder {
    * SCREEN 5 & 6: CONFIRM & PAY
    */
   renderConfirmScreen({ transactionId, totalCustomerPaysCents, isP2P = false, sellerBadge = '🛡️ VERIFIED TRUSTED SELLER' }) {
-    let text = `🧾 *Order Confirmation*\n` +
-      `───────────────\n\n` +
+    let text = `🧾 *ORDER REVIEW*\n` +
+      `Please check before continuing\n\n` +
       `💳 *Total Payable:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n\n`;
 
     if (isP2P) {
@@ -474,7 +471,7 @@ export class WhatsAppUIBuilder {
         `🔍 *In-Person Verification:* Inspect item before sharing 6-Digit Escrow PIN.\n\n` +
         `⚠️ Both buyer and seller must tap Approve to authorize.`;
     } else {
-      text += `🔒 *Paystack Checkout:* Instant 0% markup order processing.`;
+      text += `🔒 *Secure checkout* — your payment is processed by our payment partner.`;
     }
 
     return {
@@ -491,14 +488,13 @@ export class WhatsAppUIBuilder {
    * SCREEN 7: LIVE ORDER TRACKING
    */
   renderLiveOrderScreen({ orderId, status, courierName, driverName = 'Sipho', etaMinutes = 3 }) {
-    const text = `📦 *Live Order Tracking*\n` +
-      `───────────────\n\n` +
+    const text = `📦 *YOUR DELIVERY*\n` +
+      `Live order progress\n\n` +
       `🆔 *Ref:* ${orderId}\n` +
       `🚦 *Status:* *${status}*\n` +
       `🛵 *Driver:* *${driverName}* (${courierName})\n` +
       `⏱️ *ETA:* *${etaMinutes} mins away*\n\n` +
-      `───────────────\n` +
-      `You will receive a photo proof upon door delivery.`;
+      `\n✨ We'll keep you updated as your order progresses.`;
 
     return {
       type: 'LIVE_ORDER_SCREEN',
