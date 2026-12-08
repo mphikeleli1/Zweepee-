@@ -93,7 +93,7 @@ test('does not change stock when a partial name matches multiple menu items', as
       })
     })
   };
-  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'chicken burger', false);
+  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'chicken', false);
   assert.equal(result.updated, false);
   assert.equal(result.ambiguous, true);
   assert.equal(saved, undefined);
