@@ -28,6 +28,12 @@ export const INTENT_WHITELIST = Object.freeze([
   'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
+/** Parse explicit task selection commands without interpreting free-form messages. */
+export function parseTaskSelectionCommand(value) {
+  const match = String(value || '').trim().match(/^(?:(?:start|resume|continue)\s+)?(?:task\s+)?(\d{1,2})(?:\s+please)?[.!]?$/i);
+  return match ? Number(match[1]) : null;
+}
+
 export function buildMessages(userText) {
   const system = [
     'You read WhatsApp messages from South African users and turn them into structured intent data.',
