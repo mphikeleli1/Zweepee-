@@ -3834,6 +3834,33 @@ export class WhatsAppSessionEngine {
             await this.saveSession(waId, session);
             return { text: fstart.text };
           }
+
+          // A single grounded request must reach its real deterministic handler too.
+          // Previously only multi-request messages entered orchestration; single job/CV,
+          // trades and travel requests could fall through to a generic AI reply.
+          const groundedTasks = buildOrchestrationTasks(ai.interpretation);
+          if (groundedTasks.length === 1) {
+            const task = groundedTasks[0];
+            const dispatch = task.route?.dispatch;
+            const executableDispatches = new Set([
+              'JOB_SEEKER_ONBOARDING',
+              'CV_BUILDER',
+              'NSFAS_FLOW',
+              'TRADES_QUOTE_FLOW',
+              'TRAVEL_UNAVAILABLE'
+            ]);
+            if (dispatch && executableDispatches.has(dispatch) && !orchestrationDispatch) {
+              session.orchestrationDispatch = {
+                taskId: task.id,
+                intent: task.intent,
+                dispatch,
+                ruleBookId: task.route.ruleBookId || null
+              };
+              await this.saveSession(waId, session);
+              return await this.handleIncomingMessage(waId, text, null, null);
+            }
+          }
+
           const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
           const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
