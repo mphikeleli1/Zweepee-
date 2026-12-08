@@ -135,6 +135,36 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Municipal processes and escalation channels differ by municipality. Verify the current portal, objection period and complaint route with the relevant municipality before filing. No complaint, payment or account change is made by this preparation guide.'
   }
 
+  ,
+  LICENSING: {
+    steps: [
+      { key: 'licence', question: 'What licence or approval do you need: driving licence, vehicle licence, operating licence, security registration, drone permit or another approval?' },
+      { key: 'location', question: 'Which province and municipality are involved?' },
+      { key: 'applicant', question: 'Is the applicant an individual, company, non-profit or another organisation?' },
+      { key: 'status', question: 'Is this a new application, renewal, amendment, transfer, lost document or an appeal?' },
+      { key: 'notice', question: 'Have you received a notice, reference or deadline? Share the wording without ID numbers, licence numbers or passwords.' },
+      { key: 'documents', question: 'Which supporting documents do you already have? List document types only; do not upload identity documents or credentials here.' }
+    ],
+    officialUrl: 'https://www.gov.za/services',
+    prompt: 'I can identify the likely South African licensing route and prepare a checklist. Tell me the licence type, province, applicant type and whether this is a new application or renewal. Do not send ID numbers, licence numbers, passwords or payment details.',
+    checklist: ['Exact licence or approval type', 'Province and responsible authority, if known', 'Applicant type and application stage', 'Relevant notice and any deadline, with identifiers removed', 'List of supporting documents already available'],
+    nextStep: 'Licensing authorities and requirements differ by licence type and province. Verify the responsible authority, current forms, fees and appointment process on its official channel before applying. This guide does not issue, renew or amend a licence.'
+  },
+  BUSINESS_REGULATORY: {
+    steps: [
+      { key: 'registration', question: 'What do you need: CIDB grading, PSIRA registration, NPO registration, liquor licence, SETA/QCTO accreditation, SABS certification or another business approval?' },
+      { key: 'entity', question: 'What type of applicant is it: sole proprietor, registered company, non-profit or individual?' },
+      { key: 'province', question: 'Which province will the business operate in?' },
+      { key: 'stage', question: 'Is this a new application, renewal, upgrade, compliance return or response to a notice?' },
+      { key: 'readiness', question: 'Which supporting items do you already have: company documents, tax status, premises details, qualifications, insurance or financial statements? Answer by document type only.' },
+      { key: 'deadline', question: 'Is there a tender closing date, renewal date or regulator deadline? Give the date only.' }
+    ],
+    officialUrl: 'https://www.gov.za/services',
+    prompt: 'I can organise the requirements for a South African business registration or regulatory approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
+    checklist: ['Exact regulator, licence or accreditation required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or regulator deadlines'],
+    nextStep: 'Requirements differ significantly between regulators such as CIDB, PSIRA, liquor authorities, SETAs and QCTO. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
