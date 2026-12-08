@@ -3,6 +3,20 @@
  * These guides prepare users; they do not claim provider access or submit transactions.
  */
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
+  RENTAL_HOUSING: {
+    steps: [
+      { key: 'province', question: 'Which province and municipality is the rental property in?' },
+      { key: 'role', question: 'Are you the tenant, landlord or an authorised representative?' },
+      { key: 'dispute', question: 'What is the dispute about: deposit, repairs, rent increase, lease, eviction or something else?' },
+      { key: 'dates', question: 'When did the issue start, and what important dates or deadlines apply?' },
+      { key: 'evidence', question: 'What evidence do you have: lease, messages, payment proof, inspection report or dated photos? Describe only; do not upload identity or banking details.' },
+      { key: 'outcome', question: 'What outcome are you asking for: deposit refund, repairs, reversal of an increase, stopping an eviction or another resolution?' }
+    ],
+    officialUrl: 'https://www.gov.za/',
+    prompt: 'I can help prepare a rental dispute pack. Tell me the province and municipality, whether you are the tenant or landlord, the issue and the outcome you want. Keep ID and bank details out of this chat.',
+    checklist: ['Province and municipality where the property is located', 'Your role and the lease or rental arrangement', 'A dated timeline of events and notices', 'Lease, messages, payment proof, inspection reports and dated photos, with private numbers removed', 'The specific resolution you are requesting'],
+    nextStep: 'The Rental Housing Tribunal process is provincial. Use the official government portal to locate the relevant provincial housing department and verify its current complaint form, evidence requirements and submission route before filing.'
+  },
   HOME_AFFAIRS: {
     steps: [
       { key: 'service', question: 'Which Home Affairs service is this for: passport, smart ID, birth certificate, visa/permit, marriage, death registration or another service, and which town or province are you in?' },
