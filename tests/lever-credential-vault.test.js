@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration } from '../src/employment/leverCredentials.js';
+import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from '../src/employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const secret = 'test-encryption-secret-with-at-least-32-characters';
@@ -284,4 +284,68 @@ test('employer registration approval verifies company and representative separat
   assert.match(batches[0][0].sql, /company_verified_at/);
   assert.match(batches[0][0].sql, /representative_verified_at/);
   assert.doesNotMatch(batches[0][0].sql, /integration_verified_at/);
+});
+
+test('Lever public-board ownership can only be linked to an employer with both identity checks complete', async () => {
+  const batches = [];
+  let employerLookup = null;
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    EMPLOYER_INTEGRATION_ADMIN_ID: 'reviewer-1',
+    DB: {
+      prepare: (sql) => ({
+        bind: (...args) => ({
+          first: async () => sql.includes('SELECT employer_id, company_name') ? employerLookup : null,
+          sql, args
+        })
+      }),
+      batch: async (statements) => { batches.push(statements); return []; }
+    }
+  };
+  const makeRequest = (body) => new Request('https://mrai.test/api/v25/employer/vacancy-source/link', {
+    method: 'POST',
+    headers: { authorization: 'Bearer admin-token-test', 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const body = {
+    action: 'link', provider: 'LEVER', sourceAccountId: 'acme-za',
+    employerId: 'registered_company1',
+    verificationMethod: 'lever_admin_confirmation',
+    evidenceReference: 'Lever admin confirmation ref 2026-01'
+  };
+  const unverified = await linkEmployerVacancySource({ request: makeRequest(body), env });
+  assert.equal(unverified.status, 409);
+  assert.equal(unverified.body.status, 'EMPLOYER_IDENTITY_NOT_VERIFIED');
+  assert.equal(batches.length, 0);
+
+  employerLookup = { employer_id: body.employerId, company_name: 'Acme Engineering (Pty) Ltd' };
+  const linked = await linkEmployerVacancySource({ request: makeRequest(body), env });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.body.status, 'VACANCY_SOURCE_LINKED');
+  assert.equal(linked.body.employerId, body.employerId);
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /ON CONFLICT\(provider, source_account_id\) DO UPDATE/);
+  assert.match(batches[0][1].sql, /'LINKED'/);
+});
+
+test('Lever public-board ownership links can be revoked with an audit event', async () => {
+  const batches = [];
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    DB: {
+      prepare: (sql) => ({ bind: (...args) => ({ first: async () => ({ source_link_id: 'source-link-1', employer_id: 'employer-1' }), sql, args }) }),
+      batch: async (statements) => { batches.push(statements); return []; }
+    }
+  };
+  const result = await linkEmployerVacancySource({
+    request: new Request('https://mrai.test/api/v25/employer/vacancy-source/link', {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token-test', 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'revoke', provider: 'LEVER', sourceAccountId: 'acme-za' })
+    }), env
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.status, 'VACANCY_SOURCE_LINK_REVOKED');
+  assert.match(batches[0][0].sql, /SET active = 0/);
+  assert.match(batches[0][1].sql, /'REVOKED'/);
 });
