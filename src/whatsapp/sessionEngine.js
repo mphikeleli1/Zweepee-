@@ -1999,21 +1999,6 @@ export class WhatsAppSessionEngine {
 
     let session = await this.getSession(waId);
 
-    // A direct answer to mrAI's food-budget question belongs to that food conversation,
-    // not to the money/payment intent classifier.
-    if (!buttonPayload && session.foodRecommendationPending) {
-      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
-      if (budgetMatch) {
-        const budget = Number(budgetMatch[1].replace(',', '.'));
-        if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
-          session.foodRecommendationBudgetCents = Math.round(budget * 100);
-          session.foodRecommendationPending = false;
-          session.foodRecommendationAwaitingFoodType = true;
-          await this.saveSession(waId, session);
-          return { text: `Got it — your food budget is *R${budget.toFixed(2)}*. 👍 What are you in the mood for: chicken, burgers, pizza, kota, or something else?` };
-        }
-      }
-    }
 
     if (!isSuccess) {
       return this.uiBuilder.renderFlightHoldExpiredScreen();
@@ -2093,6 +2078,21 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // A direct answer to mrAI's food-budget question belongs to that food conversation,
+    // not to the money/payment intent classifier.
+    if (!buttonPayload && session.foodRecommendationPending) {
+      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+      if (budgetMatch) {
+        const budget = Number(budgetMatch[1].replace(',', '.'));
+        if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
+          session.foodRecommendationBudgetCents = Math.round(budget * 100);
+          session.foodRecommendationPending = false;
+          session.foodRecommendationAwaitingFoodType = true;
+          await this.saveSession(waId, session);
+          return { text: `Got it — your food budget is *R${budget.toFixed(2)}*. 👍 What are you in the mood for: chicken, burgers, pizza, kota, or something else?` };
+        }
+      }
+    }
 
     // Each application requires its own explicit WhatsApp approval.
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
