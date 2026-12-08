@@ -350,3 +350,10 @@ test('agriculture and property management requests resolve to dedicated guided d
   assert.equal(property.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(property.destinationId, 'PROPERTY_RENTALS');
 });
+
+
+test('financial-services complaints and provider checks route to a safe preparation guide', () => {
+  const route = resolveOrchestrationRoute('INSURANCE', 'I want to check if this insurance provider is authorised by the FSCA');
+  assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(route.destinationId, 'FINANCIAL_REFERRALS');
+});
