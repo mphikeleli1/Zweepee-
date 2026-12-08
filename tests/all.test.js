@@ -1222,6 +1222,39 @@ test('40. Job seeker onboarding builds a complete profile and captures the emplo
   aggregator.ingestExternalVacancy({ source: 'Connected test feed', title: 'Cashier', company: 'Test Employer', location: 'Soweto', verifiedSource: true });
   assert.equal(aggregator.searchVacancies().length, 1);
 });
+test('40b. Graduate and first-time applicants choose real target roles before matching', async () => {
+  const graduate = new JobSeekerOnboardingEngine();
+  await graduate.handleJobSeekerMessage('27840003333', 'BCom graduate');
+  await graduate.handleJobSeekerMessage('27840003333', 'BCom, University of Johannesburg, 2024');
+  const roleQuestion = await graduate.handleJobSeekerMessage('27840003333', 'Junior accountant or finance administrator');
+  assert.ok(roleQuestion.text.includes('work experience'));
+  await graduate.handleJobSeekerMessage('27840003333', 'Six months bookkeeping internship');
+  await graduate.handleJobSeekerMessage('27840003333', 'English and isiZulu');
+  await graduate.handleJobSeekerMessage('27840003333', 'graduate@example.com');
+  await graduate.handleJobSeekerMessage('27840003333', 'Soweto, Gauteng');
+  await graduate.handleJobSeekerMessage('27840003333', 'Permanent or internship');
+  await graduate.handleJobSeekerMessage('27840003333', 'Immediately');
+  await graduate.handleJobSeekerMessage('27840003333', 'R12,000 negotiable');
+  const graduateDone = await graduate.handleJobSeekerMessage('27840003333', 'YES');
+  assert.equal(graduateDone.candidateProfile.targetRole, 'Junior accountant or finance administrator');
+
+  const firstTime = new JobSeekerOnboardingEngine();
+  await firstTime.handleJobSeekerMessage('27840004444', 'I just finished matric');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Matric, 2025');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Retail, cashier or customer service');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Entry-level cashier or shop assistant');
+  await firstTime.handleJobSeekerMessage('27840004444', 'No formal work experience yet');
+  await firstTime.handleJobSeekerMessage('27840004444', 'English and isiZulu');
+  await firstTime.handleJobSeekerMessage('27840004444', 'SKIP');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Tembisa, Gauteng');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Any');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Immediately');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Negotiable');
+  const firstTimeDone = await firstTime.handleJobSeekerMessage('27840004444', 'NO');
+  assert.equal(firstTimeDone.candidateProfile.targetRole, 'Entry-level cashier or shop assistant');
+  assert.equal(firstTimeDone.candidateProfile.employerOutreachConsent, false);
+});
+
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
   const contractEngine = new RecruitmentContractEngine();
 
