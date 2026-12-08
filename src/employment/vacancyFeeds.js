@@ -197,8 +197,18 @@ export class LeverPublicVacancyFeed {
     const summary = { success: true, provider: 'LEVER_PUBLIC_POSTINGS', sites: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
     for (const site of configured) {
       try {
-        let employerRegistered = false;
-        const employerId = 'lever_' + site.slug.toLowerCase();
+        const sourceLink = await db.prepare(`
+          SELECT l.employer_id, e.company_name
+          FROM employment_employer_source_links l
+          JOIN employment_employers e ON e.employer_id = l.employer_id
+          WHERE l.provider = 'LEVER' AND l.source_account_id = ? AND l.active = 1
+            AND e.active = 1 AND e.company_verified_at IS NOT NULL
+            AND e.representative_verified_at IS NOT NULL
+          LIMIT 1
+        `).bind(site.slug.toLowerCase()).first();
+        let employerRegistered = Boolean(sourceLink);
+        const employerId = sourceLink?.employer_id || 'lever_' + site.slug.toLowerCase();
+        const employerName = sourceLink?.company_name || site.companyName;
         const url = new URL('https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug));
         url.searchParams.set('mode', 'json');
         const response = await this.fetch(url.toString(), {
@@ -249,7 +259,7 @@ export class LeverPublicVacancyFeed {
           const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
           if (!employerRegistered) {
             const timestamp = Date.now();
-            await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=excluded.company_name, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
+            await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=CASE WHEN employment_employers.company_verified_at IS NULL THEN excluded.company_name ELSE employment_employers.company_name END, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
               .bind(employerId, site.companyName.slice(0, 200), 'https://jobs.lever.co/' + site.slug, timestamp, timestamp).run();
             employerRegistered = true;
           }
@@ -278,7 +288,7 @@ export class LeverPublicVacancyFeed {
             "status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at"
           ].join('\n');
           const saved = await db.prepare(sql).bind(
-            vacancyId, employerId, title.slice(0, 300), site.companyName.slice(0, 200), location.slice(0, 200),
+            vacancyId, employerId, title.slice(0, 300), employerName.slice(0, 200), location.slice(0, 200),
             description, salaryMinCents, salaryMaxCents, applyUrl,
             'Lever public job board — ' + site.slug, hostedUrl,
             postedAt, expiresAt, JSON.stringify(raw), Date.now(), Date.now()
