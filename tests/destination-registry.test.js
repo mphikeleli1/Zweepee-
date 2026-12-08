@@ -140,3 +140,10 @@ test('stokvel guide prepares governance records without handling members money',
   assert.match(guide.prompt, /do not hold, transfer, collect or distribute/i);
   assert.match(guide.nextStep, /never handles or controls stokvel funds/i);
 });
+
+
+test('destination resolver exposes all equally ranked matches instead of hiding ambiguity', () => {
+  const result = resolveDestination('flight hotel');
+  assert.equal(result.ambiguous, true);
+  assert.deepEqual(result.alternatives.map((item) => item.id).sort(), ['ACCOMMODATION', 'TRAVEL']);
+});
