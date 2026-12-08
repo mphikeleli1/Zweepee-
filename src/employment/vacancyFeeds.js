@@ -197,6 +197,10 @@ export class LeverPublicVacancyFeed {
     const summary = { success: true, provider: 'LEVER_PUBLIC_POSTINGS', sites: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
     for (const site of configured) {
       try {
+        const employerId = 'lever_' + site.slug.toLowerCase();
+        const timestamp = Date.now();
+        await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=excluded.company_name, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
+          .bind(employerId, site.companyName.slice(0, 200), 'https://jobs.lever.co/' + site.slug, timestamp, timestamp).run();
         const url = new URL('https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug));
         url.searchParams.set('mode', 'json');
         const response = await this.fetch(url.toString(), {
@@ -246,7 +250,7 @@ export class LeverPublicVacancyFeed {
             .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
           const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
           const raw = {
-            lever: { provider: 'LEVER', postingId, jobUrl: hostedUrl, site: site.slug },
+            lever: { provider: 'LEVER', postingId, jobUrl: hostedUrl, site: site.slug, employerId },
             source: 'https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug),
             workplaceType: posting.workplaceType || null,
             commitment: posting.categories?.commitment || null,
@@ -259,18 +263,18 @@ export class LeverPublicVacancyFeed {
             'salary_min_cents, salary_max_cents, application_url, application_method,',
             'source_name, source_reference, source_verified, posted_at, expires_at,',
             'status, raw_json, created_at, updated_at',
-            ") VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 'LEVER_API', ?, ?, 1, ?, ?, 'ACTIVE', ?, ?, ?)",
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'LEVER_API', ?, ?, 1, ?, ?, 'ACTIVE', ?, ?, ?)",
             'ON CONFLICT(vacancy_id) DO UPDATE SET',
             'title=excluded.title, company_name=excluded.company_name,',
             'location=excluded.location, description=excluded.description,',
             'salary_min_cents=excluded.salary_min_cents, salary_max_cents=excluded.salary_max_cents,',
             'application_url=excluded.application_url, application_method=excluded.application_method,',
             'source_name=excluded.source_name, source_reference=excluded.source_reference,',
-            'source_verified=1, posted_at=excluded.posted_at, expires_at=excluded.expires_at,',
+            'employer_id=excluded.employer_id, source_verified=1, posted_at=excluded.posted_at, expires_at=excluded.expires_at,',
             "status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at"
           ].join('\n');
           const saved = await db.prepare(sql).bind(
-            vacancyId, title.slice(0, 300), site.companyName.slice(0, 200), location.slice(0, 200),
+            vacancyId, employerId, title.slice(0, 300), site.companyName.slice(0, 200), location.slice(0, 200),
             description, salaryMinCents, salaryMaxCents, applyUrl,
             'Lever public job board — ' + site.slug, hostedUrl,
             postedAt, expiresAt, JSON.stringify(raw), Date.now(), Date.now()
