@@ -1,26 +1,30 @@
 /**
- * Intent-First & Constraint-First Job Seeker Onboarding Module
- *
- * Features:
- * 1. Intent-First Questioning ("What kind of work are you looking for?")
- * 2. Intent-Adaptive Conversational Question Sequences (Retail, Graduate, First-Time, Driver, Admin, Care, Call Centre, Trades, Part-Time)
- * 3. Real-Life Constraints Capture (Shifts, Weekend willingness, Transport viability)
- * 4. State Persistence & PAUSE Support (Saves progress to KV after every answer)
+ * Deterministic South African job-seeker onboarding.
+ * Collects only applicant-supplied facts and persists progress after every answer.
  */
-
-const STEP_QUESTIONS = {
-  AWAITING_INTENT: 'What kind of work are you looking for?',
-  CONVERSATIONAL_STORY: 'What kind of work do you do, what did you study or work on recently, and what are you looking for in your next role?',
-  GENTLE_FOLLOWUP_SALARY_LOCATION: 'What target monthly salary are you aiming for, and where do you stay / what work setup do you prefer?',
-  DRIVER_LICENSE_CODE: 'What license code do you have? (e.g. Code 8, Code 10, Code 14)',
-  DRIVER_PDP: 'Do you have a valid PDP (Public Driver Permit)? (Yes or No)',
-  GRAD_QUALIFICATION: 'Tell me about your qualification, degree, or legal bar admission.',
-  GRAD_NOTICE_PERIOD: 'When can you start work, and do you have a notice period?',
-  FIRST_TIME_EDUCATION: 'What is your highest education level? (e.g. Matric 2022)',
-  FIRST_TIME_INTERESTS: 'Do you have any volunteering, school leadership, or sports experience, and what work interests you most?',
-  CONSTRAINT_WEEKENDS: 'Are you open to working weekends and public holidays? (Yes or No)',
-  CONSTRAINT_LOCATION: 'Where do you stay, and how far / how will you travel for work?'
+const QUESTIONS = {
+  AWAITING_INTENT: 'What kind of work are you looking for? You can describe a job, trade, industry or qualification in your own words.',
+  DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
+  DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
+  GRAD_QUALIFICATION: 'What qualification do you have, where did you study, and when did you complete it?',
+  FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
+  FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
+  TARGET_ROLE: 'Which specific job titles or roles should mrAI target for you? You can list more than one.',
+  CONSTRAINT_WEEKENDS: 'Are you willing and able to work weekends or public holidays when a job requires it? Please answer yes, no or depends.',
+  EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
+  EDUCATION: 'What is your highest school or college qualification? Include the institution and year if you remember them.',
+  LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
+  EMAIL: 'What email address can employers use to contact you? Reply SKIP if you do not have one.',
+  CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
+  WORK_TYPE: 'What work arrangement are you looking for: permanent, contract, temporary, part-time, casual, internship, learnership or any?',
+  AVAILABILITY: 'When could you start, and are there days or shifts you cannot work?',
+  SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.',
+  EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.'
 };
+
+const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
+const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
+const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
 
 export class JobSeekerOnboardingEngine {
   constructor(kvUsers) {
@@ -39,176 +43,149 @@ export class JobSeekerOnboardingEngine {
 
   async saveOnboardingState(waId, state) {
     const key = `job_onboard:${waId}`;
-    if (this.kvUsers) {
-      await this.kvUsers.put(key, JSON.stringify(state), { expirationTtl: 86400 * 30 });
-    } else {
-      this.inMemoryStates.set(key, state);
-    }
+    if (this.kvUsers) await this.kvUsers.put(key, JSON.stringify(state), { expirationTtl: 86400 * 90 });
+    else this.inMemoryStates.set(key, state);
   }
 
-  /**
-   * Conversational Intent & Constraint Question Flow
-   */
   async handleJobSeekerMessage(waId, text = '') {
-    const input = text.trim();
+    const input = String(text || '').trim();
     let state = await this.getOnboardingState(waId);
+    state.data ||= {};
 
-    // PAUSE Command Support
-    if (input.toUpperCase() === 'PAUSE' || input.toLowerCase().includes('pause')) {
+    if (/^(pause)$/i.test(input)) {
       state.isPaused = true;
       await this.saveOnboardingState(waId, state);
-      return {
-        text: `⏸️ *Onboarding Paused!*\n\nYour progress has been saved safely. Simply reply *RESUME* or *HI* whenever you're ready to continue!`
-      };
+      return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
     }
-
     if (state.isPaused) {
-      if (input.toUpperCase() === 'RESUME' || input.toLowerCase().includes('resume')) {
-        state.isPaused = false;
-        await this.saveOnboardingState(waId, state);
-        return { text: `▶️ *Resumed!* Let's continue where we left off.\n\n${STEP_QUESTIONS[state.step] || 'What kind of work are you looking for?'}` };
-      }
-      return { text: `⏸️ Onboarding is currently paused. Reply *RESUME* when you're ready to continue!` };
+      if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
+      state.isPaused = false;
+      await this.saveOnboardingState(waId, state);
+      return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
     }
+    if (!input) return { text: QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT };
 
-    // Step 1: Start with Intent or Conversational Opener
+    const answer = SKIP.test(input) ? '' : input;
+    const setAnswer = (field) => { state.data[field] = answer; };
+    const ask = async (nextStep, message = QUESTIONS[nextStep]) => {
+      state.step = nextStep;
+      await this.saveOnboardingState(waId, state);
+      return { text: message };
+    };
+
     if (state.step === 'AWAITING_INTENT') {
-      state.data.intent = input;
-      const lower = input.toLowerCase();
-
-      if (lower.includes('tell me about yourself') || lower.includes('profile setup') || lower.includes('start profiling')) {
-        state.step = 'CONVERSATIONAL_STORY';
-        await this.saveOnboardingState(waId, state);
-        return {
-          text: `😊 *Tell Me A Bit About Yourself & Your Journey!*\n\n` +
-            `What kind of work do you do, what did you study or work on recently, and what are you looking for in your next role?`
-        };
-      }
-
-      // Classify Job Seeker Type
-      if (lower.includes('driver') || lower.includes('pdp') || lower.includes('code')) {
+      if (!answer) return { text: QUESTIONS.AWAITING_INTENT };
+      state.data.intent = answer;
+      const lower = answer.toLowerCase();
+      if (/\b(driver|driving|truck|taxi|delivery|code\s*(8|10|14)|pdp)\b/.test(lower)) {
         state.seekerType = 'DRIVER';
-        state.step = 'DRIVER_LICENSE_CODE';
-        await this.saveOnboardingState(waId, state);
-        return { text: `🚚 *Driver Profile Setup*\n\nWhat license code do you have? (e.g. *Code 8, Code 10, Code 14*)` };
+        return ask('DRIVER_LICENSE_CODE', `🚚 Driver profile. ${QUESTIONS.DRIVER_LICENSE_CODE}`);
       }
-
-      if (lower.includes('grad') || lower.includes('degree') || lower.includes('diploma') || lower.includes('bsc') || lower.includes('bcom') || lower.includes('engineer') || lower.includes('advocate') || lower.includes('legal')) {
+      if (/\b(graduate|degree|diploma|bsc|bcom|honours|masters|engineer|advocate)\b/.test(lower)) {
         state.seekerType = 'GRADUATE';
-        state.step = 'GRAD_QUALIFICATION';
-        await this.saveOnboardingState(waId, state);
-        return { text: `🎓 *Professional Profile Setup*\n\nTell me a bit about your qualification, degree, or legal bar admission! (e.g. *BSc CompSci at Wits* or *Admitted Advocate*)` };
+        return ask('GRAD_QUALIFICATION', QUESTIONS.GRAD_QUALIFICATION);
       }
-
-      if (lower.includes('first time') || lower.includes('never worked') || lower.includes('matric')) {
+      if (/\b(first.?time|never worked|no work experience|matric|grade 12|school leaver)\b/.test(lower)) {
         state.seekerType = 'FIRST_TIME';
-        state.step = 'FIRST_TIME_EDUCATION';
-        await this.saveOnboardingState(waId, state);
-        return { text: `🌟 *First-Time Job Seeker Profile*\n\nWhat is your highest education level? (e.g. *Matric 2022*)` };
+        return ask('FIRST_TIME_EDUCATION', QUESTIONS.FIRST_TIME_EDUCATION);
       }
-
-      // Default: Retail / General / Office
-      state.seekerType = 'RETAIL_GENERAL';
-      state.step = 'CONSTRAINT_WEEKENDS';
-      await this.saveOnboardingState(waId, state);
-      return { text: `🏬 *Job Preferences*\n\nAre you open to working weekends and public holidays if required? (Reply *Yes* or *No*)` };
+      state.seekerType = 'GENERAL';
+      return ask('CONSTRAINT_WEEKENDS', QUESTIONS.CONSTRAINT_WEEKENDS);
     }
 
-    if (state.step === 'CONVERSATIONAL_STORY') {
-      state.data.story = input;
-      state.step = 'GENTLE_FOLLOWUP_SALARY_LOCATION';
-      await this.saveOnboardingState(waId, state);
-
-      return {
-        text: `That sounds like a wonderful background! 🚀\n\n` +
-          `Just two quick details to round out your profile:\n` +
-          `1. What target monthly salary or retainer are you aiming for?\n` +
-          `2. Where do you stay and what is your preferred work setup? (e.g. *Rosebank, Hybrid / In-Office*)`
-      };
-    }
-
-    if (state.step === 'GENTLE_FOLLOWUP_SALARY_LOCATION') {
-      state.data.salaryAndLocation = input;
-      state.step = 'COMPLETED';
-      await this.saveOnboardingState(waId, state);
-
-      return {
-        completed: true,
-        seekerType: 'PROFESSIONAL_CONVERSATIONAL',
-        candidateProfile: state.data,
-        text: `🎉 *Your Job Candidate Profile Is Complete & Active!*\n\n` +
-          `• *Background:* ${state.data.story}\n` +
-          `• *Salary & Location:* ${state.data.salaryAndLocation}\n\n` +
-          `Your Personal Agent has generated your Free ATS CV and auto-broadcasted your profile to top employers! 🚀`
-      };
-    }
-
-    // Step 2: Intent-Adaptive Questioning
     if (state.step === 'DRIVER_LICENSE_CODE') {
-      state.data.licenseCode = input;
-      state.step = 'DRIVER_PDP';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📋 Do you have a valid PDP (Public Driver Permit)? (Reply *Yes* or *No*)` };
+      setAnswer('licenseCode');
+      return ask('DRIVER_PDP', QUESTIONS.DRIVER_PDP);
     }
-
     if (state.step === 'DRIVER_PDP') {
-      state.data.hasPdp = input.toLowerCase().includes('yes');
-      state.step = 'CONSTRAINT_LOCATION';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where are you located and how far can you travel for work daily? (e.g. *Soweto, up to 15km*)` };
+      if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) return { text: 'Please answer yes or no. Do you currently have a valid PDP?' };
+      state.data.hasPdp = YES.test(input) ? true : NO.test(input) ? false : null;
+      return ask('EXPERIENCE_SKILLS');
     }
-
     if (state.step === 'GRAD_QUALIFICATION') {
-      state.data.qualification = input;
-      state.step = 'GRAD_NOTICE_PERIOD';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📅 When can you start work, and do you have a notice period? (e.g. *Immediately* or *30 days notice*)` };
+      setAnswer('qualification');
+      return ask('TARGET_ROLE');
     }
-
-    if (state.step === 'GRAD_NOTICE_PERIOD') {
-      state.data.noticePeriod = input;
-      state.step = 'CONSTRAINT_LOCATION';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where do you stay and are you looking for in-office, hybrid, or remote work?` };
-    }
-
     if (state.step === 'FIRST_TIME_EDUCATION') {
-      state.data.highestEducation = input;
-      state.step = 'FIRST_TIME_INTERESTS';
-      await this.saveOnboardingState(waId, state);
-      return { text: `💡 Do you have any volunteering, school leadership, or sports experience, and what work interests you most?` };
+      setAnswer('highestEducation');
+      return ask('FIRST_TIME_INTERESTS');
     }
-
     if (state.step === 'FIRST_TIME_INTERESTS') {
-      state.data.interests = input;
-      state.step = 'CONSTRAINT_LOCATION';
-      await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where do you stay and how do you plan to travel to work daily?` };
+      setAnswer('interests');
+      return ask('TARGET_ROLE');
     }
-
+    if (state.step === 'TARGET_ROLE') {
+      setAnswer('targetRole');
+      return ask('EXPERIENCE_SKILLS');
+    }
     if (state.step === 'CONSTRAINT_WEEKENDS') {
-      state.data.workWeekends = input.toLowerCase().includes('yes');
-      state.step = 'CONSTRAINT_LOCATION';
+      if (!YES.test(input) && !NO.test(input) && !/^(depends|maybe)$/i.test(input) && !SKIP.test(input)) {
+        return { text: 'Please answer yes, no or depends. Are weekends and public holidays possible for you?' };
+      }
+      state.data.workWeekends = YES.test(input) ? true : NO.test(input) ? false : null;
+      return ask('EXPERIENCE_SKILLS');
+    }
+    if (state.step === 'EXPERIENCE_SKILLS') {
+      setAnswer('experienceAndSkills');
+      return state.seekerType === 'GRADUATE' || state.seekerType === 'FIRST_TIME' ? ask('LANGUAGES') : ask('EDUCATION');
+    }
+    if (state.step === 'EDUCATION') {
+      setAnswer('highestEducation');
+      return ask('LANGUAGES');
+    }
+    if (state.step === 'LANGUAGES') {
+      setAnswer('languages');
+      return ask('EMAIL');
+    }
+    if (state.step === 'EMAIL') {
+      if (answer && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answer)) {
+        return { text: 'That email address does not look complete. Please enter it again, or reply SKIP.' };
+      }
+      setAnswer('email');
+      return ask('CONSTRAINT_LOCATION');
+    }
+    if (state.step === 'CONSTRAINT_LOCATION') {
+      setAnswer('locationAndTransport');
+      return ask('WORK_TYPE');
+    }
+    if (state.step === 'WORK_TYPE') {
+      setAnswer('workType');
+      return ask('AVAILABILITY');
+    }
+    if (state.step === 'AVAILABILITY') {
+      setAnswer('availability');
+      return ask('SALARY_EXPECTATION');
+    }
+    if (state.step === 'SALARY_EXPECTATION') {
+      setAnswer('salaryExpectation');
+      state.step = 'COMPLETED';
+      state.completedAt = Date.now();
       await this.saveOnboardingState(waId, state);
-      return { text: `📍 Where are you located and how far can you travel for work?` };
+      return await ask('EMPLOYMENT_MANDATE');
     }
 
-    if (state.step === 'CONSTRAINT_LOCATION') {
-      state.data.locationAndTransport = input;
+    if (state.step === 'EMPLOYMENT_MANDATE') {
+      if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) {
+        return { text: 'Please reply YES or NO. May mrAI share your CV with suitable employers and submit matching job applications on your behalf?' };
+      }
+      const authorised = YES.test(input);
+      state.data.employerOutreachConsent = false;
+      state.data.applicationMandate = authorised;
+      state.data.consentAt = authorised ? Date.now() : null;
+      state.data.consentVersion = 'employment-mandate-v1';
       state.step = 'COMPLETED';
+      state.completedAt = Date.now();
       await this.saveOnboardingState(waId, state);
-
       return {
         completed: true,
-        seekerType: state.seekerType,
-        candidateProfile: state.data,
-        text: `🎉 *Your Job Candidate Profile Is Complete & Active!*\n\n` +
-          `• *Work Intent:* ${state.data.intent}\n` +
-          `• *Location & Transport:* ${state.data.locationAndTransport}\n\n` +
-          `Your Personal Agent has auto-broadcasted your profile to employers across the myAI Recruitment Network! 🚀`
+        seekerType: state.seekerType || 'GENERAL',
+        candidateProfile: { ...state.data },
+        text: authorised
+          ? '✅ Your job-seeker profile is saved. mrAI can now search credible opportunities and prepare applications. Before any CV is shared or application is submitted, we will show you the specific vacancy and ask for your separate YES. A job is never guaranteed.'
+          : '✅ Your job-seeker profile is saved. We can build your CV and show you opportunities. We will not prepare applications for submission or share your profile unless you enable that service later.'
       };
     }
 
-    return { text: `How can I help you with your job search today?` };
+    return { text: QUESTIONS[state.step] || 'Tell me what kind of work you are looking for.' };
   }
 }
