@@ -141,6 +141,30 @@ export const HOME_AFFAIRS = {
       }
     },
     {
+      id: 'MARRIAGE_RECORD',
+      match: /\\b(marriage certificate|register (a )?(civil|customary)? ?marriage|marriage registration|customary marriage|civil union|marriage record)\\b/i,
+      questions: [
+        { key: 'service', prompt: 'What do you need: register a civil/customary marriage, obtain a marriage certificate or copy, or correct an existing marriage record?', minLength: 3, maxLength: 140 },
+        { key: 'status', prompt: 'Has the marriage already taken place? If yes, approximately when?', minLength: 2, maxLength: 100 },
+        { key: 'place', prompt: 'In which town and province did the marriage take place, or where will it take place?', minLength: 2, maxLength: 120 },
+        { key: 'officiant', prompt: 'Was/is the marriage officer or authorised customary-marriage representative involved, and do you have any marriage register or proof?', minLength: 2, maxLength: 200 }
+      ],
+      finish: (a) => [
+        '💍 *Your marriage-record preparation summary*',
+        `• Service needed: ${value(a.service)}`,
+        `• Marriage timing/status: ${value(a.status)}`,
+        `• Location: ${value(a.place)}`,
+        `• Marriage officer / proof: ${value(a.officiant)}`,
+        '',
+        'Civil marriages, customary marriages and civil unions are recorded through Home Affairs, but the steps and evidence depend on the type of marriage and whether you are registering it for the first time, requesting a certificate/copy, or correcting an existing record.',
+        'Confirm the correct process and supporting documents with DHA before visiting. Do not send identity numbers or document numbers in this chat.',
+        'Official starting point: https://www.dha.gov.za/',
+        'DHA online services: https://myhomeaffairsonline.dha.gov.za/',
+        '',
+        'I have not registered a marriage, changed a record, verified marital status or requested a certificate.'
+      ].join('\\n')
+    },
+    {
       id: 'VISA_CITIZENSHIP',
       match: /\b(visa|critical skills|work permit|permanent residence|citizenship|naturalisation|reinstatement)\b/i,
       questions: [
