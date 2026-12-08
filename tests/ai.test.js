@@ -315,3 +315,10 @@ test('Universal orchestration: CCMA, health and legal requests enter their dedic
   assert.equal(legal.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(legal.destinationId, 'LEGAL');
 });
+
+
+test('Universal orchestration: municipal requests open the municipality-specific preparation journey', () => {
+  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'Tshwane water bill is incorrect and I need a billing dispute');
+  assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(route.destinationId, 'MUNICIPAL');
+});
