@@ -18,6 +18,7 @@ import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
 import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
+import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
 import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
@@ -81,8 +82,10 @@ export class WhatsAppSessionEngine {
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
     this.saStack = new SAApiStackManager();
-    // Shared execution ledger. Provider adapters remain absent until verified integrations exist.
-    this.executionEngine = new AgentExecutionEngine(db);
+    // Only explicitly configured destinations receive the authorised partner adapter.
+    this.executionEngine = new AgentExecutionEngine(db, {
+      adapters: createSubmissionPartnerAdapters(env)
+    });
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
