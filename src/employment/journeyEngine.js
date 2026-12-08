@@ -369,6 +369,8 @@ export class EmploymentJourneyEngine {
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
     `).bind(now(), now(), row.application_id).run();
     await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
+    await this.db.prepare(`UPDATE employment_applications SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=? WHERE application_id=?`)
+      .bind(now(), now(), row.application_id).run();
     return { success: true, status: 'APPROVED', applicationId: row.application_id, applicationRef: ref };
   }
 
@@ -387,6 +389,8 @@ export class EmploymentJourneyEngine {
       WHERE application_id=?
     `).bind(now(), row.application_id).run();
     await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
+    await this.db.prepare(`UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=? WHERE application_id=?`)
+      .bind(now(), row.application_id).run();
     return { success: true, status: 'DECLINED', applicationRef: ref };
   }
 
