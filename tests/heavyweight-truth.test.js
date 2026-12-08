@@ -60,3 +60,23 @@ test('Accommodation booking intake requests dates and budget but never invents a
   assert.match(result.finalRenderText, /check-in and check-out dates/i);
   assert.match(result.finalRenderText, /Live property availability and booking are not connected/i);
 });
+
+
+for (const [request, expected, officialDomain] of [
+  ['I need help with my SASSA disability grant review', /grant type|review/i, 'services.sassa.gov.za'],
+  ['Help with my SARS VAT return', /VAT|tax/i, 'sars.gov.za'],
+  ['My company CIPC annual returns are overdue', /annual returns|beneficial ownership/i, 'cipc.co.za'],
+  ['I want to dispute my municipal water bill', /municipality|water/i, 'gov.za'],
+  ['Help me find government tenders for plumbing', /tenders|supplier/i, 'etenders.gov.za']
+]) {
+  test(`heavyweight guide for ${request} includes an official route and safe preparation`, () => {
+    const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
+    assert.ok(result);
+    assert.match(result.fetcherOutputOrGap, /Provider connection is not live/i);
+    assert.match(result.finalRenderText, new RegExp(officialDomain.replace('.', '\\.')));
+    assert.match(result.finalRenderText, /Preparation checklist/i);
+    assert.match(result.finalRenderText, /Do not send|Never share/i);
+    assert.match(result.finalRenderText, /No external action has been taken/i);
+  });
+}
