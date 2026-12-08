@@ -587,22 +587,22 @@ export function processRound2RuleBookRequest(waId, rawText, session, userProfile
       ruleBooksLoaded: [rbCode, 'FINANCIAL_IDENTITY'],
       compilerCard: card,
       fourVerbs: {
-        understand: 'DHA Death Registration (BI-1663) & Master of High Court Deceased Estate Reporting',
-        locate: 'Department of Home Affairs, Master of the High Court',
-        prepare: 'DHA BI-1663 Notice of Death, Master’s Form J192 & Executorship Appointment Pack',
-        track: 'Unabridged Death Certificate & Letters of Executorship'
+        understand: 'Capture the family’s reported death-registration and deceased-estate needs',
+        locate: 'Department of Home Affairs and Master of the High Court official channels (no live portal connection)',
+        prepare: 'Create an applicant-specific document checklist after facts and documents are collected; no official forms are lodged',
+        track: 'Track only after the family supplies a real DHA or Master reference'
       },
       loopOutput: loop,
       sentinelPause: 'Y',
       sentinelPauseLocation: 'Before lodging deceased estate notice with Master of High Court',
-      fetcherOutputOrGap: 'DHA Civic Services & Master ICMS Portal (DECLARED_GAP). Estate forms ready.',
+      fetcherOutputOrGap: 'DHA Civic Services and Master ICMS submission portals are not connected. No official forms have been completed or lodged.',
       feeModeDeclared: 'FLAT_FEE (R350.00 Master Deceased Estate Reporting Fee)',
       finalRenderText: `📜 *Death Registration & Deceased Estate Reporting Pack*\n` +
         `───────────────\n\n` +
         `🏛️ *Master:* Master of the High Court (Administration of Estates Act 66 of 1965)\n` +
-        `📋 *1. DHA BI-1663:* Death registration form pre-filled for Death Certificate.\n` +
-        `🏛️ *2. Master J192:* Estate reporting & inventory forms generated.\n\n` +
-        `⏸️ *Sentinel Pause:* Awaiting family representative review before Master submission.`,
+        `📋 *1. Death registration:* We’ll identify the required DHA process and supporting documents from the circumstances and documents you provide.\n` +
+        `🏛️ *2. Deceased estate:* We’ll establish whether a Master’s Office report is required and prepare a checklist.\n\n` +
+        `No death certificate, estate form, executor appointment or submission has been created or confirmed.`,
       matchesDeclaredShape: true,
       defaultCartFallback: 'N'
     };
