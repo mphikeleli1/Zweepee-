@@ -253,7 +253,7 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
 
   const paystack = new PaystackPaymentGateway('sk_test_mock_paystack_key');
   const paystackValid = await paystack.verifyWebhookSignature('{"event":"charge.success"}', 'mock_sig');
-  assert.equal(paystackValid, true);
+  assert.equal(paystackValid, false);
 
   const payfast = new PayFastPaymentGateway('10000100');
   assert.equal(payfast.verifyWebhookSignature({ merchant_id: '10000100' }), true);
@@ -448,7 +448,7 @@ test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
   assert.equal(promptScreen.type, 'LOCATION_PROMPT_SCREEN');
 
   const screen2 = await sessionEngine.handleIncomingMessage('27855555555', 'Work: Rosebank Office Park');
-  assert.match(screen2.text, /live restaurant pricing and courier booking are not connected yet/i);
+  assert.match(screen2.text, /cannot verify|live courier quote|nothing has been ordered/i);
   assert.doesNotMatch(screen2.text, /CONFIRMED|DISPATCHED/i);
 });
 
@@ -1256,8 +1256,8 @@ test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
   assert.ok(clarificationScreen.buttons.length === 3);
 
   const checkoutScreen = await sessionEngine.handleIncomingMessage('27842222222', '', 'clarify_new_budget');
-  assert.equal(checkoutScreen.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.ok(checkoutScreen.text.includes('Instant Checkout'));
+  assert.notEqual(checkoutScreen.type, 'ONE_TAP_CHECKOUT_SCREEN');
+  assert.doesNotMatch(checkoutScreen.text, /Instant Checkout|Pay Now|CONFIRMED/i);
 });
 
 test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', async () => {
