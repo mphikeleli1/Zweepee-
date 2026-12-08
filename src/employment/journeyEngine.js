@@ -373,14 +373,16 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
-    await this.db.prepare(`
+    const approvedAt = now();
+    const updated = await this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
-    `).bind(now(), now(), row.application_id).run();
+    `).bind(approvedAt, approvedAt, row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    }
     await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
-    await this.db.prepare(`UPDATE employment_applications SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=? WHERE application_id=?`)
-      .bind(now(), now(), row.application_id).run();
     return {
       success: true, status: 'APPROVED', applicationId: row.application_id,
       applicationRef: ref, title: row.title, companyName: row.company_name,
