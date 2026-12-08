@@ -156,7 +156,6 @@ test('Universal orchestration: status distinguishes waiting, active, paused and 
 });
 
 
-import { buildOrchestrationTasks } from '../src/intentLayer.js';
 
 test('Universal orchestration: explicitly added requests append without resetting task state', () => {
   const tasks = buildOrchestrationTasks({ tasks: [
