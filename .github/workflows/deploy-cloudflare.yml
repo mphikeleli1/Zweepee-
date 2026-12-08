@@ -41,6 +41,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
+      - name: Ensure private resume bucket exists
+        if: github.event_name != 'pull_request'
+        run: |
+          npx --yes wrangler@4.171.1 r2 bucket create mrai-private-resumes || (npx --yes wrangler@4.171.1 r2 bucket list | grep -q 'mrai-private-resumes')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Deploy Worker
         if: github.event_name != 'pull_request'
         run: npx --yes wrangler@4.171.1 deploy --config wrangler.json
