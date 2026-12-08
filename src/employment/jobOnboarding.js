@@ -11,6 +11,8 @@ const QUESTIONS = {
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
   CONSTRAINT_WEEKENDS: 'Are you willing and able to work weekends or public holidays when a job requires it? Please answer yes, no or depends.',
   EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
+  EDUCATION: 'What is your highest school or college qualification? Include the institution and year if you remember them.',
+  LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
   WORK_TYPE: 'What work arrangement are you looking for: permanent, contract, temporary, part-time, casual, internship, learnership or any?',
   AVAILABILITY: 'When could you start, and are there days or shifts you cannot work?',
@@ -118,6 +120,14 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'EXPERIENCE_SKILLS') {
       setAnswer('experienceAndSkills');
+      return state.seekerType === 'GRADUATE' || state.seekerType === 'FIRST_TIME' ? ask('LANGUAGES') : ask('EDUCATION');
+    }
+    if (state.step === 'EDUCATION') {
+      setAnswer('highestEducation');
+      return ask('LANGUAGES');
+    }
+    if (state.step === 'LANGUAGES') {
+      setAnswer('languages');
       return ask('CONSTRAINT_LOCATION');
     }
     if (state.step === 'CONSTRAINT_LOCATION') {
