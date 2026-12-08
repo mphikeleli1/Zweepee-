@@ -73,7 +73,7 @@ for (const [request, expected, officialDomain] of [
     const engine = new WhatsAppSessionEngine(null, null, null, null, {});
     const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
     assert.ok(result);
-    assert.match(result.fetcherOutputOrGap, /Provider connection is not live/i);
+    assert.match(result.fetcherOutputOrGap, /not connected.*not live/i);
     assert.match(result.finalRenderText, new RegExp(officialDomain.replace('.', '\\.')));
     assert.match(result.finalRenderText, /Preparation checklist/i);
     assert.match(result.finalRenderText, /Do not send|Never share/i);
