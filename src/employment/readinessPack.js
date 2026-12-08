@@ -50,7 +50,8 @@ export class EmploymentReadinessEngine {
     return {
       cvText: lines.join('\n'),
       pdfDownloadUrl: null,
-      isATSCompliant: false,
+      isATSCompliant: null,
+      atsValidationStatus: 'NOT_VALIDATED',
       status: 'TEXT_DRAFT_ONLY',
       note: 'This is a structured text draft. PDF generation and formal ATS validation are not connected.'
     };
