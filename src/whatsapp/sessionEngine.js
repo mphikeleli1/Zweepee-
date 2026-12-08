@@ -126,6 +126,46 @@ export class WhatsAppSessionEngine {
   }
 
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+    const incoming = String(rawText || '').trim();
+    const activeJourney = session?.heavyweightJourney;
+    if (activeJourney?.destinationId) {
+      if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
+        session.heavyweightJourney = null;
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Nothing was submitted or changed with the official provider.' };
+      }
+      const newlyDetected = resolveDestination(incoming);
+      if (newlyDetected && newlyDetected.id !== activeJourney.destinationId) {
+        session.heavyweightJourney = null;
+      } else {
+        const guide = getHeavyweightGuide(activeJourney.destinationId);
+        const steps = guide?.steps || [];
+        if (guide && steps.length) {
+          if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(incoming) || /\b\d{13}\b/.test(incoming)) {
+            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. Send a general description only; I have not stored that message.' };
+          }
+          if (!incoming || incoming.length > 600) {
+            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please send a short answer (up to 600 characters), without private numbers or login details.' };
+          }
+          activeJourney.answers = activeJourney.answers || {};
+          const currentStep = steps[activeJourney.stepIndex || 0];
+          if (currentStep) activeJourney.answers[currentStep.key] = incoming;
+          activeJourney.stepIndex = (activeJourney.stepIndex || 0) + 1;
+          if (activeJourney.stepIndex < steps.length) {
+            const next = steps[activeJourney.stepIndex];
+            return {
+              type: 'HEAVYWEIGHT_GUIDE',
+              text: `Thanks, I've kept that answer in this preparation session.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
+            };
+          }
+          const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
+          session.heavyweightJourney = null;
+          return {
+            type: 'HEAVYWEIGHT_GUIDE',
+            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is a preparation summary only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
+          };
+        }
+      }
+    }
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
@@ -144,6 +184,27 @@ export class WhatsAppSessionEngine {
         UNTIL: 'user_cancels_or_destination_changes'
       };
       const guide = getHeavyweightGuide(destination.id);
+      if (guide?.steps?.length) {
+        session.heavyweightJourney = {
+          destinationId: destination.id,
+          destinationLabel: destination.label,
+          stepIndex: 0,
+          answers: {},
+          startedAt: new Date().toISOString()
+        };
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          ruleBooksLoaded: [destination.id],
+          destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+          compilerCard: card,
+          sentinelPause: 'Y',
+          fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
+          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
+          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
+          matchesDeclaredShape: true,
+          defaultCartFallback: 'N'
+        };
+      }
       const destinationPrompt = guide?.prompt || (destination.id === 'HOME_AFFAIRS'
         ? (/visa|immigration|permit/i.test(complaint)
           ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
