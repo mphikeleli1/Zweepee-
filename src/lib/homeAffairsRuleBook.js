@@ -165,6 +165,32 @@ export const HOME_AFFAIRS = {
       ].join('\\n')
     },
     {
+      id: 'PERSONAL_DETAILS',
+      match: /\\b(change (my )?(name|surname)|surname change|change of surname|amend (my )?(id|identity|personal details|particulars)|correct (my )?(name|date of birth|id details)|wrong (name|date of birth) on (my )?(id|birth certificate)|personal particulars)\\b/i,
+      questions: [
+        { key: 'change', prompt: 'What needs to be corrected or changed: first name, surname, date/place of birth, gender marker, or another personal detail?', minLength: 3, maxLength: 120 },
+        { key: 'record', prompt: 'Which Home Affairs record or document is affected: Smart ID, birth certificate, passport, or National Population Register record?', minLength: 3, maxLength: 120 },
+        { key: 'reason', prompt: 'Is this correcting an existing error, a legal name change, or updating a record after a life event?', minLength: 3, maxLength: 160 },
+        { key: 'evidence', prompt: 'Which supporting document types do you have (for example birth certificate, marriage certificate, court order or affidavit)? Do not send document numbers or scans here.', minLength: 2, maxLength: 300 },
+        { key: 'location', prompt: 'Which town and province can you visit for Home Affairs assistance?', minLength: 2, maxLength: 120 }
+      ],
+      finish: (a) => [
+        '📝 *Your personal-particulars preparation summary*',
+        `• Detail to change/correct: ${value(a.change)}`,
+        `• Affected record/document: ${value(a.record)}`,
+        `• Reason: ${value(a.reason)}`,
+        `• Supporting document types: ${value(a.evidence)}`,
+        `• Location: ${value(a.location)}`,
+        '',
+        'Home Affairs handles amendments to personal particulars, but the evidence and process depend on the exact field and reason. A legal name change, correction of a clerical error and amendment to a birth record are not necessarily the same process.',
+        'Ask DHA to confirm the exact application, forms and supporting documents before travelling. Do not send identity numbers, document numbers, passwords or OTPs in this chat.',
+        'Official starting point: https://www.dha.gov.za/',
+        'DHA online services: https://myhomeaffairsonline.dha.gov.za/',
+        '',
+        'I have not changed a record, assessed legal eligibility, accessed the National Population Register or submitted an application.'
+      ].join('\\n')
+    },
+    {
       id: 'VISA_CITIZENSHIP',
       match: /\b(visa|critical skills|work permit|permanent residence|citizenship|naturalisation|reinstatement)\b/i,
       questions: [
