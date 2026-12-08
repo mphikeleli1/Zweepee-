@@ -2091,7 +2091,7 @@ export class WhatsAppSessionEngine {
         if (!journey.success) return { text: 'I could not find a saved employment application record for this number yet.' };
         const applications = journey.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name} (${item.status})`);
         const outreach = journey.outreach.map((item) => `${item.company_name}: ${item.status}${item.response_summary ? ` — ${item.response_summary}` : ''}`);
-        return { text: `📋 *Your employment activity*\\n\\n*Applications*\\n${applications.length ? applications.join('\\n') : 'No applications recorded yet.'}\\n\\n*Employer introductions*\\n${outreach.length ? outreach.join('\\n') : 'No employer introductions recorded yet.'}` };
+        return { text: `📋 *Your employment activity*\n\n*Applications*\n${applications.length ? applications.join('\n') : 'No applications recorded yet.'}\n\n*Employer introductions*\n${outreach.length ? outreach.join('\n') : 'No employer introductions recorded yet.'}` };
       } catch (_) {
         return { text: 'Your employment tracking is not connected yet. Your saved CV and job profile remain available.' };
       }
@@ -2106,7 +2106,7 @@ export class WhatsAppSessionEngine {
             text: `Thank you. Your reply has been recorded and the applicant has been notified.`,
             outbound: [{
               to: employerReply.candidatePhone,
-              text: `📬 *Employer response received*\\n\\n${employerReply.employerName} replied${role}:\\n“${employerReply.summary}”\\n\\nmrAI has added this to your employment activity.`
+              text: `📬 *Employer response received*\n\n${employerReply.employerName} replied${role}:\n“${employerReply.summary}”\n\nmrAI has added this to your employment activity.`
             }]
           };
         }
