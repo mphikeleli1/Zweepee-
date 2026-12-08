@@ -34,7 +34,8 @@ async function digestHex(value) {
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
-  if (!env?.RESUMES_BUCKET?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
+  const store = env?.RESUMES_KV || env?.USERS_KV;
+  if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
   if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
 
@@ -74,10 +75,12 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     const contentType = extension === 'pdf' ? 'application/pdf'
       : extension === 'doc' ? 'application/msword'
         : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    await env.RESUMES_BUCKET.put(key, bytes, {
-      httpMetadata: { contentType, contentDisposition: 'attachment' },
-      customMetadata: { ownerHash, originalFileName: fileName, uploadedAt: String(Date.now()) }
-    });
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
+    await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
     return { success: true, key, fileName, contentType, size: bytes.length };
   } catch {
     return { success: false, status: 'RESUME_STORAGE_FAILED' };
