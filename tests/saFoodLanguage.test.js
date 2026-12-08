@@ -53,3 +53,33 @@ test('a request for somewhere lekker nearby is treated as restaurant discovery',
   assert.match(result.text, /restaurant listings are not connected yet/i);
   assert.match(result.text, /location pin/i);
 });
+
+
+import { extractFoodPreferences } from '../src/commerce/foodPreferences.js';
+
+test('food memory captures a child age and mild preference', () => {
+  assert.deepEqual(extractFoodPreferences('My daughter is 8 and does not like spicy food', {}), {
+    childAge: 8, childFriendly: true, preference: 'mild'
+  });
+});
+
+test('food memory captures spicy and quick preferences', () => {
+  assert.deepEqual(extractFoodPreferences('I want something spicy and quick', {}), { preference: 'spicy, quick' });
+});
+
+test('food memory preserves existing facts when adding a new preference', () => {
+  assert.deepEqual(extractFoodPreferences('Something fancy please', { childAge: 8, childFriendly: true, preference: 'mild' }), {
+    childAge: 8, childFriendly: true, preference: 'mild, fancy'
+  });
+});
+
+test('recommendation reply uses saved family context without inventing menu options', async () => {
+  const result = await composeReply({
+    profile: { foodPreferences: { childAge: 8, childFriendly: true, preference: 'mild' } },
+    interpretation: { tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'wants food', evidence: 'something to eat', entities: {}, missing: ['food type'], confidence: 0.9 }] },
+    searchCatalog: async () => []
+  });
+  assert.match(result.text, /8-year-old/i);
+  assert.match(result.text, /usual preferences/i);
+  assert.match(result.text, /menu data confirms/i);
+});
