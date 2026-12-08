@@ -16,7 +16,8 @@ const QUESTIONS = {
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
   WORK_TYPE: 'What work arrangement are you looking for: permanent, contract, temporary, part-time, casual, internship, learnership or any?',
   AVAILABILITY: 'When could you start, and are there days or shifts you cannot work?',
-  SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.'
+  SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.',
+  EMPLOYMENT_MANDATE: 'May mrAI share your CV/profile with suitable employers and submit applications for matching jobs on your behalf? Reply YES or NO. You can withdraw this permission at any time.'
 };
 
 const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
@@ -147,11 +148,28 @@ export class JobSeekerOnboardingEngine {
       state.step = 'COMPLETED';
       state.completedAt = Date.now();
       await this.saveOnboardingState(waId, state);
+      return await ask('EMPLOYMENT_MANDATE');
+    }
+
+    if (state.step === 'EMPLOYMENT_MANDATE') {
+      if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) {
+        return { text: 'Please reply YES or NO. May mrAI share your CV with suitable employers and submit matching job applications on your behalf?' };
+      }
+      const authorised = YES.test(input);
+      state.data.employerOutreachConsent = authorised;
+      state.data.applicationMandate = authorised;
+      state.data.consentAt = authorised ? Date.now() : null;
+      state.data.consentVersion = 'employment-mandate-v1';
+      state.step = 'COMPLETED';
+      state.completedAt = Date.now();
+      await this.saveOnboardingState(waId, state);
       return {
         completed: true,
         seekerType: state.seekerType || 'GENERAL',
         candidateProfile: { ...state.data },
-        text: '✅ Your job-seeker profile has been saved using the information you supplied. I have not sent it to employers. Next I can prepare your CV and, when genuine vacancy sources are connected, match it against real opportunities. Nothing is submitted without your approval.'
+        text: authorised
+          ? '✅ Your job-seeker profile is saved. You have authorised mrAI to share your professional profile with suitable employers and apply for matching opportunities on your behalf. We will pursue credible opportunities and track responses. A job is never guaranteed.'
+          : '✅ Your job-seeker profile is saved. We can prepare your CV and show you opportunities, but we will not share your profile or submit applications unless you authorise us later.'
       };
     }
 
