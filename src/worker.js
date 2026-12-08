@@ -360,15 +360,22 @@ export default {
             return new Response(JSON.stringify({ success: true, handled: 'resume-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
           }
           const priorKey = existingProfile.jobProfile.resumeObjectKey;
-          await sessionEngine.onboardingEngine.saveUserProfile(sender, {
-            jobProfile: {
-              ...existingProfile.jobProfile,
-              resumeObjectKey: stored.key,
-              resumeFileName: stored.fileName,
-              resumeContentType: stored.contentType,
-              resumeUploadedAt: Date.now()
-            }
+          const updatedJobProfile = {
+            ...existingProfile.jobProfile,
+            resumeObjectKey: stored.key,
+            resumeFileName: stored.fileName,
+            resumeContentType: stored.contentType,
+            resumeUploadedAt: Date.now()
+          };
+          const candidateSaved = await sessionEngine.employmentJourney.upsertCandidate({
+            phone: sender, name: existingProfile.name, profile: updatedJobProfile
           });
+          if (!candidateSaved?.success) {
+            try { await env.RESUMES_BUCKET.delete(stored.key); } catch (_) { /* no public copy exists */ }
+            await transportAdapter.sendMessage(sender, { text: 'I stored the file temporarily but could not link it to your job profile. Please finish or refresh your job-seeker profile, then send the CV again. No employer received it.' });
+            return new Response(JSON.stringify({ success: true, handled: 'resume-profile-link-failed' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          await sessionEngine.onboardingEngine.saveUserProfile(sender, { jobProfile: updatedJobProfile });
           if (priorKey && priorKey !== stored.key && env?.RESUMES_BUCKET?.delete) {
             try { await env.RESUMES_BUCKET.delete(priorKey); } catch (_) { /* new CV remains safely stored */ }
           }
