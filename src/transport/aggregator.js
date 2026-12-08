@@ -103,6 +103,85 @@ export class TransportAggregator {
   }
 
   /**
+   * Live booking contract. This is deliberately separate from quoting:
+   * a quote is not a reservation. Call only after payment is verified.
+   */
+  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items }) {
+    const endpoint = String(this.env?.COURIER_BOOKINGS_URL || '').trim();
+    const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
+    if (!endpoint || !token) {
+      return { success: false, errorCode: 'COURIER_BOOKING_NOT_CONFIGURED' };
+    }
+    if (!String(orderId || '').trim() || !String(providerId || '').trim() ||
+        !String(providerQuoteId || '').trim() || !String(pickupLocation || '').trim() ||
+        !String(dropoffLocation || '').trim() || !Array.isArray(items) || items.length === 0) {
+      return { success: false, errorCode: 'COURIER_BOOKING_INPUT_INVALID' };
+    }
+
+    let url;
+    try { url = new URL(endpoint); } catch {
+      return { success: false, errorCode: 'COURIER_BOOKING_CONFIG_INVALID' };
+    }
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      return { success: false, errorCode: 'COURIER_BOOKING_CONFIG_INVALID' };
+    }
+    if (typeof this.fetchImpl !== 'function') {
+      return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+    }
+
+    try {
+      const response = await this.fetchImpl(url.toString(), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': String(orderId)
+        },
+        body: JSON.stringify({
+          orderId: String(orderId),
+          providerId: String(providerId),
+          quoteId: String(providerQuoteId),
+          pickupLocation: String(pickupLocation),
+          dropoffLocation: String(dropoffLocation),
+          items,
+          currency: 'ZAR'
+        })
+      });
+      if (!response.ok) {
+        return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+      }
+      const payload = await response.json();
+      const booking = payload?.booking;
+      const status = String(booking?.status || '').toUpperCase();
+      if (payload?.status !== true ||
+          typeof booking?.bookingId !== 'string' || !booking.bookingId.trim() ||
+          String(booking?.providerId || '') !== String(providerId) ||
+          !['BOOKED', 'CONFIRMED'].includes(status) ||
+          !Number.isSafeInteger(booking?.etaMinutes) || booking.etaMinutes <= 0) {
+        return { success: false, errorCode: 'COURIER_BOOKING_RESPONSE_INVALID' };
+      }
+      let trackingUrl = null;
+      if (booking.trackingUrl) {
+        try {
+          const tracking = new URL(booking.trackingUrl);
+          if (tracking.protocol === 'https:') trackingUrl = tracking.toString();
+        } catch {}
+      }
+      return {
+        success: true,
+        bookingId: booking.bookingId,
+        providerId: String(providerId),
+        status,
+        etaMinutes: booking.etaMinutes,
+        trackingUrl,
+        bookedAt: booking.bookedAt || null
+      };
+    } catch {
+      return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+    }
+  }
+
+  /**
    * Section 16 Pipeline: QUERY -> NORMALISE -> FILTER -> SCORE -> SELECT
    * Failover estimates remain explicitly non-live and must never enter checkout.
    */
