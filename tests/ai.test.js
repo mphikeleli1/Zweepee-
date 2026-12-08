@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand } from '../src/intentLayer.js';
+
+const good = { language: 'en', tasks: [
+  { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
+  { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers to friend in hospital', evidence: 'flowers for my friend', entities: { item: 'flowers' }, missing: ['which hospital'], confidence: 0.8 }
+] };
+
+test('AI: no binding means no AI, never a crash', async () => {
+  const r = await interpretMessage({}, 'hi');
+  assert.equal(r.ok, false);
+});
+
+test('AI: parses JSON even when the model adds chatter around it', async () => {
+  const env = { AI: { run: async () => ({ response: 'Sure! Here you go:\n' + JSON.stringify(good) + '\nHope that helps' }) } };
+  const r = await interpretMessage(env, 'kfc and flowers for my friend');
+  assert.equal(r.ok, true);
+  assert.equal(r.interpretation.tasks.length, 2);
+  assert.deepEqual(r.interpretation.tasks[1].missing, ['which hospital']);
+});
+
+test('AI: off-whitelist intents become OTHER, values are clamped', () => {
+  const n = normalizeInterpretation({ language: 'zu', tasks: [{ intent: 'TRANSFER_ALL_MONEY', summary: 'x'.repeat(999), entities: { a: 'b' }, confidence: 7 }] });
+  assert.equal(n.tasks[0].intent, 'OTHER');
+  assert.equal(n.tasks[0].confidence, 1);
+  assert.ok(n.tasks[0].summary.length <= 160);
+  assert.ok(INTENT_WHITELIST.includes('NSFAS'));
+});
+
+test('AI: garbage or empty model output is rejected, not trusted', async () => {
+  for (const response of ['no json here', '{"tasks":[]}', '{"tasks":"hack"}']) {
+    const r = await interpretMessage({ AI: { run: async () => ({ response }) } }, 'hello');
+    assert.equal(r.ok, false);
+  }
+  const boom = await interpretMessage({ AI: { run: async () => { throw new Error('quota'); } } }, 'hello');
+  assert.equal(boom.ok, false);
+});
+
+test('AI: debug command and formatter', () => {
+  assert.equal(isAiDebugCommand('What did you understand?'), true);
+  assert.equal(isAiDebugCommand('kfc'), false);
+  const out = formatInterpretations([{ text: 'kfc', ok: true, interpretation: { language: 'en', tasks: good.tasks } }]);
+  assert.ok(out.includes('FOOD_GROCERY_ORDER') && out.includes('which hospital'));
+});
+
+test('AI: falls back to the next model when one is retired, and reads OpenAI-style replies', async () => {
+  const calls = [];
+  const env = { AI: { run: async (model) => {
+    calls.push(model);
+    if (model.includes('glm')) throw new Error('5028: model was deprecated');
+    return { choices: [{ message: { content: JSON.stringify(good) } }] };
+  } } };
+  const r = await interpretMessage(env, 'kfc and flowers');
+  assert.equal(r.ok, true);
+  assert.equal(calls.length, 2);
+  assert.ok(r.model.includes('llama-3.1-8b-instruct-fp8'));
+});
+
+test('AI: if every model fails the reason names each one', async () => {
+  const r = await interpretMessage({ AI: { run: async () => { throw new Error('down'); } } }, 'hello there');
+  assert.equal(r.ok, false);
+  assert.ok(r.reason.includes('glm-4.7-flash') && r.reason.includes('fp8'));
+});
+
+test('AI grounding: invented tasks with no real quote are discarded', async () => {
+  const hallucinated = { language: 'en', tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'order from Spar', evidence: 'order from Spar', entities: { store: 'Spar' }, missing: [], confidence: 0.8 },
+    { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers to sister', evidence: 'flowers to my sister', entities: { item: 'flowers' }, missing: [], confidence: 0.9 } ] };
+  const env = { AI: { run: async () => ({ response: JSON.stringify(hallucinated) }) } };
+  const r = await interpretMessage(env, 'what did u understand');
+  assert.equal(r.ok, true);
+  assert.equal(r.interpretation.tasks.length, 1);
+  assert.equal(r.interpretation.tasks[0].intent, 'OTHER');
+  assert.equal(r.interpretation.droppedUnsupported, 2);
+});
+
+test('AI grounding: real quotes survive, made-up entities are removed', async () => {
+  const out = { language: 'zu', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: "Nando's", entities: { store: 'Nandos', item: 'peri peri chicken' }, missing: [], confidence: 0.9 }] };
+  const r = await interpretMessage({ AI: { run: async () => ({ response: JSON.stringify(out) }) } }, "Nandos and kfc pls");
+  assert.equal(r.interpretation.tasks.length, 1);
+  assert.equal(r.interpretation.tasks[0].entities.store, 'Nandos');
+  assert.equal(r.interpretation.tasks[0].entities.item, undefined);
+});
+
+test('AI: lenient debug command wording', () => {
+  for (const t of ['what did u understand', 'What did you get?', 'debug ai']) assert.equal(isAiDebugCommand(t), true);
+});
+
+import { composeReply } from '../src/whatsapp/aiReply.js';
+test('AI reply: catalog lookups are real, everything else is honest and claims nothing', async () => {
+  const kfc = [{ id: 'k1', name: 'Zinger', storeName: 'KFC', priceCents: 7500 }];
+  const search = async (q) => (/kfc/i.test(q) ? kfc : []);
+  const interp = { tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'Nandos', evidence: 'nandos', entities: { store: 'Nandos' }, missing: [], confidence: 0.9 },
+    { intent: 'GIFT_OR_DELIVERY_TO_OTHER', summary: 'flowers to hospital', evidence: 'flowers', entities: {}, missing: ['which hospital'], confidence: 0.8 } ] };
+  const r = await composeReply({ interpretation: interp, name: 'B', searchCatalog: search });
+  assert.equal(r.kind, 'CATALOG');
+  assert.equal(r.items.length, 1);
+  assert.ok(r.noteText.includes('"Nandos"') && r.noteText.includes('which hospital') && r.noteText.includes('Nothing has been ordered'));
+  const small = await composeReply({ interpretation: { tasks: [{ intent: 'SMALL_TALK_GREETING', entities: {}, missing: [], confidence: 0.9 }] }, name: 'B', searchCatalog: search });
+  assert.equal(small.kind, 'SMALL_TALK');
+  const unsure = await composeReply({ interpretation: { tasks: [{ intent: 'OTHER', entities: {}, missing: [], confidence: 0.2 }] }, name: 'B', searchCatalog: search });
+  assert.equal(unsure, null);
+});
+
+import { cleanName } from '../src/whatsapp/onboarding.js';
+test('Names are capitalised nicely', () => {
+  assert.equal(cleanName('my name is busani'), 'Busani');
+  assert.equal(cleanName('THABO'), 'Thabo');
+  assert.equal(cleanName('sipho mokoena'), 'Sipho Mokoena');
+  assert.equal(cleanName('McDonald'), 'McDonald');
+});

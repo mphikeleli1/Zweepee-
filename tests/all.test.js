@@ -1,3 +1,4 @@
+import { buildCv } from '../src/employment/cvBuilder.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -305,7 +306,7 @@ test('13. New User Onboarding Engine', async () => {
   assert.equal(res2.draftProfile.address, 'Rosebank');
 
   const res3 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
-  assert.equal(res3.nextStep, 'ONBOARDING_OPTIONAL_PREFS');
+  assert.equal(res3.nextStep, 'ONBOARDING_COMPLETED');
   assert.ok(res3.screen.text.includes('Your Privacy Guarantee'));
 
   const res4 = await onboarding.handleOnboarding('27811111111', 'skip_prefs', 'ONBOARDING_OPTIONAL_PREFS');
@@ -1058,9 +1059,14 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
 
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
-  assert.equal(packScreen.type, 'EMPLOYMENT_PACK_SCREEN');
-  assert.ok(packScreen.text.includes('Employment Readiness Pack'));
-  assert.ok(packScreen.buttons[0].reply.title.includes('Unlock Free Readiness Pack'));
+  // Z83 filling is a declared gap: the bot must say so and never invent a filled form or links
+  assert.ok(packScreen.text.includes('not switched on yet'));
+  assert.ok(!/cdn\.myai\.co\.za/.test(packScreen.text));
+
+  // CV contains only what the user said; nothing invented
+  const cvOut = buildCv({ name: 'Thabo', phone: '27820001111', jobProfile: { intent: 'cashier', highestEducation: 'Matric 2022' }, extras: {} });
+  assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022') && cvOut.includes('Not provided yet'));
+  assert.ok(!/@|780101|candidate@|Retail & Customer Operations/.test(cvOut));
 });
 
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
@@ -1347,6 +1353,7 @@ test('45. Flight Engine Delegated Search & Payment Orchestration', async () => {
 
   // 3. Automated Webhook Confirmation & Aeronology Order Execution
   const sessionEngine = new WhatsAppSessionEngine();
+  sessionEngine.flightsLive = true; // exercises the dormant flight code only
   await sessionEngine.handleIncomingMessage('27845555555', 'hi');
   await sessionEngine.handleIncomingMessage('27845555555', 'Sandton');
   await sessionEngine.handleIncomingMessage('27845555555', 'John');
@@ -1376,6 +1383,7 @@ test('45. Flight Engine Delegated Search & Payment Orchestration', async () => {
 
 test('46. End-to-End Durban Flight Concierge Flow Screen Verification (Single Total Payment)', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
+  sessionEngine.flightsLive = true; // exercises the dormant flight code only
 
   // Step 1: User Onboarding
   await sessionEngine.handleIncomingMessage('27849990000', 'hi');
@@ -1766,4 +1774,17 @@ test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)',
     assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
     assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
   }
+});
+
+test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
+  const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
+  const engine = new WhatsAppSessionEngine();
+  const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
+  assert.ok(match, 'NSFAS must match a rule book');
+  const text = renderRuleBook(match);
+  assert.ok(text && text.includes('NSFAS'), 'renders real text');
+  assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
+  assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
+  const ccma = renderRuleBook(engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' }));
+  assert.ok(ccma.includes('Your approval') && ccma.includes('before lodging'));
 });
