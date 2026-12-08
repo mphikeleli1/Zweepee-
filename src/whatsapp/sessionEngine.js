@@ -52,12 +52,13 @@ import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
     this.kvCatalog = kvCatalog;
     this.db = db;
+    this.env = env;
     this.commerce = new CommerceAggregator();
     this.transport = new TransportAggregator();
     this.uiBuilder = new WhatsAppUIBuilder();
@@ -84,7 +85,7 @@ export class WhatsAppSessionEngine {
     this.changeHandler = new FlightChangeHandler(this.flightIssuer, this.aeronologyAdapter);
     this.disruptionMonitor = new FlightDisruptionMonitor(this.flightIssuer, this.aeronologyAdapter);
     this.tripManager = new TripManagementEngine(this.aeronologyAdapter, this.saStack);
-    this.paystack = new PaystackPaymentGateway();
+    this.paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
     this.inMemorySessions = new Map();
