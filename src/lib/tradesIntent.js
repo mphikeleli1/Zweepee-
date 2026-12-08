@@ -25,7 +25,7 @@ export function extractTradesQuotePrefill(value) {
   const site = "([A-Za-z0-9][A-Za-z0-9#'/-]*(?:\\s+[A-Za-z0-9][A-Za-z0-9#'/-]*){0,7})";
   const stopSite = "(?=[.,;!?]|\\s+(?:geyser\\s+(?:costs?|is|price)|labou?r\\b|call[\\s-]?out\\b)|$)";
   const verbScope = text.match(new RegExp(
-    "\\bfor\\s+((?:replac\\w*|install\\w*|repair\\w*|fit\\w*|service\\w*|fix\\w*)\s+.+?)\s+at\\s+" + site + stopSite,
+    "\\bfor\\s+((?:replac\\w*|install\\w*|repair\\w*|fit\\w*|service\\w*|fix\\w*)\\s+.+?)\\s+at\\s+" + site + stopSite,
     'i'
   ));
 
@@ -37,7 +37,7 @@ export function extractTradesQuotePrefill(value) {
     }
   } else {
     const nounScope = text.match(new RegExp(
-      "\\bfor\\s+(?:a\\s+|an\\s+|the\\s+)?(.+?)\s+(replacement|installation|repair|fitting)\s+at\\s+" + site + stopSite,
+      "\\bfor\\s+(?:a\\s+|an\\s+|the\\s+)?(.+?)\\s+(replacement|installation|repair|fitting)\s+at\\s+" + site + stopSite,
       'i'
     ));
     if (nounScope) {
@@ -69,7 +69,7 @@ export function extractTradesQuotePrefill(value) {
 
   const labourPatterns = [
     new RegExp('\\blabou?r\\s*(?:is\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:hours?|hrs?|h)\\s*(?:at|@|x|×)\\s*' + amount + '(?:\\s*(?:per|/)\\s*(?:hour|hr|h))?', 'i'),
-    new RegExp('\\b(\\d+(?:\\.\\d+)?)\\s*(?:hours?|hrs?|h)\s+of\\s+labou?r\\s*(?:at|@|x|×)\\s*' + amount, 'i'),
+    new RegExp('\\b(\\d+(?:\\.\\d+)?)\\s*(?:hours?|hrs?|h)\\s+of\\s+labou?r\\s*(?:at|@|x|×)\\s*' + amount, 'i'),
     new RegExp('\\blabou?r\\s*(?:at|@)\\s*' + amount + '\\s*(?:per|/)\\s*(?:hour|hr|h)\\s*(?:for\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:hours?|hrs?|h)', 'i')
   ];
   let labour = null;
