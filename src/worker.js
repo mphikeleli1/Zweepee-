@@ -28,6 +28,7 @@ import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 export function isValidPaystackSuccessEvent(payload) {
@@ -336,6 +337,43 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        if (greenMessage?.media?.kind === 'document') {
+          const fileName = String(greenMessage.media.fileName || '').toLowerCase();
+          if (!/\\.(pdf|doc|docx)$/.test(fileName)) {
+            await transportAdapter.sendMessage(sender, { text: 'For your job CV, please send a PDF, DOC or DOCX document. I will keep it private and never publish a download link.' });
+            return new Response(JSON.stringify({ success: true, handled: 'unsupported-resume-format' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const existingProfile = await sessionEngine.onboardingEngine.getUserProfile(sender);
+          if (!existingProfile?.jobProfile || !Object.keys(existingProfile.jobProfile).length) {
+            await transportAdapter.sendMessage(sender, { text: 'I can attach that CV to your private job profile. First start with *find me a job* and complete your profile, then send the CV again.' });
+            return new Response(JSON.stringify({ success: true, handled: 'resume-profile-required' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const stored = await saveJobResume(env, greenMessage.media, sender);
+          if (!stored.success) {
+            const reason = stored.status === 'RESUME_TOO_LARGE'
+              ? 'That CV is too large. Please send a document smaller than 10 MB.'
+              : stored.status === 'RESUME_FILE_INVALID'
+                ? 'I could not validate that document as a genuine PDF, DOC or DOCX. Please export it again and resend.'
+                : 'I could not safely save that CV. Please try again.';
+            await transportAdapter.sendMessage(sender, { text: reason });
+            return new Response(JSON.stringify({ success: true, handled: 'resume-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const priorKey = existingProfile.jobProfile.resumeObjectKey;
+          await sessionEngine.onboardingEngine.saveUserProfile(sender, {
+            jobProfile: {
+              ...existingProfile.jobProfile,
+              resumeObjectKey: stored.key,
+              resumeFileName: stored.fileName,
+              resumeContentType: stored.contentType,
+              resumeUploadedAt: Date.now()
+            }
+          });
+          if (priorKey && priorKey !== stored.key && env?.RESUMES_BUCKET?.delete) {
+            try { await env.RESUMES_BUCKET.delete(priorKey); } catch (_) { /* new CV remains safely stored */ }
+          }
+          await transportAdapter.sendMessage(sender, { text: '✅ Your CV is saved privately against your job profile. I will attach it to an application only after you approve that specific vacancy. No employer has received it.' });
+          return new Response(JSON.stringify({ success: true, handled: 'resume-saved' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
