@@ -119,10 +119,10 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
 
 test('Lever adapter uploads the saved CV before mapping the employer file-upload field', async () => {
   const calls = [];
-  const bucket = {
+  const store = {
     get: async (key) => {
       assert.equal(key, 'job-resumes/private-owner/cv.pdf');
-      return { arrayBuffer: async () => new TextEncoder().encode('%PDF-1.7\ncv').buffer };
+      return btoa('%PDF-1.7\ncv');
     }
   };
   const fetchImpl = async (url, options) => {
@@ -150,7 +150,7 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     assert.equal(payload.customQuestions[0].fields[0].value, 'https://api.lever.co/v1/uploads/file-id-cv.pdf');
     return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-cv' } }), { status: 201 });
   };
-  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', RESUMES_BUCKET: bucket }, fetchImpl);
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
   const result = await adapter.submitApplication({
     vacancy,
     candidate: {
