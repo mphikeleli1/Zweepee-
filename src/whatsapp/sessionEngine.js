@@ -3226,6 +3226,17 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
+    // New job seekers must complete onboarding before vacancy matching. Existing
+    // profiles go straight to matching; never show an empty search as an active profile.
+    if (intentMode === INTENT_MODES.JOB_MATCHING && !hasJobProfile(userProfile)) {
+      session.jobOnboardingActive = true;
+      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.saveSession(waId, session);
+      return {
+        text: `💼 I can help you find work and apply on your behalf. First, let's build your professional job-seeker profile.\n\nWhat kind of work are you looking for? Tell me the role, trade, industry or qualification in your own words.`
+      };
+    }
+
     // Job-seeker vacancy search: rank only verified, current vacancies from the persistent employment registry.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
       const profile = userProfile.jobProfile || {};
