@@ -3601,66 +3601,24 @@ export class WhatsAppSessionEngine {
       return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
-    // Single Travel & Hotel Bundle Intent
+    // Travel is only offered when a verified provider adapter returns live data.
     if (hasTravel) {
-      const hotelRes = await this.saStack.queryAmadeusTravel({ origin: 'JNB', destination: 'CPT' });
-      const busRes = await this.saStack.queryTravelpayoutsBus({ origin: 'JNB', destination: 'CPT', departureDate: '2025-09-10' });
-
-      const hotelPriceCents = 925000;
-      const carPriceCents = 175000;
-      const bundleTotalCents = hotelPriceCents + carPriceCents;
-
-      return this.uiBuilder.renderTravelBundleScreen({
-        title: 'Sea Point Beachfront Hotel & Polo Car Hire',
-        hotelImageUrl: 'https://cdn.myai.co.za/hotels/sea-point-cpt.jpg',
-        hotelRating: '⭐⭐⭐⭐⭐',
-        hotelAddress: 'Beach Road, Sea Point, Cape Town',
-        totalBundleCents,
-        components: [
-          { name: 'Sea Point Beachfront Hotel (5 Nights, Sep 10-15)', priceCents: hotelPriceCents, image: 'https://cdn.myai.co.za/hotels/sea-point-cpt.jpg' },
-          { name: 'VW Polo Hatchback Car Hire (5 Days, CPT Airport pickup)', priceCents: carPriceCents, image: 'https://cdn.myai.co.za/cars/polo.jpg' }
-        ]
-      });
+      const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
+      if (!travelRes.executed) {
+        return {
+          text: "✈️ I can help organise flights, accommodation and car hire, but live travel-provider search is not connected yet. I will not invent prices, hotels or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
+        };
+      }
     }
 
-    // Municipal Bills & Rates Intent
-    if (maskedText.toLowerCase().includes('tshwane') || maskedText.toLowerCase().includes('joburg') || maskedText.toLowerCase().includes('rates') || maskedText.toLowerCase().includes('fine') || maskedText.toLowerCase().includes('bill')) {
-      const payAtRes = await this.saStack.queryPayAtMunicipalBills({
-        municipality: 'City of Tshwane',
-        billType: 'RATES_AND_TAXES',
-        accountOrNoticeNumber: 'TSH_998821',
-        amountCents: 150000
-      });
-
-      const config = await getPricingConfig(this.db);
-      const pricing = calculatePricing({
-        intentMode: 'BILL_PAYMENT',
-        goodsSubtotalCents: 150000,
-        hasAffiliateCommissionProgram: false,
-        config
-      });
-
-      const txId = `tx_bill_${Date.now()}`;
-      session.pricing = pricing;
-      session.transactionId = txId;
-      session.step = 'STATE_AWAITING_APPROVAL';
-      await this.saveSession(waId, session);
-
-      return {
-        text: `🏛️ *Municipal Bill Payment (${payAtRes.municipality})*\n` +
-          `───────────────\n\n` +
-          `📋 *Account:* ${payAtRes.accountOrNoticeNumber}\n` +
-          `💵 *Rates Amount:* R1,500.00 (Exact Municipal Bill)\n` +
-          `🛡️ *Service Convenience Fee:* R10.00\n` +
-          `💳 *Payment Fee:* R2.50\n` +
-          `───────────────\n` +
-          `🏷️ *ONE TOTAL:* R1,512.50\n\n` +
-          `Tap Approve below to settle your municipal rates instantly!`,
-        buttons: [
-          { type: 'reply', reply: { id: `tap_approve_${txId}`, title: '💳 Pay R1,512.50 Now' } },
-          { type: 'reply', reply: { id: `tap_cancel_${txId}`, title: '❌ Cancel' } }
-        ]
-      };
+    // Municipal bill payments require a live bill lookup; never invent account details or balances.
+    if (/\\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\\b/i.test(maskedText)) {
+      const billRes = await this.saStack.queryPayAtMunicipalBills({});
+      if (!billRes.executed) {
+        return {
+          text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
+        };
+      }
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
