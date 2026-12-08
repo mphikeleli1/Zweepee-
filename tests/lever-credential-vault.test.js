@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations } from '../src/employment/leverCredentials.js';
+import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations } from '../src/employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const secret = 'test-encryption-secret-with-at-least-32-characters';
@@ -160,4 +160,82 @@ test('pending employer integration queue is protected and excludes verified or i
   assert.equal(boundLimit, 100);
   assert.match(sqlSeen, /active = 1 AND integration_verified_at IS NULL/);
   assert.doesNotMatch(sqlSeen, /api_key|credential_ciphertext/i);
+});
+
+test('employer registration accepts complete details but does not mark the company verified', async () => {
+  const writes = [];
+  const kv = new Map();
+  const env = {
+    USERS_KV: {
+      get: async (key) => kv.get(key) || null,
+      put: async (key, value, options) => { kv.set(key, value); writes.push({ key, options }); }
+    },
+    DB: { prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => null,
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; },
+        all: async () => ({ results: [] })
+      })
+    }) }
+  };
+  const response = await submitEmployerRegistration({
+    request: new Request('https://mrai.test/api/v25/employer/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.10' },
+      body: JSON.stringify({
+        companyName: 'Acme Engineering (Pty) Ltd',
+        registrationNumber: '2024/123456/07',
+        contactName: 'Thabo Mokoena',
+        contactEmail: 'thabo@acme.example',
+        contactPhone: '+27821234567',
+        websiteUrl: 'https://acme.example',
+        companyDescription: 'Engineering and maintenance services'
+      })
+    }),
+    env
+  });
+  assert.equal(response.status, 202);
+  assert.equal(response.body.status, 'EMPLOYER_REGISTRATION_RECEIVED');
+  const insert = writes.find((entry) => entry.sql?.includes('INSERT INTO employment_employer_registration_requests'));
+  assert.ok(insert);
+  assert.equal(insert.args[9], 'PENDING_REVIEW');
+  assert.equal(insert.args[10] > 0, true);
+  assert.equal(insert.args[11] > 0, true);
+  assert.equal(writes[0].options.expirationTtl, 3600);
+});
+
+test('employer registration rejects unsafe websites and malformed contact details', async () => {
+  const env = { USERS_KV: { get: async () => null, put: async () => { throw new Error('must not rate-limit invalid input'); } }, DB: { prepare: () => { throw new Error('must not write invalid input'); } } };
+  const invalid = await submitEmployerRegistration({
+    request: new Request('https://mrai.test/api/v25/employer/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        companyName: 'Acme', contactName: 'Thabo', contactEmail: 'not-an-email',
+        contactPhone: '123', websiteUrl: 'http://insecure.example'
+      })
+    }), env
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.status, 'INVALID_EMPLOYER_DETAILS');
+});
+
+test('pending employer registrations require operator authorisation and expose only review fields', async () => {
+  let sql = '';
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    DB: { prepare: (query) => { sql = query; return { bind: () => ({ all: async () => ({ results: [{ request_id: 'r1', company_name: 'Acme' }] }) }) }; } }
+  };
+  const denied = await listPendingEmployerRegistrations({
+    request: new Request('https://mrai.test/api/v25/employer/registrations/pending'), env
+  });
+  assert.equal(denied.status, 401);
+  const allowed = await listPendingEmployerRegistrations({
+    request: new Request('https://mrai.test/api/v25/employer/registrations/pending', {
+      headers: { authorization: 'Bearer admin-token-test' }
+    }), env
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.body.registrations[0].company_name, 'Acme');
+  assert.match(sql, /status = 'PENDING_REVIEW'/);
+  assert.doesNotMatch(sql, /api_key|credential/i);
 });
