@@ -43,7 +43,7 @@ export function extractTradesQuotePrefill(value) {
     if (nounScope) {
       const action = actionLabel(nounScope[2]);
       if (action) {
-        prefill.job = action + ' ' + nounScope[1].trim();
+        prefill.job = action + ' a ' + nounScope[1].trim();
         prefill.location = nounScope[3].trim();
       }
     }
