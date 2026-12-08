@@ -10,6 +10,15 @@ test('destination registry exposes heavyweight South African service domains', (
   }
 });
 
+test('subscription cancellation resolves to a provider-specific preparation journey', async () => {
+  assert.equal(resolveDestination('cancel my fibre subscription')?.id, 'SUBSCRIPTIONS');
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const guide = getHeavyweightGuide('SUBSCRIPTIONS');
+  assert.ok(guide.steps.length >= 5);
+  assert.match(guide.prompt, /does not send account numbers/i);
+  assert.match(guide.nextStep, /does not access your account, cancel the service or stop a debit order/i);
+});
+
 test('legacy-heavyweight phrases resolve to safe destinations before mock handlers', () => {
   assert.equal(resolveDestination('Tshwane rates and valuation objection')?.id, 'MUNICIPAL');
   assert.equal(resolveDestination('Import phone cases from China')?.id, 'SARS');
