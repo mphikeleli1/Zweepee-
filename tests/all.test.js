@@ -305,11 +305,10 @@ test('13. New User Onboarding Engine', async () => {
   assert.equal(res2.draftProfile.address, 'Rosebank');
 
   const res3 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
-  assert.equal(res3.nextStep, 'ONBOARDING_OPTIONAL_PREFS');
+  assert.equal(res3.nextStep, 'ONBOARDING_COMPLETED');
+  assert.equal(res3.completedProfile.name, 'Sipho');
+  assert.ok(res3.screen.text.includes('Personal Helper is Active'));
   assert.ok(res3.screen.text.includes('Your Privacy Guarantee'));
-
-  const res4 = await onboarding.handleOnboarding('27811111111', 'skip_prefs', 'ONBOARDING_OPTIONAL_PREFS');
-  assert.equal(res4.nextStep, 'ONBOARDING_COMPLETED');
 });
 
 test('14. GPS Location Pin Capturing & Universal Click & Collect Stores', async () => {
@@ -1353,75 +1352,28 @@ test('45. Flight Engine Delegated Search & Payment Orchestration', async () => {
   assert.equal(shapReq.success, true);
   assert.ok(shapReq.authorizationUrl.includes('stitch.money'));
 
-  // 3. Automated Webhook Confirmation & Aeronology Order Execution
+  // 3. The conversational flight path remains intentionally disabled until a live airline feed is connected.
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.handleIncomingMessage('27845555555', 'hi');
   await sessionEngine.handleIncomingMessage('27845555555', 'Sandton');
   await sessionEngine.handleIncomingMessage('27845555555', 'John');
-
   const optionsScreen = await sessionEngine.handleIncomingMessage('27845555555', 'Book a flight from JNB to CPT');
-  assert.equal(optionsScreen.type, 'FLIGHT_OPTIONS_SCREEN');
-  assert.ok(optionsScreen.text.includes('Concierge (R1,600.00)'));
-
-  const linkScreen = await sessionEngine.handleIncomingMessage('27845555555', '', `flight_concierge_${search.offerId}`);
-  assert.equal(linkScreen.type, 'FLIGHT_CONCIERGE_PAYMENT_SCREEN');
-  assert.ok(linkScreen.text.includes('Flight & Concierge'));
-
-  const bookedScreen = await sessionEngine.processConciergePaymentWebhook({
-    reference: `paystack_concierge_sess1_27845555555`,
-    amountCents: 160000,
-    gateway: 'PAYSTACK',
-    isSuccess: true
-  });
-
-  assert.equal(bookedScreen.type, 'FLIGHT_BOOKED_SCREEN');
-  assert.ok(bookedScreen.text.includes('Booked! Your reference is'));
+  assert.ok(optionsScreen.text.includes('Flights are not switched on yet'));
+  assert.ok(optionsScreen.text.includes('Nothing has been searched, booked or paid'));
 
   // 4. POPIA Compliance Check
   const secureFormUrl = duffel.generateSecurePassengerFormUrl('27845555555', 'sess1');
   assert.ok(secureFormUrl.includes('secure-passenger-info'));
 });
 
-test('46. End-to-End Durban Flight Concierge Flow Screen Verification (Single Total Payment)', async () => {
+test('46. Durban flight requests clearly report that the live airline connection is disabled', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
-
-  // Step 1: User Onboarding
   await sessionEngine.handleIncomingMessage('27849990000', 'hi');
   await sessionEngine.handleIncomingMessage('27849990000', 'Durban North');
   await sessionEngine.handleIncomingMessage('27849990000', 'Bongani');
-
-  // Step 2: User requests flight to Durban -> Present Free vs Concierge Screen with Single Total (R950 + R350 = R1,300)
-  const screen1 = await sessionEngine.handleIncomingMessage('27849990000', 'need flight to Durban');
-  assert.equal(screen1.type, 'FLIGHT_OPTIONS_SCREEN');
-  assert.ok(screen1.text.includes('FlySafair'));
-  assert.ok(screen1.text.includes('JNB → DUR'));
-  assert.ok(screen1.text.includes('Option 1: Free'));
-  assert.ok(screen1.text.includes('Option 2: Concierge (R1,300.00)'));
-  assert.equal(screen1.buttons.length, 2);
-
-  const offerId = screen1.buttons[1].reply.id.replace('flight_concierge_', '');
-
-  // Step 3: User taps Concierge -> Generate Single Total R1,300 Payment Link Screen
-  const screen2 = await sessionEngine.handleIncomingMessage('27849990000', '', `flight_concierge_${offerId}`);
-  assert.equal(screen2.type, 'FLIGHT_CONCIERGE_PAYMENT_SCREEN');
-  assert.ok(screen2.text.includes('Tap to pay R1,300.00 Flight & Concierge: https://checkout.paystack.com'));
-  assert.ok(screen2.text.includes('Airline Ticket: R950.00'));
-  assert.ok(screen2.text.includes('Concierge Booking & Check-in Fee: R350.00'));
-  assert.ok(screen2.text.includes('ONE TOTAL YOU PAY:'));
-  assert.ok(screen2.text.includes('R1,300.00'));
-
-  // Step 4: Webhook Confirms Single Total R1,300 -> Execute Aeronology Ticket Issuance & Split Allocation in Background
-  const screen3 = await sessionEngine.processConciergePaymentWebhook({
-    reference: `paystack_concierge_27849990000_1710000000_1710000001`,
-    amountCents: 130000,
-    gateway: 'PAYSTACK',
-    isSuccess: true
-  });
-
-  assert.equal(screen3.type, 'FLIGHT_BOOKED_SCREEN');
-  assert.ok(screen3.text.includes('Booked! Your reference is'));
-  assert.ok(screen3.text.includes('Check-in opens 24h before departure'));
-  assert.ok(screen3.text.includes('https://myai.co.za/etickets/'));
+  const screen = await sessionEngine.handleIncomingMessage('27849990000', 'need flight to Durban');
+  assert.ok(screen.text.includes('Flights are not switched on yet'));
+  assert.ok(screen.text.includes('Nothing has been searched, booked or paid'));
 });
 
 test('47. Comprehensive R350 Trip Management Suite Execution Verification', async () => {
