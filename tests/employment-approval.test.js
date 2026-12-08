@@ -145,6 +145,8 @@ test('application approval is atomic and cannot be approved twice', async () => 
   assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
   assert.equal(updateCount, 2);
   assert.equal(eventCount, 1);
+  assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \?, last_checked_at/.test(entry.sql)),
+    'audit event recording must not overwrite the QUEUED dispatch state');
 });
 
 
