@@ -28,6 +28,7 @@ import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -664,7 +665,7 @@ export default {
 
     // Applications remain individually approved. No adapter means no false
     // submission claim; candidates still receive the original verified apply link.
-    const employment = new EmploymentJourneyEngine(env?.DB);
+    const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
     const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
     console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
 
