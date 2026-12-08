@@ -552,14 +552,30 @@ export default {
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
-      // A delivery status callback must be authenticated and matched to a stored
-      // courier booking before it can update an order. This legacy endpoint has
-      // neither control, so fail closed instead of inventing a waybill/status.
-      return new Response(JSON.stringify({
-        status: 'not_processed',
-        deliveryUpdated: false,
-        message: 'Courier status callbacks are not enabled until provider authentication and booking matching are configured.'
-      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+      const supplied = request.headers.get('x-mrai-courier-token') || '';
+      const expected = env?.COURIER_WEBHOOK_TOKEN || '';
+      if (!expected || supplied !== expected) return new Response('Unauthorised', { status: 401 });
+      let body;
+      try { body = await request.json(); } catch { return new Response('Invalid JSON', { status: 400 }); }
+      const orders = new RestaurantMenuService(env?.DB);
+      const result = await orders.updateCourierStatus({
+        bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
+        status: body?.status
+      });
+      if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+      const order = await env.DB.prepare('SELECT customer_phone, order_id FROM restaurant_orders WHERE order_id=? LIMIT 1')
+        .bind(result.orderId).first();
+      if (order) {
+        try {
+          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+          await whatsapp.sendMessage(order.customer_phone, { text: body.status === 'DELIVERED'
+            ? `🎉 *Order delivered*\n\nYour restaurant order *${order.order_id}* has been marked delivered by the courier.`
+            : `🚚 *Delivery update*\n\nYour order *${order.order_id}* status: *${String(body.status).toUpperCase()}*.` });
+        } catch (error) {
+          console.error('[courier-status-notification] WhatsApp send failed:', error?.message || 'unknown');
+        }
+      }
+      return new Response(JSON.stringify({ status: 'success', deliveryUpdated: true, orderId: result.orderId }), { headers: { 'Content-Type': 'application/json' } });
     }
 
     return new Response('Not Found', { status: 404 });
