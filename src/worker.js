@@ -340,7 +340,7 @@ export default {
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || '').toLowerCase();
-          if (!/\\.(pdf|doc|docx)$/.test(fileName)) {
+          if (!/\.(pdf|doc|docx)$/.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'For your job CV, please send a PDF, DOC or DOCX document. I will keep it private and never publish a download link.' });
             return new Response(JSON.stringify({ success: true, handled: 'unsupported-resume-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
