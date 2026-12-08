@@ -498,16 +498,19 @@ export class WhatsAppSessionEngine {
       return {
         ruleBooksLoaded: ['ACCOMMODATION', 'HOUSING_PROPERTY', 'LEGAL_SERVICE'],
         compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['lease_agreement', 'maintenance_log'], TOOLS: ['rental_housing_tribunal_form', 'legal_practitioner_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Landlord refusal to fix geyser and threat to withhold deposit', locate: 'Rental Housing Tribunal (RHT), Attorney Network', prepare: 'RHT Complaint Pack & Section 13 Notice', track: 'Case file tracking & attorney match status' },
+        fourVerbs: { understand: 'Capture the tenant’s reported maintenance and deposit dispute', locate: 'Rental Housing Tribunal information and verified legal-referral sources (not connected yet)', prepare: 'Collect facts and documents for a draft complaint pack; no filing is performed', track: 'Track only after a real case or referral reference is supplied' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging RHT complaint or releasing case file to panel attorney',
-        fetcherOutputOrGap: 'RHT Provincial Intake Portal API (DECLARED_GAP). RHT complaint form prep ready.',
-        finalRenderText: `📜 *Multi-Rule-Book Rental Dispute Action Pack*\n` +
+        fetcherOutputOrGap: 'RHT Provincial Intake Portal and attorney directory are not connected. Intake only; no form has been filed and no attorney has been matched.',
+        finalRenderText: `🏠 *Rental / Housing Dispute — Intake Started*\n` +
           `───────────────\n\n` +
-          `🏠 *1. Housing / RHT Flow:* Rental Housing Act Section 13 breach notice prepared against landlord for non-repair of geyser.\n` +
-          `⚖️ *2. Legal Flow:* Drafted 7-day demand letter for deposit protection.\n` +
-          `🤝 *3. Attorney Referral:* Matched with 2 verified property law attorneys on myAI Network.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to send Section 13 notice or connect attorney.`,
+          `I’ve identified the issues you mentioned: the geyser repair and the rental deposit.\n\n` +
+          `To prepare an accurate next-step pack, please send:\n` +
+          `1. Your province and municipality.\n` +
+          `2. Whether you have a written lease.\n` +
+          `3. When you reported the geyser problem and how the landlord replied.\n` +
+          `4. What the landlord said about the deposit.\n\n` +
+          `You can share the lease, messages and photos. No complaint has been filed and no attorney has been matched. I’ll only confirm those actions when a real provider confirms them.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -1808,16 +1811,16 @@ export class WhatsAppSessionEngine {
       return {
         ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'JOB_SEEKER_WORK_OS'],
         compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['foreign_qualification', 'saqa_evaluation'], TOOLS: ['dha_vfs_global_portal', 'saqa_evaluation_api'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'DHA Critical Skills Work Visa Application (Immigration Act Section 19(4)) & SAQA Evaluation', locate: 'Department of Home Affairs, VFS Global Application Center, SAQA', prepare: 'DHA Form 11 Visa Dossier, SAQA Qualification Evaluation & Professional Body Registration', track: 'VFS appointment & DHA visa adjudication' },
+        fourVerbs: { understand: 'Identify the applicant’s possible visa pathway and qualification evidence needs', locate: 'Department of Home Affairs, VFS Global and SAQA official information (live account integrations not connected)', prepare: 'Build a document checklist from applicant-provided facts; no forms or evaluations are submitted', track: 'Track only against a real VFS or DHA reference supplied by the applicant' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging visa application dossier with VFS Global / DHA',
-        fetcherOutputOrGap: 'DHA VFS Portal (DECLARED_GAP). SAQA evaluation summary attached.',
+        fetcherOutputOrGap: 'DHA/VFS and SAQA submission integrations are not connected. No SAQA evaluation or visa application is attached or submitted.',
         finalRenderText: `🛂 *DHA Critical Skills Work Visa Application Pack*\n` +
           `───────────────\n\n` +
-          `🌍 *Category:* Critical Skills Work Visa (Software Engineer / Data Scientist).\n` +
-          `📋 *1. DHA Form 11:* Home Affairs Visa Application pre-filled.\n` +
-          `🎓 *2. SAQA Certificate:* Qualification NQF Level 8 evaluation pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant signature before VFS appointment booking.`,
+          `🌍 *Pathway:* We first need your occupation, qualifications, nationality and current location to assess which official route may apply.\n` +
+          `📋 *Document checklist:* Not yet prepared — it depends on your answers and the current DHA/VFS requirements.\n` +
+          `🎓 *SAQA:* No evaluation has been requested or issued.\n\n` +
+          `No visa application or appointment has been submitted or booked. I can organise your evidence and guide the next verified step.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
