@@ -131,3 +131,12 @@ test('financial-services guide supports provider verification without product ad
   assert.match(guide.nextStep, /does not assess suitability/i);
   assert.match(guide.nextStep, /handle money/i);
 });
+
+
+test('stokvel guide prepares governance records without handling members money', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const guide = getHeavyweightGuide('STOKVEL');
+  assert.ok(guide.steps.length >= 5);
+  assert.match(guide.prompt, /do not hold, transfer, collect or distribute/i);
+  assert.match(guide.nextStep, /never handles or controls stokvel funds/i);
+});
