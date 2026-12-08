@@ -184,6 +184,7 @@ export class EmploymentJourneyEngine {
     const result = await this.db.prepare(`
       SELECT * FROM employment_vacancies
       WHERE status = 'ACTIVE' AND source_verified = 1
+        AND (employer_id IS NULL OR employer_id IN (SELECT employer_id FROM employment_employers WHERE verified_at IS NOT NULL AND active = 1))
         AND (expires_at IS NULL OR expires_at > ?)
       ORDER BY COALESCE(posted_at, created_at) DESC
       LIMIT 250
@@ -293,13 +294,16 @@ export class EmploymentJourneyEngine {
         await this.db.prepare('UPDATE employment_outreach SET status = ?, channel = ?, provider_reference = ?, sent_at = ?, updated_at = ? WHERE outreach_id = ?')
           .bind('SENT', sent.channel || null, sent.reference || null, now(), now(), row.outreach_id).run();
         result.outreachSent++;
+      } else {
+        result.waitingForOutreachIntegration++;
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.full_name, c.phone_number, c.profile_json, v.*
+      SELECT a.application_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      LEFT JOIN employment_employers e ON e.employer_id = v.employer_id
       WHERE a.status = 'QUEUED' AND c.application_mandate = 1
       ORDER BY a.created_at ASC LIMIT ?
     `).bind(limit).all();
@@ -314,6 +318,8 @@ export class EmploymentJourneyEngine {
           .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference || null);
         result.applicationsSubmitted++;
+      } else {
+        result.waitingForApplicationIntegration++;
       }
     }
     return { success: true, ...result };
