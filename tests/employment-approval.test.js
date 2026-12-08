@@ -108,3 +108,41 @@ test('candidate-reported external application is tracked without claiming provid
   assert.ok(statements.some((entry) => entry.sql.includes("status='CANDIDATE_REPORTED_SUBMITTED'")));
   assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO employment_application_events') && entry.args.some((value) => String(value).includes('Provider submission was not independently verified.'))));
 });
+
+
+test('application approval is atomic and cannot be approved twice', async () => {
+  let updateCount = 0;
+  let eventCount = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({
+              application_id: 'app_once', status: 'AWAITING_APPROVAL',
+              application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
+              vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
+              title: 'Store Assistant', company_name: 'Example Stores',
+              application_url: 'https://example.com/apply'
+            }),
+            run: async () => {
+              if (sql.includes("SET status='QUEUED'")) {
+                updateCount++;
+                return { meta: { changes: updateCount === 1 ? 1 : 0 } };
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
+  const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
+  assert.equal(first.status, 'APPROVED');
+  assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
+  assert.equal(updateCount, 2);
+  assert.equal(eventCount, 1);
+});
