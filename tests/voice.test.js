@@ -45,7 +45,8 @@ test('Voice: Green API audioMessage payload is parsed; images without caption ar
   assert.equal(v.audio.url, 'https://media.green-api.com/v.ogg');
   assert.equal(v.messageText, '');
   const img = parseGreenApiIncoming({ ...base, messageData: { typeMessage: 'imageMessage', fileMessageData: { downloadUrl: 'https://media.green-api.com/i.jpg', mimeType: 'image/jpeg' } } });
-  assert.equal(img.unsupportedMedia, 'image');
+  assert.equal(img.media.mimeType, 'image/jpeg');
+  assert.equal(img.unsupportedMedia, undefined);
   const cap = parseGreenApiIncoming({ ...base, messageData: { typeMessage: 'imageMessage', fileMessageData: { downloadUrl: 'https://x', caption: 'kfc menu' } } });
   assert.equal(cap.messageText, 'image: kfc menu');
 });
