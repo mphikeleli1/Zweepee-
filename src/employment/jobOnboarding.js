@@ -133,7 +133,7 @@ export class JobSeekerOnboardingEngine {
       return ask('EMAIL');
     }
     if (state.step === 'EMAIL') {
-      if (answer && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer)) {
+      if (answer && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answer)) {
         return { text: 'That email address does not look complete. Please enter it again, or reply SKIP.' };
       }
       setAnswer('email');
