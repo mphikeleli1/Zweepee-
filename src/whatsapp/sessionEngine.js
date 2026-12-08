@@ -2650,20 +2650,8 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'connect_job_agent') {
-        const contractRes = await this.contractEngine.acceptContract({
-          employerId: waId,
-          companyName: userProfile.name || 'Employer Company',
-          candidateId: 'cand_sipho_101'
-        });
-
-        const unlockRes = this.matchingEngine.jobEngine.unlockCandidateForEmployer({
-          candidateId: 'cand_sipho_101',
-          employerId: waId,
-          salaryCents: 500000
-        });
-
         return {
-          text: `${contractRes.confirmationText}\n\n${unlockRes.employerNotice}`
+          text: 'Candidate introductions are not live yet. I will not invent a candidate, reveal anyone\'s contact details, or claim an escrow payment/placement. This will become available only after real candidate consent, employer verification and the payment/contract providers are connected.'
         };
       }
 
@@ -3140,7 +3128,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `📄 I'll build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
       }
-      const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
+      const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills) && !(userProfile.jobProfile && userProfile.jobProfile.experienceAndSkills);
       session.cvAwaiting = needsExtras;
       await this.saveSession(waId, session);
       const cv = buildCv({ name: userProfile.name, phone: waId, address: userProfile.address, jobProfile: userProfile.jobProfile, seekerType: userProfile.seekerType, extras: userProfile.cvExtras });
