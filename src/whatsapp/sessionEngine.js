@@ -16,6 +16,7 @@ import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
+import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
@@ -79,6 +80,8 @@ export class WhatsAppSessionEngine {
     this.discovery = new NetworkDiscovery();
     this.matchingEngine = new AgentMatchingEngine(this.discovery);
     this.saStack = new SAApiStackManager();
+    // Shared execution ledger. Provider adapters remain absent until verified integrations exist.
+    this.executionEngine = new AgentExecutionEngine(db);
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
@@ -185,6 +188,7 @@ export class WhatsAppSessionEngine {
             if (plan.activeTaskId === taskId) plan.activeTaskId = null;
             plan.status = plan.tasks.some((item) => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
           }
+          session.lastCompletedHeavyweightJourney = { ...activeJourney, answers: { ...(activeJourney.answers || {}) } };
           session.heavyweightJourney = null;
           return {
             type: 'HEAVYWEIGHT_GUIDE',
@@ -2150,6 +2154,33 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
 
+    // Submission is a separate, typed approval of the exact prepared payload.
+    if (this.db && /^\\s*(?:submit|cancel)\\s*[.!]?\\s*$/i.test(text)) {
+      const pendingSession = await this.getSession(waId);
+      const pending = pendingSession.pendingAgentExecution;
+      if (pending && /^\\s*cancel\\s*[.!]?\\s*$/i.test(text)) {
+        delete pendingSession.pendingAgentExecution;
+        await this.saveSession(waId, pendingSession);
+        return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
+      }
+      if (pending && /^\\s*submit\\s*[.!]?\\s*$/i.test(text)) {
+        const result = await this.executionEngine.executeApproved(pending.executionId, {
+          approved: true, actorId: waId, payloadHash: pending.payloadHash,
+          approvedAt: new Date().toISOString()
+        });
+        if (result.status === 'COMPLETED') {
+          delete pendingSession.pendingAgentExecution;
+          await this.saveSession(waId, pendingSession);
+          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
+        }
+        await this.saveSession(waId, pendingSession);
+        if (result.status === 'PROVIDER_NOT_CONNECTED') {
+          return { text: 'I have your instruction, but this destination has no verified submission connection yet. *Nothing has been submitted or lodged.* Your prepared pack is saved; I will not pretend the authority received it.', execution: result };
+        }
+        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
+      }
+    }
+
     // 0. Anti-Abuse Check
     const abuseCheck = this.antiAbuse.screenInboundMessage(waId, text);
     if (abuseCheck.isBlocked) {
@@ -3842,6 +3873,47 @@ export class WhatsAppSessionEngine {
     // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
     const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
     if (heavyweightMatch) {
+      // Completed packs enter the shared execution ledger. SUBMIT is a separate
+      // approval step; provider completion still requires verifiable provider proof.
+      if (heavyweightMatch.type === 'HEAVYWEIGHT_GUIDE' &&
+          /preparation summary/i.test(String(heavyweightMatch.text || '')) &&
+          !session.pendingAgentExecution && this.db) {
+        const journey = session.lastCompletedHeavyweightJourney || null;
+        const destinationId = journey?.destinationId ||
+          session.pendingOrchestration?.tasks?.find((task) => task.status === 'PREPARATION_READY' && task.preparedAt)?.destinationId;
+        const guide = destinationId ? getHeavyweightGuide(destinationId) : null;
+        const task = session.pendingOrchestration?.tasks?.find((item) => item.id === journey?.orchestrationTaskId);
+        const answers = journey?.answers || task?.preparedAnswers || {};
+        if (destinationId) {
+          const prepared = await this.executionEngine.prepare({
+            actorId: waId,
+            destination: destinationId,
+            action: 'SUBMIT_OR_LODGE',
+            payload: {
+              destinationId, answers,
+              preparedSummary: String(heavyweightMatch.text || ''),
+              officialUrl: guide?.officialUrl || null,
+              orchestrationTaskId: journey?.orchestrationTaskId || task?.id || null
+            },
+            summary: `User-reviewed ${destinationId} submission pack`
+          });
+          if (prepared.success) {
+            session.pendingAgentExecution = {
+              executionId: prepared.executionId,
+              payloadHash: prepared.payloadHash,
+              destinationId,
+              expiresAt: prepared.expiresAt
+            };
+            if (task) {
+              task.executionId = prepared.executionId;
+              task.submissionStatus = 'AWAITING_USER_APPROVAL';
+              task.updatedAt = Date.now();
+            }
+            delete session.lastCompletedHeavyweightJourney;
+            heavyweightMatch.text += '\\n\\n*Next: authorise submission*\\nReview the preparation summary above. If everything is correct, reply *SUBMIT* within 10 minutes. If no verified authority connection exists, I will tell you plainly and nothing will be sent.';
+          }
+        }
+      }
       await this.saveSession(waId, session);
       // Rule-book matches are internal data objects with no message text; render them honestly.
       const rendered = heavyweightMatch.text ? heavyweightMatch.text : renderRuleBook(heavyweightMatch);
