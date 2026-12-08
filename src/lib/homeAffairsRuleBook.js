@@ -71,7 +71,7 @@ export const HOME_AFFAIRS = {
     },
     {
       id: 'DEATH_REGISTRATION',
-      match: /\\b(death certificate|register (a )?death|report (a )?death|death registration|copy of (the )?death certificate|unabridged death certificate|abridged death certificate)\\b/i,
+      match: /\b(death certificate|register (a )?death|report (a )?death|death registration|copy of (the )?death certificate|unabridged death certificate|abridged death certificate)\b/i,
       questions: [
         { key: 'status', prompt: 'Has the death already been registered with Home Affairs, or does it still need to be reported?', minLength: 3, maxLength: 100 },
         { key: 'where', prompt: 'Did the death occur in South Africa or another country? If in South Africa, which town/province?', minLength: 3, maxLength: 120 },
@@ -142,7 +142,7 @@ export const HOME_AFFAIRS = {
     },
     {
       id: 'MARRIAGE_RECORD',
-      match: /\\b(marriage certificate|register (a )?(civil|customary)? ?marriage|marriage registration|customary marriage|civil union|marriage record)\\b/i,
+      match: /\b(marriage certificate|register (a )?(civil|customary)? ?marriage|marriage registration|customary marriage|civil union|marriage record)\b/i,
       questions: [
         { key: 'service', prompt: 'What do you need: register a civil/customary marriage, obtain a marriage certificate or copy, or correct an existing marriage record?', minLength: 3, maxLength: 140 },
         { key: 'status', prompt: 'Has the marriage already taken place? If yes, approximately when?', minLength: 2, maxLength: 100 },
