@@ -165,6 +165,36 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Requirements differ significantly between regulators such as CIDB, PSIRA, liquor authorities, SETAs and QCTO. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
   }
 
+  ,
+  AGRICULTURE: {
+    steps: [
+      { key: 'activity', question: 'What is the farming activity: crops, livestock, processing, export, farm infrastructure, grant funding or water use?' },
+      { key: 'province', question: 'Which province and municipality is the farm in?' },
+      { key: 'applicant', question: 'Are you an individual farmer, company, cooperative or emerging farmer?' },
+      { key: 'land', question: 'Do you own, lease or use communal/traditional land? Do not share title-deed or identity numbers.' },
+      { key: 'support', question: 'What support or approval do you need: grant, water-use authorisation, export/phytosanitary documents, livestock registration or another service?' },
+      { key: 'stage', question: 'Is this a new application, renewal, compliance issue or response to a notice? Give any deadline date only.' }
+    ],
+    officialUrl: 'https://www.dalrrd.gov.za/',
+    prompt: 'I can organise a South African agriculture support or approval checklist. Tell me your farming activity, province, applicant type and the approval or support you need. Do not send ID numbers, bank details, passwords or title-deed references.',
+    checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any regulator notice or application deadline'],
+    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and eligibility rules. Verify the current programme, forms, dates and responsible office with DALRRD or the relevant authority. This guide does not approve funding or issue permits.'
+  },
+  PROPERTY_RENTALS: {
+    steps: [
+      { key: 'role', question: 'Are you the property owner, managing agent, tenant or an authorised representative?' },
+      { key: 'property', question: 'Which town or municipality is the property in, and is it residential or commercial?' },
+      { key: 'task', question: 'What do you need: manage rent records, prepare a lease pack, handle maintenance, organise tenant onboarding or check an agent/property-practitioner requirement?' },
+      { key: 'status', question: 'Is this a new tenancy, an existing tenancy or a property-management process already under way?' },
+      { key: 'records', question: 'Which records do you have: signed lease, inspection report, maintenance log, payment ledger or correspondence? Do not share tenant ID numbers, bank details or screening reports.' },
+      { key: 'outcome', question: 'What should be prepared next: a document checklist, maintenance workflow, rent ledger structure or referral to the relevant regulator?' }
+    ],
+    officialUrl: 'https://theppra.org.za/',
+    prompt: 'I can help organise property-management information and documents. Tell me your role, property location and the task. Do not send tenant identity documents, bank details, credit reports or private screening information.',
+    checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or regulator question to resolve'],
+    nextStep: 'Property-practitioner registration and rental-dispute processes are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
