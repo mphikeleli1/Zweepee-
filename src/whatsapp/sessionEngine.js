@@ -24,7 +24,7 @@ import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, formatOrchestrationPlan, formatOrchestrationStatus } from '../intentLayer.js';
+import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
@@ -3383,6 +3383,28 @@ export class WhatsAppSessionEngine {
       return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
+    // Add independently grounded work to an existing task list without disturbing its active task.
+    const addRequest = !buttonPayload && text.match(/^add request\\s*:\\s*(.+)$/i);
+    if (addRequest && typeof this.aiInterpreter === 'function') {
+      try {
+        const ai = await this.aiInterpreter(addRequest[1]);
+        const additions = ai?.ok ? buildOrchestrationTasks(ai.interpretation) : [];
+        if (!additions.length) return { text: 'I could not identify a clear, grounded task in that request. Nothing has been added. Please describe the task more clearly.' };
+        const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
+        const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+        const appended = additions.slice(0, Math.max(0, 12 - existing.tasks.length)).map((item, index) => ({ ...item, id: nextId + index }));
+        if (!appended.length) return { text: 'Your task list already has its 12-task limit. Finish or clear some tasks before adding more.' };
+        existing.tasks.push(...appended);
+        existing.updatedAt = Date.now();
+        if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
+        session.pendingOrchestration = existing;
+        await this.saveSession(waId, session);
+        return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\\n\\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
+      } catch (_) {
+        return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
+      }
+    }
+
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length) {
@@ -3442,7 +3464,7 @@ export class WhatsAppSessionEngine {
         if (ai?.ok) {
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
-            if (taskPlan?.tasks?.length) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Say *cancel plan* to clear the existing list first.' };
+            if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
             session.pendingOrchestration = { ...plan, createdAt: Date.now() };
             await this.saveSession(waId, session);
             return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
