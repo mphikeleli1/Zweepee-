@@ -1,0 +1,54 @@
+const clean = (value) => String(value || '').trim();
+
+export function parseRestaurantMenu(text) {
+  const items = [];
+  for (const line of String(text || '').split(/[\n;]+/)) {
+    const match = line.trim().match(/^(.+?)\s*(?:-|:|—)\s*R?\s*([0-9]+(?:[.,][0-9]{1,2})?)$/i)
+      || line.trim().match(/^(.+?)\s+R\s*([0-9]+(?:[.,][0-9]{1,2})?)$/i);
+    if (!match) continue;
+    const name = clean(match[1]).replace(/^[•*-]\s*/, '');
+    const price = Number(match[2].replace(',', '.'));
+    if (!name || !Number.isFinite(price) || price <= 0 || price > 100000) continue;
+    items.push({ id: `menu_${items.length + 1}`, name, priceCents: Math.round(price * 100), category: 'Food' });
+  }
+  return items.filter((item, index, all) => all.findIndex(other => other.name.toLowerCase() === item.name.toLowerCase()) === index);
+}
+
+export class RestaurantMenuService {
+  constructor(db) { this.db = db; }
+
+  async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
+    if (!this.db) throw new Error('Restaurant menu storage is not configured.');
+    const now = Date.now();
+    const id = `rest_${String(ownerPhone).replace(/\D/g, '')}`;
+    await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at)
+      VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)
+      ON CONFLICT(owner_phone) DO UPDATE SET restaurant_name=excluded.restaurant_name, items_json=excluded.items_json,
+      status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at`)
+      .bind(id, String(ownerPhone), restaurantName, JSON.stringify(items), now, now).run();
+    return { restaurantId: id, confirmedAt: now };
+  }
+
+  async search(query) {
+    if (!this.db) return [];
+    const rows = await this.db.prepare(`SELECT restaurant_name, items_json, confirmed_at FROM restaurant_menus WHERE status='ACTIVE'`).all();
+    const q = String(query || '').toLowerCase().trim();
+    const tokens = q.split(/[^a-z0-9]+/).filter(Boolean);
+    const results = [];
+    for (const row of rows.results || []) {
+      let items = [];
+      try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
+      for (const item of items) {
+        const hay = String(item.name || '').toLowerCase();
+        if (tokens.length && tokens.every(token => hay.includes(token))) {
+          results.push({ ...item, storeName: row.restaurant_name, storeId: 'restaurant_menu', priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
+        }
+      }
+    }
+    return results;
+  }
+}
+
+export function renderMenuReview(restaurantName, items) {
+  return `🍽️ *${restaurantName} — menu review*\n\n${items.map(item => `• ${item.name} — *R${(item.priceCents / 100).toFixed(2)}*`).join('\n')}\n\nPlease check every item and price. Reply *YES* to publish this menu, or send the corrected menu again. Nothing is visible to customers until you confirm.`;
+}
