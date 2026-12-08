@@ -64,3 +64,13 @@ test('returns an empty prefill for blank input', () => {
     found: []
   });
 });
+
+test('recognises a noun-style job description and shorthand trade pricing', () => {
+  const { prefill } = extractTradesQuotePrefill(
+    'Quote my customer for a 150 litre geyser replacement at 71 Kelvin. Geyser R4,000, labour 3 hrs @ R450/hr, call-out R300'
+  );
+
+  assert.equal(prefill.job, 'Replace  a 150 litre geyser'.replace('Replace  ', 'Replace '));
+  assert.equal(prefill.location, '71 Kelvin');
+  assert.equal(prefill.items, 'Geyser 1 x R4000\nLabour 3 x R450\nCallout fee 1 x R300');
+});
