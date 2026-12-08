@@ -156,6 +156,7 @@ export class WhatsAppSessionEngine {
         defaultCartFallback: 'N'
       };
     }
+
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
       return r2Result;
