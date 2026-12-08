@@ -19,6 +19,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
+import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
@@ -73,6 +74,7 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
+    this.employmentJourney = new EmploymentJourneyEngine(db);
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
@@ -2455,10 +2457,26 @@ export class WhatsAppSessionEngine {
         if (jres.completed) {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
-          await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
-          return { text: `✅ *Your job profile is saved, ${userProfile.name}.*\n\n` +
-            `I'll use it for CVs, applications and job matching.\n` +
-            `ℹ️ Live employer matching is not switched on yet, so I have *not* sent your profile to any employer. I'll only do that with your approval.\n\n` +
+          const savedProfile = await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          let campaign = null;
+          try {
+            campaign = await this.employmentJourney.startCandidateCampaign({
+              phone: waId,
+              name: savedProfile.name || userProfile.name,
+              profile: jres.candidateProfile
+            });
+          } catch (_) {
+            campaign = { success: false, status: 'INTEGRATION_PENDING' };
+          }
+          const authorised = jres.candidateProfile.employerOutreachConsent === true;
+          const campaignText = !authorised
+            ? 'You have not authorised employer outreach or applications. You can change that permission later.'
+            : campaign?.success && campaign.authorised
+              ? `Your standing instruction is saved. ${campaign.outreach?.queued || 0} employer introductions and ${campaign.applications?.queued || 0} job applications are currently queued. Queued work is not reported as sent or submitted; those actions require the connected employer and application services.`
+              : 'Your standing instruction is saved. The employment execution database is not fully connected yet, so no employer message or application has been sent.';
+          return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\\n\\n` +
+            `I'll prepare your professional CV, search credible opportunities, introduce your profile to suitable employers and submit matching applications on your behalf under the permission you gave. We'll track responses and application outcomes. A job is never guaranteed.\\n\\n` +
+            `${campaignText}\\n\\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
         return { text: jres.text };
@@ -3137,29 +3155,30 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
-    // Job-seeker vacancy search: show only records supplied by a trusted live source adapter.
+    // Job-seeker vacancy search: rank only verified, current vacancies from the persistent employment registry.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const allVacancies = this.jobAggregator.searchVacancies({ limit: 50 });
-      if (!allVacancies.length) {
+      const profile = userProfile.jobProfile || {};
+      let matches = { success: false, vacancies: [] };
+      try {
+        matches = await this.employmentJourney.findMatchingVacancies(profile, { limit: 10 });
+      } catch (_) {}
+      if (!matches.success || !matches.vacancies.length) {
         return {
-          text: `💼 *Your job search is ready.*\n\nI don't currently have a connected, verified live vacancy feed, so I can't honestly show you real openings yet. I won't invent employers, salaries or vacancies.\n\nYour saved profile and CV can still be prepared. Once a trusted job-board or employer feed is connected, mrAI can match your profile against genuine vacancies and show the source and application details.`
+          text: `💼 *Your job search is active.*\\n\\nI don't have a matching, current vacancy from a connected and verified source at this moment. Your profile remains available for employer outreach and future matching. I won't invent job openings, employers or salaries.\\n\\nI'll keep looking as credible opportunities enter the network.`
         };
       }
-      const searchText = String(maskedText || userProfile.jobProfile?.intent || '').toLowerCase();
-      const terms = searchText.split(/[^a-z0-9]+/).filter(term => term.length > 2 && !['looking', 'find', 'need', 'want', 'jobs', 'job', 'work', 'please', 'get', 'me', 'for'].includes(term));
-      const ranked = allVacancies.map(vacancy => {
-        const haystack = `${vacancy.title} ${vacancy.company} ${vacancy.location}`.toLowerCase();
-        return { vacancy, score: terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0) };
-      }).filter(item => !terms.length || item.score > 0).sort((a, b) => b.score - a.score).slice(0, 10);
-      if (!ranked.length) {
-        return { text: 'I checked the connected, verified listings but could not find a current vacancy matching that role or location. I will not substitute unrelated or invented jobs.' };
-      }
-      const items = ranked.map(({ vacancy }, index) => {
-        const salary = vacancy.salaryCents === null ? 'Salary not supplied' : `R${(vacancy.salaryCents / 100).toFixed(2)}`;
-        const link = vacancy.applicationUrl ? `\nApply: ${vacancy.applicationUrl}` : '';
-        return `${index + 1}. *${vacancy.title}*\n   ${vacancy.company} — ${vacancy.location}\n   ${salary} | Source: ${vacancy.source}${link}`;
+      const items = matches.vacancies.map((vacancy, index) => {
+        const salary = vacancy.salary_min_cents == null && vacancy.salary_max_cents == null
+          ? 'Salary not supplied'
+          : `R${vacancy.salary_min_cents == null ? '?' : (vacancy.salary_min_cents / 100).toFixed(0)} - R${vacancy.salary_max_cents == null ? '?' : (vacancy.salary_max_cents / 100).toFixed(0)}`;
+        const link = vacancy.application_url ? `\\nDetails / apply: ${vacancy.application_url}` : '';
+        return `${index + 1}. *${vacancy.title}*\\n   ${vacancy.company_name} — ${vacancy.location}\\n   ${salary} | Source: ${vacancy.source_name}${link}`;
       });
-      return { text: `💼 *Verified job opportunities*\n\n${items.join('\n\n')}\n\nThese listings came from connected sources. Check each employer's details before applying.` };
+      let queued = { queued: 0 };
+      if (profile.applicationMandate === true) {
+        try { queued = await this.employmentJourney.queueMatchingApplications(`candidate_${String(waId).replace(/[^0-9]/g, '')}`, profile); } catch (_) {}
+      }
+      return { text: `💼 *Credible job opportunities matching your profile*\\n\\n${items.join('\\n\\n')}\\n\\n${queued.queued ? `${queued.queued} application(s) queued under your standing instruction.` : 'I can prepare applications for matching roles under your saved permission.'}\\nI will track submission and employer responses. A listing is not an application confirmation.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
