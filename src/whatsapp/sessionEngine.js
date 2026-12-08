@@ -2116,7 +2116,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'Now send the menu as text, one item per line, with its price. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nYou can send the full menu in one message. For now, menu photos/PDFs still need text transcription.' };
       }
-      if (step === 'ITEMS' || step === 'REVIEW') {
+      if (step === 'ITEMS') {
         const items = parseRestaurantMenu(menuText);
         if (!items.length) return { text: 'I could not read any reliable item-and-price pairs. Please use one per line, like *Chicken burger - R65*. I will not guess missing prices.' };
         session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), items };
