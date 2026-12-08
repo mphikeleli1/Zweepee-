@@ -11,26 +11,16 @@ export class MockStoreAdapter extends CommerceAdapterInterface {
   }
 
   async fetchCatalog() {
-    return [
-      { id: `${this.storeId}_1`, storeId: this.storeId, storeName: this.storeName, name: 'Streetwise Two', category: 'Food', priceCents: 4500, image: 'https://cdn.myai.co.za/kfc-sw2.jpg', requiredVehicleClass: 'BIKE' },
-      { id: `${this.storeId}_2`, storeId: this.storeId, storeName: this.storeName, name: 'Zinger Burger Meal', category: 'Food', priceCents: 7500, image: 'https://cdn.myai.co.za/kfc-zinger.jpg', requiredVehicleClass: 'BIKE' },
-      { id: `${this.storeId}_3`, storeId: this.storeId, storeName: this.storeName, name: '2L Milk', category: 'Groceries', priceCents: 3200, image: 'https://cdn.myai.co.za/pnp-milk.jpg', requiredVehicleClass: 'BIKE' },
-      { id: `${this.storeId}_4`, storeId: this.storeId, storeName: this.storeName, name: 'L-Shape Couch', category: 'Furniture', priceCents: 450000, image: 'https://cdn.myai.co.za/couch.jpg', requiredVehicleClass: 'BAKKIE_1TON' }
-    ];
+    // No authenticated retailer feed is connected. Never expose sample prices as live offers.
+    return [];
   }
 
-  async placeOrder(orderData) {
-    return {
-      orderId: `ord_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      storeId: this.storeId,
-      status: 'CONFIRMED',
-      items: orderData.items,
-      subtotalCents: orderData.subtotalCents
-    };
+  async placeOrder() {
+    throw new Error('Retailer ordering is not connected.');
   }
 
-  async getStatus(orderId) {
-    return { orderId, status: 'PREPARING' };
+  async getStatus() {
+    throw new Error('Retailer order tracking is not connected.');
   }
 }
 
