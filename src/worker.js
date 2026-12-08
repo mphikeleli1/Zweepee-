@@ -28,6 +28,16 @@ import { SouthAfricanVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
+export function isValidPaystackSuccessEvent(payload) {
+  return payload?.event === 'charge.success' &&
+    typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
+    Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
+    String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
+    payload?.data?.status === 'success' &&
+    (typeof payload?.data?.id === 'string' || Number.isSafeInteger(payload?.data?.id));
+}
+
+
 
 export async function extractRestaurantMenuFromImage(env, media, fetchImpl = globalThis.fetch) {
   if (!env?.AI?.run) return { ok: false, reason: 'AI vision is not configured.' };
@@ -422,16 +432,13 @@ export default {
         });
       }
 
-      const txId = payload?.data?.reference;
-      const amountCents = payload?.data?.amount;
-      if (typeof txId !== 'string' || !txId.trim() ||
-          !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
-          String(payload?.data?.currency || '').toUpperCase() !== 'ZAR' ||
-          payload?.data?.status !== 'success') {
+      if (!isValidPaystackSuccessEvent(payload)) {
         return new Response('Invalid payment event data', { status: 400 });
       }
 
-      const eventId = payload?.data?.id;
+      const txId = payload.data.reference;
+      const amountCents = payload.data.amount;
+      const eventId = payload.data.id;
       if (!eventId) {
         return new Response('Missing Paystack event id', { status: 400 });
       }
