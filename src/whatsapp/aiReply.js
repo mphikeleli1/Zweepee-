@@ -14,7 +14,7 @@ const LABELS = {
   COMPLAINT_DISPUTE: 'a complaint or dispute', FOOD_GROCERY_ORDER: 'food or groceries', RETAIL_SHOPPING: 'shopping'
 };
 
-export async function composeReply({ interpretation, name = 'there', searchCatalog }) {
+export async function composeReply({ interpretation, name = 'there', searchCatalog, profile = {} }) {
   const tasks = interpretation?.tasks || [];
   const real = tasks.filter((t) => t.intent !== 'OTHER' && t.intent !== 'SMALL_TALK_GREETING' && t.confidence >= 0.5);
 
@@ -33,14 +33,20 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
     const foodText = `${t.summary || ''} ${t.evidence || ''}`;
     const restaurantDiscovery = t.intent === 'FOOD_GROCERY_ORDER' &&
       (/^(restaurants?|places? to eat|food places|takeaways?)$/i.test(String(target).trim()) ||
-       /\\b(somewhere|place)\\b.*\\b(nearby|near me|nice|lekker)\\b/i.test(foodText));
+       /\b(somewhere|place)\b.*\b(nearby|near me|nice|lekker)\b/i.test(foodText));
     if (restaurantDiscovery) {
-      lines.push('• You want somewhere good to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
+      lines.push('• You want somewhere to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
       continue;
     }
     if (t.intent === 'FOOD_GROCERY_ORDER' && !target) {
-      const preference = entities.preference ? ` I hear you want something ${entities.preference}.` : '';
-      lines.push(`• I can help you choose something to eat.${preference} What kind of food are you in the mood for, and roughly what is your budget?`);
+      const saved = profile.foodPreferences || {};
+      const childAge = Number(entities.childAge || saved.childAge);
+      const childContext = Number.isInteger(childAge) && childAge > 0 && childAge < 18 ? ` for your ${childAge}-year-old` : '';
+      const preference = entities.preference ? ` You asked for something ${entities.preference}.` : '';
+      const savedContext = [saved.preference, saved.childAge ? `${saved.childAge}-year-old child` : '', saved.foodType].filter(Boolean).join(', ');
+      const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${saved.preference || 'family preferences'}).` : '';
+      const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
+      lines.push(`• I can help you choose something${childContext}.${preference}${memory} ${question}, and roughly what is your budget? I only recommend child-suitable or spicy options when menu data confirms it.`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
