@@ -371,13 +371,13 @@ export default {
             phone: sender, name: existingProfile.name, profile: updatedJobProfile
           });
           if (!candidateSaved?.success) {
-            try { await env.RESUMES_BUCKET.delete(stored.key); } catch (_) { /* no public copy exists */ }
+            try { await env.USERS_KV.delete(stored.key); } catch (_) { /* no public copy exists */ }
             await transportAdapter.sendMessage(sender, { text: 'I stored the file temporarily but could not link it to your job profile. Please finish or refresh your job-seeker profile, then send the CV again. No employer received it.' });
             return new Response(JSON.stringify({ success: true, handled: 'resume-profile-link-failed' }), { headers: { 'Content-Type': 'application/json' } });
           }
           await sessionEngine.onboardingEngine.saveUserProfile(sender, { jobProfile: updatedJobProfile });
-          if (priorKey && priorKey !== stored.key && env?.RESUMES_BUCKET?.delete) {
-            try { await env.RESUMES_BUCKET.delete(priorKey); } catch (_) { /* new CV remains safely stored */ }
+          if (priorKey && priorKey !== stored.key && env?.USERS_KV?.delete) {
+            try { await env.USERS_KV.delete(priorKey); } catch (_) { /* new CV remains safely stored */ }
           }
           await transportAdapter.sendMessage(sender, { text: '✅ Your CV is saved privately against your job profile. I will attach it to an application only after you approve that specific vacancy. No employer has received it.' });
           return new Response(JSON.stringify({ success: true, handled: 'resume-saved' }), { headers: { 'Content-Type': 'application/json' } });
