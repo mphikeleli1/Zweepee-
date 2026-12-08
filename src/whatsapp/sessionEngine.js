@@ -2129,7 +2129,7 @@ export class WhatsAppSessionEngine {
         if (!/^yes\b/i.test(menuText)) return { text: 'Please reply *YES* if you are authorised to manage this restaurant, or *NO* to cancel.' };
         session.restaurantMenuStep = 'ITEMS';
         await this.saveSession(waId, session);
-        return { text: 'Now send the menu as text, one item per line, with its price. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nYou can send the full menu in one message. For now, menu photos/PDFs still need text transcription.' };
+        return { text: 'Send the menu as text (one item and price per line), or send a clear JPG, PNG or WEBP menu photo. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nI can read supported menu photos. PDF menus are not supported yet. I will show you the extracted items and prices for checking before anything is published.' };
       }
       if (step === 'ITEMS') {
         const items = parseRestaurantMenu(menuText);
