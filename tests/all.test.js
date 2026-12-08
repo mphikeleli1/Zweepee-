@@ -1132,7 +1132,7 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
 
   const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.ok(forwardResponse.text.includes('ATS Candidate Match Report'));
+  assert.match(forwardResponse.text, /keyword overlap indicator|not an independently validated ATS score/i);
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
