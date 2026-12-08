@@ -31,7 +31,7 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
   const saved = [];
   const db = {
     prepare(sql) {
-      return { bind(...args) { return { run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+      return { bind(...args) { return { first: async () => null, run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
     }
   };
   const requested = [];
@@ -63,7 +63,7 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
 
 test('Adzuna feed discards malformed or non-HTTPS application links', async () => {
   const saved = [];
-  const db = { prepare() { return { bind() { return { run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
   const feed = new AdzunaSouthAfricaFeed(async () => ({
     ok: true,
     json: async () => ({ results: [{ ...sample.results[0], redirect_url: 'http://unsafe.example/job' }] })
@@ -152,4 +152,39 @@ test('Lever public feed rejects untrusted apply URLs', async () => {
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 1);
   assert.equal(saved.length, 0);
+});
+
+test('Lever public feed attaches vacancies to an independently verified employer source link', async () => {
+  const saved = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => sql.includes('employment_employer_source_links')
+              ? { employer_id: 'registered_acme', company_name: 'Acme Engineering (Pty) Ltd' }
+              : null,
+            run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting-verified',
+      text: 'Electrician',
+      state: 'published',
+      categories: { location: 'Cape Town, Western Cape' },
+      hostedUrl: 'https://jobs.lever.co/acmeza/posting-verified',
+      applyUrl: 'https://jobs.lever.co/acmeza/posting-verified/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['acmeza:Unverified Feed Label'] });
+  assert.equal(result.fetched, 1);
+  assert.equal(saved.length, 1);
+  assert.doesNotMatch(saved[0].sql, /INSERT INTO employment_employers/);
+  assert.equal(saved[0].args[1], 'registered_acme');
+  assert.equal(saved[0].args[3], 'Acme Engineering (Pty) Ltd');
 });
