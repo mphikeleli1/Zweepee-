@@ -2698,7 +2698,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'The employer question session expired. Nothing was submitted; please approve the vacancy again to restart.' };
       }
-      if (/\\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth)\\b/i.test(question.label || '')) {
+      if (/\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth)\b/i.test(question.label || '')) {
         delete session.pendingLeverQuestions;
         await this.saveSession(waId, session);
         return { text: 'For your privacy, please complete this sensitive field directly on the employer’s secure application page. I have not submitted anything.' };
@@ -2708,9 +2708,9 @@ export class WhatsAppSessionEngine {
       pending.index = (pending.index || 0) + 1;
       if (pending.index < pending.questions.length) {
         const next = pending.questions[pending.index];
-        const choices = next.options?.length ? '\\nOptions: ' + next.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
+        const choices = next.options?.length ? '\nOptions: ' + next.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
         await this.saveSession(waId, session);
-        return { text: `*Employer application question ${pending.index + 1} of ${pending.questions.length}*\\n\\n${next.label}${choices}\\n\\nReply with your answer. Reply CANCEL to pause.` };
+        return { text: `*Employer application question ${pending.index + 1} of ${pending.questions.length}*\n\n${next.label}${choices}\n\nReply with your answer. Reply CANCEL to pause.` };
       }
       delete session.pendingLeverQuestions;
       await this.saveSession(waId, session);
@@ -2718,15 +2718,15 @@ export class WhatsAppSessionEngine {
       if (dispatch?.applicationsSubmitted > 0) {
         const journey = await this.employmentJourney.getCandidateJourney(waId);
         const submitted = (journey.applications || []).find((item) => item.application_ref === pending.applicationRef);
-        return { text: `✅ *Application submitted.*\\n\\n${pending.title} at ${pending.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\\n\\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
+        return { text: `✅ *Application submitted.*\n\n${pending.title} at ${pending.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || pending.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
       }
       if (dispatch?.submissionUncertain > 0) return { text: '⚠️ The recruitment system response was inconclusive. I stopped automatic retries to prevent a duplicate application. Please check with the employer before trying again.' };
       if (dispatch?.missingQuestions?.length) {
         session.pendingLeverQuestions = { ...pending, questions: dispatch.missingQuestions, index: 0 };
         await this.saveSession(waId, session);
         const first = dispatch.missingQuestions[0];
-        const choices = first.options?.length ? '\\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
-        return { text: `The employer has another required field: *${first.label}*.${choices}\\n\\nReply with your answer. Nothing has been submitted yet. Reply CANCEL to pause.` };
+        const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
+        return { text: `The employer has another required field: *${first.label}*.${choices}\n\nReply with your answer. Nothing has been submitted yet. Reply CANCEL to pause.` };
       }
       return { text: 'Your answers were saved, but the recruitment system did not confirm submission. Nothing is marked as submitted.' };
     }
@@ -2754,8 +2754,8 @@ export class WhatsAppSessionEngine {
             questions: dispatch.missingQuestions, index: 0
           };
           await this.saveSession(waId, session);
-          const choices = first.options?.length ? '\\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
-          return { text: `✅ Approval recorded for *${result.applicationRef}*. Before submitting, the employer requires: *${first.label}*.${choices}\\n\\nReply with your answer. I will ask only for required fields. Reply CANCEL to pause.` };
+          const choices = first.options?.length ? '\nOptions: ' + first.options.map((item, i) => `${i + 1}. ${item}`).join(' | ') : '';
+          return { text: `✅ Approval recorded for *${result.applicationRef}*. Before submitting, the employer requires: *${first.label}*.${choices}\n\nReply with your answer. I will ask only for required fields. Reply CANCEL to pause.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING') {
           return { text: `Approval recorded for *${result.applicationRef}*, but the employer's form requires: ${(dispatch.missingFields || []).join(', ')}. I could not safely collect those fields here. Nothing has been submitted.` };
