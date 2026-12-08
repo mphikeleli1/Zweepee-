@@ -3,7 +3,7 @@
  *
  * Features:
  * 1. Multi-Board Vacancy Aggregator (PNet, Careers24, LinkedIn, Indeed, SA WhatsApp/Facebook Job Groups)
- * 2. Employer "Forward-a-CV" WhatsApp Endpoint (`ingestEmployerForwardedCV`): Parses forwarded CVs, rates ATS match score (0-100%)
+ * 2. Employer "Forward-a-CV" WhatsApp Endpoint (`ingestEmployerForwardedCV`): Estimates keyword overlap only; it does not verify qualifications
  * 3. SA Candidate Reputation Graph: Tracks interview attendance, employer response speed, and tenure history
  */
 
@@ -31,7 +31,7 @@ export class SAJobAggregator {
       location: String(vacancyData.location).trim(),
       salaryCents: Number.isFinite(vacancyData.salaryCents) && vacancyData.salaryCents >= 0 ? vacancyData.salaryCents : null,
       postedTimestamp: Number.isFinite(postedTimestamp) && postedTimestamp > 0 ? postedTimestamp : null,
-      applicationUrl: typeof vacancyData.applicationUrl === 'string' ? vacancyData.applicationUrl.trim() : null,
+      applicationUrl: typeof vacancyData.applicationUrl === 'string' && /^https?:\/\//i.test(vacancyData.applicationUrl.trim()) ? vacancyData.applicationUrl.trim() : null,
       verifiedSource: vacancyData.verifiedSource === true,
       sourceReference: typeof vacancyData.sourceReference === 'string' ? vacancyData.sourceReference.trim() : null,
       ingestedAt: Date.now()
@@ -46,7 +46,7 @@ export class SAJobAggregator {
     const maxAgeMs = Math.max(1, maxAgeDays) * 86400000;
     return [...this.externalVacancies.values()]
       .filter((vacancy) => vacancy.verifiedSource === true)
-      .filter((vacancy) => now - (vacancy.postedTimestamp || vacancy.ingestedAt) <= maxAgeMs)
+      .filter((vacancy) => (vacancy.postedTimestamp || vacancy.ingestedAt) <= now && now - (vacancy.postedTimestamp || vacancy.ingestedAt) <= maxAgeMs)
       .filter((vacancy) => !q || `${vacancy.title} ${vacancy.company}`.toLowerCase().includes(q))
       .filter((vacancy) => !place || vacancy.location.toLowerCase().includes(place))
       .sort((a, b) => (b.postedTimestamp || b.ingestedAt) - (a.postedTimestamp || a.ingestedAt))
