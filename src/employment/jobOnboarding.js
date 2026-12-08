@@ -166,13 +166,13 @@ export class JobSeekerOnboardingEngine {
 
     if (state.step === 'EMPLOYMENT_MANDATE') {
       if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) {
-        return { text: 'Please reply YES or NO. May mrAI share your CV with suitable employers and submit matching job applications on your behalf?' };
+        return { text: 'Please reply YES or NO. May mrAI search for suitable jobs and prepare applications for your approval? You will approve each application separately.' };
       }
       const authorised = YES.test(input);
       state.data.employerOutreachConsent = false;
       state.data.applicationMandate = authorised;
       state.data.consentAt = authorised ? Date.now() : null;
-      state.data.consentVersion = 'employment-mandate-v1';
+      state.data.consentVersion = 'employment-search-and-prepare-v2';
       state.step = 'COMPLETED';
       state.completedAt = Date.now();
       await this.saveOnboardingState(waId, state);
