@@ -168,7 +168,7 @@ test('Universal orchestration: explicitly added requests append without resettin
 });
 
 
-import { resolveOrchestrationRoute } from '../src/intentLayer.js';
+import { resolveOrchestrationRoute, getTaskOperationalStatus } from '../src/intentLayer.js';
 
 test('Universal orchestration: tasks carry explicit bindings to existing execution paths', () => {
   const nsfas = resolveOrchestrationRoute('NSFAS');
@@ -243,4 +243,21 @@ test('Orchestration: executable Rule Book routes are validated by the live regis
     assert.equal(getRuleBookFlow(route.ruleBookId)?.id, route.ruleBookId);
   }
   assert.equal(resolveOrchestrationRoute('SASSA').availability, 'RULEBOOK_REQUIRED');
+});
+
+test('Universal orchestration: route status is derived from real executable capability', () => {
+  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('NSFAS')), 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED');
+  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('TRAVEL_BOOKING')), 'NOT_AVAILABLE');
+  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('SASSA')), 'RULEBOOK_NOT_REGISTERED');
+  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('FOOD_GROCERY_ORDER')), 'CHECKED_WHEN_STARTED');
+  assert.equal(getTaskOperationalStatus(null), 'NO_VERIFIED_ROUTE');
+  const tasks = buildOrchestrationTasks({ tasks: [
+    { intent: 'TRAVEL_BOOKING', summary: 'find flight', evidence: 'find flight', confidence: 0.9 },
+    { intent: 'SASSA', summary: 'apply for grant', evidence: 'apply for grant', confidence: 0.9 }
+  ] });
+  assert.equal(tasks[0].providerStatus, 'NOT_AVAILABLE');
+  assert.equal(tasks[1].providerStatus, 'RULEBOOK_NOT_REGISTERED');
+  const planText = formatOrchestrationPlan({ tasks });
+  assert.match(planText, /Execution status: NOT_AVAILABLE/);
+  assert.match(planText, /Execution status: RULEBOOK_NOT_REGISTERED/);
 });
