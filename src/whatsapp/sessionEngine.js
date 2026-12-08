@@ -3139,13 +3139,22 @@ export class WhatsAppSessionEngine {
 
     // Job-seeker vacancy search: show only records supplied by a trusted live source adapter.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const vacancies = this.jobAggregator.searchVacancies({ limit: 10 });
-      if (!vacancies.length) {
+      const allVacancies = this.jobAggregator.searchVacancies({ limit: 50 });
+      if (!allVacancies.length) {
         return {
           text: `💼 *Your job search is ready.*\n\nI don't currently have a connected, verified live vacancy feed, so I can't honestly show you real openings yet. I won't invent employers, salaries or vacancies.\n\nYour saved profile and CV can still be prepared. Once a trusted job-board or employer feed is connected, mrAI can match your profile against genuine vacancies and show the source and application details.`
         };
       }
-      const items = vacancies.map((vacancy, index) => {
+      const searchText = String(maskedText || userProfile.jobProfile?.intent || '').toLowerCase();
+      const terms = searchText.split(/[^a-z0-9]+/).filter(term => term.length > 2 && !['looking', 'find', 'need', 'want', 'jobs', 'job', 'work', 'please', 'get', 'me', 'for'].includes(term));
+      const ranked = allVacancies.map(vacancy => {
+        const haystack = `${vacancy.title} ${vacancy.company} ${vacancy.location}`.toLowerCase();
+        return { vacancy, score: terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0) };
+      }).filter(item => !terms.length || item.score > 0).sort((a, b) => b.score - a.score).slice(0, 10);
+      if (!ranked.length) {
+        return { text: 'I checked the connected, verified listings but could not find a current vacancy matching that role or location. I will not substitute unrelated or invented jobs.' };
+      }
+      const items = ranked.map(({ vacancy }, index) => {
         const salary = vacancy.salaryCents === null ? 'Salary not supplied' : `R${(vacancy.salaryCents / 100).toFixed(2)}`;
         const link = vacancy.applicationUrl ? `\nApply: ${vacancy.applicationUrl}` : '';
         return `${index + 1}. *${vacancy.title}*\n   ${vacancy.company} — ${vacancy.location}\n   ${salary} | Source: ${vacancy.source}${link}`;
