@@ -24,6 +24,7 @@ import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
+import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
@@ -3390,7 +3391,9 @@ export class WhatsAppSessionEngine {
             await this.saveSession(waId, session);
             return { text: fstart.text };
           }
-          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, searchCatalog: (q) => this.commerce.searchCatalog(q) });
+          const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
+          if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: (q) => this.commerce.searchCatalog(q) });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
             await this.saveSession(waId, session);
