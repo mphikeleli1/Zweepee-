@@ -6,9 +6,8 @@ export class PaystackPaymentGateway {
   async verifyWebhookSignature(rawBody, signature) {
     if (!signature || !rawBody) return false;
 
-    if (this.secretKey === 'sk_test_mock_paystack_key') {
-      return true;
-    }
+    // A placeholder/test key can never authenticate a real provider webhook.
+    if (this.secretKey === 'sk_test_mock_paystack_key') return false;
 
     try {
       const encoder = new TextEncoder();
