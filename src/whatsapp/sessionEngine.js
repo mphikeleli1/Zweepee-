@@ -128,7 +128,7 @@ export class WhatsAppSessionEngine {
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
-    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
+    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT', 'HOME_AFFAIRS', 'ACCOMMODATION']);
     const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
     if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
       // Let the universal multi-intent conductor and safety intercepts handle compound requests;
@@ -2680,6 +2680,15 @@ export class WhatsAppSessionEngine {
         }
         return { text: fres.text };
       }
+    }
+    const directDestination = resolveDestination(text);
+    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
+      const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
+      const fstart = startFlow(ruleBook, text, userProfile.name);
+      session.flow = fstart.state;
+      await this.saveSession(waId, session);
+      return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
       const fstart = startFlow(NSFAS, text, userProfile.name);
