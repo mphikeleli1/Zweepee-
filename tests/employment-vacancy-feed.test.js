@@ -34,9 +34,9 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
       return { bind(...args) { return { run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
     }
   };
-  let requested;
+  const requested = [];
   const feed = new AdzunaSouthAfricaFeed(async (url, options) => {
-    requested = { url: new URL(url), options };
+    requested.push({ url: new URL(url), options });
     return { ok: true, json: async () => sample };
   });
   const result = await feed.collect(db, {
@@ -56,9 +56,9 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
   assert.equal(saved[0].args[8], '12345');
   assert.match(saved[0].sql, /source_verified, posted_at, expires_at/);
   assert.match(saved[0].sql, /'Adzuna'/);
-  assert.equal(requested.url.searchParams.get('where'), 'South Africa');
-  assert.equal(requested.url.searchParams.get('what'), 'warehouse assistant');
-  assert.equal(requested.options.headers.Accept, 'application/json');
+  assert.equal(requested.length, 2);
+  assert.ok(requested.some((call) => call.url.searchParams.get('where') === 'South Africa' && call.url.searchParams.get('what') === 'warehouse assistant'));
+  assert.ok(requested.every((call) => call.options.headers.Accept === 'application/json'));
 });
 
 test('Adzuna feed discards malformed or non-HTTPS application links', async () => {
