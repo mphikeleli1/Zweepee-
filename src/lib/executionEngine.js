@@ -147,7 +147,7 @@ export class AgentExecutionEngine {
   async recordUserReportedSubmission(executionId, actorId, providerReference) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const reference = String(providerReference || '').trim();
-    if (!reference || reference.length > 160 || /[\r\n<>]/.test(reference)) {
+    if (!reference || reference.length > 160 || /[\r\n<>\\\\]/.test(reference)) {
       return { success: false, status: 'INVALID_PROVIDER_REFERENCE' };
     }
     const row = await this.db.prepare(
