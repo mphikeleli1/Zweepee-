@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus } from '../src/intentLayer.js';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute } from '../src/intentLayer.js';
 
 const good = { language: 'en', tasks: [
   { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
@@ -331,4 +331,14 @@ test('Orchestration task display uses the resolved destination fallback', () => 
   assert.equal(task.destination, 'SASSA and social grants');
   assert.equal(task.destinationId, 'SASSA');
   assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+});
+
+
+test('licensing and business regulatory requests route to dedicated preparation guides', () => {
+  const licensing = resolveOrchestrationRoute('GOV_APPLICATION', 'I need to renew my driving licence');
+  assert.equal(licensing.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(licensing.destinationId, 'LICENSING');
+  const regulatory = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need PSIRA registration for my security company');
+  assert.equal(regulatory.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(regulatory.destinationId, 'BUSINESS_REGULATORY');
 });
