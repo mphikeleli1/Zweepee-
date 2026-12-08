@@ -49,8 +49,24 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     if (!response.ok) return { success: false, status: 'RESUME_DOWNLOAD_FAILED' };
     const declaredSize = Number(response.headers.get('content-length') || 0);
     if (declaredSize > MAX_RESUME_BYTES) return { success: false, status: 'RESUME_TOO_LARGE' };
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_RESUME_BYTES) return { success: false, status: 'RESUME_TOO_LARGE' };
+    if (!response.body) return { success: false, status: 'RESUME_DOWNLOAD_FAILED' };
+    const reader = response.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_RESUME_BYTES) {
+        await reader.cancel();
+        return { success: false, status: 'RESUME_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+    if (!totalBytes) return { success: false, status: 'RESUME_FILE_INVALID' };
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     if (!validFileSignature(bytes, extension)) return { success: false, status: 'RESUME_FILE_INVALID' };
 
     const ownerHash = await digestHex(String(waId || ''));
