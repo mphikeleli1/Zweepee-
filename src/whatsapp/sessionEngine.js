@@ -2443,6 +2443,20 @@ export class WhatsAppSessionEngine {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(text) && prof0 && prof0.trade ? TRADES : QUOTE, text);
     }
+    if (!buttonPayload && /^(stop employer outreach|stop job applications|withdraw job consent|withdraw my job application permission|stop sending my cv)[\\s!.?]*$/i.test(text.trim())) {
+      let result = { success: false };
+      try { result = await this.employmentJourney.revokeCandidateMandate(waId); } catch (_) {}
+      const current = await this.onboardingEngine.getUserProfile(waId);
+      if (current?.jobProfile) {
+        await this.onboardingEngine.saveUserProfile(waId, {
+          jobProfile: { ...current.jobProfile, employerOutreachConsent: false, applicationMandate: false, consentRevokedAt: Date.now() }
+        });
+      }
+      return { text: result.success
+        ? 'Your permission has been withdrawn. Queued employer introductions and applications have been cancelled. Anything already sent cannot be recalled; I will not send further applications or CV introductions.'
+        : 'Your permission has been withdrawn from your saved profile. I could not confirm the execution database update, so no new outreach should be queued until the connection is restored.' };
+    }
+
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
