@@ -15,7 +15,7 @@ test('South African vacancy feed collector stages RSS jobs as unverified, never 
     <pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate></item>
   </channel></rss>`;
   const collector = new SouthAfricanVacancyFeed(async () => new Response(rss, { status: 200 }));
-  const result = await collector.collect(db);
+  const result = await collector.collect(db, { commercialPermission: true });
   assert.equal(result.success, true);
   assert.equal(result.fetched, 2);
   assert.equal(writes.length, 2);
@@ -28,6 +28,12 @@ test('South African vacancy feed collector stages RSS jobs as unverified, never 
 
 test('vacancy feed collector reports missing D1 without failing', async () => {
   const collector = new SouthAfricanVacancyFeed(async () => { throw new Error('should not fetch'); });
-  const result = await collector.collect(null);
+  const result = await collector.collect(null, { commercialPermission: true });
   assert.equal(result.status, 'DECLARED_GAP');
+});
+
+test('third-party feed is not accessed without explicit commercial-use permission', async () => {
+  const collector = new SouthAfricanVacancyFeed(async () => { throw new Error('must not fetch'); });
+  const result = await collector.collect({});
+  assert.equal(result.status, 'SOURCE_PERMISSION_REQUIRED');
 });
