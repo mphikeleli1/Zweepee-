@@ -105,3 +105,9 @@ Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
 ```
 
 Registration is intake only. The reviewer must independently verify the company against appropriate records and verify that the named person is authorised to represent it before creating/activating an employer record or granting any integration permissions. The current endpoint deliberately does not auto-approve or auto-create employer accounts.
+
+## WhatsApp employer onboarding
+
+A company representative can start the guided intake by sending **REGISTER AS AN EMPLOYER** to mrAI. The conversation collects the registered company name, optional CIPC number, representative's name, business email and phone, HTTPS website, and a short description. The user can reply `SKIP` to optional questions or `CANCEL` to stop.
+
+On completion, mrAI returns a registration reference and confirms that the request is pending review. The conversation does not claim that the company or representative has been verified. No applicant information or Lever credentials are exposed during registration.
