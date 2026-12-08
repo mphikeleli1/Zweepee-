@@ -30,7 +30,7 @@ async function digestHex(value) {
 }
 
 /**
- * Stores a user-sent CV privately in the bound R2 bucket.
+ * Stores a user-sent CV privately in the existing Cloudflare KV namespace.
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
