@@ -230,7 +230,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 export function resolveOrchestrationRoute(intent) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
-  return binding ? { ...binding } : null;
+  return binding ? { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' } : null;
 }
 
 export function buildOrchestrationTasks(interpretation) {
