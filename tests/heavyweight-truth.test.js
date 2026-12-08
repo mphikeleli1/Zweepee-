@@ -54,7 +54,7 @@ test('Housing dispute intake gathers province, facts and evidence without claimi
   assert.match(result.finalRenderText, /No external action has been taken/i);
 });
 
-test('Accommodation booking intake requests dates and budget but never invents availability', () => {
+test('Accommodation booking intake requests dates and budget but never invents availability', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
   assert.match(result.finalRenderText, /check-in and check-out dates/i);
