@@ -3409,7 +3409,7 @@ export class WhatsAppSessionEngine {
           }
           const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
-          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: (q) => this.commerce.searchCatalog(q) });
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
             await this.saveSession(waId, session);
