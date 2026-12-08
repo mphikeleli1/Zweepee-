@@ -36,7 +36,7 @@ export class MockStoreAdapter extends CommerceAdapterInterface {
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send',
-  'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with'
+  'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food'
 ]);
 
 // Which catalog categories each built-in store may sell. A store not listed here
