@@ -2154,6 +2154,46 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    if (session.pendingDestinationClarification) {
+      const pending = session.pendingDestinationClarification;
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find((item) => item.id === pending.taskId);
+      const answer = String(text || '').trim().toLowerCase();
+      if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
+      }
+      const choice = pending.candidates?.find((candidate, index) =>
+        answer === String(index + 1) ||
+        answer === candidate.label.toLowerCase() ||
+        answer.includes(candidate.label.toLowerCase())
+      );
+      if (!choice) {
+        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+        return { text: `I need you to choose the correct destination before I start this task:\\n\\n${options}\\n\\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+      }
+      if (!task) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
+      }
+      const guide = getHeavyweightGuide(choice.id);
+      const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
+      task.destinationId = choice.id;
+      task.destination = choice.label;
+      task.destinationOptions = [];
+      task.route = guide?.steps?.length
+        ? { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' }
+        : hasRuleBook
+          ? { handler: 'RULEBOOK_FLOW', dispatch: `${choice.id}_FLOW`, ruleBookId: choice.id, destinationId: choice.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' }
+          : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
+      task.capability = task.route.capability;
+      task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
+      delete session.pendingDestinationClarification;
+      await this.saveSession(waId, session);
+      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
+    }
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
@@ -3665,6 +3705,13 @@ export class WhatsAppSessionEngine {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
         if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
         if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
+          const candidates = item.route.candidates || item.destinationOptions || [];
+          session.pendingDestinationClarification = { taskId: item.id, candidates };
+          await this.saveSession(waId, session);
+          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\\n\\n${options}\\n\\nReply with the number or exact service name. Nothing has started.` };
+        }
         const restartSelected = /^restart\\s+task\\s+\\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
           const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
