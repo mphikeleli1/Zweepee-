@@ -219,6 +219,9 @@ export class LeverPublicVacancyFeed {
         if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
         const payload = await response.json();
         if (!Array.isArray(payload)) throw new Error('Lever public postings response was not an array');
+        // Only listings returned by a successful public-board snapshot stay active.
+        // This closes withdrawn jobs instead of leaving stale vacancies searchable.
+        const syncStartedAt = Date.now();
 
         for (const posting of payload) {
           const postingId = String(posting?.id || '').trim();
@@ -237,7 +240,7 @@ export class LeverPublicVacancyFeed {
             validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
           } catch {}
           if (!postingId || !title || !location || !validHosted || !validApply ||
-              (posting?.state && !['published', 'internal'].includes(String(posting.state).toLowerCase()))) {
+              (posting?.state && String(posting.state).toLowerCase() !== 'published')) {
             summary.skipped++;
             continue;
           }
@@ -296,6 +299,11 @@ export class LeverPublicVacancyFeed {
           summary.fetched++;
           summary.stored += Number(saved.meta?.changes || 0);
         }
+        await db.prepare(`
+          UPDATE employment_vacancies
+          SET status = 'CLOSED', updated_at = ?
+          WHERE source_name = ? AND status = 'ACTIVE' AND updated_at < ?
+        `).bind(Date.now(), 'Lever public job board — ' + site.slug, syncStartedAt).run();
         summary.sites++;
       } catch (error) {
         summary.errors.push({ site: site.slug, error: String(error?.message || error).slice(0, 180) });
