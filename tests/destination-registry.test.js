@@ -121,3 +121,13 @@ test('agriculture and property management guides avoid collecting sensitive reco
   assert.match(agriculture.nextStep, /does not approve funding or issue permits/i);
   assert.match(property.nextStep, /does not collect rent, screen tenants or make legal determinations/i);
 });
+
+
+test('financial-services guide supports provider verification without product advice or money handling', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const guide = getHeavyweightGuide('FINANCIAL_REFERRALS');
+  assert.ok(guide.steps.length >= 5);
+  assert.match(guide.prompt, /do not recommend loans, insurance or investments/i);
+  assert.match(guide.nextStep, /does not assess suitability/i);
+  assert.match(guide.nextStep, /handle money/i);
+});
