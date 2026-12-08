@@ -3480,7 +3480,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
       }
-      const done = text.match(/^(?:mark )?task\s+([1-6])\s+(?:done|complete|completed)[.! ]*$/i);
+      const done = text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i);
       if (done) {
         const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
         if (!item) return { text: 'That task number is not on your list.' };
@@ -3491,7 +3491,7 @@ export class WhatsAppSessionEngine {
         return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
       }
       const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
-      const choice = text.match(/^(?:start\s+|task\s+)?([1-6])(?:\s+please)?[.!]?$/i);
+      const choice = text.match(/^(?:start\s+|task\s+)?(\d{1,2})(?:\s+please)?[.!]?$/i);
       const selectedId = nextCommand
         ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
         : choice ? Number(choice[1]) : null;
