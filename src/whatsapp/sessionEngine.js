@@ -2948,13 +2948,11 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'action_food') {
-        const items = await this.commerce.searchCatalog('kfc');
-        return this.uiBuilder.renderProductScreen({ storeName: 'KFC', items });
+        return { text: '🍽️ I can show menus from independent restaurants that have published their prices with mrAI. KFC ordering is not connected yet, so I will not display sample prices.' };
       }
 
       if (buttonPayload === 'action_groceries') {
-        const items = await this.commerce.searchCatalog('pnp');
-        return this.uiBuilder.renderProductScreen({ storeName: 'Pick n Pay', items });
+        return { text: '🛒 Live grocery retailer catalogues are not connected yet. I will not display sample prices or pretend an order can be placed.' };
       }
 
       if (buttonPayload === 'action_moving') {
@@ -3549,8 +3547,5 @@ export class WhatsAppSessionEngine {
     }
     if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
     return { text: `I couldn't find a verified live listing for "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. I won't show sample prices or pretend a retailer is connected. Independent restaurants can publish owner-confirmed menus directly through WhatsApp. You can also send me a GPS location pin.` };
-    return {
-      text: `Hello ${userProfile.name}! 👋 How can I help you today? You can order from Makro, Dischem, Specsavers, Vets, Game, KFC, or send me a GPS location pin!`
-    };
   }
 }
