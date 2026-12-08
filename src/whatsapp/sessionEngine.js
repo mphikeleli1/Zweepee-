@@ -2,6 +2,7 @@ import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
+import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
@@ -2584,12 +2585,12 @@ export class WhatsAppSessionEngine {
 
       const explicitItem = session.cart[0] || (await this.commerce.searchCatalog('kfc'))[0];
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
-      const config = await getPricingConfig(this.db);
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: explicitItem.priceCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+      }
+      const pricing = calculateFoodDeliveryPrice({
+        foodSubtotalCents: explicitItem.priceCents,
+        courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
       return this.uiBuilder.renderOneTapCheckoutScreen({
@@ -2599,7 +2600,7 @@ export class WhatsAppSessionEngine {
         vehicleClass: quotes.requiredVehicleClass,
         providerName: quotes.cheapestQuote.providerName,
         transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-        totalCustomerPaysCents: pricing.totalCustomerPaysCents,
+        totalCustomerPaysCents: pricing.customerTotalCents,
         deliveryAddress: session.activeAddress,
         transactionId: session.transactionId
       });
@@ -3333,6 +3334,9 @@ export class WhatsAppSessionEngine {
       const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+      }
       const config = await getPricingConfig(this.db);
 
       const pricing = calculatePricing({
