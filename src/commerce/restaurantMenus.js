@@ -66,7 +66,9 @@ export class RestaurantMenuService {
 
   async getOrderByPaymentReference(reference) {
     if (!this.db) return null;
-    return this.db.prepare('SELECT * FROM restaurant_orders WHERE payment_reference=? LIMIT 1')
+    return this.db.prepare(`SELECT o.*, m.owner_phone FROM restaurant_orders o
+      JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+      WHERE o.payment_reference=? LIMIT 1`)
       .bind(String(reference)).first();
   }
 
