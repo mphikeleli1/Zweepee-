@@ -41,3 +41,14 @@ A previously uploaded Lever resume URI can be supplied as `leverResumeUri`. The 
 - This connector does not imply that every South African employer uses Lever. Other employers require their own authorised ATS connector or the secure external portal handoff.
 
 Official API documentation: https://hire.lever.co/developer/documentation
+
+
+## Private CV upload through WhatsApp
+
+The Worker binds a private Cloudflare R2 bucket named `mrai-private-resumes` as `RESUMES_BUCKET`. The deployment workflow creates the bucket if it does not exist.
+
+After completing a job-seeker profile, a candidate can send a PDF, DOC or DOCX document directly in the WhatsApp chat. The webhook accepts only HTTPS media links from the configured Green-API media hosts, validates the file signature, limits the upload to 10 MB, and stores it in R2 without a public URL. The R2 object key contains a SHA-256 hash of the WhatsApp number, not the number itself. Replacing a CV deletes the previous stored object.
+
+When a Lever application form requires a resume/CV file field, the adapter reads the private R2 object, uploads it to Lever's temporary `POST /v1/uploads` endpoint, then includes the returned URI in the application payload. Lever's upload URI expires after 24 hours, so the upload is performed immediately before the application. If a required file or answer is missing, submission stops.
+
+No CV is shared with an employer until the candidate has approved that specific application. A successful R2 save only confirms private storage; it is not an application submission.
