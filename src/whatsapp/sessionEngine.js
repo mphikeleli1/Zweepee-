@@ -2617,6 +2617,30 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
+    // Composite retail + travel requests are gated before any legacy or AI route.
+    // Age verification is real; prices, stock, hotel/car rates and courier quotes are
+    // never inferred or hard-coded into a checkout.
+    const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
+    const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
+    const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
+    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
+      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
+      if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
+      userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
+      const savedCompositeText = session.pendingCompositeText;
+      session.pendingCompositeText = null;
+      await this.saveSession(waId, session);
+      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
+    }
+    if (compositeTravelRequest && compositeRetailRequest) {
+      if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
+        session.pendingCompositeText = text;
+        await this.saveSession(waId, session);
+        return { text: `🔞 *Age Gate Verification Required*\\n\\nYour request includes alcohol. South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
+      }
+      return { text: 'I can prepare this combined request, but live restaurant pricing, product availability, travel rates and courier booking are not all connected yet. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
+    }
+
     const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
     const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
     const isGreeting = looksLikeGreeting(text);
