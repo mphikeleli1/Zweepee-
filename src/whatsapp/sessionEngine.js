@@ -2098,6 +2098,24 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    if (!buttonPayload) {
+      const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \\s*R\\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
+        || menuText.match(/^(.+?) price is now \\s*R\\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
+      if (priceMatch) {
+        const amount = Number(priceMatch[2].replace(',', '.'));
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+          return { text: 'Please give a valid price, for example: *change price of Chicken burger to R75*.' };
+        }
+        const result = await menuService.updateItemPrice(waId, priceMatch[1], Math.round(amount * 100));
+        if (result.updated) {
+          return { text: `✅ Updated *${result.itemName}* to *R${amount.toFixed(2)}*. This owner-confirmed price refreshes your menu's 30-day verification period. Customers will see the new price.` };
+        }
+        return { text: result.ambiguous
+          ? 'I found more than one matching item. Please use the exact full menu item name.'
+          : 'I could not find that item on your restaurant menu. Please use its exact menu name.' };
+      }
+    }
+
     if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
