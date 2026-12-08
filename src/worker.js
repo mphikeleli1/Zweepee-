@@ -29,7 +29,7 @@ import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
-async function extractRestaurantMenuFromImage(env, media) {
+export async function extractRestaurantMenuFromImage(env, media, fetchImpl = globalThis.fetch) {
   if (!env?.AI?.run) return { ok: false, reason: 'AI vision is not configured.' };
   const mimeType = String(media?.mimeType || '').toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
@@ -44,7 +44,7 @@ async function extractRestaurantMenuFromImage(env, media) {
     host === 'yandexcloud.net' || host.endsWith('.yandexcloud.net');
   if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
   try {
-    const response = await fetch(url.toString(), { redirect: 'error' });
+    const response = await fetchImpl(url.toString(), { redirect: 'error' });
     if (!response.ok) return { ok: false, reason: 'The menu photo could not be downloaded.' };
     const declaredSize = Number(response.headers.get('content-length') || 0);
     if (declaredSize > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
