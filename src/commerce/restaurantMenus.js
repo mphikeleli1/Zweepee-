@@ -236,7 +236,9 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_DECISION' };
     }
     const row = await this.db.prepare(
-      'SELECT * FROM restaurant_orders WHERE order_id=? AND status=\'PENDING_RESTAURANT\' LIMIT 1'
+      `SELECT o.*, m.paystack_subaccount_code FROM restaurant_orders o
+       JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+       WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
     ).bind(String(orderId)).first();
     if (!row) return { updated: false, reason: 'NOT_PENDING' };
     const owner = await this.db.prepare(
