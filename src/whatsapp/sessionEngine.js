@@ -2197,8 +2197,8 @@ export class WhatsAppSessionEngine {
       const answer = text.trim();
       const skipped = current.optional && /^skip$/i.test(answer);
       let invalid = !answer || answer.length > (current.key === 'companyDescription' ? 1000 : 254);
-      if (!skipped && current.key === 'contactEmail') invalid = !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer);
-      if (!skipped && current.key === 'contactPhone') invalid = !/^\\+?[0-9 ()-]{8,20}$/.test(answer);
+      if (!skipped && current.key === 'contactEmail') invalid = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answer);
+      if (!skipped && current.key === 'contactPhone') invalid = !/^\+?[0-9 ()-]{8,20}$/.test(answer);
       if (!skipped && current.key === 'websiteUrl') {
         try { const website = new URL(answer); invalid = website.protocol !== 'https:' || Boolean(website.username || website.password); }
         catch { invalid = true; }
