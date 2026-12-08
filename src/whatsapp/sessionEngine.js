@@ -2837,7 +2837,7 @@ export class WhatsAppSessionEngine {
           return { text: `Approval recorded for *${result.applicationRef}*, but the employer's form requires: ${(dispatch.missingFields || []).join(', ')}. I could not safely collect those fields here. Nothing has been submitted.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL') {
-          return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\\n\\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
+          return { text: `✅ Your approval is recorded. This employer requires demographic/EEO information, which I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}.\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I will update your tracker. Nothing has been submitted by mrAI.` };
         }
         return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
       }
@@ -2857,7 +2857,7 @@ export class WhatsAppSessionEngine {
           a.status === 'AWAITING_APPROVAL' ? ` — reply APPLY ${a.application_ref} to approve` : '';
         return `${i + 1}. *${a.title}* — ${a.company_name} (${a.status}${note})`;
       });
-      return { text: `📋 *Your application history*\\n\\n${items.length ? items.join('\\n') : 'No applications recorded yet.'}\\n\\nSay *find me a job* to refresh your matches.` };
+      return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
     if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
@@ -2885,9 +2885,9 @@ export class WhatsAppSessionEngine {
       if (!campaign?.success) return { text: 'I could not refresh your job search just now. Your saved profile is safe; please try again shortly.' };
       const pending = await this.employmentJourney.getPendingApplications(waId);
       const opportunities = (pending.applications || []).map((a, i) =>
-        `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\\n   Source: ${a.source_name}\\n   Ref: *${a.application_ref}*\\n   Reply *APPLY ${a.application_ref}* to approve, or *SKIP ${a.application_ref}* to decline.`
+        `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Source: ${a.source_name}\n   Link: ${a.application_url || 'not supplied by source'}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve, or *SKIP ${a.application_ref}* to decline.`
       );
-      return { text: `🔎 *Your latest verified matches*\\n\\n${opportunities.length ? opportunities.join('\\n\\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\\n\\nYou approve each application separately. Nothing is sent automatically.` };
+      return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
     if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
       session.parkedJobOnboarding = false;
@@ -3375,7 +3375,7 @@ export class WhatsAppSessionEngine {
           } catch (_) { campaign = { success: false, status: 'INTEGRATION_PENDING' }; }
           const pending = campaign?.success ? await this.employmentJourney.getPendingApplications(waId) : { applications: [] };
           const approvalList = (pending.applications || []).map((a, i) =>
-            `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve this one, or *SKIP ${a.application_ref}* to decline.`
+            `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Link: ${a.application_url || 'not supplied by source'}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve this one, or *SKIP ${a.application_ref}* to decline.`
           );
           session.offer = { command: 'make my cv', at: Date.now() }; await this.saveSession(waId, session);
           return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
