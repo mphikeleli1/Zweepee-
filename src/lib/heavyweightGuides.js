@@ -64,18 +64,6 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
     nextStep: 'CIPC filings are completed through its official electronic platforms; I can prepare a checklist, but cannot lodge the filing from this chat.'
   },
-  MUNICIPAL: {
-    steps: [
-      { key: 'municipality', question: 'Which municipality and town is this about?' },
-      { key: 'service', question: 'Is it water, electricity, rates, billing, valuation, traffic fine, indigent support or another municipal service?' },
-      { key: 'issue', question: 'Briefly explain what happened and when. Do not include your account number or meter credentials.' },
-      { key: 'outcome', question: 'What outcome are you seeking: correction, refund, reconnection, payment arrangement, objection or something else?' }
-    ],
-    officialUrl: 'https://www.gov.za/about-government/government-system/local-government',
-    prompt: 'Which municipality and service is involved: water, electricity, rates, billing, valuation objection, traffic fine, indigent support or another issue? Tell me what happened, when, and the outcome you want. Do not send account numbers, ID numbers or meter credentials.',
-    checklist: ['Municipality and service category', 'Dates, amounts in dispute (if relevant) and a short timeline', 'Redacted bill, notice or reference wording', 'Previous complaint reference and response, if any'],
-    nextStep: 'The correct municipal portal and escalation route depend on the municipality; I will identify the official route from the details you provide.'
-  },
   TENDERS: {
     steps: [
       { key: 'category', question: 'What goods or services does your business supply?' },
