@@ -166,3 +166,57 @@ export function formatInterpretations(entries) {
 export function isAiDebugCommand(text) {
   return /^(what did (you|u|ya) (understand|get|read|catch)|debug ai|show ai|ai log)[\s!.?]*$/i.test(String(text || '').trim());
 }
+
+
+/**
+ * The universal conductor: classify a grounded task into an established destination.
+ * This is routing metadata only. It does not grant a capability or execute an action.
+ */
+export const INTENT_DESTINATIONS = Object.freeze({
+  FOOD_GROCERY_ORDER: 'Commerce',
+  RETAIL_SHOPPING: 'Commerce',
+  GIFT_OR_DELIVERY_TO_OTHER: 'Commerce / delivery',
+  JOB_SEEKING: 'Employment',
+  CV_REQUEST: 'Employment',
+  GOV_APPLICATION: 'Government services',
+  NSFAS: 'NSFAS Rule Book',
+  SASSA: 'SASSA services',
+  TRADES_HIRE: 'Trades Rule Book',
+  LEGAL_HELP: 'Legal support / verified referral',
+  HEALTH_REFERRAL: 'Healthcare / verified referral',
+  TRAVEL_BOOKING: 'Travel',
+  MOVING_TRANSPORT: 'Transport',
+  SELL_ITEM: 'P2P commerce',
+  BUY_USED_ITEM: 'P2P commerce',
+  TAX_SARS: 'SARS services',
+  BUSINESS_HELP: 'Business services',
+  BUSINESS_REGISTRATION: 'Business registration',
+  WORK_ASSISTANT: 'Work assistant',
+  INSURANCE: 'Insurance / verified referral',
+  MONEY_PAYMENTS: 'Payments',
+  COMPLAINT_DISPUTE: 'Complaints and disputes'
+});
+
+export function buildOrchestrationPlan(interpretation) {
+  const tasks = (interpretation?.tasks || [])
+    .filter((task) => task && task.intent !== 'OTHER' &&
+      task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6 &&
+      typeof task.evidence === 'string' && task.evidence.trim())
+    .slice(0, 6)
+    .map((task, index) => ({
+      id: index + 1,
+      intent: task.intent,
+      summary: str(task.summary, 160) || task.intent,
+      evidence: str(task.evidence, 200),
+      destination: INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+      missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : []
+    }));
+  return tasks.length >= 2 ? { version: 1, tasks, status: 'AWAITING_TASK_SELECTION' } : null;
+}
+
+export function formatOrchestrationPlan(plan) {
+  const lines = plan.tasks.map((task) =>
+    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+  );
+  return `🎼 *I've separated your request into ${plan.tasks.length} tasks.*\n\n${lines.join('\n\n')}\n\nI'll use the relevant mrAI service and its rules for each task. Nothing has been booked, cancelled, sent or paid.\n\nReply with the task number you'd like me to start with. The other tasks will remain on your list.`;
+}
