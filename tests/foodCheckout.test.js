@@ -111,6 +111,13 @@ test('food split payment refuses mock keys and missing payout subaccounts', asyn
   assert.equal(await gateway.verifyFoodWebhookSignature('{"event":"charge.success"}', 'fake'), false);
 });
 
+
+test('placeholder Paystack key never authenticates webhook signatures', async () => {
+  const gateway = new PaystackPaymentGateway();
+  assert.equal(await gateway.verifyWebhookSignature('{"event":"charge.success"}', '00'), false);
+  assert.equal(await gateway.verifyFoodWebhookSignature('{"event":"charge.success"}', '00'), false);
+});
+
 test('food split payment requires a distinct payout account for each partner', async () => {
   const gateway = new PaystackPaymentGateway('sk_live_configured_secret');
   await assert.rejects(() => gateway.initializeFoodSplitPayment({
