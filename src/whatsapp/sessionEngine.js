@@ -3125,13 +3125,38 @@ export class WhatsAppSessionEngine {
         if (!session.transactionId || txId !== session.transactionId) {
           return { text: 'That cancellation request has expired. Your current session has not been changed.' };
         }
+        if (session.step === 'STATE_AWAITING_RESTAURANT' && session.restaurantOrderId) {
+          const cancelled = await menuService.cancelPendingOrder(waId, session.restaurantOrderId);
+          if (!cancelled.updated) {
+            const reason = cancelled.reason === 'NOT_PENDING'
+              ? 'The restaurant has already accepted, rejected or the request has expired.'
+              : 'I could not verify that this order can still be cancelled.';
+            return { text: `⚠️ ${reason} I have not changed the order. Please message us for help.` };
+          }
+          session.step = 'STATE_IDLE';
+          session.cart = [];
+          session.deliveryQuote = null;
+          session.pricing = null;
+          session.transactionId = null;
+          session.restaurantOrderId = null;
+          await this.saveSession(waId, session);
+          return {
+            text: `❌ Your order request was cancelled. No payment was taken.\n\n${cancelled.restaurantName} has been notified.`,
+            outbound: cancelled.ownerPhone ? [{
+              to: cancelled.ownerPhone,
+              ref: cancelled.order.order_id,
+              text: `❌ *Customer cancelled order request*\n\nOrder: *${cancelled.order.order_id}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+            }] : []
+          };
+        }
         session.step = 'STATE_IDLE';
         session.cart = [];
         session.deliveryQuote = null;
         session.pricing = null;
         session.transactionId = null;
+        session.restaurantOrderId = null;
         await this.saveSession(waId, session);
-        return { text: '❌ Cancelled. No payment was taken and no order was placed. What else can I help with?' };
+        return { text: '❌ Checkout cancelled. No payment was taken and no order was placed. What else can I help with?' };
       }
 
       if (buttonPayload.startsWith('add_')) {

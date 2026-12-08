@@ -267,3 +267,42 @@ test('only the registered restaurant owner can accept a pending order once', asy
   assert.equal(updates.length, 1);
   assert.match(updates[0].sql, /status='PENDING_RESTAURANT'/);
 });
+
+
+test('customer can cancel only their own pending restaurant order and owner is returned for notification', async () => {
+  const writes = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => {
+          if (sql.includes('FROM restaurant_orders')) return {
+            order_id: 'food-cancel-1',
+            customer_phone: '+27821111111',
+            restaurant_id: 'rest_1',
+            restaurant_name: 'Local Grill',
+            quote_expires_at: Date.now() + 60000,
+            status: 'PENDING_RESTAURANT'
+          };
+          return { owner_phone: '+27820000000', restaurant_name: 'Local Grill' };
+        },
+        run: async () => {
+          writes.push({ sql, args });
+          return { meta: { changes: 1 } };
+        }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  const denied = await service.cancelPendingOrder('+27829999999', 'food-cancel-1');
+  assert.equal(denied.updated, false);
+  assert.equal(denied.reason, 'NOT_AUTHORISED');
+  assert.equal(writes.length, 0);
+
+  const cancelled = await service.cancelPendingOrder('+27821111111', 'food-cancel-1');
+  assert.equal(cancelled.updated, true);
+  assert.equal(cancelled.ownerPhone, '+27820000000');
+  assert.equal(cancelled.restaurantName, 'Local Grill');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].sql, /status='CANCELLED'/);
+  assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
+});

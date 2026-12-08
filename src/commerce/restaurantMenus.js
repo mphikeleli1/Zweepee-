@@ -168,6 +168,35 @@ export class RestaurantMenuService {
     return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
   }
 
+  async cancelPendingOrder(customerPhone, orderId) {
+    if (!this.db || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
+      return { updated: false, reason: 'INVALID_REQUEST' };
+    }
+    const row = await this.db.prepare(
+      "SELECT * FROM restaurant_orders WHERE order_id=? AND status='PENDING_RESTAURANT' LIMIT 1"
+    ).bind(String(orderId)).first();
+    if (!row) return { updated: false, reason: 'NOT_PENDING' };
+    if (String(row.customer_phone) !== String(customerPhone)) {
+      return { updated: false, reason: 'NOT_AUTHORISED' };
+    }
+    const result = await this.db.prepare(
+      "UPDATE restaurant_orders SET status='CANCELLED', updated_at=? WHERE order_id=? AND customer_phone=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
+    ).bind(Date.now(), String(orderId), String(customerPhone), Date.now()).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: Number(row.quote_expires_at) <= Date.now() ? 'QUOTE_EXPIRED' : 'ALREADY_DECIDED' };
+    }
+    const restaurant = await this.db.prepare(
+      'SELECT owner_phone, restaurant_name FROM restaurant_menus WHERE restaurant_id=? LIMIT 1'
+    ).bind(row.restaurant_id).first();
+    return {
+      updated: true,
+      order: row,
+      ownerPhone: restaurant?.owner_phone || null,
+      restaurantName: restaurant?.restaurant_name || row.restaurant_name,
+      customerPhone: row.customer_phone
+    };
+  }
+
   async search(query) {
     if (!this.db) return [];
     const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE status='ACTIVE'`).all();
