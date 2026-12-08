@@ -2083,6 +2083,21 @@ export class WhatsAppSessionEngine {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
+    if (!buttonPayload) {
+      const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
+      const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
+      const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
+      const backMatch = menuText.match(/^we have\s+(.+?)\s+again[.! ]*$/i) || menuText.match(/^(.+?) is back[.! ]*$/i);
+      if (pauseMatch || resumeMatch) {
+        const changed = await menuService.setRestaurantStatus(waId, pauseMatch ? 'PAUSED' : 'ACTIVE');
+        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : 'I could not find a restaurant menu linked to this WhatsApp number. Send *add my restaurant* to get started.' };
+      }
+      if (outMatch || backMatch) {
+        const result = await menuService.updateItemAvailability(waId, (outMatch || backMatch)[1], !!backMatch);
+        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : 'I could not find that item on your restaurant menu. Please send the exact menu item name.' };
+      }
+    }
+
     if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
