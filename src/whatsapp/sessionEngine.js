@@ -2083,6 +2083,37 @@ export class WhatsAppSessionEngine {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
+
+    // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
+    if (!buttonPayload) {
+      const orderDecision = menuText.match(/^(accept|reject) order\\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
+      if (orderDecision) {
+        const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
+        const result = await menuService.decideOrder(waId, orderDecision[2], decision);
+        if (!result.updated) {
+          const messages = {
+            NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
+            NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
+            QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
+            ALREADY_DECIDED: 'That order has already been actioned.'
+          };
+          return { text: messages[result.reason] || 'I could not update that order.' };
+        }
+        const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
+        return {
+          text: accepted
+            ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
+            : 'Order rejected. The customer has been notified. No payment was taken.',
+          outbound: [{
+            to: result.customerPhone,
+            ref: result.order.order_id,
+            text: accepted
+              ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. Payment and courier booking are still pending, so the order is not confirmed for preparation yet.`
+              : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
+          }]
+        };
+      }
+    }
     if (!buttonPayload) {
       const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
       const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
@@ -3033,14 +3064,54 @@ export class WhatsAppSessionEngine {
       if (buttonPayload.startsWith('tap_approve_')) {
         const txId = buttonPayload.replace('tap_approve_', '');
 
-        // Food/catalog carts must never be marked paid, ordered or dispatched
-        // by a button tap. Those transitions require verified gateway, merchant
-        // and courier confirmations, none of which are wired into this flow yet.
+        // Customer approval creates a pending restaurant request only. It never charges,
+        // marks paid, or dispatches a courier.
         if (session.cart?.length) {
-          if (txId !== session.transactionId) {
+          if (txId !== session.transactionId || session.step !== 'STATE_AWAITING_APPROVAL') {
             return { text: 'That checkout has expired. Please start the order again.' };
           }
-          return { text: 'No payment was taken and no order was placed. Live payment, restaurant ordering and courier booking are not connected yet. I will not mark this as confirmed until all three are verified.' };
+          const item = session.cart[0];
+          const quote = session.deliveryQuote;
+          const quoteExpiry = Date.parse(quote?.expiresAt || '');
+          if (!item?.storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
+              !Number.isSafeInteger(item.priceCents) || !quote?.isLive ||
+              !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(quoteExpiry) ||
+              quoteExpiry <= Date.now() || !session.activeAddress || !session.pricing?.customerTotalCents) {
+            return { text: 'I cannot verify this order, its menu price or its live courier quote. Nothing has been ordered or paid. Please start again with a fresh quote.' };
+          }
+          try {
+            const order = await menuService.createPendingOrder({
+              orderId: txId,
+              transactionId: txId,
+              customerPhone: waId,
+              restaurantId: item.storeId,
+              itemName: item.name,
+              itemPriceCents: item.priceCents,
+              deliveryAddress: session.activeAddress,
+              pickupAddress: item.pickupAddress,
+              courierProvider: quote.providerName,
+              courierQuoteId: quote.providerQuoteId,
+              courierAmountCents: quote.rawQuoteCents,
+              customerTotalCents: session.pricing.customerTotalCents,
+              quoteExpiresAt: quoteExpiry
+            });
+            session.step = 'STATE_AWAITING_RESTAURANT';
+            session.restaurantOrderId = order.order_id;
+            await this.saveSession(waId, session);
+            if (!order.created) {
+              return { text: `Your order request *${order.order_id}* has already been sent to the restaurant. It is still awaiting their decision. No payment has been taken.` };
+            }
+            return {
+              text: `📨 *Order request sent to ${order.restaurant_name}.*\\n\\nOrder: *${order.order_id}*\\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet.`,
+              outbound: [{
+                to: order.ownerPhone,
+                ref: order.order_id,
+                text: `🍽️ *New mrAI order request*\\n\\nOrder: *${order.order_id}*\\nCustomer: ${waId}\\nItem: ${item.name}\\nItem price: R${(item.priceCents / 100).toFixed(2)}\\nDelivery: ${session.activeAddress}\\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\\n\\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\\n\\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
+              }]
+            };
+          } catch (error) {
+            return { text: 'I could not safely send this order to the restaurant. Nothing has been ordered or paid. Please try again later.' };
+          }
         }
 
         if (txId !== session.transactionId) {
