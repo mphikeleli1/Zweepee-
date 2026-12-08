@@ -2197,10 +2197,10 @@ export class WhatsAppSessionEngine {
       };
       session.pendingDestinationClarification = { taskId: task.id, candidates };
       await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\\n');
+      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
       return {
         type: 'DESTINATION_CLARIFICATION',
-        text: `I found more than one possible destination. Please choose before starting anything:\\n\\n${options}\\n\\nReply with the number or service name. Nothing has been started.`
+        text: `I found more than one possible destination. Please choose before starting anything:\n\n${options}\n\nReply with the number or service name. Nothing has been started.`
       };
     }
 
