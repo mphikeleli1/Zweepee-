@@ -80,3 +80,13 @@ test('CCMA, health and legal guides prepare evidence without claiming profession
   assert.match(getHeavyweightGuide('LEGAL').prompt, /not a lawyer/i);
   assert.match(getHeavyweightGuide('HEALTH').prompt, /not share/i);
 });
+
+
+test('municipal guide collects complaint facts without exposing account credentials', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const guide = getHeavyweightGuide('MUNICIPAL');
+  assert.ok(guide.steps.some((step) => /municipality/i.test(step.question)));
+  assert.ok(guide.steps.some((step) => /account numbers/i.test(step.question)));
+  assert.match(guide.nextStep, /differ by municipality/i);
+  assert.match(guide.nextStep, /No complaint, payment or account change/i);
+});
