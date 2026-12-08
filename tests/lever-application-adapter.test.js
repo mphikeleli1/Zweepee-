@@ -207,6 +207,7 @@ test('Lever adapter returns structured required questions for WhatsApp follow-up
   );
   const result = await adapter.submitApplication({ vacancy, candidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
-  assert.deepEqual(result.missingFields, ['Are you legally authorised to work in South Africa?']);
-  assert.equal(result.missingFields[0], 'Are you legally authorised to work in South Africa?');
+  assert.deepEqual(result.missing, ['Are you legally authorised to work in South Africa?']);
+  assert.equal(result.missingFields[0].fieldId, 'work-authorisation');
+  assert.deepEqual(result.missingFields[0].options, ['Yes', 'No']);
 });
