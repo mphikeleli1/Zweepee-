@@ -198,8 +198,14 @@ export class WhatsAppSessionEngine {
           destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
           compilerCard: card,
           sentinelPause: 'Y',
+          fourVerbs: {
+            understand: `${destination.label} request identified from the user message`,
+            locate: `Official channel identified: ${guide.officialUrl}`,
+            prepare: 'Gather answers and prepare a checklist from user-provided information',
+            track: 'Track only a genuine reference or status supplied by the official provider'
+          },
           fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
-          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. Nothing will be submitted or paid from this chat.`,
+          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. No application or payment has been sent from this chat.`,
           text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
           matchesDeclaredShape: true,
           defaultCartFallback: 'N'
