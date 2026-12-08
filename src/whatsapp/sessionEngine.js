@@ -2099,8 +2099,8 @@ export class WhatsAppSessionEngine {
     }
 
     if (!buttonPayload) {
-      const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \\s*R\\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
-        || menuText.match(/^(.+?) price is now \\s*R\\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
+      const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
+        || menuText.match(/^(.+?) price is now \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
       if (priceMatch) {
         const amount = Number(priceMatch[2].replace(',', '.'));
         if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
