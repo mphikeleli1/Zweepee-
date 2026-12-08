@@ -10,6 +10,15 @@ test('destination registry exposes heavyweight South African service domains', (
   }
 });
 
+test('legacy-heavyweight phrases resolve to safe destinations before mock handlers', () => {
+  assert.equal(resolveDestination('Tshwane rates and valuation objection')?.id, 'MUNICIPAL');
+  assert.equal(resolveDestination('Import phone cases from China')?.id, 'SARS');
+  assert.equal(resolveDestination('My medical aid rejected a PMB claim')?.id, 'HEALTH');
+  assert.equal(resolveDestination('Used iPhone with escrow')?.id, 'RETAIL');
+  assert.equal(resolveDestination('Manage our stokvel payouts')?.id, 'STOKVEL');
+  assert.equal(resolveDestination('Post to Slack')?.id, 'WORK_AUTOMATION');
+});
+
 test('destination resolver routes known intents deterministically', () => {
   assert.equal(resolveDestination('I need to renew my passport at Home Affairs')?.id, 'HOME_AFFAIRS');
   assert.equal(resolveDestination('My landlord refuses to return my rental deposit')?.id, 'ACCOMMODATION');
@@ -26,6 +35,18 @@ test('destination metadata never implies an unconnected provider is live', () =>
   assert.equal(nsfas.capability, 'EXECUTABLE_RULEBOOK');
   assert.equal(nsfas.providerStatus, 'NO_EXTERNAL_SUBMISSION');
   assert.equal(resolveDestination('   '), null);
+});
+
+test('central gate blocks legacy municipal and unsupported employment mock outputs', () => {
+  const engine = new WhatsAppSessionEngine();
+  for (const request of ['Tshwane rates and valuation objection', 'Code 14 driver permanent job with CV and Z83', 'Import phone cases from China', 'My medical aid rejected a PMB claim', 'Used iPhone with escrow', 'Manage our stokvel payouts', 'Post to Slack']) {
+    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
+    assert.ok(result, request);
+    assert.equal(result.sentinelPause, 'Y');
+    assert.match(result.fetcherOutputOrGap, /not connected/i);
+    assert.match(result.finalRenderText, /not live yet/i);
+    assert.doesNotMatch(result.finalRenderText, /TSH_998821|0 outstanding|active Code 14|4 active|R370 Grant active|matched with accredited/i);
+  }
 });
 
 test('central heavyweight gate prevents legacy mock execution claims', () => {
