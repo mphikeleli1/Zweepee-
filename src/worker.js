@@ -259,7 +259,7 @@ export default {
           });
         }
 
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
