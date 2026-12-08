@@ -3384,7 +3384,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Add independently grounded work to an existing task list without disturbing its active task.
-    const addRequest = !buttonPayload && text.match(/^add request\\s*:\\s*(.+)$/i);
+    const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
     if (addRequest && typeof this.aiInterpreter === 'function') {
       try {
         const ai = await this.aiInterpreter(addRequest[1]);
@@ -3399,7 +3399,7 @@ export class WhatsAppSessionEngine {
         if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
         session.pendingOrchestration = existing;
         await this.saveSession(waId, session);
-        return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\\n\\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
+        return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\n\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
       } catch (_) {
         return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
       }
