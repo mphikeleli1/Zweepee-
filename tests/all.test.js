@@ -1190,12 +1190,16 @@ test('40. Job seeker onboarding builds a complete profile and captures the emplo
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
   assert.ok(q1.text.includes('Driver profile'));
   assert.ok(q1.text.includes('licence code'));
+  const paused = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
+  assert.ok(paused.text.includes('progress is saved'));
+  await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
   await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
   const pdp = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
   assert.ok(pdp.text.includes('work experience'));
   await onboarding.handleJobSeekerMessage('27840001111', '3 years truck driving, deliveries and route planning');
   await onboarding.handleJobSeekerMessage('27840001111', 'Matric, 2018');
   await onboarding.handleJobSeekerMessage('27840001111', 'English and isiZulu');
+  await onboarding.handleJobSeekerMessage('27840001111', 'sipho@example.com');
   await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, Gauteng; taxi and train; up to 20km');
   await onboarding.handleJobSeekerMessage('27840001111', 'Permanent or contract');
   await onboarding.handleJobSeekerMessage('27840001111', 'Immediately; day shift');
@@ -1209,6 +1213,7 @@ test('40. Job seeker onboarding builds a complete profile and captures the emplo
   assert.equal(completed.candidateProfile.locationAndTransport, 'Soweto, Gauteng; taxi and train; up to 20km');
   assert.equal(completed.candidateProfile.employerOutreachConsent, true);
   assert.equal(completed.candidateProfile.applicationMandate, true);
+  assert.equal(completed.candidateProfile.email, 'sipho@example.com');
   assert.equal(completed.candidateProfile.consentVersion, 'employment-mandate-v1');
   assert.ok(completed.text.includes('authorised mrAI'));
 
