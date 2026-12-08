@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential } from '../src/employment/leverCredentials.js';
+import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification } from '../src/employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const secret = 'test-encryption-secret-with-at-least-32-characters';
@@ -79,4 +79,54 @@ test('Lever adapter loads encrypted employer key and never falls back across emp
     candidate: { fullName: 'Applicant', phone: '+27820000000', profile: { email: 'a@example.com' } }
   });
   assert.equal(missing.status, 'LEVER_NOT_CONFIGURED_FOR_VACANCY');
+});
+
+test('employer integration verification is admin-only, evidence-backed and revocable', async () => {
+  const updates = [];
+  const audit = [];
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    EMPLOYER_INTEGRATION_ADMIN_ID: 'reviewer-1',
+    USERS_KV: { delete: async (key) => updates.push(['delete', key]) },
+    DB: { prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ employer_id: args[0], active: 1 }),
+        run: async () => { if (sql.includes('INSERT INTO employment_employer_verification_audit')) audit.push(args); else updates.push(args); return { meta: { changes: 1 } }; }
+      })
+    }) }
+  };
+  const makeRequest = (body, auth = true) => new Request('https://mrai.test/api/v25/employer/integrations/verification', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(auth ? { authorization: 'Bearer admin-token-test' } : {}) },
+    body: JSON.stringify(body)
+  });
+  const denied = await reviewLeverEmployerVerification({
+    request: makeRequest({ employerId: 'lever_acme', action: 'verify' }, false), env
+  });
+  assert.equal(denied.status, 401);
+
+  const noEvidence = await reviewLeverEmployerVerification({
+    request: makeRequest({ employerId: 'lever_acme', action: 'verify' }), env
+  });
+  assert.equal(noEvidence.status, 400);
+
+  const verified = await reviewLeverEmployerVerification({
+    request: makeRequest({
+      employerId: 'lever_acme', action: 'verify',
+      verificationMethod: 'domain_control',
+      evidenceReference: 'https://evidence.example.com/ticket/123'
+    }), env
+  });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.body.status, 'EMPLOYER_INTEGRATION_VERIFIED');
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0][2], 'verify');
+
+  const revoked = await reviewLeverEmployerVerification({
+    request: makeRequest({ employerId: 'lever_acme', action: 'revoke' }), env
+  });
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.body.status, 'EMPLOYER_INTEGRATION_VERIFICATION_REVOKED');
+  assert.ok(updates.some((entry) => Array.isArray(entry) && entry[0] === 'employment/lever-credentials/lever_acme'));
+  assert.equal(audit.length, 2);
 });
