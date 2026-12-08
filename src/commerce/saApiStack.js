@@ -29,7 +29,7 @@ export class SAApiStackManager {
     this.adapters = adapters;
     this.apiIntegrations = new Map(PROVIDERS.map(([id, name, type]) => [
       id,
-      { id, name, type, active: typeof adapters[id] === 'object', status: adapters[id] ? 'CONFIGURED_UNVERIFIED' : 'DECLARED_NOT_CONNECTED' }
+      { id, name, type, active: false, status: adapters[id] ? 'CONFIGURED_UNVERIFIED' : 'DECLARED_NOT_CONNECTED' }
     ]));
   }
 
