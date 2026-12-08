@@ -2277,7 +2277,7 @@ export class WhatsAppSessionEngine {
       if (/\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth)\b/i.test(question.label || '')) {
         delete session.pendingLeverQuestions;
         await this.saveSession(waId, session);
-        return { text: 'For your privacy, please complete this sensitive field directly on the employer’s secure application page. I have not submitted anything.' };
+        return { text: `For your privacy, please complete this sensitive field directly on the employer’s secure application page. ${pending.applicationUrl ? 'Open: ' + pending.applicationUrl + '. ' : ''}I have not submitted anything.` };
       }
       const savedAnswer = await this.employmentJourney.saveCandidateApplicationAnswer(waId, question, reply);
       if (!savedAnswer.success) return { text: 'I could not safely save that answer. Please try again, or reply CANCEL to pause.' };
@@ -2752,6 +2752,7 @@ export class WhatsAppSessionEngine {
           session.pendingLeverQuestions = {
             applicationId: result.applicationId, applicationRef: result.applicationRef,
             title: result.title, companyName: result.companyName,
+            applicationUrl: result.applicationUrl || null,
             questions: dispatch.missingQuestions, index: 0
           };
           await this.saveSession(waId, session);
