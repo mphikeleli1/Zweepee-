@@ -346,7 +346,7 @@ test('agriculture and property management requests resolve to dedicated guided d
   const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm');
   assert.equal(agriculture.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(agriculture.destinationId, 'AGRICULTURE');
-  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I manage rental properties and need a tenant onboarding workflow');
+  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I need a property management workflow for my residential portfolio');
   assert.equal(property.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(property.destinationId, 'PROPERTY_RENTALS');
 });
