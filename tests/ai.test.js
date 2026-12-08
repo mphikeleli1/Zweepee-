@@ -124,7 +124,9 @@ test('Universal orchestration: two grounded tasks map to their established desti
   assert.equal(plan.status, 'AWAITING_TASK_SELECTION');
   assert.equal(plan.tasks.length, 2);
   assert.equal(plan.tasks[0].destination, 'Flights and travel');
-  assert.equal(plan.tasks[1].destination, 'Complaints and disputes');
+  assert.equal(plan.tasks[1].destination, 'Subscriptions and service cancellations');
+  assert.equal(plan.tasks[1].destinationId, 'SUBSCRIPTIONS');
+  assert.equal(plan.tasks[1].route.dispatch, 'HEAVYWEIGHT_GUIDE');
   const reply = formatOrchestrationPlan(plan);
   assert.ok(reply.includes('Nothing has been booked, cancelled, sent or paid'));
   assert.ok(reply.includes('Reply with the task number'));
