@@ -1665,8 +1665,10 @@ test('Rule books answer with an honest message, never silence and never invented
   assert.ok(text && text.includes('NSFAS'), 'renders real text');
   assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
   assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
-  const ccma = renderRuleBook(engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' }));
-  assert.ok(ccma.includes('Your approval') && ccma.includes('before lodging'));
+  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' });
+  assert.equal(ccma.type, 'HEAVYWEIGHT_GUIDE');
+  assert.ok(ccma.finalRenderText.includes('official provider connection is not live yet'));
+  assert.doesNotMatch(ccma.finalRenderText, /referred|lodged|submitted/i);
 });
 
 
