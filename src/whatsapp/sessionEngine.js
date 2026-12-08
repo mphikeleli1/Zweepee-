@@ -2004,6 +2004,60 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
+    // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
+    if (!buttonPayload) {
+      const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
+      if (payoutMatch) {
+        const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
+        return { text: saved
+          ? '✅ Restaurant Paystack payout account saved. Future food orders can route the restaurant share directly to this subaccount.'
+          : 'I could not save that payout account. Check the subaccount code and make sure you are messaging from the registered restaurant owner number.' };
+      }
+
+      const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);
+      if (paymentMatch) {
+        const orderId = paymentMatch[1];
+        const email = paymentMatch[2].toLowerCase();
+        const order = await menuService.getCustomerOrder(orderId, waId);
+        if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
+        if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
+          return { text: 'This order is not ready for payment, or a payment link has already been created. Ask me for the order status if needed.' };
+        }
+        if (Number(order.quote_expires_at) <= Date.now()) {
+          return { text: 'The delivery quote has expired. Please place the order again so I can get a fresh courier quote.' };
+        }
+        const courierSubaccount = this.env?.COURIER_PAYSTACK_SUBACCOUNT;
+        if (!order.paystack_subaccount_code || !courierSubaccount) {
+          return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
+        }
+        const marginCents = Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents);
+        try {
+          const payment = await this.paystack.initializeFoodSplitPayment({
+            email,
+            reference: `mrai_food_${order.order_id}`,
+            foodSubtotalCents: Number(order.item_price_cents),
+            courierCostCents: Number(order.courier_amount_cents),
+            courierMarginCents: marginCents,
+            restaurantSubaccount: order.paystack_subaccount_code,
+            courierSubaccount,
+            callbackUrl: this.env?.PAYSTACK_CALLBACK_URL,
+            metadata: { order_id: order.order_id, customer_phone: waId, restaurant_id: order.restaurant_id }
+          });
+          const saved = await menuService.savePaymentInitialization({
+            orderId, customerPhone: waId, email, reference: payment.reference,
+            authorizationUrl: payment.authorizationUrl
+          });
+          if (!saved) return { text: 'The payment link was created but I could not safely attach it to this order. Please contact support before paying.' };
+          return {
+            text: `💳 *Your restaurant order is ready for payment*\n\nOrder: *${orderId}*\nTotal: *R${(payment.amountCents / 100).toFixed(2)}*\n\nPay securely using this Paystack link:\n${payment.authorizationUrl}\n\nYour order is not paid until Paystack confirms it. I will update you after verification.`
+          };
+        } catch (error) {
+          console.error('[food-order-payment] initialization failed:', error?.message || 'unknown');
+          return { text: 'I could not create a secure payment link. No payment was taken. Please try again later.' };
+        }
+      }
+    }
+
     // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
     if (!buttonPayload) {
       const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
@@ -2028,7 +2082,7 @@ export class WhatsAppSessionEngine {
             to: result.customerPhone,
             ref: result.order.order_id,
             text: accepted
-              ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. Payment and courier booking are still pending, so the order is not confirmed for preparation yet.`
+              ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\\n*PAY ORDER ${result.order.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
               : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
           }]
         };
