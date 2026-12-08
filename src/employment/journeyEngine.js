@@ -61,6 +61,124 @@ export class EmploymentJourneyEngine {
     return { success: true, candidate: row, authorised };
   }
 
+  // Feed adapters call these methods after validating the originating source.
+  async ingestEmployer(data = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const companyName = String(data.companyName || '').trim();
+    const sourceName = String(data.sourceName || '').trim();
+    if (!companyName || !sourceName) return { success: false, status: 'REJECTED', missing: ['companyName', 'sourceName'].filter((key) => !String(data[key] || '').trim()) };
+    const employerId = String(data.employerId || id('employer'));
+    const timestamp = now();
+    const verifiedAt = data.verifiedSource === true ? (Number(data.verifiedAt) || timestamp) : null;
+    await this.db.prepare(`
+      INSERT INTO employment_employers (
+        employer_id, company_name, contact_name, contact_email, contact_phone,
+        website_url, source_name, source_reference, verified_at, roles_json,
+        locations_json, active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(employer_id) DO UPDATE SET
+        company_name=excluded.company_name, contact_name=excluded.contact_name,
+        contact_email=excluded.contact_email, contact_phone=excluded.contact_phone,
+        website_url=excluded.website_url, source_name=excluded.source_name,
+        source_reference=excluded.source_reference, verified_at=excluded.verified_at,
+        roles_json=excluded.roles_json, locations_json=excluded.locations_json,
+        active=excluded.active, updated_at=excluded.updated_at
+    `).bind(
+      employerId, companyName, data.contactName || null, data.contactEmail || null,
+      data.contactPhone || null, data.websiteUrl || null, sourceName,
+      data.sourceReference || null, verifiedAt, JSON.stringify(Array.isArray(data.roles) ? data.roles : []),
+      JSON.stringify(Array.isArray(data.locations) ? data.locations : []),
+      data.active === false ? 0 : 1, timestamp, timestamp
+    ).run();
+    return { success: true, employerId, verified: verifiedAt !== null };
+  }
+
+  async ingestVacancy(data = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const required = ['title', 'companyName', 'location', 'sourceName'];
+    const missing = required.filter((key) => !String(data[key] || '').trim());
+    if (missing.length) return { success: false, status: 'REJECTED', missing };
+    const vacancyId = String(data.vacancyId || id('vacancy'));
+    const timestamp = now();
+    const verified = data.verifiedSource === true;
+    const applicationUrl = typeof data.applicationUrl === 'string' && /^https?:\\/\\//i.test(data.applicationUrl.trim()) ? data.applicationUrl.trim() : null;
+    await this.db.prepare(`
+      INSERT INTO employment_vacancies (
+        vacancy_id, employer_id, title, company_name, location, description,
+        salary_min_cents, salary_max_cents, application_url, application_method,
+        source_name, source_reference, source_verified, posted_at, expires_at,
+        status, raw_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(vacancy_id) DO UPDATE SET
+        employer_id=excluded.employer_id, title=excluded.title,
+        company_name=excluded.company_name, location=excluded.location,
+        description=excluded.description, salary_min_cents=excluded.salary_min_cents,
+        salary_max_cents=excluded.salary_max_cents, application_url=excluded.application_url,
+        application_method=excluded.application_method, source_name=excluded.source_name,
+        source_reference=excluded.source_reference, source_verified=excluded.source_verified,
+        posted_at=excluded.posted_at, expires_at=excluded.expires_at,
+        status=excluded.status, raw_json=excluded.raw_json, updated_at=excluded.updated_at
+    `).bind(
+      vacancyId, data.employerId || null, String(data.title).trim(),
+      String(data.companyName).trim(), String(data.location).trim(),
+      data.description || null, Number.isFinite(data.salaryMinCents) ? data.salaryMinCents : null,
+      Number.isFinite(data.salaryMaxCents) ? data.salaryMaxCents : null, applicationUrl,
+      data.applicationMethod || null, String(data.sourceName).trim(),
+      data.sourceReference || null, verified ? 1 : 0,
+      Number.isFinite(data.postedAt) ? data.postedAt : timestamp,
+      Number.isFinite(data.expiresAt) ? data.expiresAt : null,
+      data.active === false ? 'CLOSED' : 'ACTIVE', JSON.stringify(data.raw || {}),
+      timestamp, timestamp
+    ).run();
+    return { success: true, vacancyId, verified };
+  }
+
+  async revokeCandidateMandate(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const timestamp = now();
+    await this.db.prepare(`
+      UPDATE employment_candidates SET employer_outreach_consent=0, application_mandate=0,
+        consent_revoked_at=?, updated_at=? WHERE candidate_id=?
+    `).bind(timestamp, timestamp, candidate.candidate_id).run();
+    await this.db.prepare(`UPDATE employment_outreach SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+      .bind(timestamp, candidate.candidate_id).run();
+    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+      .bind(timestamp, candidate.candidate_id).run();
+    return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
+  }
+
+  async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const timestamp = now();
+    const result = await this.db.prepare(`
+      UPDATE employment_outreach SET status='RESPONDED', response_at=?,
+        response_summary=?, provider_reference=COALESCE(?, provider_reference), updated_at=?
+      WHERE outreach_id=?
+    `).bind(timestamp, String(responseSummary || '').slice(0, 2000), evidenceReference, timestamp, outreachId).run();
+    return { success: Number(result.meta?.changes || 0) > 0, status: 'RESPONDED' };
+  }
+
+  async refreshAuthorisedCampaigns() {
+    if (!this.db) return { candidates: 0, outreachQueued: 0, applicationsQueued: 0 };
+    const rows = await this.db.prepare(`
+      SELECT candidate_id, profile_json FROM employment_candidates
+      WHERE status='ACTIVE' AND employer_outreach_consent=1 AND application_mandate=1
+    `).all();
+    let outreachQueued = 0;
+    let applicationsQueued = 0;
+    for (const candidate of rows.results || []) {
+      const profile = parseJson(candidate.profile_json, {});
+      const outreach = await this.queueEmployerOutreach(candidate.candidate_id);
+      const applications = await this.queueMatchingApplications(candidate.candidate_id, profile);
+      outreachQueued += outreach.queued || 0;
+      applicationsQueued += applications.queued || 0;
+    }
+    return { candidates: (rows.results || []).length, outreachQueued, applicationsQueued };
+  }
+
   async findMatchingVacancies(profile = {}, { limit = 20 } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
     const result = await this.db.prepare(`
@@ -155,7 +273,8 @@ export class EmploymentJourneyEngine {
 
   async dispatchQueuedWork({ limit = 20 } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
-    const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0 };
+    const refreshed = await this.refreshAuthorisedCampaigns();
+    const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
       FROM employment_outreach o
