@@ -136,7 +136,7 @@ test('Lever public feed stores only direct, published employer postings with sub
 
 test('Lever public feed rejects untrusted apply URLs', async () => {
   const saved = [];
-  const db = { prepare() { return { bind() { return { run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
   const feed = new LeverPublicVacancyFeed(async () => ({
     ok: true,
     json: async () => [{
