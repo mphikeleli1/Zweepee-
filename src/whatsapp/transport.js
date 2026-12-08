@@ -52,7 +52,7 @@ export class WhatsAppTransportAdapter {
     const choices = buttons
       .map((button) => button?.reply?.fullTitle || button?.reply?.title || button?.title)
       .filter(Boolean);
-    return choices.length ? `${text}\n\n${choices.map((choice, i) => `${i + 1}. ${choice}`).join('\n')}` : text;
+    return choices.length ? `${text}\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n${choices.map((choice, i) => `${['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣'][i] || `${i + 1}.`} ${choice}`).join('\n\n')}\n\n_Reply with the option you want._` : text;
   }
 
   async sendGreenApiText(toPhoneNumber, text) {
