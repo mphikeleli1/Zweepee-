@@ -25,7 +25,7 @@ import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus } from '../intentLayer.js';
+import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -2047,6 +2047,13 @@ export class WhatsAppSessionEngine {
     if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
       return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
     }
+    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
+      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
+      return {
+        type: 'GUIDED_PREPARATION',
+        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
+      };
+    }
 
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
@@ -3509,7 +3516,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null };
+        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, summary: item.summary, evidence: item.evidence };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
