@@ -147,3 +147,19 @@ test('destination resolver exposes all equally ranked matches instead of hiding 
   assert.equal(result.ambiguous, true);
   assert.deepEqual(result.alternatives.map((item) => item.id).sort(), ['ACCOMMODATION', 'TRAVEL']);
 });
+
+
+test('WhatsApp task clarification stores the user choice before starting a destination', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const task = { id: 1, intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', status: 'PENDING', route: { dispatch: 'DESTINATION_CLARIFICATION', candidates: [{ id: 'TRAVEL', label: 'Flights and travel' }, { id: 'ACCOMMODATION', label: 'Accommodation and housing' }] } };
+  const session = { pendingOrchestration: { tasks: [task], activeTaskId: null, status: 'AWAITING_TASK_SELECTION' }, pendingDestinationClarification: { taskId: 1, candidates: task.route.candidates } };
+  engine.antiAbuse = { screenInboundMessage: () => ({ isBlocked: false }) };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  const result = await engine.handleIncomingMessage('27820000000', '2');
+  assert.match(result.text, /Accommodation and housing/);
+  assert.equal(task.destinationId, 'ACCOMMODATION');
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.status, 'PENDING');
+  assert.equal(session.pendingDestinationClarification, undefined);
+});
