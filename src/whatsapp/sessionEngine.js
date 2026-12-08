@@ -2333,8 +2333,8 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
-    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
-    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
+    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|need work|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work|apply (for|to) (a )?(job|position)|job (search|openings|opportunities|vacancies)|vacancies|employment opportunities|government job)\b/i;
+    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack)\b/i;
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
@@ -3208,7 +3208,7 @@ export class WhatsAppSessionEngine {
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
     if (intentMode === INTENT_MODES.EMPLOYMENT_PACK) {
-      if (/z83|government job|apply for/i.test(text)) {
+      if (/\bz83\b/i.test(text)) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
