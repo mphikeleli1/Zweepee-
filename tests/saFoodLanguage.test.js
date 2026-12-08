@@ -11,10 +11,10 @@ test('intent prompt teaches South African menu shorthand and slang', () => {
   assert.match(system, /kota/);
 });
 
-test('Streetwise 2 resolves against the KFC catalogue without requiring the user to say KFC', async () => {
+test('Streetwise 2 does not return an invented KFC price before a live feed is connected', async () => {
   const catalog = new CommerceAggregator();
   const items = await catalog.searchCatalog('Streetwise 2');
-  assert.ok(items.some((item) => item.storeName === 'KFC' && /Streetwise Two/i.test(item.name)));
+  assert.deepEqual(items, []);
 });
 
 test('a vague request for something lekker asks what food and budget instead of searching for lekker', async () => {
