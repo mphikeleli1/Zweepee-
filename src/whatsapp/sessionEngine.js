@@ -143,6 +143,12 @@ export class WhatsAppSessionEngine {
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
       const newlyDetected = resolveDestination(incoming);
+      if (newlyDetected && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
+        };
+      }
       if (newlyDetected && newlyDetected.id !== activeJourney.destinationId) {
         session.heavyweightJourney = null;
       } else {
