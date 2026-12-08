@@ -3028,6 +3028,12 @@ export class WhatsAppSessionEngine {
           session.cart = [item];
 
           const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [item] });
+          if (!quotes.cheapestQuote?.isLive) {
+            session.step = 'STATE_IDLE';
+            session.cart = [];
+            await this.saveSession(waId, session);
+            return { text: 'I found the menu item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
+          }
           const config = await getPricingConfig(this.db);
           const pricing = calculatePricing({
             intentMode: 'BUY_PLUS_DELIVER',
@@ -3170,9 +3176,15 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
 
       const items = await this.commerce.searchCatalog(originalQuery);
-      const matchedItem = items[0] || { id: 'generic_1', name: `${originalQuery} (Clarified)`, priceCents: 89900, storeName: 'HiFi Corp' };
+      const matchedItem = items[0];
+      if (!matchedItem) {
+        return { text: 'I could not find a verified listing for that item. I will not invent a product or price. Tell me the exact item or choose something from a connected menu.' };
+      }
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [matchedItem] });
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: 'I found the item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
+      }
       const config = await getPricingConfig(this.db);
       const pricing = calculatePricing({
         intentMode: 'BUY_PLUS_DELIVER',
