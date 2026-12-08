@@ -13,6 +13,7 @@ const QUESTIONS = {
   EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
   EDUCATION: 'What is your highest school or college qualification? Include the institution and year if you remember them.',
   LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
+  EMAIL: 'What email address can employers use to contact you? Reply SKIP if you do not have one.',
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
   WORK_TYPE: 'What work arrangement are you looking for: permanent, contract, temporary, part-time, casual, internship, learnership or any?',
   AVAILABILITY: 'When could you start, and are there days or shifts you cannot work?',
@@ -129,6 +130,13 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'LANGUAGES') {
       setAnswer('languages');
+      return ask('EMAIL');
+    }
+    if (state.step === 'EMAIL') {
+      if (answer && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer)) {
+        return { text: 'That email address does not look complete. Please enter it again, or reply SKIP.' };
+      }
+      setAnswer('email');
       return ask('CONSTRAINT_LOCATION');
     }
     if (state.step === 'CONSTRAINT_LOCATION') {
