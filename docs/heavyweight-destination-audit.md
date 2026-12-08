@@ -9,16 +9,16 @@ A destination is **not live** because a name, URL, adapter label, or `active: tr
 
 ## Executive finding
 
-The repository has broad destination coverage in intent handlers and scenario declarations, but the canonical executable Rule Book registry currently contains only **three deterministic flow modules: NSFAS, QUOTE and TRADES**. Most heavyweight government, property, travel and professional-service destinations are currently **guided/intake or declared-gap work**, not end-to-end connected services.
+The repository has broad destination coverage in intent handlers and scenario declarations, but the canonical executable Rule Book registry currently contains **five deterministic flow modules: NSFAS, QUOTE, TRADES, HOME_AFFAIRS and ACCOMMODATION**. Most heavyweight government, property, travel and professional-service destinations are currently **guided/intake or declared-gap work**, not end-to-end connected services.
 
-The API stack file also contains placeholder methods that return hard-coded prices, fake references/PINs, or success-like statuses. Those must never be treated as provider responses. The presence of these methods does not prove the named API is integrated.
+The current API stack has been hardened to fail closed when an adapter is absent or its response lacks verification evidence. Provider names and query methods remain declarations, not proof of live integration.
 
 ## Destination inventory
 
 | Heavyweight destination | Evidence in repository | Current verified status | What is still required |
 |---|---|---|---|
 | Home Affairs — eHomeAffairs, civic services, birth-record correction, death registration, visas | DHA eHomeAffairs fetcher declaration; critical-skills visa, birth amendment/paternity and deceased-estate handlers | **Guided preparation only; DHA/VFS/Civic Services integrations declared gaps** | Confirm official service routes and forms; implement a provider-safe browser/API adapter where permitted; capture applicant evidence; explicit review/consent; submission receipt and status polling |
-| Accommodation and housing — rental disputes, deposits, repairs, Rental Housing Tribunal | Landlord/tenant/geyser/deposit scenario; RHT portal named as declared gap | **Intake concept only; no connected RHT intake or verified attorney directory** | Province-specific RHT routes, evidence intake, correct complaint workflow, verified professional referral source, case reference and tracking |
+| Rental housing disputes — deposits, repairs, eviction, Rental Housing Tribunal | Dedicated multi-step rental dispute preparation journey; RHT adapter remains declared gap | **Guided preparation only; no connected RHT filing or verified attorney directory** | Province-specific RHT routes, evidence intake, correct complaint workflow, verified professional referral source, case reference and tracking |
 | Property and rentals — rent collection / landlord workflows | PayProp listed in API stack declarations | **Declaration only; query method is not a live PayProp call** | PayProp partner access, credentials, supported endpoints, webhook reconciliation and consent |
 | SASSA / social assistance | SASSA/ITSAA and indigent-relief scenarios; SASSA fetcher declaration | **Preparation/intake only; live status and appeal submission are gaps** | Official status access, user-authorised data retrieval, current rules, submission channel and receipt tracking |
 | NSFAS / education funding | Dedicated `NSFAS` deterministic Rule Book module and registry entry | **Executable guided flow; external portal submission/status not proven by registry** | Confirm current official process and evidence requirements; authenticated submission or verified handoff; receipt/status evidence |
@@ -40,6 +40,8 @@ The canonical registry in `src/lib/ruleBookRegistry.js` currently registers:
 - `NSFAS`
 - `QUOTE`
 - `TRADES`
+- `HOME_AFFAIRS`
+- `ACCOMMODATION`
 
 Other Rule Book names dynamically registered by WhatsApp scenario handlers are declarations, not canonical executable flow modules. This distinction must remain visible in product behaviour and monitoring.
 
@@ -56,7 +58,7 @@ Other Rule Book names dynamically registered by WhatsApp scenario handlers are d
 
 - `src/commerce/saApiStack.js` marks provider names `active: true` without proving configuration or connectivity.
 - Several `query...` methods in that file return fixed sample prices, fabricated references/PINs, or success-like statuses instead of calling a provider.
-- The generic browser-rendering fallback returns `DECLARED_GAP` but also says it can complete the work in 48 hours and sets `surrogateCredentialUsed: true`. That is not a safe or truthful execution contract and must not be used as an actual fallback.
+- The generic browser-rendering fallback has been changed to `DECLARED_NOT_CONNECTED`, `executed: false`, and `surrogateCredentialUsed: false`; it explicitly states that no account was accessed and no action was taken.
 - Some WhatsApp heavyweight scenarios claimed attorney matches, prepared official forms, active benefits, or booked travel despite declared provider gaps. The housing intake, DHA critical-skills visa, DHA birth-record correction and DHA deceased-estate responses have now been changed to state the gap and avoid claiming an action or evidence that does not exist. More legacy scenarios still require the same audit.
 
 ## Acceptance standard for calling a heavyweight live
