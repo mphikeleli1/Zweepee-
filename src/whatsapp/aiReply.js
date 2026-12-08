@@ -46,7 +46,7 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const savedContext = [saved.preference, saved.childAge ? `${saved.childAge}-year-old child` : '', saved.foodType].filter(Boolean).join(', ');
       const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${saved.preference || 'family preferences'}).` : '';
       const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
-      lines.push(`• I can help you choose something${childContext}.${preference}${memory} ${question}, and roughly what is your budget? I only recommend child-suitable or spicy options when menu data confirms it.`);
+      lines.push(`🍽️ *LET'S FIND YOU SOMETHING DELICIOUS*\n\nI can help you choose something${childContext}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI'll only suggest food that matches your budget and preferences — no made-up menu items or prices.`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
@@ -59,8 +59,8 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
     lines.push(`• ${t.summary || LABELS[t.intent] || 'that'} (${LABELS[t.intent] || 'this'}): not switched on yet.${need}`);
   }
 
-  const note = lines.length ? `Here is what I understood, ${name}:\n${lines.join('\n')}\n\n` : '';
-  const footer = `Nothing has been ordered, booked, sent or paid.`;
+  const note = lines.length ? `👋 *Here's what I can help with, ${name}:*\n\n${lines.join('\n\n')}\n\n` : '';
+  const footer = `ℹ️ Nothing has been ordered, booked, sent or paid yet.`;
   if (found.length) {
     const seen = new Set();
     const items = found.filter((i) => (seen.has(i.id) ? false : seen.add(i.id)));
