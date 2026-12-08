@@ -1871,16 +1871,16 @@ export class WhatsAppSessionEngine {
       return {
         ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'LEGAL_SERVICE'],
         compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['child_birth_entry', 'paternity_dna_report'], TOOLS: ['dha_civic_services_portal', 'childrens_court'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'DHA Civic Services Birth Register Amendment (BI-24 / BI-529) & Paternity Rectification', locate: 'Department of Home Affairs Civic Services, Children’s Court', prepare: 'DHA BI-24 Birth Amendment Application & Certified DNA Paternity Affidavit', track: 'DHA unabridged birth certificate issuance' },
+        fourVerbs: { understand: 'Identify the requested birth-record correction and the legal basis/evidence needed', locate: 'Department of Home Affairs Civic Services and, where required, the Children’s Court (no live submission connection)', prepare: 'Collect applicant facts and build a document checklist; no DNA report or affidavit is generated', track: 'Track only against a real DHA or court reference supplied by the applicant' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging birth register amendment with DHA Civic Services',
-        fetcherOutputOrGap: 'DHA Civic Services Portal (DECLARED_GAP). Amendment pack pre-filled.',
+        fetcherOutputOrGap: 'DHA Civic Services and court filing integrations are not connected. No amendment has been lodged.',
         finalRenderText: `👶 *DHA Birth Certificate Amendment & Rectification Pack*\n` +
           `───────────────\n\n` +
           `🏛️ *Department:* Department of Home Affairs Civic Services.\n` +
-          `📋 *1. DHA BI-24:* Birth Register Amendment Form pre-filled.\n` +
-          `🧬 *2. Paternity Evidence:* Certified DNA Laboratory Report & Parental Consent Affidavit attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting parent signature before lodging with Home Affairs.`,
+          `📋 *1. Record correction:* We’ll identify the correct DHA process after establishing what is wrong on the birth record.\n` +
+          `🧬 *2. Evidence:* Any DNA report, consent or court order must come from the relevant independent provider or court — none is attached or generated here.\n\n` +
+          `No DHA form has been lodged and no amended certificate has been issued.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
