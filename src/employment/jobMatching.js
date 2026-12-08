@@ -101,22 +101,20 @@ export class SuperiorJobMatchingEngine {
         if (!hasReqQuals) continue;
       }
 
-      // LEVEL 4: PROXIMITY VIABILITY (< 5km Priority)
-      let distanceKm = 3.0; // Default suburb proximity
-      if (employerLocation && employerLocation.lat && candidate.location) {
+      // LEVEL 4: PROXIMITY VIABILITY. Never infer a distance from suburb names.
+      let distanceKm = null;
+      if (employerLocation && Number.isFinite(employerLocation.lat) && Number.isFinite(employerLocation.lng) && candidate.location) {
         distanceKm = this.calculateDistanceKm(
           employerLocation.lat, employerLocation.lng,
           candidate.location.lat, candidate.location.lng
         );
       }
+      if (distanceKm !== null && distanceKm > maxDistanceKm) continue;
 
-      if (distanceKm > maxDistanceKm) continue;
-
-      const proximityScore = Math.max(0, 1 - (distanceKm / maxDistanceKm));
-      const expScore = Math.min(1, candidate.experienceYears / 5);
-      const ratingScore = candidate.referenceRatingStars / 5.0;
-      const clearanceBonus = candidate.hasPoliceClearance ? 0.1 : 0;
-
+      const proximityScore = distanceKm === null ? 0 : Math.max(0, 1 - (distanceKm / maxDistanceKm));
+      const expScore = candidate.experienceYears === null ? 0 : Math.min(1, candidate.experienceYears / 5);
+      const ratingScore = candidate.referenceRatingStars === null ? 0 : candidate.referenceRatingStars / 5.0;
+      const clearanceBonus = candidate.policeClearanceVerified ? 0.1 : 0;
       const totalScore = Math.round(((proximityScore * 0.4) + (expScore * 0.25) + (ratingScore * 0.25) + clearanceBonus) * 100) / 100;
 
       // Mask candidate surname and phone number prior to employer unlock
@@ -132,8 +130,8 @@ export class SuperiorJobMatchingEngine {
         realCandidateId: candidate.candidateId,
         distanceKm,
         matchScore: totalScore,
-        proximityBadge: distanceKm <= 5.0 ? '📍 < 5km (Low Commute Cost)' : `📍 ${distanceKm}km away`,
-        verifiedBadge: candidate.hasPoliceClearance ? '🛡️ Police Cleared & Verified References' : '⭐ Verified References'
+        proximityBadge: distanceKm === null ? '📍 Distance not available' : distanceKm <= 5.0 ? '📍 < 5km (Low Commute Cost)' : `📍 ${distanceKm}km away`,
+        verifiedBadge: candidate.policeClearanceVerified ? '🛡️ Police clearance independently verified' : candidate.hasPoliceClearance ? 'ℹ️ Police clearance reported; verification pending' : 'ℹ️ No police-clearance verification recorded'
       });
     }
 
