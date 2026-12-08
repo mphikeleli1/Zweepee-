@@ -75,3 +75,33 @@ Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
 ```
 
 The response contains employer identity and source metadata only; it never returns API credentials. Review the evidence with the employer independently, then use the verification endpoint above. An employer must pass this gate before a Lever API key can be provisioned.
+
+## Employer self-registration intake
+
+An employer can submit company and contact details through the registration API:
+
+```http
+POST /api/v25/employer/register
+Content-Type: application/json
+
+{
+  "companyName": "Example Company (Pty) Ltd",
+  "registrationNumber": "optional CIPC number",
+  "contactName": "Authorised contact",
+  "contactEmail": "contact@example.co.za",
+  "contactPhone": "+27820000000",
+  "websiteUrl": "https://example.co.za",
+  "companyDescription": "Brief company description"
+}
+```
+
+The endpoint validates the fields, requires HTTPS for a supplied website, applies a one-hour per-IP/email rate limit, and creates a `PENDING_REVIEW` request. It does not create a verified employer, publish vacancies, or grant access to candidate data.
+
+Operators review submissions at:
+
+```http
+GET /api/v25/employer/registrations/pending?limit=50
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+```
+
+Registration is intake only. The reviewer must independently verify the company against appropriate records and verify that the named person is authorised to represent it before creating/activating an employer record or granting any integration permissions. The current endpoint deliberately does not auto-approve or auto-create employer accounts.
