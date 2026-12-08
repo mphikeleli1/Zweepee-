@@ -472,7 +472,7 @@ export default {
           });
           const message = `💼 *Candidate introduction via mrAI*\n\n` +
             `The applicant has authorised mrAI to share this professional profile with suitable employers.\n\n` +
-            `*Target role:* ${candidate.profile.intent || 'Not specified'}\n` +
+            `*Target role:* ${candidate.profile.targetRole || candidate.profile.intent || 'Not specified'}\n` +
             `*Candidate:* ${candidate.fullName}\n\n` +
             `${cv}\n\n` +
             `If you have a suitable opportunity, please reply with the role details or contact the applicant directly.`;
