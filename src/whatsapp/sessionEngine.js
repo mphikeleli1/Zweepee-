@@ -3087,7 +3087,7 @@ export class WhatsAppSessionEngine {
               itemPriceCents: item.priceCents,
               deliveryAddress: session.activeAddress,
               pickupAddress: item.pickupAddress,
-              courierProvider: quote.providerName,
+              courierProvider: quote.providerId,
               courierQuoteId: quote.providerQuoteId,
               courierAmountCents: quote.rawQuoteCents,
               customerTotalCents: session.pricing.customerTotalCents,
