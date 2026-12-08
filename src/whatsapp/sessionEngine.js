@@ -2135,6 +2135,13 @@ export class WhatsAppSessionEngine {
     if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
       return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
     }
+    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      if (guided?.text) {
+        await this.saveSession(waId, session);
+        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\\n\\n${guided.text}` };
+      }
+    }
     if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
       const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
       return {
@@ -3636,7 +3643,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, summary: item.summary, evidence: item.evidence };
+        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
