@@ -206,7 +206,7 @@ test('Universal orchestration: established commerce routes use the session dispa
 });
 
 test('Universal orchestration: missing Rule Books cannot be started through generic dispatch', () => {
-  for (const intent of ['GOV_APPLICATION', 'SASSA', 'LEGAL_HELP', 'TAX_SARS', 'BUSINESS_REGISTRATION', 'COMPLAINT_DISPUTE']) {
+  for (const intent of ['GOV_APPLICATION', 'LEGAL_HELP', 'COMPLAINT_DISPUTE']) {
     const route = resolveOrchestrationRoute(intent);
     assert.equal(route.availability, 'RULEBOOK_REQUIRED');
     assert.equal(route.dispatch, 'GUIDED_PREPARATION');
@@ -218,7 +218,12 @@ test('Universal orchestration: missing Rule Books cannot be started through gene
 test('Universal orchestration: unverified Rule Book labels are never advertised as executable IDs', () => {
   assert.equal(resolveOrchestrationRoute('NSFAS').ruleBookId, 'NSFAS');
   assert.equal(resolveOrchestrationRoute('TRADES_HIRE').ruleBookId, 'TRADES');
-  for (const intent of ['SASSA', 'LEGAL_HELP', 'TAX_SARS', 'BUSINESS_REGISTRATION']) {
+  for (const intent of ['SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']) {
+    assert.equal(resolveOrchestrationRoute(intent).ruleBookId, undefined);
+    assert.equal(resolveOrchestrationRoute(intent).availability, 'PREPARATION_ONLY');
+    assert.equal(resolveOrchestrationRoute(intent).dispatch, 'HEAVYWEIGHT_GUIDE');
+  }
+  for (const intent of ['LEGAL_HELP']) {
     assert.equal(resolveOrchestrationRoute(intent).ruleBookId, undefined);
     assert.equal(resolveOrchestrationRoute(intent).availability, 'RULEBOOK_REQUIRED');
   }
@@ -242,13 +247,14 @@ test('Orchestration: executable Rule Book routes are validated by the live regis
     assert.equal(route.availability, 'CONNECTED');
     assert.equal(getRuleBookFlow(route.ruleBookId)?.id, route.ruleBookId);
   }
-  assert.equal(resolveOrchestrationRoute('SASSA').availability, 'RULEBOOK_REQUIRED');
+  assert.equal(resolveOrchestrationRoute('SASSA').availability, 'PREPARATION_ONLY');
+  assert.equal(resolveOrchestrationRoute('SASSA').dispatch, 'HEAVYWEIGHT_GUIDE');
 });
 
 test('Universal orchestration: route status is derived from real executable capability', () => {
   assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('NSFAS')), 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED');
   assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('TRAVEL_BOOKING')), 'NOT_AVAILABLE');
-  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('SASSA')), 'RULEBOOK_NOT_REGISTERED');
+  assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('SASSA')), 'GUIDED_PREPARATION_ONLY');
   assert.equal(getTaskOperationalStatus(resolveOrchestrationRoute('FOOD_GROCERY_ORDER')), 'CHECKED_WHEN_STARTED');
   assert.equal(getTaskOperationalStatus(null), 'NO_VERIFIED_ROUTE');
   const tasks = buildOrchestrationTasks({ tasks: [
@@ -256,10 +262,10 @@ test('Universal orchestration: route status is derived from real executable capa
     { intent: 'SASSA', summary: 'apply for grant', evidence: 'apply for grant', confidence: 0.9 }
   ] });
   assert.equal(tasks[0].providerStatus, 'NOT_AVAILABLE');
-  assert.equal(tasks[1].providerStatus, 'RULEBOOK_NOT_REGISTERED');
+  assert.equal(tasks[1].providerStatus, 'GUIDED_PREPARATION_ONLY');
   const planText = formatOrchestrationPlan({ tasks });
   assert.match(planText, /Execution status: NOT_AVAILABLE/);
-  assert.match(planText, /Execution status: RULEBOOK_NOT_REGISTERED/);
+  assert.match(planText, /Execution status: GUIDED_PREPARATION_ONLY/);
 });
 
 
