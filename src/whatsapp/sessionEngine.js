@@ -2034,7 +2034,7 @@ export class WhatsAppSessionEngine {
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
             email,
-            reference: `mrai_food_${order.order_id}`,
+            reference: `mrai-food-${order.order_id}`,
             foodSubtotalCents: Number(order.item_price_cents),
             courierCostCents: Number(order.courier_amount_cents),
             courierMarginCents: marginCents,
