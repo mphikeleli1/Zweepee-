@@ -39,6 +39,7 @@ async function extractRestaurantMenuFromImage(env, media) {
   try { url = new URL(media.url); } catch { return { ok: false, reason: 'The media link is invalid.' }; }
   const host = url.hostname.toLowerCase();
   const trustedHost = host === 'greenapi.com' || host.endsWith('.greenapi.com') ||
+    host === 'green-api.com' || host.endsWith('.green-api.com') ||
     host === 'greenapi.net' || host.endsWith('.greenapi.net') ||
     host === 'yandexcloud.net' || host.endsWith('.yandexcloud.net');
   if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
