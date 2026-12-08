@@ -190,3 +190,18 @@ test('Universal orchestration: task records preserve the resolved route binding'
   assert.equal(task.route.ruleBookId, 'NSFAS');
   assert.equal(task.route.availability, 'CONNECTED');
 });
+
+
+test('Universal orchestration: route bindings select concrete existing dispatch adapters', () => {
+  assert.equal(resolveOrchestrationRoute('NSFAS').dispatch, 'NSFAS_FLOW');
+  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_QUOTE_FLOW');
+  assert.equal(resolveOrchestrationRoute('JOB_SEEKING').dispatch, 'JOB_SEEKER_ONBOARDING');
+  assert.equal(resolveOrchestrationRoute('CV_REQUEST').dispatch, 'CV_BUILDER');
+  assert.equal(resolveOrchestrationRoute('TRAVEL_BOOKING').dispatch, 'TRAVEL_UNAVAILABLE');
+});
+
+
+test('Universal orchestration: other established routes use the normal deterministic session dispatcher', () => {
+  assert.equal(resolveOrchestrationRoute('FOOD_GROCERY_ORDER').dispatch, 'SESSION_DISPATCH');
+  assert.equal(resolveOrchestrationRoute('COMPLAINT_DISPUTE').dispatch, 'SESSION_DISPATCH');
+});

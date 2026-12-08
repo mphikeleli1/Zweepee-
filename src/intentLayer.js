@@ -206,15 +206,15 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   FOOD_GROCERY_ORDER: { handler: 'COMMERCE_SESSION', capability: 'catalog-and-checkout', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   RETAIL_SHOPPING: { handler: 'COMMERCE_SESSION', capability: 'retail-catalog', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   GIFT_OR_DELIVERY_TO_OTHER: { handler: 'COMMERCE_SESSION', capability: 'delivery-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
-  JOB_SEEKING: { handler: 'EMPLOYMENT_JOURNEY', capability: 'job-seeker-onboarding-and-matching', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
-  CV_REQUEST: { handler: 'EMPLOYMENT_JOURNEY', capability: 'cv-builder', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
+  JOB_SEEKING: { handler: 'EMPLOYMENT_JOURNEY', dispatch: 'JOB_SEEKER_ONBOARDING', capability: 'job-seeker-onboarding-and-matching', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
+  CV_REQUEST: { handler: 'EMPLOYMENT_JOURNEY', dispatch: 'CV_BUILDER', capability: 'cv-builder', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   GOV_APPLICATION: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'government-application', availability: 'RULEBOOK_REQUIRED' },
-  NSFAS: { handler: 'RULEBOOK_FLOW', ruleBookId: 'NSFAS', capability: 'nsfas-appeal-flow', availability: 'CONNECTED' },
+  NSFAS: { handler: 'RULEBOOK_FLOW', dispatch: 'NSFAS_FLOW', ruleBookId: 'NSFAS', capability: 'nsfas-appeal-flow', availability: 'CONNECTED' },
   SASSA: { handler: 'SESSION_RULEBOOK_DISPATCHER', ruleBookId: 'SASSA_BRIDGE', capability: 'sassa-support', availability: 'RULEBOOK_REQUIRED' },
-  TRADES_HIRE: { handler: 'RULEBOOK_FLOW', ruleBookId: 'TRADES', capability: 'trades-quote-flow', availability: 'CONNECTED' },
+  TRADES_HIRE: { handler: 'RULEBOOK_FLOW', dispatch: 'TRADES_QUOTE_FLOW', ruleBookId: 'TRADES', capability: 'trades-quote-flow', availability: 'CONNECTED' },
   LEGAL_HELP: { handler: 'SESSION_RULEBOOK_DISPATCHER', ruleBookId: 'LEGAL_SERVICE', capability: 'legal-preparation-and-referral', availability: 'RULEBOOK_REQUIRED' },
   HEALTH_REFERRAL: { handler: 'SESSION_SERVICE_REFERRAL', capability: 'verified-health-referral', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
-  TRAVEL_BOOKING: { handler: 'TRAVEL_SESSION', capability: 'travel-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
+  TRAVEL_BOOKING: { handler: 'TRAVEL_SESSION', dispatch: 'TRAVEL_UNAVAILABLE', capability: 'travel-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   MOVING_TRANSPORT: { handler: 'TRANSPORT_SESSION', capability: 'transport-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   SELL_ITEM: { handler: 'P2P_SESSION', capability: 'seller-listing', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   BUY_USED_ITEM: { handler: 'P2P_SESSION', capability: 'buyer-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
@@ -230,7 +230,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 export function resolveOrchestrationRoute(intent) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
-  return binding ? { ...binding } : null;
+  return binding ? { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' } : null;
 }
 
 export function buildOrchestrationTasks(interpretation) {

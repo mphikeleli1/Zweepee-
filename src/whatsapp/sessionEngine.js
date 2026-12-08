@@ -2000,6 +2000,16 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // A selected orchestration task carries a one-shot dispatch instruction.
+    // Consume it immediately so it cannot leak into later replies or sessions.
+    const orchestrationDispatch = session.orchestrationDispatch || null;
+    if (orchestrationDispatch) {
+      delete session.orchestrationDispatch;
+      await this.saveSession(waId, session);
+    }
+    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
+      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
+    }
 
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
@@ -2614,7 +2624,7 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && /\bnsfas\b/i.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
       const fstart = startFlow(NSFAS, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
@@ -2703,7 +2713,7 @@ export class WhatsAppSessionEngine {
     const qtext = fixQuoteWords(text);
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text))) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
       return await startBackOffice(TRADES, text);
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
@@ -2774,7 +2784,7 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
+    if (!buttonPayload && !session.jobOnboardingActive && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
@@ -3448,6 +3458,12 @@ export class WhatsAppSessionEngine {
         if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
         item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
         taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        if (!item.route || !item.route.dispatch) {
+          item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+          await this.saveSession(waId, session);
+          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
+        }
+        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
@@ -3635,7 +3651,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
-    if (intentMode === INTENT_MODES.EMPLOYMENT_PACK) {
+    if (intentMode === INTENT_MODES.EMPLOYMENT_PACK || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
       if (/z83|government job|apply for/i.test(text)) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
