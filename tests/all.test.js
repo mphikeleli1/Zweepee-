@@ -1335,7 +1335,7 @@ test('45. Flight concierge never fabricates payment links or booking confirmatio
     isSuccess: true
   });
   assert.equal(response.type, 'FLIGHTS_NOT_LIVE');
-  assert.match(response.text, /not live|not available|not yet/i);
+  assert.match(response.text, /not switched on yet/i);
 });
 
 test('46. Flight concierge remains unavailable until real integrations are connected', async () => {
@@ -1348,7 +1348,7 @@ test('46. Flight concierge remains unavailable until real integrations are conne
     isSuccess: true
   });
   assert.equal(response.type, 'FLIGHTS_NOT_LIVE');
-  assert.match(response.text, /not live|not available|not yet/i);
+  assert.match(response.text, /not switched on yet/i);
 });
 
 test('47. Comprehensive R350 Trip Management Suite Execution Verification', async () => {
