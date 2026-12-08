@@ -57,7 +57,9 @@ export class TransportAggregator {
         vehicleClass: requiredVehicleClass,
         rawQuoteCents,
         distanceKm: dist,
-        etaMinutes: 15 + Math.round(dist * 3)
+        etaMinutes: 15 + Math.round(dist * 3),
+        isLive: false,
+        quoteSource: 'SIMULATED_ESTIMATE'
       };
     });
 
@@ -80,7 +82,9 @@ export class TransportAggregator {
         rawQuoteCents: 5000 + (distanceKm * 1000),
         distanceKm,
         etaMinutes: 25,
-        isSentinelFailover: true
+        isSentinelFailover: true,
+        isLive: false,
+        quoteSource: 'SIMULATED_ESTIMATE'
       };
 
       return {

@@ -2,6 +2,7 @@ import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
+import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
@@ -51,12 +52,13 @@ import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 
 export class WhatsAppSessionEngine {
-  constructor(kvSessions, kvUsers, kvCatalog, db) {
+  constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
     this.kvCatalog = kvCatalog;
     this.db = db;
+    this.env = env;
     this.commerce = new CommerceAggregator();
     this.transport = new TransportAggregator();
     this.uiBuilder = new WhatsAppUIBuilder();
@@ -83,7 +85,7 @@ export class WhatsAppSessionEngine {
     this.changeHandler = new FlightChangeHandler(this.flightIssuer, this.aeronologyAdapter);
     this.disruptionMonitor = new FlightDisruptionMonitor(this.flightIssuer, this.aeronologyAdapter);
     this.tripManager = new TripManagementEngine(this.aeronologyAdapter, this.saStack);
-    this.paystack = new PaystackPaymentGateway();
+    this.paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
     this.inMemorySessions = new Map();
@@ -2584,12 +2586,12 @@ export class WhatsAppSessionEngine {
 
       const explicitItem = session.cart[0] || (await this.commerce.searchCatalog('kfc'))[0];
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
-      const config = await getPricingConfig(this.db);
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: explicitItem.priceCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+      }
+      const pricing = calculateFoodDeliveryPrice({
+        foodSubtotalCents: explicitItem.priceCents,
+        courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
       return this.uiBuilder.renderOneTapCheckoutScreen({
@@ -2599,7 +2601,7 @@ export class WhatsAppSessionEngine {
         vehicleClass: quotes.requiredVehicleClass,
         providerName: quotes.cheapestQuote.providerName,
         transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-        totalCustomerPaysCents: pricing.totalCustomerPaysCents,
+        totalCustomerPaysCents: pricing.customerTotalCents,
         deliveryAddress: session.activeAddress,
         transactionId: session.transactionId
       });
@@ -2831,6 +2833,17 @@ export class WhatsAppSessionEngine {
 
       if (buttonPayload.startsWith('tap_approve_')) {
         const txId = buttonPayload.replace('tap_approve_', '');
+
+        // Food/catalog carts must never be marked paid, ordered or dispatched
+        // by a button tap. Those transitions require verified gateway, merchant
+        // and courier confirmations, none of which are wired into this flow yet.
+        if (session.cart?.length) {
+          if (txId !== session.transactionId) {
+            return { text: 'That checkout has expired. Please start the order again.' };
+          }
+          return { text: 'No payment was taken and no order was placed. Live payment, restaurant ordering and courier booking are not connected yet. I will not mark this as confirmed until all three are verified.' };
+        }
+
         session.step = 'STATE_LIVE_ORDER';
         await this.saveSession(waId, session);
 
@@ -2881,7 +2894,7 @@ export class WhatsAppSessionEngine {
             vehicleClass: quotes.requiredVehicleClass,
             providerName: quotes.cheapestQuote.providerName,
             transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-            totalCustomerPaysCents: pricing.totalCustomerPaysCents,
+            totalCustomerPaysCents: pricing.customerTotalCents,
             deliveryAddress: session.activeAddress,
             transactionId: txId
           });
@@ -3093,6 +3106,9 @@ export class WhatsAppSessionEngine {
       ];
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: compositeItems, totalWeightKg: 3 });
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: 'I can prepare this order, but live restaurant pricing and courier booking are not connected yet. I will not show a made-up total or take payment.' };
+      }
       const config = await getPricingConfig(this.db);
 
       const physicalGoodsSubtotalCents = 4500 + 25000 + 11000 + 5000;
@@ -3333,13 +3349,12 @@ export class WhatsAppSessionEngine {
       const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
-      const config = await getPricingConfig(this.db);
-
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: explicitItem.priceCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+      }
+      const pricing = calculateFoodDeliveryPrice({
+        foodSubtotalCents: explicitItem.priceCents,
+        courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
       const txId = `tx_fast_${Date.now()}`;

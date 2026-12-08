@@ -256,28 +256,30 @@ export class WhatsAppUIBuilder {
   /**
    * APPLE-LEVEL 1-TAP INSTANT CHECKOUT SCREEN WITH LOCATION & ITEM SWAPPER
    */
-  renderOneTapCheckoutScreen({ storeName, itemName, itemPriceCents, vehicleClass, providerName, transportCostCents, totalCustomerPaysCents, deliveryAddress, transactionId, lang = 'en' }) {
-    const vehicleIcon = vehicleClass === 'BIKE' ? '🏍️' : '🚛';
+  renderOneTapCheckoutScreen({ storeName, itemName, totalCustomerPaysCents, deliveryAddress, transactionId, etaMinutes, lang = 'en' }) {
     const header = translate('checkout_title', lang);
     const payTitle = translate('pay_now', lang, { total: centsToRandsFormatted(totalCustomerPaysCents) });
+    const eta = Number.isFinite(etaMinutes) && etaMinutes > 0
+      ? `\n⏱️ Arrives in about ${Math.round(etaMinutes)} minutes\n`
+      : '';
 
+    // Keep supplier, courier and platform allocations private. The customer sees
+    // one all-inclusive price and the delivery destination only.
     const text = `${header}\n` +
       `───────────────\n\n` +
-      `🏬 *Store:* ${storeName}\n` +
-      `🛍️ *Item:* *${itemName}* (${centsToRandsFormatted(itemPriceCents)})\n` +
-      `${vehicleIcon} *Courier:* ${providerName} (${centsToRandsFormatted(transportCostCents)})\n` +
-      `📍 *Deliver To:* *${deliveryAddress || 'Saved GPS Pin'}*\n\n` +
-      `───────────────\n` +
-      `💳 *TOTAL:* *${centsToRandsFormatted(totalCustomerPaysCents)}*\n` +
-      `🏷️ *0% Store Price Markup Guarantee*`;
+      `🍔 *${storeName}*\n` +
+      `${itemName ? `🛍️ ${itemName}\n` : ''}` +
+      `📍 *Deliver to:* ${deliveryAddress || 'Saved delivery location'}\n` +
+      `${eta}\n` +
+      `💳 *Total: ${centsToRandsFormatted(totalCustomerPaysCents)}*`;
 
     return {
       type: 'ONE_TAP_CHECKOUT_SCREEN',
       text,
       buttons: [
         { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: payTitle } },
-        { type: 'reply', reply: { id: 'swap_item', title: '🔄 Change Item / Menu' } },
-        { type: 'reply', reply: { id: 'change_location', title: '📍 Change Address' } }
+        { type: 'reply', reply: { id: 'swap_item', title: '🔄 Change order' } },
+        { type: 'reply', reply: { id: 'change_location', title: '📍 Change address' } }
       ]
     };
   }

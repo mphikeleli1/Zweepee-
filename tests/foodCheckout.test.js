@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
+import { TransportAggregator } from '../src/transport/aggregator.js';
+import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
+import { PaystackPaymentGateway } from '../src/payments/paystack.js';
+
+test('food delivery pricing applies 20 percent only to courier cost', () => {
+  const result = calculateFoodDeliveryPrice({
+    foodSubtotalCents: 15000,
+    courierQuoteCents: 4000
+  });
+  assert.equal(result.customerTotalCents, 19800);
+  assert.equal(result.courierSettlementCents, 4000);
+  assert.equal(result.platformSettlementCents, 800);
+});
+
+test('food pricing rejects unverified or invalid price inputs', () => {
+  assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 0, courierQuoteCents: 4000 }));
+  assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 15000, courierQuoteCents: 0 }));
+  assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 15000, courierQuoteCents: 40.5 }));
+});
+
+test('simulated transport quotes are never labelled live', async () => {
+  const result = await new TransportAggregator().getQuotes({
+    distanceKm: 5,
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(result.cheapestQuote.isLive, false);
+  assert.equal(result.cheapestQuote.quoteSource, 'SIMULATED_ESTIMATE');
+});
+
+test('customer food checkout displays one all-inclusive price only', () => {
+  const screen = new WhatsAppUIBuilder().renderOneTapCheckoutScreen({
+    storeName: 'KFC',
+    itemName: 'Streetwise Two',
+    totalCustomerPaysCents: 19800,
+    deliveryAddress: 'Sandton',
+    transactionId: 'test-1'
+  });
+  assert.match(screen.text, /R198\.00/);
+  assert.doesNotMatch(screen.text, /courier|delivery cost|markup|R150|R40|R8/i);
+});
+
+test('food split payment refuses mock keys and missing payout subaccounts', async () => {
+  const gateway = new PaystackPaymentGateway('sk_test_mock_paystack_key');
+  await assert.rejects(() => gateway.initializeFoodSplitPayment({
+    email: 'customer@example.com',
+    reference: 'food-order-0001',
+    foodSubtotalCents: 15000,
+    courierCostCents: 4000,
+    courierMarginCents: 800,
+    restaurantSubaccount: 'ACCT_RESTAURANT',
+    courierSubaccount: 'ACCT_COURIER'
+  }), /real Paystack secret key/);
+  assert.equal(await gateway.verifyFoodWebhookSignature('{"event":"charge.success"}', 'fake'), false);
+});
+
+test('food split payment requires a distinct payout account for each partner', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_configured_secret');
+  await assert.rejects(() => gateway.initializeFoodSplitPayment({
+    email: 'customer@example.com',
+    reference: 'food-order-0002',
+    foodSubtotalCents: 15000,
+    courierCostCents: 4000,
+    courierMarginCents: 800,
+    restaurantSubaccount: 'ACCT_SAME',
+    courierSubaccount: 'ACCT_SAME'
+  }), /Distinct restaurant and courier/);
+});
+
+test('Paystack receives one flat split for restaurant and courier with platform remainder', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        authorization_url: 'https://checkout.paystack.com/test-session',
+        reference: 'paystack-ref-0001'
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const result = await gateway.initializeFoodSplitPayment({
+      email: 'customer@example.com',
+      reference: 'food-order-0003',
+      foodSubtotalCents: 15000,
+      courierCostCents: 4000,
+      courierMarginCents: 800,
+      restaurantSubaccount: 'ACCT_RESTAURANT',
+      courierSubaccount: 'ACCT_COURIER'
+    });
+
+    assert.equal(request.url, 'https://api.paystack.co/transaction/initialize');
+    assert.equal(request.body.amount, 19800);
+    assert.equal(request.body.currency, 'ZAR');
+    assert.equal(request.body.split.type, 'flat');
+    assert.equal(request.body.split.bearer_type, 'account');
+    assert.deepEqual(request.body.split.subaccounts, [
+      { subaccount: 'ACCT_RESTAURANT', share: 15000 },
+      { subaccount: 'ACCT_COURIER', share: 4000 }
+    ]);
+    assert.equal(result.success, true);
+    assert.equal(result.authorizationUrl, 'https://checkout.paystack.com/test-session');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Paystack payout onboarding and payment verification fail closed on incomplete input', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  await assert.rejects(() => gateway.createPayoutSubaccount({
+    businessName: 'Example Restaurant',
+    settlementBank: '632005',
+    accountNumber: '12'
+  }), /valid account number/);
+  await assert.rejects(() => gateway.verifyFoodPayment({
+    reference: 'food-order-0004',
+    expectedAmountCents: 0
+  }), /expected amount/);
+});
