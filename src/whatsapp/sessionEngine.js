@@ -2564,7 +2564,7 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
+    if (!buttonPayload && !session.jobOnboardingActive && !hasJobProfile(userProfile) && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
