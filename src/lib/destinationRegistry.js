@@ -50,12 +50,13 @@ export function listDestinations() {
 export function resolveDestination(input) {
   const text = String(input || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (!text) return null;
+  const paddedText = ` ${text} `;
   const matches = DESTINATION_REGISTRY
     .map((destination) => ({
       destination,
       score: destination.keywords.reduce((score, keyword) => {
         const normalized = keyword.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        return score + (text.includes(normalized) ? normalized.split(' ').length + 1 : 0);
+        return score + (paddedText.includes(` ${normalized} `) ? normalized.split(' ').length + 1 : 0);
       }, 0)
     }))
     .filter((item) => item.score > 0)
