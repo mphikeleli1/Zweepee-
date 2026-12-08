@@ -2172,6 +2172,7 @@ export class WhatsAppSessionEngine {
         delete nextJobProfile.resumeFileName;
         delete nextJobProfile.resumeContentType;
         delete nextJobProfile.resumeUploadedAt;
+        await this.employmentJourney.upsertCandidate({ phone: waId, name: saved.name, profile: nextJobProfile });
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile: nextJobProfile });
         return { text: '🗑️ Your saved CV has been deleted from private storage. No employer was contacted.' };
       } catch {
