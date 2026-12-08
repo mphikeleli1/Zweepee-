@@ -186,3 +186,12 @@ test('landlord deposit and repair wording prioritises rental disputes over incid
   assert.equal(match.id, 'RENTAL_HOUSING');
   assert.equal(match.ambiguous, false);
 });
+
+
+test('standalone ambiguous request is clarified before legacy destination handlers run', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
+  assert.equal(result.type, 'DESTINATION_CLARIFICATION');
+  assert.match(result.text, /choose before starting anything/i);
+  assert.ok(engine.inMemorySessions.get('27820000001')?.pendingOrchestration?.tasks?.[0]?.route?.dispatch === 'DESTINATION_CLARIFICATION');
+});
