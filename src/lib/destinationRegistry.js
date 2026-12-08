@@ -56,7 +56,7 @@ export function resolveDestination(input) {
       destination,
       score: destination.keywords.reduce((score, keyword) => {
         const normalized = keyword.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        return score + (paddedText.includes(` ${normalized} `) ? normalized.split(' ').length + 1 : 0);
+        return score + (paddedText.includes(` ${normalized} `) || paddedText.includes(` ${normalized}s `) ? normalized.split(' ').length + 1 : 0);
       }, 0)
     }))
     .filter((item) => item.score > 0)
