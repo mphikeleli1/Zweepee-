@@ -2147,7 +2147,7 @@ export class WhatsAppSessionEngine {
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
-            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')}.\n\nYou can update it any time by sending *update my menu* followed by the new menu. Customers will only see items and prices you have confirmed.` };
+            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')}.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
           } catch (error) {
             return { text: 'I could not save the menu yet because restaurant menu storage is not ready. Nothing has been published. Please try again later.' };
           }
