@@ -129,7 +129,7 @@ export class WhatsAppSessionEngine {
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]|\bthen\b|\band\b/i.test(String(rawText || ''))) {
+    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]/.test(String(rawText || ''))) {
       const complaint = String(rawText || '').trim();
       const card = {
         COMPLAINT: complaint,
