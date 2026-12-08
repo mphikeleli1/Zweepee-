@@ -55,6 +55,19 @@ test('destination resolver routes known intents deterministically', () => {
   assert.equal(resolveDestination('Find me a government tender')?.id, 'TENDERS');
 });
 
+test('Home Affairs marriage requests enter the dedicated marriage-record preparation flow', () => {
+  assert.equal(resolveDestination('I need a copy of my marriage certificate')?.id, 'HOME_AFFAIRS');
+  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need a copy of my marriage certificate'), 'MARRIAGE_RECORD');
+  const started = startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test');
+  assert.equal(started.state.problem, 'MARRIAGE_RECORD');
+  assert.match(started.text, /What do you need: register a civil\/customary marriage/i);
+  const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'MARRIAGE_RECORD').finish({
+    service: 'copy of certificate', status: 'already married', place: 'Durban', officiant: 'proof available'
+  });
+  assert.match(result, /steps and evidence depend on the type of marriage/i);
+  assert.match(result, /have not registered a marriage/i);
+});
+
 test('destination metadata never implies an unconnected provider is live', () => {
   const dha = getDestination('HOME_AFFAIRS');
   assert.equal(dha.capability, 'PREPARATION_ONLY');
