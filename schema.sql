@@ -277,6 +277,15 @@ CREATE TABLE IF NOT EXISTS employment_employers (
   updated_at INTEGER NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_employment_candidates_campaign
+  ON employment_candidates(status, employer_outreach_consent, application_mandate);
+
+CREATE INDEX IF NOT EXISTS idx_employment_employers_verified
+  ON employment_employers(active, verified_at);
+
+CREATE INDEX IF NOT EXISTS idx_employment_employers_contact_phone
+  ON employment_employers(contact_phone);
+
 CREATE TABLE IF NOT EXISTS employment_vacancies (
   vacancy_id TEXT PRIMARY KEY,
   employer_id TEXT,
@@ -336,6 +345,12 @@ CREATE TABLE IF NOT EXISTS employment_applications (
   FOREIGN KEY (candidate_id) REFERENCES employment_candidates(candidate_id),
   FOREIGN KEY (vacancy_id) REFERENCES employment_vacancies(vacancy_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_employment_outreach_queue
+  ON employment_outreach(status, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_employment_applications_queue
+  ON employment_applications(status, created_at);
 
 CREATE TABLE IF NOT EXISTS employment_application_events (
   event_id TEXT PRIMARY KEY,
