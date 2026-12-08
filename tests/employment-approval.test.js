@@ -205,3 +205,28 @@ test('employer application answers are stored in the correct candidate profile f
   assert.equal(saved.leverAnswers.existing, 'kept');
   assert.equal(saved.leverAnswers['work-authorisation'], 'Yes');
 });
+
+
+test('vacancy matching recognises common South African job-title equivalents and uses candidate skills', async () => {
+  const rows = [
+    { vacancy_id: 'v1', title: 'Retail Assistant', company_name: 'Shop A', location: 'Soweto, Gauteng', description: 'Customer service and till experience', posted_at: Date.now() },
+    { vacancy_id: 'v2', title: 'Code 14 Truck Driver', company_name: 'Fleet B', location: 'Johannesburg', description: 'Long distance driving', posted_at: Date.now() },
+    { vacancy_id: 'v3', title: 'Software Engineer', company_name: 'Tech C', location: 'Cape Town', description: 'JavaScript', posted_at: Date.now() }
+  ];
+  const db = {
+    prepare() {
+      return { bind() { return { all: async () => ({ results: rows }) }; } };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Shop Assistant',
+    locationAndTransport: 'Soweto; taxi',
+    experienceAndSkills: 'I worked as a cashier and helped customers'
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.vacancies.length, 1);
+  assert.equal(result.vacancies[0].vacancy_id, 'v1');
+  assert.ok(result.vacancies[0].matchScore > 0);
+  assert.equal(result.vacancies[0].matchEvidence.relevantSkillTerms > 0, true);
+});
