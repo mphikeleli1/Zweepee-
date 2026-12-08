@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification } from '../src/employment/leverCredentials.js';
+import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations } from '../src/employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const secret = 'test-encryption-secret-with-at-least-32-characters';
@@ -129,4 +129,35 @@ test('employer integration verification is admin-only, evidence-backed and revoc
   assert.equal(revoked.body.status, 'EMPLOYER_INTEGRATION_VERIFICATION_REVOKED');
   assert.ok(updates.some((entry) => Array.isArray(entry) && entry[0] === 'delete' && entry[1] === 'employment/lever-credentials/lever_acme'));
   assert.equal(audit.length, 2);
+});
+
+test('pending employer integration queue is protected and excludes verified or inactive employers', async () => {
+  let sqlSeen = '';
+  let boundLimit = 0;
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    DB: { prepare: (sql) => {
+      sqlSeen = sql;
+      return { bind: (limit) => {
+        boundLimit = limit;
+        return { all: async () => ({ results: [{ employer_id: 'lever_acme', company_name: 'Acme Ltd', integration_verified_at: null }] }) };
+      } };
+    } }
+  };
+  const unauthorized = await listPendingEmployerIntegrations({
+    request: new Request('https://mrai.test/api/v25/employer/integrations/pending'),
+    env
+  });
+  assert.equal(unauthorized.status, 401);
+  const result = await listPendingEmployerIntegrations({
+    request: new Request('https://mrai.test/api/v25/employer/integrations/pending', {
+      headers: { authorization: 'Bearer admin-token-test' }
+    }),
+    env, limit: 500
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.employers.length, 1);
+  assert.equal(boundLimit, 100);
+  assert.match(sqlSeen, /active = 1 AND integration_verified_at IS NULL/);
+  assert.doesNotMatch(sqlSeen, /api_key|credential_ciphertext/i);
 });
