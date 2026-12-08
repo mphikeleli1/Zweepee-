@@ -19,7 +19,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (where) lines.push(`• *Location / transport:* ${where}`);
   lines.push('');
 
-  if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${clean(jp.intent)}`, ''); }
+  if (clean(jp.intent)) { lines.push('🎯 *TARGET ROLE*', `• ${clean(jp.intent)}`, ''); }
+  if (clean(jp.intent)) lines.push('🧭 *PROFESSIONAL PROFILE*', `• Applicant seeking ${clean(jp.intent)}.`, '');
 
   const edu = [];
   if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${clean(jp.highestEducation)}`);
