@@ -2149,6 +2149,13 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'Great. What is the restaurant\'s full street address, including suburb and city? Couriers need this exact pickup location.' };
       }
+      if (step === 'ADDRESS_ONLY') {
+        if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
+        const updated = await menuService.updatePickupAddress(waId, menuText);
+        session.restaurantMenuStep = null;
+        await this.saveSession(waId, session);
+        return { text: updated ? '✅ Your restaurant pickup address has been updated. New courier quotes will use this address.' : 'I could not update the address. Please check that your restaurant menu is published.' };
+      }
       if (step === 'ADDRESS') {
         if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
         session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), pickupAddress: menuText };
@@ -2184,6 +2191,13 @@ export class WhatsAppSessionEngine {
         }
         return { text: 'Please reply *YES* to publish these prices, or send the corrected full menu.' };
       }
+    }
+    if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+      const existing = await menuService.getOwnerMenu(waId);
+      if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
+      session.restaurantMenuStep = 'ADDRESS_ONLY';
+      await this.saveSession(waId, session);
+      return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
     if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
