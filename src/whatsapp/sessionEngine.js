@@ -2109,7 +2109,7 @@ export class WhatsAppSessionEngine {
         session.cart = [];
         await this.saveSession(waId, session);
         const storeNames = [...new Set(withinBudget.map((item) =>
-          String(item.storeName || '').replace(/\\s*\\(via onecart\\)/i, '').trim()
+          String(item.storeName || '').replace(/\s*\(via onecart\)/i, '').trim()
         ).filter(Boolean))];
         return this.uiBuilder.renderProductScreen({
           storeName: storeNames.join(' & ') || 'Available food options',
@@ -2118,7 +2118,7 @@ export class WhatsAppSessionEngine {
       }
       // Do not invent menu items or silently lose the customer's budget.
       return {
-        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\\n\\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
+        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
       };
     }
 
