@@ -165,6 +165,11 @@ test('5. Intent Router Classification', () => {
   assert.equal(classifyIntent('Transport only: send package to Sandton'), INTENT_MODES.TRANSPORT_ONLY);
   assert.equal(classifyIntent('Order 2 Streetwise Two from KFC'), INTENT_MODES.BUY_PLUS_DELIVER);
   assert.equal(classifyIntent('Help me run my small business'), INTENT_MODES.BUSINESS_AGENCY_REQUEST);
+  assert.equal(classifyIntent('I want to apply for a job'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('I am looking for work'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('Show me current job vacancies'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('I need a CV'), INTENT_MODES.EMPLOYMENT_PACK);
+  assert.equal(classifyIntent('Help me complete my Z83'), INTENT_MODES.EMPLOYMENT_PACK);
 });
 
 test('6. Transport Vehicle Selection & Capabilities', async () => {
