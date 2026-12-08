@@ -77,3 +77,31 @@ test('does not show items from paused restaurants', async () => {
   await new RestaurantMenuService(db).search('burger');
   assert.match(sql, /status='ACTIVE'/);
 });
+
+
+test('does not change stock when a partial name matches multiple menu items', async () => {
+  const items = [
+    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
+    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
+  ];
+  let saved;
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ items_json: JSON.stringify(items) }),
+        run: async () => { saved = JSON.parse(args[0]); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'chicken burger', false);
+  assert.equal(result.updated, false);
+  assert.equal(result.ambiguous, true);
+  assert.equal(saved, undefined);
+});
+
+test('requires a non-empty valid menu before publishing', async () => {
+  const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
+  const service = new RestaurantMenuService(db);
+  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [] }), /at least one valid/i);
+  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [{ name: 'Tea', priceCents: 0 }] }), /at least one valid/i);
+});
