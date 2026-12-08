@@ -241,6 +241,16 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
   const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
+  if (matchedDestination?.ambiguous) {
+    return {
+      handler: 'DESTINATION_CLARIFICATION',
+      dispatch: 'DESTINATION_CLARIFICATION',
+      destinationId: null,
+      candidates: matchedDestination.alternatives || [],
+      capability: 'clarification-required',
+      availability: 'AWAITING_USER_CHOICE'
+    };
+  }
   if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
     if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
       return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
