@@ -11,7 +11,9 @@ const parseJson = (value, fallback = {}) => {
   try { return JSON.parse(value); } catch (_) { return fallback; }
 };
 const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2);
+const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'from', 'have', 'has', 'had', 'you', 'your', 'are', 'was', 'were', 'this', 'that', 'job', 'work', 'looking', 'experience', 'years', 'year']);
+const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2 && !STOP_WORDS.has(word));
+const containsTerm = (text, term) => (' ' + normalise(text) + ' ').includes(' ' + normalise(term) + ' ');
 
 export class EmploymentJourneyEngine {
   constructor(db, adapters = {}) {
@@ -322,14 +324,16 @@ export class EmploymentJourneyEngine {
       const descriptionText = normalise(vacancy.description || '');
       const roleText = `${titleText} ${descriptionText}`;
       const locationValue = normalise(vacancy.location);
-      const locationMatch = !locationText || locationValue.includes(locationText) ||
-        locationTerms.some((term) => locationValue.includes(term));
+      // Prefer exact token/phrase boundaries: "car" must not match "career",
+      // and generic words such as "work" must not inflate a candidate's score.
+      const locationMatch = !locationText || containsTerm(locationValue, locationText) ||
+        locationTerms.some((term) => containsTerm(locationValue, term));
       const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
-        (titleText.includes(phrase) || (phrase === targetRole && descriptionText.includes(phrase))));
-      const directTermMatches = roleTerms.filter((term) => roleText.includes(term)).length;
+        (containsTerm(titleText, phrase) || (phrase === targetRole && containsTerm(descriptionText, phrase))));
+      const directTermMatches = roleTerms.filter((term) => containsTerm(roleText, term)).length;
       const synonymMatches = [...rolePhrases].filter((phrase) => phrase !== targetRole &&
-        phrase.length > 3 && titleText.includes(phrase)).length;
-      const skillMatches = skillTerms.filter((term) => roleText.includes(term)).length;
+        phrase.length > 3 && containsTerm(titleText, phrase)).length;
+      const skillMatches = skillTerms.filter((term) => containsTerm(roleText, term)).length;
       const roleScore = (directPhraseMatch ? 5 : 0) + directTermMatches * 2 +
         synonymMatches * 3 + Math.min(skillMatches, 4);
       return { vacancy, roleScore, locationMatch, directPhraseMatch, skillMatches };
