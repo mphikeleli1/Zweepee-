@@ -1,0 +1,175 @@
+const clean = (value) => typeof value === 'string' ? value.trim() : '';
+const json = (value) => { try { return JSON.parse(value || '{}'); } catch { return {}; } };
+const now = () => Date.now();
+const id = (prefix) => prefix + '_' + crypto.randomUUID();
+const b64url = (bytes) => {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+};
+async function digest(value) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return b64url(new Uint8Array(hash));
+}
+function constantTimeEqual(a, b) {
+  if (!a || !b) return false;
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+function admin(request, env) {
+  const expected = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  return expected.length >= 24 && constantTimeEqual(expected, supplied);
+}
+
+export async function issueEmployerRecruitmentToken({ request, env }) {
+  if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  let body;
+  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const employerId = clean(body?.employerId);
+  const label = clean(body?.label) || 'Recruitment access';
+  if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || label.length > 80) {
+    return { status: 400, body: { success: false, status: 'INVALID_TOKEN_REQUEST' } };
+  }
+  const employer = await env.DB.prepare(`
+    SELECT employer_id FROM employment_employers
+    WHERE employer_id = ? AND active = 1
+      AND company_verified_at IS NOT NULL AND representative_verified_at IS NOT NULL
+  `).bind(employerId).first();
+  if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_IDENTITY_NOT_VERIFIED' } };
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = 'mrai_emp_' + b64url(bytes);
+  const timestamp = now();
+  const ttlDays = Math.min(90, Math.max(1, Number(body?.ttlDays) || 30));
+  const expiresAt = timestamp + ttlDays * 86400000;
+  await env.DB.prepare(`
+    INSERT INTO employment_employer_access_tokens
+      (token_id, employer_id, token_hash, token_label, created_by, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).bind(id('employer_token'), employerId, await digest(token), label,
+    clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator', timestamp, expiresAt).run();
+  return { status: 201, body: {
+    success: true, status: 'EMPLOYER_RECRUITMENT_ACCESS_ISSUED',
+    employerId, token, expiresAt,
+    warning: 'Copy this token now. It cannot be retrieved again. Store it as a secret.'
+  } };
+}
+
+async function authenticateEmployer(request, env) {
+  const token = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  if (!token.startsWith('mrai_emp_') || token.length > 160) return null;
+  const tokenHash = await digest(token);
+  const row = await env.DB.prepare(`
+    SELECT t.token_id, t.employer_id, e.company_name
+    FROM employment_employer_access_tokens t
+    JOIN employment_employers e ON e.employer_id = t.employer_id
+    WHERE t.token_hash = ? AND t.revoked_at IS NULL AND t.expires_at > ?
+      AND e.active = 1 AND e.company_verified_at IS NOT NULL
+      AND e.representative_verified_at IS NOT NULL
+  `).bind(tokenHash, now()).first();
+  if (!row) return null;
+  await env.DB.prepare('UPDATE employment_employer_access_tokens SET last_used_at = ? WHERE token_id = ?')
+    .bind(now(), row.token_id).run();
+  return row;
+}
+
+export async function revokeEmployerRecruitmentToken({ request, env }) {
+  if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  let body;
+  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const tokenId = clean(body?.tokenId);
+  if (!tokenId) return { status: 400, body: { success: false, status: 'TOKEN_ID_REQUIRED' } };
+  const result = await env.DB.prepare(`
+    UPDATE employment_employer_access_tokens SET revoked_at = ?
+    WHERE token_id = ? AND revoked_at IS NULL
+  `).bind(now(), tokenId).run();
+  return { status: Number(result.meta?.changes || 0) ? 200 : 404, body: {
+    success: Number(result.meta?.changes || 0) > 0,
+    status: Number(result.meta?.changes || 0) ? 'EMPLOYER_ACCESS_REVOKED' : 'ACTIVE_TOKEN_NOT_FOUND'
+  } };
+}
+
+export async function listEmployerApplicants({ request, env, limit = 50 }) {
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  const employer = await authenticateEmployer(request, env);
+  if (!employer) return { status: 401, body: { success: false, status: 'EMPLOYER_ACCESS_INVALID_OR_EXPIRED' } };
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+  const rows = await env.DB.prepare(`
+    SELECT a.application_id, a.application_ref, a.status, a.submitted_at,
+      a.updated_at, v.vacancy_id, v.title AS vacancy_title,
+      c.full_name AS candidate_name, c.phone_number AS candidate_phone,
+      c.profile_json
+    FROM employment_applications a
+    JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+    JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+    WHERE v.employer_id = ? AND a.submitted_at IS NOT NULL
+      AND a.approval_status = 'APPROVED'
+    ORDER BY a.submitted_at DESC LIMIT ?
+  `).bind(employer.employer_id, safeLimit).all();
+  const applicants = (rows.results || []).map((row) => {
+    const profile = json(row.profile_json);
+    return {
+      applicationId: row.application_id, applicationRef: row.application_ref,
+      status: row.status, submittedAt: row.submitted_at, updatedAt: row.updated_at,
+      vacancyId: row.vacancy_id, vacancyTitle: row.vacancy_title,
+      candidate: {
+        name: row.candidate_name, phone: row.candidate_phone,
+        email: clean(profile.email || profile.emailAddress) || null
+      }
+    };
+  });
+  return { status: 200, body: { success: true, employerId: employer.employer_id,
+    companyName: employer.company_name, count: applicants.length, applicants } };
+}
+
+const transitions = {
+  SUBMITTED: ['REVIEWING', 'INTERVIEW_INVITED', 'REJECTED'],
+  REVIEWING: ['INTERVIEW_INVITED', 'REJECTED'],
+  INTERVIEW_INVITED: ['INTERVIEW_COMPLETED', 'REJECTED'],
+  INTERVIEW_COMPLETED: ['OFFERED', 'REJECTED'],
+  OFFERED: ['HIRED', 'REJECTED']
+};
+export async function updateEmployerApplicationStatus({ request, env }) {
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  const employer = await authenticateEmployer(request, env);
+  if (!employer) return { status: 401, body: { success: false, status: 'EMPLOYER_ACCESS_INVALID_OR_EXPIRED' } };
+  let body;
+  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const applicationId = clean(body?.applicationId);
+  const nextStatus = clean(body?.status).toUpperCase();
+  const detail = clean(body?.detail).slice(0, 1000);
+  if (!applicationId || !Object.hasOwn(transitions, 'SUBMITTED') ||
+      !Object.values(transitions).some((allowed) => allowed.includes(nextStatus))) {
+    return { status: 400, body: { success: false, status: 'INVALID_RECRUITMENT_UPDATE' } };
+  }
+  const application = await env.DB.prepare(`
+    SELECT a.application_id, a.status, v.employer_id
+    FROM employment_applications a
+    JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+    WHERE a.application_id = ? AND v.employer_id = ?
+      AND a.submitted_at IS NOT NULL AND a.approval_status = 'APPROVED'
+  `).bind(applicationId, employer.employer_id).first();
+  if (!application) return { status: 404, body: { success: false, status: 'APPLICATION_NOT_FOUND_FOR_EMPLOYER' } };
+  const previous = String(application.status || '').toUpperCase();
+  if (!(transitions[previous] || []).includes(nextStatus)) {
+    return { status: 409, body: { success: false, status: 'INVALID_STATUS_TRANSITION', currentStatus: previous, allowedNext: transitions[previous] || [] } };
+  }
+  const timestamp = now();
+  const auditId = id('recruitment_audit');
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ? WHERE application_id = ? AND status = ?`)
+      .bind(nextStatus, timestamp, timestamp, applicationId, previous),
+    env.DB.prepare(`INSERT INTO employment_application_events
+      (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(id('application_event'), applicationId, nextStatus, detail || null, null, timestamp),
+    env.DB.prepare(`INSERT INTO employment_recruitment_audit
+      (audit_id, employer_id, application_id, action, previous_status, new_status, actor, occurred_at)
+      VALUES (?, ?, ?, 'STATUS_CHANGED', ?, ?, ?, ?)`)
+      .bind(auditId, employer.employer_id, applicationId, previous, nextStatus, employer.token_id, timestamp)
+  ]);
+  return { status: 200, body: { success: true, status: 'APPLICATION_STATUS_UPDATED',
+    applicationId, previousStatus: previous, newStatus: nextStatus } };
+}
