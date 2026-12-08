@@ -154,22 +154,22 @@ test('stokvel guide prepares governance records without handling members money',
 test('destination resolver exposes all equally ranked matches instead of hiding ambiguity', () => {
   const result = resolveDestination('flight hotel');
   assert.equal(result.ambiguous, true);
-  assert.deepEqual(result.alternatives.map((item) => item.id).sort(), ['ACCOMMODATION', 'TRAVEL']);
+  assert.deepEqual(result.alternatives.map((item) => item.id).sort(), ['ACCOMMODATION_BOOKING', 'TRAVEL']);
 });
 
 
 test('WhatsApp task clarification stores the user choice before starting a destination', async () => {
   const engine = new WhatsAppSessionEngine();
-  const task = { id: 1, intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', status: 'PENDING', route: { dispatch: 'DESTINATION_CLARIFICATION', candidates: [{ id: 'TRAVEL', label: 'Flights and travel' }, { id: 'ACCOMMODATION', label: 'Accommodation and housing' }] } };
+  const task = { id: 1, intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', status: 'PENDING', route: { dispatch: 'DESTINATION_CLARIFICATION', candidates: [{ id: 'TRAVEL', label: 'Flights and travel' }, { id: 'ACCOMMODATION_BOOKING', label: 'Hotels and short-stay accommodation' }] } };
   const session = { pendingOrchestration: { tasks: [task], activeTaskId: null, status: 'AWAITING_TASK_SELECTION' }, pendingDestinationClarification: { taskId: 1, candidates: task.route.candidates } };
   engine.antiAbuse = { screenInboundMessage: () => ({ isBlocked: false }) };
   engine.getSession = async () => session;
   engine.saveSession = async () => {};
   const result = await engine.handleIncomingMessage('27820000000', '2');
-  assert.match(result.text, /Accommodation and housing/);
-  assert.equal(task.destinationId, 'ACCOMMODATION');
-  assert.equal(task.route.dispatch, 'ACCOMMODATION_FLOW');
-  assert.equal(task.route.handler, 'RULEBOOK_FLOW');
+  assert.match(result.text, /Hotels and short-stay accommodation/);
+  assert.equal(task.destinationId, 'ACCOMMODATION_BOOKING');
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.route.handler, 'HEAVYWEIGHT_GUIDE');
   assert.equal(task.status, 'PENDING');
   assert.equal(session.pendingDestinationClarification, undefined);
 });
@@ -229,5 +229,15 @@ test('every destination has an explicit guide, deterministic Rule Book, or decla
       `destination must have at least one explicit implementation classification: ${destination.id}`
     );
   }
+});
+
+test('hotel and guesthouse requests cannot enter the residential rental dispute Rule Book', async () => {
+  assert.equal(resolveDestination('find me accommodation in Durban')?.id, 'ACCOMMODATION_BOOKING');
+  assert.equal(resolveDestination('book a hotel in Cape Town')?.id, 'ACCOMMODATION_BOOKING');
+  assert.equal(resolveDestination('my landlord refuses to refund my rental accommodation deposit')?.id, 'RENTAL_HOUSING');
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const guide = getHeavyweightGuide('ACCOMMODATION_BOOKING');
+  assert.ok(guide.steps.length >= 5);
+  assert.match(guide.nextStep, /No room has been reserved and no payment has been made/i);
 });
 
