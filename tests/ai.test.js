@@ -215,3 +215,24 @@ test('Universal orchestration: unverified Rule Book labels are never advertised 
     assert.equal(resolveOrchestrationRoute(intent).availability, 'RULEBOOK_REQUIRED');
   }
 });
+
+
+import { RULEBOOK_FLOW_REGISTRY, getRuleBookFlow, listRuleBookFlows } from '../src/lib/ruleBookRegistry.js';
+
+test('Rule Book registry: only real executable flow modules are discoverable', () => {
+  assert.deepEqual(Object.keys(RULEBOOK_FLOW_REGISTRY).sort(), ['NSFAS', 'QUOTE', 'TRADES']);
+  assert.equal(getRuleBookFlow('NSFAS').id, 'NSFAS');
+  assert.equal(getRuleBookFlow('TRADES').id, 'TRADES');
+  assert.equal(getRuleBookFlow('SASSA'), null);
+  assert.equal(getRuleBookFlow('LEGAL_SERVICE'), null);
+  assert.deepEqual(listRuleBookFlows().map((x) => x.id).sort(), ['NSFAS', 'QUOTE', 'TRADES']);
+});
+
+test('Orchestration: executable Rule Book routes are validated by the live registry', () => {
+  for (const intent of ['NSFAS', 'TRADES_HIRE']) {
+    const route = resolveOrchestrationRoute(intent);
+    assert.equal(route.availability, 'CONNECTED');
+    assert.equal(getRuleBookFlow(route.ruleBookId)?.id, route.ruleBookId);
+  }
+  assert.equal(resolveOrchestrationRoute('SASSA').availability, 'RULEBOOK_REQUIRED');
+});

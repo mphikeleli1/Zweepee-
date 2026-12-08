@@ -1,3 +1,4 @@
+import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -230,7 +231,13 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 export function resolveOrchestrationRoute(intent) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
-  return binding ? { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' } : null;
+  if (!binding) return null;
+  // A flow route is executable only if its actual deterministic Rule Book module
+  // exists in the canonical registry. Never trust a label or declaration alone.
+  if (binding.handler === 'RULEBOOK_FLOW' && !getRuleBookFlow(binding.ruleBookId)) {
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'SESSION_DISPATCH', ruleBookId: undefined };
+  }
+  return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
 }
 
 export function buildOrchestrationTasks(interpretation) {
