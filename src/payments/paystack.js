@@ -71,8 +71,9 @@ export class PaystackPaymentGateway {
     if (!restaurantSubaccount || !courierSubaccount || restaurantSubaccount === courierSubaccount) {
       throw new TypeError('Distinct restaurant and courier Paystack subaccounts are required.');
     }
-    if (margin !== Math.round(courier * 20 / 100)) {
-      throw new TypeError('Food split margin must equal 20% of the courier cost.');
+    const marginRatePercent = food < 10000 ? 10 : 20;
+    if (margin !== Math.round(courier * marginRatePercent / 100)) {
+      throw new TypeError(`Food split margin must equal ${marginRatePercent}% of the courier cost for this food subtotal.`);
     }
     const amount = food + courier + margin;
     if (!Number.isSafeInteger(amount) || amount <= 0) {
