@@ -143,13 +143,13 @@ export class WhatsAppSessionEngine {
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
       const newlyDetected = resolveDestination(incoming);
-      if (newlyDetected && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
+      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (newlyDetected && newlyDetected.id !== activeJourney.destinationId) {
+      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
         session.heavyweightJourney = null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -195,7 +195,10 @@ export class WhatsAppSessionEngine {
     }
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
+    const destinationMatch = resolveDestination(rawText);
+    const destination = destinationMatch
+      ? (destinationMatch.ambiguous ? null : destinationMatch)
+      : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
     const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
     if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
