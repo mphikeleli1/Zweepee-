@@ -11,45 +11,46 @@ export class SAJobAggregator {
   constructor() {
     this.externalVacancies = new Map();
     this.reputationGraph = new Map();
-    this.seedExternalFeeds();
   }
 
-  seedExternalFeeds() {
-    this.ingestExternalVacancy({
-      vacancyId: 'vac_pnet_501',
-      source: 'PNet / Careers24 Feed',
-      title: 'Store Cashier & Admin Clerk',
-      company: 'Shoprite Group',
-      location: 'Midrand, Gauteng',
-      salaryCents: 520000,
-      postedTimestamp: Date.now() - (10 * 60 * 1000) // 10 mins ago
-    });
-
-    this.ingestExternalVacancy({
-      vacancyId: 'vac_wa_group_902',
-      source: 'Sandton Local Jobs WhatsApp Group',
-      title: 'Junior Data Analyst & IT Support',
-      company: 'TechCorp SA',
-      location: 'Rosebank, Johannesburg',
-      salaryCents: 1900000,
-      postedTimestamp: Date.now() - (3 * 60 * 1000) // 3 mins ago
-    });
-  }
-
-  ingestExternalVacancy(vacancyData) {
-    const vacancyId = vacancyData.vacancyId || `vac_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  // Only trusted, connected feed adapters should set verifiedSource=true.
+  // No demo vacancies are inserted at startup.
+  ingestExternalVacancy(vacancyData = {}) {
+    const required = ['source', 'title', 'company', 'location'];
+    const missing = required.filter((field) => !String(vacancyData[field] || '').trim());
+    if (missing.length) {
+      return { success: false, status: 'REJECTED', missingFields: missing };
+    }
+    const vacancyId = String(vacancyData.vacancyId || `vac_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`);
+    const postedTimestamp = Number(vacancyData.postedTimestamp);
     const record = {
       vacancyId,
-      source: vacancyData.source || 'External SA Feed',
-      title: vacancyData.title || 'General Vacancy',
-      company: vacancyData.company || 'SA Employer',
-      location: vacancyData.location || 'Gauteng',
-      salaryCents: vacancyData.salaryCents || 500000,
-      postedTimestamp: vacancyData.postedTimestamp || Date.now()
+      source: String(vacancyData.source).trim(),
+      title: String(vacancyData.title).trim(),
+      company: String(vacancyData.company).trim(),
+      location: String(vacancyData.location).trim(),
+      salaryCents: Number.isFinite(vacancyData.salaryCents) && vacancyData.salaryCents >= 0 ? vacancyData.salaryCents : null,
+      postedTimestamp: Number.isFinite(postedTimestamp) && postedTimestamp > 0 ? postedTimestamp : null,
+      applicationUrl: typeof vacancyData.applicationUrl === 'string' ? vacancyData.applicationUrl.trim() : null,
+      verifiedSource: vacancyData.verifiedSource === true,
+      sourceReference: typeof vacancyData.sourceReference === 'string' ? vacancyData.sourceReference.trim() : null,
+      ingestedAt: Date.now()
     };
-
     this.externalVacancies.set(vacancyId, record);
-    return record;
+    return { success: true, ...record };
+  }
+
+  searchVacancies({ query = '', location = '', limit = 10, now = Date.now(), maxAgeDays = 30 } = {}) {
+    const q = String(query).toLowerCase().trim();
+    const place = String(location).toLowerCase().trim();
+    const maxAgeMs = Math.max(1, maxAgeDays) * 86400000;
+    return [...this.externalVacancies.values()]
+      .filter((vacancy) => vacancy.verifiedSource === true)
+      .filter((vacancy) => !vacancy.postedTimestamp || now - vacancy.postedTimestamp <= maxAgeMs)
+      .filter((vacancy) => !q || `${vacancy.title} ${vacancy.company}`.toLowerCase().includes(q))
+      .filter((vacancy) => !place || vacancy.location.toLowerCase().includes(place))
+      .sort((a, b) => (b.postedTimestamp || b.ingestedAt) - (a.postedTimestamp || a.ingestedAt))
+      .slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
   }
 
   /**
@@ -68,7 +69,7 @@ export class SAJobAggregator {
     const text = (rawCvText || '').toLowerCase();
     const role = (targetRole || 'General Staff').toLowerCase();
 
-    let matchPoints = 50; // Base score
+    let matchPoints = 0; // Keyword overlap estimate only; not a verification score
     if (text.includes('matric') || text.includes('grade 12')) matchPoints += 20;
     if (text.includes('experience') || text.includes('worked at')) matchPoints += 15;
     if (text.includes('license') || text.includes('driver')) matchPoints += 10;
