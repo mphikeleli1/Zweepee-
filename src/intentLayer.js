@@ -281,19 +281,27 @@ export function buildOrchestrationTasks(interpretation) {
       task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim())
     .slice(0, 6)
-    .map((task, index) => ({
-      id: index + 1,
-      intent: task.intent,
-      summary: str(task.summary, 160) || task.intent,
-      evidence: str(task.evidence, 200),
-      destination: resolveDestination(task.evidence + ' ' + task.summary)?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
-      destinationId: resolveDestination(task.evidence + ' ' + task.summary)?.id || null,
-      capability: resolveDestination(task.evidence + ' ' + task.summary)?.capability || 'ROUTE_CHECK_REQUIRED',
-      providerStatus: getTaskOperationalStatus(resolveOrchestrationRoute(task.intent, task.evidence + ' ' + task.summary)),
-      route: resolveOrchestrationRoute(task.intent, task.evidence + ' ' + task.summary),
-      missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
-      status: 'PENDING'
-    }));
+    .map((task, index) => {
+      const evidence = str(task.evidence, 200);
+      const summary = str(task.summary, 160) || task.intent;
+      const matchedDestination = resolveDestination(`${evidence} ${summary}`);
+      const route = resolveOrchestrationRoute(task.intent, `${evidence} ${summary}`);
+      const destinationId = route?.destinationId || matchedDestination?.id || null;
+      const destination = getDestination(destinationId) || matchedDestination;
+      return {
+        id: index + 1,
+        intent: task.intent,
+        summary,
+        evidence,
+        destination: destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+        destinationId,
+        capability: route?.capability || destination?.capability || 'ROUTE_CHECK_REQUIRED',
+        providerStatus: getTaskOperationalStatus(route),
+        route,
+        missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
+        status: 'PENDING'
+      };
+    });
 }
 
 export function buildOrchestrationPlan(interpretation) {
