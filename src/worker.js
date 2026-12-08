@@ -26,7 +26,7 @@ import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
-import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { saveJobResume } from './employment/resumeStorage.js';
@@ -668,7 +668,10 @@ export default {
       commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
       searchTerms: adzunaTerms
     });
-    console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult })}`);
+    const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
+    const leverCollector = new LeverPublicVacancyFeed();
+    const leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
+    console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
 
     // Applications remain individually approved. No adapter means no false
     // submission claim; candidates still receive the original verified apply link.
