@@ -106,3 +106,41 @@ test('WhatsApp phone numbers are converted to direct-chat IDs', () => {
   assert.equal(toChatId('+27 82 000 1111'), '27820001111@c.us');
   assert.equal(toChatId('27820001111@c.us'), '27820001111@c.us');
 });
+
+test('Green-API real fileMessageData image payload preserves media for secure OCR', () => {
+  const parsed = parseGreenApiIncoming({
+    typeWebhook: 'incomingMessageReceived',
+    senderData: { chatId: '27820001111@c.us' },
+    messageData: {
+      typeMessage: 'imageMessage',
+      fileMessageData: {
+        downloadUrl: 'https://api.greenapi.com/waInstance123/downloadFile/abc',
+        mimeType: 'image/jpeg',
+        fileName: 'menu.jpg',
+        caption: 'Our menu'
+      }
+    }
+  });
+  assert.equal(parsed.sender, '27820001111');
+  assert.equal(parsed.media.url, 'https://api.greenapi.com/waInstance123/downloadFile/abc');
+  assert.equal(parsed.media.mimeType, 'image/jpeg');
+  assert.equal(parsed.messageText, 'image: Our menu');
+  assert.equal(parsed.unsupportedMedia, undefined);
+});
+
+test('Green-API real PDF file payload is passed through for supported-type feedback', () => {
+  const parsed = parseGreenApiIncoming({
+    typeWebhook: 'incomingMessageReceived',
+    senderData: { chatId: '27820001111@c.us' },
+    messageData: {
+      typeMessage: 'documentMessage',
+      fileMessageData: {
+        downloadUrl: 'https://api.greenapi.com/waInstance123/downloadFile/abc',
+        mimeType: 'application/pdf',
+        fileName: 'menu.pdf'
+      }
+    }
+  });
+  assert.equal(parsed.media.mimeType, 'application/pdf');
+  assert.equal(parsed.unsupportedMedia, undefined);
+});
