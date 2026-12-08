@@ -390,7 +390,7 @@ test('stokvel administration requests route to a guided preparation journey', ()
 test('ambiguous destination matches require explicit user clarification', () => {
   const route = resolveOrchestrationRoute('TRAVEL_BOOKING', 'flight hotel');
   assert.equal(route.dispatch, 'DESTINATION_CLARIFICATION');
-  assert.deepEqual(route.candidates.map((candidate) => candidate.id).sort(), ['ACCOMMODATION', 'TRAVEL']);
+  assert.deepEqual(route.candidates.map((candidate) => candidate.id).sort(), ['ACCOMMODATION_BOOKING', 'TRAVEL']);
   const [task] = buildOrchestrationTasks({ tasks: [{ intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', confidence: 0.95 }] });
   assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
   assert.equal(task.destination, 'Needs destination clarification');
