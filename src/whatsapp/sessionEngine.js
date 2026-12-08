@@ -25,6 +25,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
+import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
@@ -89,7 +90,7 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
-    this.employmentJourney = new EmploymentJourneyEngine(db);
+    this.employmentJourney = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter(env) });
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
