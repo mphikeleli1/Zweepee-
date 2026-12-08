@@ -47,6 +47,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
 
   lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  const experience = clean(extras.experienceAndSkills) || clean(jp.experienceAndSkills);\n  lines.push(experience ? polishSentence(experience) : '• Not provided yet');
+  const experience = clean(extras.experienceAndSkills) || clean(jp.experienceAndSkills);
+  lines.push(experience ? polishSentence(experience) : '• Not provided yet');
   return lines.join('\n');
 }
