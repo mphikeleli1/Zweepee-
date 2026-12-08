@@ -3612,7 +3612,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Municipal bill payments require a live bill lookup; never invent account details or balances.
-    if (/\\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\\b/i.test(maskedText)) {
+    if (/\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\b/i.test(maskedText)) {
       const billRes = await this.saStack.queryPayAtMunicipalBills({});
       if (!billRes.executed) {
         return {
