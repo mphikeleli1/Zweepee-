@@ -16,7 +16,7 @@ import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
-import { resolveDestination } from '../lib/destinationRegistry.js';
+import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
@@ -127,7 +127,7 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destination = resolveDestination(rawText);
+    const destination = resolveDestination(rawText) || (/\\b(ccma|unfair dismissal|labour dispute)\\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
     if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]/.test(String(rawText || ''))) {
       const complaint = String(rawText || '').trim();
