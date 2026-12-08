@@ -472,14 +472,16 @@ export default {
         let booking = null;
         if (paid.updated) {
           const courier = new TransportAggregator({ env });
-          booking = await courier.bookLiveDelivery({
+          booking = Number(order.quote_expires_at) > Date.now()
+            ? await courier.bookLiveDelivery({
             orderId: order.order_id,
             providerId: order.courier_provider,
             providerQuoteId: order.courier_quote_id,
             pickupLocation: order.pickup_address,
             dropoffLocation: order.delivery_address,
             items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
-          });
+          })
+            : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
           if (booking?.success) {
             await restaurantOrders.recordCourierBooking({
               orderId: order.order_id, bookingId: booking.bookingId,
@@ -601,7 +603,7 @@ export default {
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL ORDER BY paid_at ASC LIMIT 20`).all();
+undefined`).bind(Date.now()).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       for (const order of pendingCourierOrders.results || []) {
