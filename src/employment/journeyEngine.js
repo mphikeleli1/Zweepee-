@@ -24,7 +24,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', message: 'Employment database is not connected.' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const fullName = String(name || '').trim();
-    const targetRole = String(profile.intent || '').trim();
+    const targetRole = String(profile.targetRole || profile.intent || '').trim();
     const location = String(profile.locationAndTransport || '').split(';')[0].trim();
     if (!phoneNumber || !fullName || !targetRole || !location) {
       return { success: false, status: 'INCOMPLETE_PROFILE', missing: ['phone', 'name', 'target role', 'town or suburb'].filter((field) => {
@@ -257,7 +257,7 @@ export class EmploymentJourneyEngine {
       ORDER BY COALESCE(posted_at, created_at) DESC
       LIMIT 250
     `).bind(now()).all();
-    const roleTerms = words(profile.intent);
+    const roleTerms = words(profile.targetRole || profile.intent);
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
     const ranked = (result.results || []).map((vacancy) => {
       const roleText = normalise(`${vacancy.title} ${vacancy.description || ''}`);
