@@ -179,6 +179,8 @@ export class WhatsAppSessionEngine {
           if (task) {
             task.status = 'PREPARATION_READY';
             task.preparedAt = Date.now();
+            task.preparedAnswers = { ...activeJourney.answers };
+            task.preparedSummary = summary;
             task.updatedAt = Date.now();
             if (plan.activeTaskId === taskId) plan.activeTaskId = null;
             plan.status = plan.tasks.some((item) => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
@@ -3663,6 +3665,21 @@ export class WhatsAppSessionEngine {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
         if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
         if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        const restartSelected = /^restart\\s+task\\s+\\d{1,2}[.! ]*$/i.test(text);
+        if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+          const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
+          const answers = item.preparedAnswers || {};
+          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\\n') || item.preparedSummary || 'Your preparation answers are saved.';
+          return {
+            text: `*Task ${item.id}: ${item.summary} — preparation saved*\\n\\n${summary}\\n\\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\\n\\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
+          };
+        }
+        if (restartSelected && item.status === 'PREPARATION_READY') {
+          delete item.preparedAnswers;
+          delete item.preparedSummary;
+          delete item.preparedAt;
+          item.status = 'PAUSED';
+        }
         const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
         if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
         item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
