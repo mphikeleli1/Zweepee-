@@ -16,6 +16,7 @@ import { AgentFactory } from '../agents/factory.js';
 import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
+import { resolveDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
@@ -124,6 +125,37 @@ export class WhatsAppSessionEngine {
   }
 
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+    // Central destination gate: recognised services without a verified execution
+    // adapter receive an honest preparation-only response, never legacy mock success.
+    const destination = resolveDestination(rawText);
+    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
+    if (destination && !executableLegacyFlows.has(destination.id)) {
+      const complaint = String(rawText || '').trim();
+      const card = {
+        COMPLAINT: complaint,
+        TRIGGER: 'guided_destination_match',
+        MEMORY: [],
+        TOOLS: ['destination_intake', 'evidence_checklist'],
+        UNTIL: 'user_cancels_or_destination_changes'
+      };
+      return {
+        ruleBooksLoaded: [destination.id],
+        destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+        compilerCard: card,
+        fourVerbs: {
+          understand: destination.label + ' request identified from the user message',
+          locate: 'Official channel identified as the next verified destination; no account access claimed',
+          prepare: 'Collect user-provided facts and supporting documents before preparing a checklist or draft',
+          track: 'Track only a real reference or status supplied by the official provider'
+        },
+        sentinelPause: 'Y',
+        sentinelPauseLocation: 'Before any external submission, payment, booking or legal filing',
+        fetcherOutputOrGap: 'External provider integration is not connected. No external lookup or action was performed.',
+        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome.\n\nTell me a little more about what you need, and I’ll prepare the next steps without inventing information.`,
+        matchesDeclaredShape: true,
+        defaultCartFallback: 'N'
+      };
+    }
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
       return r2Result;
