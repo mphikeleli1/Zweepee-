@@ -21,7 +21,7 @@ test('legacy-heavyweight phrases resolve to safe destinations before mock handle
 
 test('destination resolver routes known intents deterministically', () => {
   assert.equal(resolveDestination('I need to renew my passport at Home Affairs')?.id, 'HOME_AFFAIRS');
-  assert.equal(resolveDestination('My landlord refuses to return my rental deposit')?.id, 'ACCOMMODATION');
+  assert.equal(resolveDestination('My landlord refuses to return my rental deposit')?.id, 'RENTAL_HOUSING');
   assert.equal(resolveDestination('Help me apply for a SASSA child support grant')?.id, 'SASSA');
   assert.equal(resolveDestination('I need a SARS tax clearance certificate')?.id, 'SARS');
   assert.equal(resolveDestination('Find me a government tender')?.id, 'TENDERS');
