@@ -205,3 +205,13 @@ test('Universal orchestration: other established routes use the normal determini
   assert.equal(resolveOrchestrationRoute('FOOD_GROCERY_ORDER').dispatch, 'SESSION_DISPATCH');
   assert.equal(resolveOrchestrationRoute('COMPLAINT_DISPUTE').dispatch, 'SESSION_DISPATCH');
 });
+
+
+test('Universal orchestration: unverified Rule Book labels are never advertised as executable IDs', () => {
+  assert.equal(resolveOrchestrationRoute('NSFAS').ruleBookId, 'NSFAS');
+  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').ruleBookId, 'TRADES');
+  for (const intent of ['SASSA', 'LEGAL_HELP', 'TAX_SARS', 'BUSINESS_REGISTRATION']) {
+    assert.equal(resolveOrchestrationRoute(intent).ruleBookId, undefined);
+    assert.equal(resolveOrchestrationRoute(intent).availability, 'RULEBOOK_REQUIRED');
+  }
+});
