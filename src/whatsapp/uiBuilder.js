@@ -134,16 +134,16 @@ export class WhatsAppUIBuilder {
   }
 
   renderEmploymentPackScreen({ candidateName }) {
-    const text = `💼 *mrAI Employment Service*\\n` +
-      `───────────────\\n\\n` +
-      `👤 *Candidate:* ${candidateName || 'Job Seeker'}\\n\\n` +
-      `*What mrAI will do:*\\n` +
-      `• Build a professional CV from your real information\\n` +
-      `• Prepare a tailored cover letter for suitable roles\\n` +
-      `• Search credible, current job opportunities\\n` +
-      `• Share your profile with suitable employers when you authorise us\\n` +
-      `• Submit matching applications on your behalf under your instruction\\n` +
-      `• Track applications and employer responses\\n\\n` +
+    const text = `💼 *mrAI Employment Service*\n` +
+      `───────────────\n\n` +
+      `👤 *Candidate:* ${candidateName || 'Job Seeker'}\n\n` +
+      `*What mrAI will do:*\n` +
+      `• Build a professional CV from your real information\n` +
+      `• Prepare a tailored cover letter for suitable roles\n` +
+      `• Search credible, current job opportunities\n` +
+      `• Share your profile with suitable employers when you authorise us\n` +
+      `• Submit matching applications on your behalf under your instruction\n` +
+      `• Track applications and employer responses\n\n` +
       `The service is free to start. We do not guarantee employment; we do the work and pursue genuine opportunities.`;
 
     return {
