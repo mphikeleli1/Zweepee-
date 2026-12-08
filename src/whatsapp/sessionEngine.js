@@ -2156,9 +2156,20 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
+      if (pending && /^\\s*status\\s*[.!]?\\s*$/i.test(text)) {
+        const status = await this.executionEngine.get(pending.executionId, waId);
+        if (status.success) {
+          const execution = status.execution;
+          const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
+          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
+          await this.saveSession(waId, pendingSession);
+          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
+        }
+        return { text: 'I could not retrieve that execution record. Please try again.' };
+      }
       if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
