@@ -210,7 +210,7 @@ export class EmploymentJourneyEngine {
     if (!candidate.employer_outreach_consent) return { success: false, status: 'CONSENT_REQUIRED', queued: 0 };
     const employers = await this.db.prepare(`
       SELECT employer_id, roles_json, locations_json FROM employment_employers
-      WHERE active = 1 AND verified_at IS NOT NULL
+      WHERE active = 1 AND verified_at IS NOT NULL AND contact_phone IS NOT NULL AND contact_phone != ''
     `).all();
     let queued = 0;
     for (const employer of employers.results || []) {
