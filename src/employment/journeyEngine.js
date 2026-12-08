@@ -135,6 +135,23 @@ export class EmploymentJourneyEngine {
     return { success: true, vacancyId, verified };
   }
 
+  async saveCandidateApplicationAnswers(phone, answers = {}) {
+    if (!this.db || !answers || typeof answers !== 'object' || Array.isArray(answers)) {
+      return { success: false, status: 'INVALID_ANSWERS' };
+    }
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const profile = parseJson(candidate.profile_json, {});
+    profile.leverAnswers = { ...(profile.leverAnswers || {}), ...answers };
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    return { success: true, status: 'ANSWERS_SAVED' };
+  }
+
   async revokeCandidateMandate(phone) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
@@ -545,6 +562,7 @@ export class EmploymentJourneyEngine {
         result.waitingForApplicationIntegration++;
         result.lastApplicationStatus = submitted?.status || 'APPLICATION_INTEGRATION_PENDING';
         if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
+        if (Array.isArray(submitted?.missingFields)) result.missingQuestions = submitted.missingFields;
       }
     }
     return { success: true, ...result };
