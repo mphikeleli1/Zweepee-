@@ -3188,7 +3188,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not find a verified listing for that item. I will not invent a product or price. Tell me the exact item or choose something from a connected menu.' };
       }
 
-      const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [matchedItem] });
+      const quotes = await this.transport.getQuotes({ pickupLocation: matchedItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [matchedItem] });
       if (!quotes.cheapestQuote?.isLive) {
         return { text: 'I found the item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
       }
@@ -3524,7 +3524,7 @@ export class WhatsAppSessionEngine {
       }
       const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
 
-      const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
+      const quotes = await this.transport.getQuotes({ pickupLocation: explicitItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [explicitItem] });
       if (!quotes.cheapestQuote?.isLive) {
         return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
       }
