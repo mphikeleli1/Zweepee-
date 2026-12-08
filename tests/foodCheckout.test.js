@@ -68,3 +68,45 @@ test('food split payment requires a distinct payout account for each partner', a
     courierSubaccount: 'ACCT_SAME'
   }), /Distinct restaurant and courier/);
 });
+
+test('Paystack receives one flat split for restaurant and courier with platform remainder', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        authorization_url: 'https://checkout.paystack.com/test-session',
+        reference: 'paystack-ref-0001'
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const result = await gateway.initializeFoodSplitPayment({
+      email: 'customer@example.com',
+      reference: 'food-order-0003',
+      foodSubtotalCents: 15000,
+      courierCostCents: 4000,
+      courierMarginCents: 800,
+      restaurantSubaccount: 'ACCT_RESTAURANT',
+      courierSubaccount: 'ACCT_COURIER'
+    });
+
+    assert.equal(request.url, 'https://api.paystack.co/transaction/initialize');
+    assert.equal(request.body.amount, 19800);
+    assert.equal(request.body.currency, 'ZAR');
+    assert.equal(request.body.split.type, 'flat');
+    assert.equal(request.body.split.bearer_type, 'account');
+    assert.deepEqual(request.body.split.subaccounts, [
+      { subaccount: 'ACCT_RESTAURANT', share: 15000 },
+      { subaccount: 'ACCT_COURIER', share: 4000 }
+    ]);
+    assert.equal(result.success, true);
+    assert.equal(result.authorizationUrl, 'https://checkout.paystack.com/test-session');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
