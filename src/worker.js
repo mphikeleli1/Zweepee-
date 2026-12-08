@@ -492,7 +492,9 @@ export default {
             const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
             const message = booking?.success
               ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
-              : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry/resolve the courier booking.`;
+              : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
+                ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
+                : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry the courier booking.`;
             await whatsapp.sendMessage(order.customer_phone, { text: message });
             if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
           } catch (notifyError) {
