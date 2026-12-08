@@ -2094,7 +2094,7 @@ export class WhatsAppSessionEngine {
       const items = (journey.applications || []).map((a, i) => `${i + 1}. *${a.title}* — ${a.company_name} (${a.status})`);
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to look for more opportunities.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
       session.parkedJobOnboarding = false;
       session.jobOnboardingActive = true;
       await this.saveSession(waId, session);
