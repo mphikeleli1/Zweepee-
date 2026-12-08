@@ -246,6 +246,19 @@ export function resolveOrchestrationRoute(intent) {
   return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
 }
 
+/**
+ * Human-readable operational state derived from the actual route binding.
+ * Destination discovery is not provider connectivity and never implies a submission.
+ */
+export function getTaskOperationalStatus(route) {
+  if (!route) return 'NO_VERIFIED_ROUTE';
+  if (route.dispatch === 'TRAVEL_UNAVAILABLE') return 'NOT_AVAILABLE';
+  if (route.availability === 'RULEBOOK_REQUIRED') return 'RULEBOOK_NOT_REGISTERED';
+  if (route.handler === 'RULEBOOK_FLOW' && route.availability === 'CONNECTED') return 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED';
+  if (route.availability === 'CONNECTION_CHECKED_AT_RUNTIME') return 'CHECKED_WHEN_STARTED';
+  return 'ROUTE_REQUIRES_VERIFICATION';
+}
+
 export function buildOrchestrationTasks(interpretation) {
   return (interpretation?.tasks || [])
     .filter((task) => task && task.intent !== 'OTHER' &&
@@ -260,7 +273,7 @@ export function buildOrchestrationTasks(interpretation) {
       destination: INTENT_DESTINATIONS[task.intent] || resolveDestination(task.evidence + ' ' + task.summary)?.label || 'Guided destination',
       destinationId: resolveDestination(task.evidence + ' ' + task.summary)?.id || null,
       capability: resolveDestination(task.evidence + ' ' + task.summary)?.capability || 'ROUTE_CHECK_REQUIRED',
-      providerStatus: resolveDestination(task.evidence + ' ' + task.summary)?.providerStatus || 'ROUTE_CHECK_REQUIRED',
+      providerStatus: getTaskOperationalStatus(resolveOrchestrationRoute(task.intent)),
       route: resolveOrchestrationRoute(task.intent),
       missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
       status: 'PENDING'
@@ -274,7 +287,7 @@ export function buildOrchestrationPlan(interpretation) {
 
 export function formatOrchestrationPlan(plan) {
   const lines = plan.tasks.map((task) =>
-    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}\n   Service status: ${task.providerStatus || 'ROUTE_CHECK_REQUIRED'}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}\n   Execution status: ${task.providerStatus || 'NO_VERIFIED_ROUTE'}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
   return `🎼 *I've separated your request into ${plan.tasks.length} tasks.*\n\n${lines.join('\n\n')}\n\nI'll use the relevant mrAI service and its rules for each task. Nothing has been booked, cancelled, sent or paid.\n\nReply with the task number you'd like me to start with. The other tasks will remain on your list.`;
 }
