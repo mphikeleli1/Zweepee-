@@ -36,7 +36,7 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
-export async function provisionLeverEmployerCredential({ request, env }) {
+export async function provisionLeverEmployerCredential({ request, env, fetchImpl = globalThis.fetch }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
   const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
@@ -58,6 +58,22 @@ export async function provisionLeverEmployerCredential({ request, env }) {
     'SELECT employer_id FROM employment_employers WHERE employer_id = ? AND active = 1 AND verified_at IS NOT NULL'
   ).bind(employerId).first();
   if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_NOT_VERIFIED_OR_INACTIVE' } };
+  // Validate the supplied key with Lever before storing it. A successful
+  // response proves the key is live and has at least postings-read access.
+  let validation;
+  try {
+    validation = await fetchImpl('https://api.lever.co/v1/postings?limit=1', {
+      method: 'GET',
+      headers: { Authorization: 'Basic ' + btoa(apiKey + ':'), Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch {
+    return { status: 502, body: { success: false, status: 'LEVER_CREDENTIAL_VALIDATION_UNAVAILABLE' } };
+  }
+  if (validation.status === 401) return { status: 422, body: { success: false, status: 'LEVER_CREDENTIAL_INVALID' } };
+  if (validation.status === 403) return { status: 422, body: { success: false, status: 'LEVER_CREDENTIAL_MISSING_POSTINGS_READ_PERMISSION' } };
+  if (!validation.ok) return { status: 502, body: { success: false, status: 'LEVER_CREDENTIAL_VALIDATION_FAILED', httpStatus: validation.status } };
   try {
     const encrypted = await encryptLeverCredential(apiKey, encryptionSecret);
     await env.USERS_KV.put('employment/lever-credentials/' + employerId, encrypted);
