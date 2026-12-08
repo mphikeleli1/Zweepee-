@@ -483,9 +483,11 @@ export class EmploymentJourneyEngine {
       INSERT INTO employment_application_events (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 2000), evidenceReference, timestamp).run();
-    await this.db.prepare('UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ? WHERE application_id = ?')
-      .bind(String(eventType).toUpperCase(), timestamp, timestamp, applicationId).run();
-    return { success: true, applicationId, status: String(eventType).toUpperCase() };
+    // Events are audit evidence, not application state transitions. Callers must
+    // update the canonical status explicitly before recording an event; otherwise
+    // an audit label such as APPROVED_BY_CANDIDATE can overwrite QUEUED and make
+    // a correctly approved application invisible to the submission dispatcher.
+    return { success: true, applicationId, eventType: String(eventType).toUpperCase() };
   }
 
   async dispatchQueuedWork({ limit = 20, applicationId = null } = {}) {
