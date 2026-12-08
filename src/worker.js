@@ -28,6 +28,47 @@ import { SouthAfricanVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
+
+async function extractRestaurantMenuFromImage(env, media) {
+  if (!env?.AI?.run) return { ok: false, reason: 'AI vision is not configured.' };
+  const mimeType = String(media?.mimeType || '').toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+    return { ok: false, reason: 'Please send a menu photo (JPG, PNG or WEBP). PDF menus are not supported yet.' };
+  }
+  let url;
+  try { url = new URL(media.url); } catch { return { ok: false, reason: 'The media link is invalid.' }; }
+  const host = url.hostname.toLowerCase();
+  const trustedHost = host === 'greenapi.com' || host.endsWith('.greenapi.com') ||
+    host === 'greenapi.net' || host.endsWith('.greenapi.net') ||
+    host === 'yandexcloud.net' || host.endsWith('.yandexcloud.net');
+  if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
+  try {
+    const response = await fetch(url.toString(), { redirect: 'error' });
+    if (!response.ok) return { ok: false, reason: 'The menu photo could not be downloaded.' };
+    const declaredSize = Number(response.headers.get('content-length') || 0);
+    if (declaredSize > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    const image = btoa(binary);
+    const result = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+      prompt: 'Read this restaurant menu image. Return ONLY menu lines in the exact format item name - R price, one item per line. Preserve prices exactly as printed. Ignore descriptions, phone numbers, addresses and promotional text. If a price is unclear or missing, omit that item. Never guess or calculate prices.',
+      image,
+      max_tokens: 1200,
+      temperature: 0
+    });
+    const extracted = String(result?.response || result?.result || '').trim();
+    if (!extracted) return { ok: false, reason: 'I could not read clear item prices from that photo. Please send a sharper photo or type the menu.' };
+    return { ok: true, text: extracted };
+  } catch (error) {
+    console.error('[restaurant-menu-image] extraction failed:', error?.message || 'unknown error');
+    return { ok: false, reason: 'I could not read that menu photo right now. Please try again or send the menu as text.' };
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -252,7 +293,7 @@ export default {
           }
         }
 
-        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj)) {
+        if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
           return new Response(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
@@ -261,6 +302,19 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        if (greenMessage?.media) {
+          const ownerSession = await sessionEngine.getSession(sender);
+          if (ownerSession.restaurantMenuStep !== 'ITEMS') {
+            await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
+            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
+          if (!extracted.ok) {
+            await transportAdapter.sendMessage(sender, { text: extracted.reason });
+            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          messageText = extracted.text;
+        }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
           let incoming = text;
