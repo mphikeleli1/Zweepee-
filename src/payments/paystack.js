@@ -129,7 +129,7 @@ export class PaystackPaymentGateway {
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to register payout accounts.');
     }
-    if (!businessName || !settlementBank || !/^\\d{6,20}$/.test(String(accountNumber || ''))) {
+    if (!businessName || !settlementBank || !/^\d{6,20}$/.test(String(accountNumber || ''))) {
       throw new TypeError('Business name, bank code and valid account number are required.');
     }
 
