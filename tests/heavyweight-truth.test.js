@@ -80,3 +80,50 @@ for (const [request, expected, officialDomain] of [
     assert.match(result.finalRenderText, /No external action has been taken/i);
   });
 }
+
+
+test('SASSA heavyweight journey remembers each answer and advances one question at a time', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me apply for a SASSA disability grant', session, {});
+  assert.equal(start.type, 'HEAVYWEIGHT_GUIDE');
+  assert.match(start.finalRenderText, /Which grant is this about/i);
+  assert.equal(session.heavyweightJourney.stepIndex, 0);
+
+  const second = engine.processHeavyweightRuleBookRequest('27820000000', 'Disability grant', session, {});
+  assert.match(second.text, /new application, status check, review/i);
+  assert.equal(session.heavyweightJourney.answers.grantType, 'Disability grant');
+  assert.equal(session.heavyweightJourney.stepIndex, 1);
+
+  const third = engine.processHeavyweightRuleBookRequest('27820000000', 'Review', session, {});
+  assert.match(third.text, /Which province/i);
+  assert.equal(session.heavyweightJourney.answers.requestType, 'Review');
+
+  const fourth = engine.processHeavyweightRuleBookRequest('27820000000', 'Gauteng', session, {});
+  assert.match(fourth.text, /received a SASSA message or decision notice/i);
+  const final = engine.processHeavyweightRuleBookRequest('27820000000', 'My application was declined; I want the reasons', session, {});
+  assert.match(final.text, /preparation summary/i);
+  assert.match(final.text, /Disability grant/);
+  assert.match(final.text, /official starting point/i);
+  assert.match(final.text, /No application, payment, booking or submission has been made/i);
+  assert.equal(session.heavyweightJourney, null);
+});
+
+test('heavyweight journey refuses sensitive identifiers without storing them', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  engine.processHeavyweightRuleBookRequest('27820000000', 'Help with SARS VAT', session, {});
+  const response = engine.processHeavyweightRuleBookRequest('27820000000', 'My ID number is 9001015009087', session, {});
+  assert.match(response.text, /do not send ID numbers/i);
+  assert.deepEqual(session.heavyweightJourney.answers, {});
+  assert.equal(session.heavyweightJourney.stepIndex, 0);
+});
+
+test('heavyweight journey can be cancelled cleanly', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
+  const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
+  assert.match(response.text, /stopped this preparation journey/i);
+  assert.equal(session.heavyweightJourney, null);
+});
