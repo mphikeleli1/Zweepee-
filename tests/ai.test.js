@@ -283,3 +283,16 @@ test('Universal orchestration: heavyweight guided destinations start their dedic
   assert.equal(task.route.destinationId, 'RENTAL_HOUSING');
   assert.equal(task.providerStatus, 'GUIDED_PREPARATION_ONLY');
 });
+
+
+test('Universal orchestration: heavyweight destination intent can resolve its dedicated guide without repeating the brand name', () => {
+  const sassa = resolveOrchestrationRoute('SASSA', 'I need help with my disability benefit');
+  assert.equal(sassa.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(sassa.destinationId, 'SASSA');
+  const sars = resolveOrchestrationRoute('TAX_SARS', 'I need to submit a tax return');
+  assert.equal(sars.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(sars.destinationId, 'SARS');
+  const cipc = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need to register my company');
+  assert.equal(cipc.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(cipc.destinationId, 'CIPC');
+});
