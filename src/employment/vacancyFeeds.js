@@ -197,10 +197,8 @@ export class LeverPublicVacancyFeed {
     const summary = { success: true, provider: 'LEVER_PUBLIC_POSTINGS', sites: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
     for (const site of configured) {
       try {
+        let employerRegistered = false;
         const employerId = 'lever_' + site.slug.toLowerCase();
-        const timestamp = Date.now();
-        await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=excluded.company_name, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
-          .bind(employerId, site.companyName.slice(0, 200), 'https://jobs.lever.co/' + site.slug, timestamp, timestamp).run();
         const url = new URL('https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug));
         url.searchParams.set('mode', 'json');
         const response = await this.fetch(url.toString(), {
@@ -249,6 +247,12 @@ export class LeverPublicVacancyFeed {
           const description = String(posting.descriptionPlain || posting.description || '')
             .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
           const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
+          if (!employerRegistered) {
+            const timestamp = Date.now();
+            await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=excluded.company_name, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
+              .bind(employerId, site.companyName.slice(0, 200), 'https://jobs.lever.co/' + site.slug, timestamp, timestamp).run();
+            employerRegistered = true;
+          }
           const raw = {
             lever: { provider: 'LEVER', postingId, jobUrl: hostedUrl, site: site.slug, employerId },
             source: 'https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug),
