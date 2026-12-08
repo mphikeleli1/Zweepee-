@@ -2155,16 +2155,16 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
 
-    // Submission is a separate, typed approval of the exact prepared payload.
-    if (this.db && /^\s*(?:submit|cancel)\s*[.!]?\s*$/i.test(text)) {
+    // Submission approval, official portal hand-off and reference capture.
+    if (this.db && /^(?:\\s*(?:submit|cancel)\\s*[.!]?\\s*|\\s*(?:i\\s+)?submitted\\s*:\\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
+      if (pending && /^\\s*cancel\\s*[.!]?\\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
-      if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+      if (pending && /^\\s*submit\\s*[.!]?\\s*$/i.test(text)) {
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
@@ -2174,15 +2174,43 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, pendingSession);
           return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
         }
-        await this.saveSession(waId, pendingSession);
         if (result.status === 'PROVIDER_NOT_CONNECTED') {
           const channel = getSubmissionChannel(pending.destinationId);
-          const portalText = channel?.portalUrls?.length
-            ? `\\n\\n*Official channel to continue:*\\n${channel.portalUrls.join('\\n')}\\n\\n${channel.note || ''}`
-            : '';
-          return { text: `I have your instruction, but this destination has no verified submission connection yet. *Nothing has been submitted or lodged.* Your prepared pack is saved; I will not pretend the authority received it.${portalText}`, execution: result };
+          const portalUrl = channel?.portalUrls?.[0];
+          if (portalUrl) {
+            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+            if (handoff.success) {
+              pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+              pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+              await this.saveSession(waId, pendingSession);
+              return {
+                text: `Your submission pack is ready and approved. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\\n\\n*Official ${channel.provider} portal:* ${portalUrl}\\n\\n${channel.note || ''}\\n\\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                execution: handoff
+              };
+            }
+          }
+          await this.saveSession(waId, pendingSession);
+          return { text: 'I have your instruction, but no verified provider submission connection is available. Nothing has been submitted or lodged.', execution: result };
         }
+        await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
+      }
+      const reportMatch = text.match(/^\\s*(?:i\\s+)?submitted\\s*:\\s*(.+)$/i);
+      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
+        const report = await this.executionEngine.recordUserReportedSubmission(
+          pending.executionId, waId, reportMatch[1]
+        );
+        if (report.success) {
+          pending.status = 'USER_REPORTED_SUBMISSION';
+          pending.userReportedReference = report.providerReference;
+          await this.saveSession(waId, pendingSession);
+          return {
+            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
+            execution: report
+          };
+        }
+        await this.saveSession(waId, pendingSession);
+        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
       }
     }
 
