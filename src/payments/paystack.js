@@ -121,6 +121,76 @@ export class PaystackPaymentGateway {
     };
   }
 
+  /**
+   * Register a restaurant or courier payout destination directly with Paystack.
+   * Only the generated subaccount code should be retained by mrAI.
+   */
+  async createPayoutSubaccount({ businessName, settlementBank, accountNumber, email, phone }) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to register payout accounts.');
+    }
+    if (!businessName || !settlementBank || !/^\\d{6,20}$/.test(String(accountNumber || ''))) {
+      throw new TypeError('Business name, bank code and valid account number are required.');
+    }
+
+    const response = await fetch('https://api.paystack.co/subaccount', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        business_name: businessName,
+        settlement_bank: settlementBank,
+        account_number: String(accountNumber),
+        percentage_charge: 0,
+        ...(email ? { primary_contact_email: email } : {}),
+        ...(phone ? { primary_contact_phone: phone } : {})
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.status !== true || !result.data?.subaccount_code) {
+      throw new Error(result.message || `Paystack subaccount registration failed (HTTP ${response.status}).`);
+    }
+    return {
+      success: true,
+      subaccountCode: result.data.subaccount_code,
+      businessName: result.data.business_name
+    };
+  }
+
+  /**
+   * Verify the final payment status and amount directly with Paystack.
+   * A browser return or WhatsApp button is never payment evidence.
+   */
+  async verifyFoodPayment({ reference, expectedAmountCents }) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to verify food payments.');
+    }
+    if (!reference || !Number.isSafeInteger(Number(expectedAmountCents)) || Number(expectedAmountCents) <= 0) {
+      throw new TypeError('A payment reference and expected amount are required.');
+    }
+
+    const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${this.secretKey}` }
+    });
+    const result = await response.json().catch(() => ({}));
+    const data = result.data || {};
+    if (!response.ok || result.status !== true) {
+      throw new Error(result.message || `Paystack verification failed (HTTP ${response.status}).`);
+    }
+    return {
+      verified: data.status === 'success' &&
+        Number(data.amount) === Number(expectedAmountCents) &&
+        String(data.currency || '').toUpperCase() === 'ZAR',
+      reference: data.reference,
+      amountCents: Number(data.amount || 0),
+      currency: data.currency,
+      status: data.status,
+      paidAt: data.paid_at || null
+    };
+  }
+
   async verifyFoodWebhookSignature(rawBody, signature) {
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key' || !rawBody || !signature) {
       return false;
