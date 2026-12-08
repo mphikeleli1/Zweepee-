@@ -16,6 +16,18 @@ test('food delivery pricing applies 20 percent only to courier cost', () => {
   assert.equal(result.platformSettlementCents, 800);
 });
 
+test('food delivery pricing uses 10% transport margin below R100 goods subtotal', () => {
+  const result = calculateFoodDeliveryPrice({
+    foodSubtotalCents: 8000,
+    courierQuoteCents: 4000
+  });
+  assert.equal(result.marginRatePercent, 10);
+  assert.equal(result.courierMarginCents, 400);
+  assert.equal(result.customerTotalCents, 12400);
+  assert.equal(result.courierSettlementCents, 4000);
+  assert.equal(result.platformSettlementCents, 400);
+});
+
 test('food pricing rejects unverified or invalid price inputs', () => {
   assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 0, courierQuoteCents: 4000 }));
   assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 15000, courierQuoteCents: 0 }));
@@ -130,6 +142,43 @@ test('food split payment requires a distinct payout account for each partner', a
     restaurantSubaccount: 'ACCT_SAME',
     courierSubaccount: 'ACCT_SAME'
   }), /Distinct restaurant and courier/);
+});
+
+test('Paystack food split enforces the 10% transport margin tier below R100', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: { authorization_url: 'https://checkout.paystack.com/low-value', reference: 'paystack-ref-low-01' }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await gateway.initializeFoodSplitPayment({
+      email: 'customer@example.com',
+      reference: 'food-order-low-0001',
+      foodSubtotalCents: 8000,
+      courierCostCents: 4000,
+      courierMarginCents: 400,
+      restaurantSubaccount: 'ACCT_RESTAURANT',
+      courierSubaccount: 'ACCT_COURIER'
+    });
+    assert.equal(request.body.amount, 12400);
+    assert.equal(result.amountCents, 12400);
+    await assert.rejects(() => gateway.initializeFoodSplitPayment({
+      email: 'customer@example.com',
+      reference: 'food-order-low-0002',
+      foodSubtotalCents: 8000,
+      courierCostCents: 4000,
+      courierMarginCents: 800,
+      restaurantSubaccount: 'ACCT_RESTAURANT',
+      courierSubaccount: 'ACCT_COURIER'
+    }), /10% of the courier cost/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('Paystack receives one flat split for restaurant and courier with platform remainder', async () => {
