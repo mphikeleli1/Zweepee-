@@ -29,6 +29,7 @@ import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPla
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from '../lib/heavyweightGuides.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
@@ -142,7 +143,8 @@ export class WhatsAppSessionEngine {
         TOOLS: ['destination_intake', 'evidence_checklist'],
         UNTIL: 'user_cancels_or_destination_changes'
       };
-      const destinationPrompt = destination.id === 'HOME_AFFAIRS'
+      const guide = getHeavyweightGuide(destination.id);
+      const destinationPrompt = guide?.prompt || (destination.id === 'HOME_AFFAIRS'
         ? (/visa|immigration|permit/i.test(complaint)
           ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
           : /birth|paternity|amendment/i.test(complaint)
@@ -156,7 +158,7 @@ export class WhatsAppSessionEngine {
             : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
           : destination.id === 'ACCOMMODATION_BOOKING'
             ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
-            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.';
+            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.');
       return {
         ruleBooksLoaded: [destination.id],
         destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
@@ -169,8 +171,8 @@ export class WhatsAppSessionEngine {
         },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
-        fetcherOutputOrGap: 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\nThe official provider connection is not live yet. I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken. Your approval will be required before any binding action.`,
+        fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. No provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\\n\\nPreparation checklist:\\n• ${guide.checklist.join('\\n• ')}\\n\\n${guide.nextStep}` : ''}\n\nI cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
