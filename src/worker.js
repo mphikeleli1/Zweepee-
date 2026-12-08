@@ -484,41 +484,26 @@ export default {
         return new Response('Invalid PayFast Signature', { status: 400 });
       }
 
-      const txId = params.m_payment_id || `tx_pf_${Date.now()}`;
-      const amountCents = Math.round(parseFloat(params.amount_gross || '0') * 100);
-      const ledger = new DoubleEntryLedger(env?.DB);
-
-      await ledger.recordTransaction({
-        transactionId: txId,
-        idempotencyKey: `idem_payfast_${txId}`,
-        entries: [
-          { account: 'ASSETS:PAYFAST_CLEARING', type: 'DEBIT', amountCents: amountCents || 10000 },
-          { account: 'REVENUE:MYAI_MARGIN', type: 'CREDIT', amountCents: amountCents || 10000 }
-        ],
-        description: 'PayFast Instant EFT Webhook Settlement'
-      });
-
-      if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-          reference: txId,
-          amountCents: amountCents || 35000,
-          gateway: 'PAYFAST',
-          isSuccess: true
-        });
-
-        return new Response(JSON.stringify({ status: 'success', transactionId: txId, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-      }
-
-      return new Response(JSON.stringify({ status: 'success', transactionId: txId }), { headers: { 'Content-Type': 'application/json' } });
+      // PayFast notifications are not accepted as proof of a food-order payment
+      // until server-side ITN validation, order/reference matching, and amount
+      // verification are implemented. Never create a fallback reference or ledger
+      // entry from an untrusted notification.
+      return new Response(JSON.stringify({
+        status: 'not_processed',
+        paymentRecorded: false,
+        message: 'PayFast order notifications are not enabled for restaurant checkout.'
+      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
-      const body = await request.json();
-      const waybillNo = body?.waybill_number || `picup_${Date.now()}`;
-      const status = body?.status || 'COLLECTED';
-
-      return new Response(JSON.stringify({ status: 'success', waybillNo, deliveryStatus: status }), { headers: { 'Content-Type': 'application/json' } });
+      // A delivery status callback must be authenticated and matched to a stored
+      // courier booking before it can update an order. This legacy endpoint has
+      // neither control, so fail closed instead of inventing a waybill/status.
+      return new Response(JSON.stringify({
+        status: 'not_processed',
+        deliveryUpdated: false,
+        message: 'Courier status callbacks are not enabled until provider authentication and booking matching are configured.'
+      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
     }
 
     return new Response('Not Found', { status: 404 });
