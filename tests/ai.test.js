@@ -272,3 +272,14 @@ test('Task selection commands accept plain, start, resume and continue forms', a
     assert.equal(parseTaskSelectionCommand(command), null, command);
   }
 });
+
+
+test('Universal orchestration: heavyweight guided destinations start their dedicated journey when selected', () => {
+  const [task] = buildOrchestrationTasks({ tasks: [
+    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', confidence: 0.94, missing: [] }
+  ] });
+  assert.equal(task.destinationId, 'RENTAL_HOUSING');
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.route.destinationId, 'RENTAL_HOUSING');
+  assert.equal(task.providerStatus, 'GUIDED_PREPARATION_ONLY');
+});
