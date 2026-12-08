@@ -23,7 +23,7 @@ test('South African vacancy feed collector stages RSS jobs as unverified, never 
   for (const write of writes) {
     assert.match(write.sql, /source_verified, posted_at/);
     assert.match(write.sql, /0, \?, NULL, 'PENDING_REVIEW'/);
-    assert.equal(write.args[7].includes('UNVERIFIED'), true);
+    assert.equal(write.args[6].includes('UNVERIFIED'), true);
   }
 });
 
