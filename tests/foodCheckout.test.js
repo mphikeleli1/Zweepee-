@@ -30,6 +30,61 @@ test('simulated transport quotes are never labelled live', async () => {
   assert.equal(result.cheapestQuote.quoteSource, 'SIMULATED_ESTIMATE');
 });
 
+
+test('authenticated courier adapter accepts only identified, unexpired live quotes', async () => {
+  let request;
+  const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) };
+      return new Response(JSON.stringify({ status: true, quotes: [
+        { providerId: 'pingo', providerName: 'Pingo', quoteId: 'q-123', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
+        { providerId: 'bad', providerName: 'Bad', quoteId: '', amountCents: 1, etaMinutes: 0, expiresAt: expiry }
+      ] }), { status: 200 });
+    }
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton',
+    dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+  assert.equal(request.body.currency, 'ZAR');
+  assert.equal(result.cheapestQuote.isLive, true);
+  assert.equal(result.cheapestQuote.providerQuoteId, 'q-123');
+  assert.equal(result.cheapestQuote.rawQuoteCents, 5200);
+  assert.equal(result.allQuotes.length, 1);
+});
+
+test('configured courier adapter fails closed when route or live quotes are missing', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [] }), { status: 200 })
+  });
+  const noRoute = await transport.getQuotes({ items: [{ category: 'Food' }] });
+  assert.equal(noRoute.cheapestQuote, null);
+  assert.equal(noRoute.errorCode, 'COURIER_ROUTE_REQUIRED');
+  const noQuotes = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(noQuotes.cheapestQuote, null);
+  assert.equal(noQuotes.errorCode, 'NO_VALID_LIVE_QUOTES');
+});
+
+test('courier adapter refuses insecure endpoints', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'http://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => { throw new Error('Must not call insecure endpoint'); }
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [{ category: 'Food' }]
+  });
+  assert.equal(result.cheapestQuote, null);
+  assert.equal(result.errorCode, 'COURIER_CONFIG_INVALID');
+});
+
 test('customer food checkout displays one all-inclusive price only', () => {
   const screen = new WhatsAppUIBuilder().renderOneTapCheckoutScreen({
     storeName: 'KFC',
