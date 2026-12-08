@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDestination, listDestinations, resolveDestination } from '../src/lib/destinationRegistry.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { classifyProblem, startFlow } from '../src/lib/ruleBookEngine.js';
+import { HOME_AFFAIRS } from '../src/lib/homeAffairsRuleBook.js';
+
+
+test('Home Affairs separates death registration/certificate requests from deceased-estate administration', () => {
+  for (const phrase of ['I need a death certificate', 'register a death', 'get an unabridged death certificate']) {
+    assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'DEATH_REGISTRATION', phrase);
+    const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
+    assert.equal(started.state.problem, 'DEATH_REGISTRATION');
+    assert.match(started.text, /Has the death already been registered/i);
+  }
+  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need help with my father’s deceased estate'), 'DECEASED_ESTATE');
+  const deathPack = HOME_AFFAIRS.problems.find((problem) => problem.id === 'DEATH_REGISTRATION').finish({
+    status: 'already registered', where: 'Johannesburg', request: 'unabridged certificate', undertaker: 'yes'
+  });
+  assert.match(deathPack, /BI-132/);
+  assert.match(deathPack, /separate from reporting the deceased estate/i);
+  assert.match(deathPack, /have not registered the death/i);
+});
 
 test('destination registry exposes heavyweight South African service domains', () => {
   const ids = new Set(listDestinations().map((item) => item.id));
