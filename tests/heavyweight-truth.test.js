@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
+import { hashExecutionPayload } from '../src/lib/executionEngine.js';
 
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
@@ -201,4 +202,46 @@ test('an active orchestrated journey cannot be hijacked by an unrelated destinat
   assert.match(result.text, /currently working on Task 1/i);
   assert.match(result.text, /CANCEL/i);
   assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+});
+
+
+test('WhatsApp SUBMIT approval fails closed when the destination provider is not connected', async () => {
+  const payload = { destinationId: 'SARS', answers: { service: 'VAT return' } };
+  const payloadHash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_whatsapp_test', actor_id: '27820000000',
+    destination: 'SARS', action: 'SUBMIT_OR_LODGE',
+    status: 'AWAITING_APPROVAL', payload_json: JSON.stringify(payload),
+    payload_hash: payloadHash, expires_at: new Date(Date.now() + 60000).toISOString()
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => row,
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  let saved = null;
+  const kvSessions = {
+    get: async () => JSON.stringify({
+      waId: '27820000000',
+      pendingAgentExecution: {
+        executionId: 'exec_whatsapp_test',
+        payloadHash,
+        destinationId: 'SARS'
+      }
+    }),
+    put: async (_key, value) => { saved = JSON.parse(value); }
+  };
+  const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
+  assert.match(result.text, /no verified submission connection yet/i);
+  assert.match(result.text, /Nothing has been submitted or lodged/i);
+  assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');
+  assert.ok(saved.pendingAgentExecution);
 });
