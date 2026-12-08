@@ -185,3 +185,28 @@ test('Lever adapter blocks required file upload when candidate has no saved CV',
   assert.deepEqual(result.missing, ['Upload your CV']);
   assert.equal(posts, 0);
 });
+
+test('Lever adapter returns structured required questions for WhatsApp follow-up', async () => {
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () =>
+    new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'screening',
+          fields: [{
+            id: 'work-authorisation',
+            text: 'Are you legally authorised to work in South Africa?',
+            type: 'multiple-choice',
+            required: true,
+            options: [{ text: 'Yes' }, { text: 'No' }]
+          }]
+        }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  );
+  const result = await adapter.submitApplication({ vacancy, candidate });
+  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
+  assert.deepEqual(result.missingFields, ['Are you legally authorised to work in South Africa?']);
+  assert.equal(result.missingFields[0], 'Are you legally authorised to work in South Africa?');
+});
