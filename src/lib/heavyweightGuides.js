@@ -131,6 +131,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
   }
 
+  ,
+  MUNICIPAL: {
+    steps: [
+      { key: 'municipality', question: 'Which municipality and town is this about?' },
+      { key: 'service', question: 'Is the issue about water, electricity, rates, refuse, billing, valuation, traffic fines, indigent support or another service?' },
+      { key: 'issue', question: 'What happened, and when did it start? Do not share account numbers, meter numbers or identity numbers.' },
+      { key: 'notice', question: 'Have you received a bill, disconnection notice, valuation notice or complaint response? Summarise it without reference numbers.' },
+      { key: 'history', question: 'Have you already complained to the municipality? If yes, when and what response did you receive?' },
+      { key: 'outcome', question: 'What outcome do you want: correction, investigation, refund, reconnection, payment arrangement, objection or escalation?' }
+    ],
+    officialUrl: 'https://www.gov.za/about-government/government-system/local-government',
+    prompt: 'I can organise a municipal complaint or objection pack. Tell me the municipality, service, what happened and the outcome you want. Do not send account numbers, ID numbers, meter credentials or banking details.',
+    checklist: ['Municipality and service category', 'Dated timeline and a clear description of the problem', 'Relevant bill or notice with account and personal numbers removed', 'Previous complaint dates and responses', 'Amounts in dispute and the outcome requested'],
+    nextStep: 'Municipal processes and escalation channels differ by municipality. Verify the current portal, objection period and complaint route with the relevant municipality before filing. No complaint, payment or account change is made by this preparation guide.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
