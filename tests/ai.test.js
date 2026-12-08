@@ -123,7 +123,7 @@ test('Universal orchestration: two grounded tasks map to their established desti
   ] });
   assert.equal(plan.status, 'AWAITING_TASK_SELECTION');
   assert.equal(plan.tasks.length, 2);
-  assert.equal(plan.tasks[0].destination, 'Travel');
+  assert.equal(plan.tasks[0].destination, 'Flights and travel');
   assert.equal(plan.tasks[1].destination, 'Complaints and disputes');
   const reply = formatOrchestrationPlan(plan);
   assert.ok(reply.includes('Nothing has been booked, cancelled, sent or paid'));
@@ -164,7 +164,7 @@ test('Universal orchestration: explicitly added requests append without resettin
   ] });
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].status, 'PENDING');
-  assert.equal(tasks[0].destination, 'Travel');
+  assert.equal(tasks[0].destination, 'Flights and travel');
 });
 
 
@@ -228,7 +228,7 @@ test('Universal orchestration: unverified Rule Book labels are never advertised 
 import { RULEBOOK_FLOW_REGISTRY, getRuleBookFlow, listRuleBookFlows } from '../src/lib/ruleBookRegistry.js';
 
 test('Rule Book registry: only real executable flow modules are discoverable', () => {
-  assert.deepEqual(Object.keys(RULEBOOK_FLOW_REGISTRY).sort(), ['NSFAS', 'QUOTE', 'TRADES']);
+  assert.deepEqual(Object.keys(RULEBOOK_FLOW_REGISTRY).sort(), ['ACCOMMODATION', 'HOME_AFFAIRS', 'NSFAS', 'QUOTE', 'TRADES']);
   assert.equal(getRuleBookFlow('NSFAS').id, 'NSFAS');
   assert.equal(getRuleBookFlow('TRADES').id, 'TRADES');
   assert.equal(getRuleBookFlow('SASSA'), null);
