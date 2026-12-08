@@ -23,6 +23,8 @@ import { MCPServerAdapter } from './network/mcpServer.js';
 import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
+import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { buildCv } from './employment/cvBuilder.js';
 import { transcribeVoiceNote } from './voice.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -454,6 +456,60 @@ export default {
     const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
     const healthReport = await sentinel.runHealthCheckAndSelfHeal();
 
+    let employmentReport = { status: 'NOT_CONFIGURED' };
+    try {
+      const transport = new WhatsAppTransportAdapter('GREEN_API', env);
+      const employerOutreach = {
+        sendCandidateProfile: async ({ employer, candidate }) => {
+          if (!employer.contact_phone) return { success: false };
+          const whatsappAvailable = await transport.checkWhatsapp(employer.contact_phone);
+          if (whatsappAvailable === false) return { success: false };
+          const cv = buildCv({
+            name: candidate.fullName,
+            phone: candidate.phone,
+            jobProfile: candidate.profile,
+            seekerType: candidate.profile.seekerType
+          });
+          const message = `💼 *Candidate introduction via mrAI*\n\n` +
+            `The applicant has authorised mrAI to share this professional profile with suitable employers.\n\n` +
+            `*Target role:* ${candidate.profile.targetRole || candidate.profile.intent || 'Not specified'}\n` +
+            `*Candidate:* ${candidate.fullName}\n\n` +
+            `${cv}\n\n` +
+            `If you have a suitable opportunity, please reply with the role details or contact the applicant directly.`;
+          const sent = await transport.sendMessage(employer.contact_phone, { text: message });
+          return { success: true, channel: 'WHATSAPP', reference: sent.messageId || null };
+        }
+      };
+      const application = {
+        submitApplication: async ({ vacancy, candidate }) => {
+          if (String(vacancy.application_method || '').toUpperCase() !== 'WHATSAPP' || !vacancy.employer_contact_phone) {
+            return { success: false };
+          }
+          const whatsappAvailable = await transport.checkWhatsapp(vacancy.employer_contact_phone);
+          if (whatsappAvailable === false) return { success: false };
+          const cv = buildCv({
+            name: candidate.fullName,
+            phone: candidate.phone,
+            jobProfile: candidate.profile,
+            seekerType: candidate.profile.seekerType
+          });
+          const message = `📨 *Job application via mrAI*\n\n` +
+            `*Position:* ${vacancy.title}\n` +
+            `*Employer:* ${vacancy.company_name}\n` +
+            `The applicant has authorised mrAI to submit this application on their behalf.\n\n` +
+            `${cv}`;
+          const sent = await transport.sendMessage(vacancy.employer_contact_phone, { text: message });
+          return { success: true, submitted: true, channel: 'WHATSAPP', reference: sent.messageId || null };
+        }
+      };
+      const employment = new EmploymentJourneyEngine(env?.DB, { employerOutreach, application });
+      employmentReport = await employment.dispatchQueuedWork();
+    } catch (error) {
+      employmentReport = { status: 'RETRY_REQUIRED', message: error.message };
+      console.error(`Employment scheduled execution failed: ${error.message}`);
+    }
+
     console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+    console.log(`Employment execution: ${JSON.stringify(employmentReport)}`);
   }
 };

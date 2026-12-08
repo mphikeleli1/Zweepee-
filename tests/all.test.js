@@ -165,6 +165,11 @@ test('5. Intent Router Classification', () => {
   assert.equal(classifyIntent('Transport only: send package to Sandton'), INTENT_MODES.TRANSPORT_ONLY);
   assert.equal(classifyIntent('Order 2 Streetwise Two from KFC'), INTENT_MODES.BUY_PLUS_DELIVER);
   assert.equal(classifyIntent('Help me run my small business'), INTENT_MODES.BUSINESS_AGENCY_REQUEST);
+  assert.equal(classifyIntent('I want to apply for a job'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('I am looking for work'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('Show me current job vacancies'), INTENT_MODES.JOB_MATCHING);
+  assert.equal(classifyIntent('I need a CV'), INTENT_MODES.EMPLOYMENT_PACK);
+  assert.equal(classifyIntent('Help me complete my Z83'), INTENT_MODES.EMPLOYMENT_PACK);
 });
 
 test('6. Transport Vehicle Selection & Capabilities', async () => {
@@ -305,11 +310,10 @@ test('13. New User Onboarding Engine', async () => {
   assert.equal(res2.draftProfile.address, 'Rosebank');
 
   const res3 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
-  assert.equal(res3.nextStep, 'ONBOARDING_OPTIONAL_PREFS');
+  assert.equal(res3.nextStep, 'ONBOARDING_COMPLETED');
+  assert.equal(res3.completedProfile.name, 'Sipho');
+  assert.ok(res3.screen.text.includes('Personal Helper is Active'));
   assert.ok(res3.screen.text.includes('Your Privacy Guarantee'));
-
-  const res4 = await onboarding.handleOnboarding('27811111111', 'skip_prefs', 'ONBOARDING_OPTIONAL_PREFS');
-  assert.equal(res4.nextStep, 'ONBOARDING_COMPLETED');
 });
 
 test('14. GPS Location Pin Capturing & Universal Click & Collect Stores', async () => {
@@ -517,6 +521,14 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
 test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'test_cashier_midrand',
+    fullName: 'Test Candidate',
+    phone: '27820000001',
+    role: 'Cashier / Retail Staff',
+    suburb: 'Midrand, Gauteng',
+    salaryCents: 500000
+  });
 
   const jobsMatch = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
@@ -1010,59 +1022,44 @@ test('35. Complete 16 SA Revenue API Stack & 7 Courier Provider Aggregation', as
   assert.equal(quotes.cheapestQuote.providerId, 'pargo', 'Pargo smart pickup should be cheapest for BIKE class');
 });
 
-test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.00)', async () => {
+test('36. Employment readiness documents never invent applicant facts or claim submissions', async () => {
   const empEngine = new EmploymentReadinessEngine();
-
-  // 1. ATS CV Generation
   const cv = empEngine.generateATSCV({
     fullName: 'Sipho Dlamini',
     phone: '0821234567',
-    email: 'sipho@gmail.com',
     address: 'Soweto, Johannesburg',
-    matricYear: 2020,
     skills: ['Retail Operations', 'Cashier', 'Customer Service']
   });
-
-  assert.equal(cv.isATSCompliant, true);
+  assert.equal(cv.isATSCompliant, null);
+  assert.equal(cv.atsValidationStatus, 'NOT_VALIDATED');
+  assert.equal(cv.pdfDownloadUrl, null);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
-  assert.ok(cv.cvText.includes('CURRICULUM VITAE (ATS-OPTIMIZED)'));
-  assert.ok(cv.pdfDownloadUrl.includes('.pdf'));
+  assert.ok(!cv.cvText.includes('candidate@gmail.com'));
+  assert.ok(!cv.cvText.includes('Basic Computer Literacy'));
 
-  // 2. Official Z83 Government Form Auto-Filler
-  const z83 = empEngine.fillZ83GovernmentForm({
-    fullName: 'Sipho Dlamini',
-    idNumber: '0001015800088',
-    departmentName: 'Department of Health',
-    postReferenceNumber: 'REF-HEALTH-2025-01',
-    positionAppliedFor: 'Admin Clerk'
-  });
+  const z83 = empEngine.fillZ83GovernmentForm({ fullName: 'Sipho Dlamini' });
+  assert.equal(z83.success, false);
+  assert.equal(z83.status, 'DECLARED_GAP');
+  assert.equal(z83.pdfDownloadUrl, null);
 
-  assert.ok(z83.z83Text.includes('OFFICIAL Z83 GOVERNMENT APPLICATION FORM'));
-  assert.ok(z83.z83Text.includes('Department of Health'));
-  assert.ok(z83.z83Text.includes('0001015800088'));
-
-  // 3. Employment Readiness Pack Assembly (R29.00)
   const pack = empEngine.assembleReadinessPack({
     fullName: 'Sipho Dlamini',
-    positionAppliedFor: 'Admin Clerk'
+    positionAppliedFor: 'Admin Clerk',
+    skills: ['Customer service']
   });
+  assert.equal(pack.priceCents, 0);
+  assert.ok(pack.coverLetter.includes('Admin Clerk'));
+  assert.ok(pack.interviewGuide.includes('INTERVIEW PREPARATION'));
+  assert.ok(!pack.bundleSummary.toLowerCase().includes('auto-broadcasted'));
 
-  assert.equal(pack.priceCents, 0, 'Pack price must be 100% FREE (R0.00)');
-  assert.ok(pack.coverLetter.includes('Dear Hiring Manager'));
-  assert.ok(pack.interviewGuide.includes('SA INTERVIEW PREPARATION GUIDE'));
-
-  // 4. Session Engine Intercept
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.handleIncomingMessage('27831111111', 'hi');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
-
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
-  assert.equal(packScreen.type, 'EMPLOYMENT_PACK_SCREEN');
-  assert.ok(packScreen.text.includes('Employment Readiness Pack'));
-  assert.ok(packScreen.buttons[0].reply.title.includes('Unlock Free Readiness Pack'));
+  assert.ok(packScreen.text.includes('not switched on yet'));
+  assert.ok(!packScreen.text.includes('PDF'));
 });
-
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
@@ -1093,8 +1090,31 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
 
 test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
   const matchingEngine = new AgentMatchingEngine();
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'cand_sipho_101',
+    fullName: 'Sipho Dlamini',
+    phone: '27821112222',
+    role: 'Cashier / Retail Staff',
+    suburb: 'Midrand, Gauteng',
+    location: { lat: -25.998, lng: 28.126 },
+    qualifications: ['Matric', 'Code 8 Drivers License'],
+    languages: ['English', 'isiZulu', 'Sotho'],
+    experienceYears: 3,
+    hasPoliceClearance: true,
+    salaryCents: 500000
+  });
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'cand_lindiwe_202',
+    fullName: 'Lindiwe Khumalo',
+    phone: '27823334444',
+    role: 'Junior Software Engineer / Data Analyst',
+    suburb: 'Rosebank, Johannesburg',
+    qualifications: ['BSc Computer Science', 'Matric'],
+    experienceYears: 2,
+    salaryCents: 1800000
+  });
 
-  // 1. Match Cashiers (< 5km Proximity Priority)
+  // 1. Match only explicitly registered candidates (no seeded demo people).
   const cashierMatches = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
@@ -1106,23 +1126,10 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
   const topMatch = cashierMatches.matched[0];
   assert.ok(topMatch.title.includes('Cashier'));
   assert.ok(topMatch.proximityBadge.includes('📍'));
-  assert.ok(topMatch.verifiedBadge.includes('Police Cleared'));
+  assert.ok(topMatch.verifiedBadge.includes('verification pending'));
 
   // Verify Anti-Circumvention Masking
   assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
-
-  // 2. Unlock Candidate Contact Details for Employer
-  const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'cand_sipho_101',
-    employerId: 'emp_picknpay_sandton',
-    salaryCents: 500000
-  });
-
-  assert.equal(unlockResult.success, true);
-  assert.equal(unlockResult.unlockedCandidate.phone, '27821112222');
-  assert.equal(unlockResult.unlockedCandidate.fullName, 'Sipho Dlamini');
-  assert.equal(unlockResult.unlockRecord.feeCents, 50000);
-  assert.ok(unlockResult.employerNotice.includes('14-Day Free Replacement Guarantee'));
 
   // 3. Match Postgraduate Software Engineer / Data Analyst
   const postgradMatches = matchingEngine.matchMultiDimensional({
@@ -1142,7 +1149,10 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
     title: 'Store Assistant',
     company: 'Woolworths SA',
     location: 'Sandton',
-    salaryCents: 550000
+    salaryCents: 550000,
+    verifiedSource: true,
+    applicationUrl: 'https://careers.example.test/store-assistant',
+    postedTimestamp: Date.now()
   });
 
   assert.ok(vac.vacancyId.includes('vac_'));
@@ -1157,8 +1167,8 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   });
 
   assert.equal(cvReport.success, true);
-  assert.ok(cvReport.atsScore >= 75);
-  assert.ok(cvReport.summary.includes('HIGHLY RECOMMENDED'));
+  assert.ok(cvReport.atsScore > 0);
+  assert.ok(cvReport.summary.includes('not verified'));
 
   // 3. Candidate Interview Attendance Reputation Graph
   const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
@@ -1174,45 +1184,81 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
 
   const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.ok(forwardResponse.text.includes('ATS Candidate Match Report'));
+  assert.ok(forwardResponse.text.includes('CV Keyword Alignment Estimate'));
 });
 
-test('40. Intent-First & Constraint-First Job Seeker Onboarding (PAUSE/Resume Support)', async () => {
+test('40. Job seeker onboarding builds a complete profile and captures the employer/application mandate', async () => {
   const onboarding = new JobSeekerOnboardingEngine();
 
-  // 1. Intent First Question
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
-  assert.ok(q1.text.includes('Driver Profile Setup'));
-  assert.ok(q1.text.includes('license code'));
-
-  // 2. PAUSE Command
-  const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
-  assert.ok(pauseRes.text.includes('Onboarding Paused'));
-
-  // 3. Resume Command
+  assert.ok(q1.text.includes('Driver profile'));
+  assert.ok(q1.text.includes('licence code'));
+  const paused = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
+  assert.ok(paused.text.includes('progress is saved'));
   await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
+  const pdp = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
+  assert.ok(pdp.text.includes('work experience'));
+  await onboarding.handleJobSeekerMessage('27840001111', '3 years truck driving, deliveries and route planning');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Matric, 2018');
+  await onboarding.handleJobSeekerMessage('27840001111', 'English and isiZulu');
+  await onboarding.handleJobSeekerMessage('27840001111', 'sipho@example.com');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, Gauteng; taxi and train; up to 20km');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Permanent or contract');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Immediately; day shift');
+  const mandateQuestion = await onboarding.handleJobSeekerMessage('27840001111', 'R12,000 to R15,000 per month');
+  assert.ok(mandateQuestion.text.includes('share your CV'));
+  const completed = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
+  assert.equal(completed.completed, true);
+  assert.equal(completed.seekerType, 'DRIVER');
+  assert.equal(completed.candidateProfile.licenseCode, 'Code 10');
+  assert.equal(completed.candidateProfile.experienceAndSkills, '3 years truck driving, deliveries and route planning');
+  assert.equal(completed.candidateProfile.locationAndTransport, 'Soweto, Gauteng; taxi and train; up to 20km');
+  assert.equal(completed.candidateProfile.employerOutreachConsent, true);
+  assert.equal(completed.candidateProfile.applicationMandate, true);
+  assert.equal(completed.candidateProfile.email, 'sipho@example.com');
+  assert.equal(completed.candidateProfile.consentVersion, 'employment-mandate-v1');
+  assert.ok(completed.text.includes('authorised mrAI'));
 
-  // 4. Continue Question Sequence
-  const q2 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
-  assert.ok(q2.text.includes('PDP'));
+  const aggregator = new SAJobAggregator();
+  assert.equal(aggregator.searchVacancies().length, 0, 'No fictional vacancies may appear by default');
+  const unverified = aggregator.ingestExternalVacancy({ source: 'Unverified feed', title: 'Cashier', company: 'Example', location: 'Soweto' });
+  assert.equal(unverified.verifiedSource, false);
+  assert.equal(aggregator.searchVacancies().length, 0, 'Unverified vacancies must not be shown');
+  aggregator.ingestExternalVacancy({ source: 'Connected test feed', title: 'Cashier', company: 'Test Employer', location: 'Soweto', verifiedSource: true });
+  assert.equal(aggregator.searchVacancies().length, 1);
+});
+test('40b. Graduate and first-time applicants choose real target roles before matching', async () => {
+  const graduate = new JobSeekerOnboardingEngine();
+  await graduate.handleJobSeekerMessage('27840003333', 'BCom graduate');
+  await graduate.handleJobSeekerMessage('27840003333', 'BCom, University of Johannesburg, 2024');
+  const roleQuestion = await graduate.handleJobSeekerMessage('27840003333', 'Junior accountant or finance administrator');
+  assert.ok(roleQuestion.text.includes('work experience'));
+  await graduate.handleJobSeekerMessage('27840003333', 'Six months bookkeeping internship');
+  await graduate.handleJobSeekerMessage('27840003333', 'English and isiZulu');
+  await graduate.handleJobSeekerMessage('27840003333', 'graduate@example.com');
+  await graduate.handleJobSeekerMessage('27840003333', 'Soweto, Gauteng');
+  await graduate.handleJobSeekerMessage('27840003333', 'Permanent or internship');
+  await graduate.handleJobSeekerMessage('27840003333', 'Immediately');
+  await graduate.handleJobSeekerMessage('27840003333', 'R12,000 negotiable');
+  const graduateDone = await graduate.handleJobSeekerMessage('27840003333', 'YES');
+  assert.equal(graduateDone.candidateProfile.targetRole, 'Junior accountant or finance administrator');
 
-  const q3 = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
-  assert.ok(q3.text.includes('located'));
-
-  const q4 = await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, up to 20km');
-  assert.equal(q4.completed, true);
-  assert.equal(q4.seekerType, 'DRIVER');
-
-  // 5. Conversational "Tell Me About Yourself" Profiling Flow
-  const conv1 = await onboarding.handleJobSeekerMessage('27840002222', 'Tell me about yourself - start profiling');
-  assert.ok(conv1.text.includes('Tell Me A Bit About Yourself'));
-
-  const conv2 = await onboarding.handleJobSeekerMessage('27840002222', 'I am a software engineer with BSc CompSci from Wits and 2.5 yrs experience in Node.js');
-  assert.ok(conv2.text.includes('wonderful background'));
-
-  const conv3 = await onboarding.handleJobSeekerMessage('27840002222', 'R22,000/mo salary in Rosebank');
-  assert.equal(conv3.completed, true);
-  assert.equal(conv3.seekerType, 'PROFESSIONAL_CONVERSATIONAL');
+  const firstTime = new JobSeekerOnboardingEngine();
+  await firstTime.handleJobSeekerMessage('27840004444', 'I just finished matric');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Matric, 2025');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Retail, cashier or customer service');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Entry-level cashier or shop assistant');
+  await firstTime.handleJobSeekerMessage('27840004444', 'No formal work experience yet');
+  await firstTime.handleJobSeekerMessage('27840004444', 'English and isiZulu');
+  await firstTime.handleJobSeekerMessage('27840004444', 'SKIP');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Tembisa, Gauteng');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Any');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Immediately');
+  await firstTime.handleJobSeekerMessage('27840004444', 'Negotiable');
+  const firstTimeDone = await firstTime.handleJobSeekerMessage('27840004444', 'NO');
+  assert.equal(firstTimeDone.candidateProfile.targetRole, 'Entry-level cashier or shop assistant');
+  assert.equal(firstTimeDone.candidateProfile.employerOutreachConsent, false);
 });
 
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
@@ -1345,75 +1391,28 @@ test('45. Flight Engine Delegated Search & Payment Orchestration', async () => {
   assert.equal(shapReq.success, true);
   assert.ok(shapReq.authorizationUrl.includes('stitch.money'));
 
-  // 3. Automated Webhook Confirmation & Aeronology Order Execution
+  // 3. The conversational flight path remains intentionally disabled until a live airline feed is connected.
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.handleIncomingMessage('27845555555', 'hi');
   await sessionEngine.handleIncomingMessage('27845555555', 'Sandton');
   await sessionEngine.handleIncomingMessage('27845555555', 'John');
-
   const optionsScreen = await sessionEngine.handleIncomingMessage('27845555555', 'Book a flight from JNB to CPT');
-  assert.equal(optionsScreen.type, 'FLIGHT_OPTIONS_SCREEN');
-  assert.ok(optionsScreen.text.includes('Concierge (R1,600.00)'));
-
-  const linkScreen = await sessionEngine.handleIncomingMessage('27845555555', '', `flight_concierge_${search.offerId}`);
-  assert.equal(linkScreen.type, 'FLIGHT_CONCIERGE_PAYMENT_SCREEN');
-  assert.ok(linkScreen.text.includes('Flight & Concierge'));
-
-  const bookedScreen = await sessionEngine.processConciergePaymentWebhook({
-    reference: `paystack_concierge_sess1_27845555555`,
-    amountCents: 160000,
-    gateway: 'PAYSTACK',
-    isSuccess: true
-  });
-
-  assert.equal(bookedScreen.type, 'FLIGHT_BOOKED_SCREEN');
-  assert.ok(bookedScreen.text.includes('Booked! Your reference is'));
+  assert.ok(optionsScreen.text.includes('Flights are not switched on yet'));
+  assert.ok(optionsScreen.text.includes('Nothing has been searched, booked or paid'));
 
   // 4. POPIA Compliance Check
   const secureFormUrl = duffel.generateSecurePassengerFormUrl('27845555555', 'sess1');
   assert.ok(secureFormUrl.includes('secure-passenger-info'));
 });
 
-test('46. End-to-End Durban Flight Concierge Flow Screen Verification (Single Total Payment)', async () => {
+test('46. Durban flight requests clearly report that the live airline connection is disabled', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
-
-  // Step 1: User Onboarding
   await sessionEngine.handleIncomingMessage('27849990000', 'hi');
   await sessionEngine.handleIncomingMessage('27849990000', 'Durban North');
   await sessionEngine.handleIncomingMessage('27849990000', 'Bongani');
-
-  // Step 2: User requests flight to Durban -> Present Free vs Concierge Screen with Single Total (R950 + R350 = R1,300)
-  const screen1 = await sessionEngine.handleIncomingMessage('27849990000', 'need flight to Durban');
-  assert.equal(screen1.type, 'FLIGHT_OPTIONS_SCREEN');
-  assert.ok(screen1.text.includes('FlySafair'));
-  assert.ok(screen1.text.includes('JNB → DUR'));
-  assert.ok(screen1.text.includes('Option 1: Free'));
-  assert.ok(screen1.text.includes('Option 2: Concierge (R1,300.00)'));
-  assert.equal(screen1.buttons.length, 2);
-
-  const offerId = screen1.buttons[1].reply.id.replace('flight_concierge_', '');
-
-  // Step 3: User taps Concierge -> Generate Single Total R1,300 Payment Link Screen
-  const screen2 = await sessionEngine.handleIncomingMessage('27849990000', '', `flight_concierge_${offerId}`);
-  assert.equal(screen2.type, 'FLIGHT_CONCIERGE_PAYMENT_SCREEN');
-  assert.ok(screen2.text.includes('Tap to pay R1,300.00 Flight & Concierge: https://checkout.paystack.com'));
-  assert.ok(screen2.text.includes('Airline Ticket: R950.00'));
-  assert.ok(screen2.text.includes('Concierge Booking & Check-in Fee: R350.00'));
-  assert.ok(screen2.text.includes('ONE TOTAL YOU PAY:'));
-  assert.ok(screen2.text.includes('R1,300.00'));
-
-  // Step 4: Webhook Confirms Single Total R1,300 -> Execute Aeronology Ticket Issuance & Split Allocation in Background
-  const screen3 = await sessionEngine.processConciergePaymentWebhook({
-    reference: `paystack_concierge_27849990000_1710000000_1710000001`,
-    amountCents: 130000,
-    gateway: 'PAYSTACK',
-    isSuccess: true
-  });
-
-  assert.equal(screen3.type, 'FLIGHT_BOOKED_SCREEN');
-  assert.ok(screen3.text.includes('Booked! Your reference is'));
-  assert.ok(screen3.text.includes('Check-in opens 24h before departure'));
-  assert.ok(screen3.text.includes('https://myai.co.za/etickets/'));
+  const screen = await sessionEngine.handleIncomingMessage('27849990000', 'need flight to Durban');
+  assert.ok(screen.text.includes('Flights are not switched on yet'));
+  assert.ok(screen.text.includes('Nothing has been searched, booked or paid'));
 });
 
 test('47. Comprehensive R350 Trip Management Suite Execution Verification', async () => {

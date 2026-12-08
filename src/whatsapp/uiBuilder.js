@@ -133,28 +133,25 @@ export class WhatsAppUIBuilder {
     };
   }
 
-  renderEmploymentPackScreen({ candidateName, packPriceCents = 0, transactionId, cvPreviewUrl, z83PreviewUrl }) {
-    const text = `💼 *myAI™ Employment Readiness Pack (FREE)* 💼\n` +
+  renderEmploymentPackScreen({ candidateName }) {
+    const text = `💼 *mrAI Employment Service*\n` +
       `───────────────\n\n` +
       `👤 *Candidate:* ${candidateName || 'Job Seeker'}\n\n` +
-      `*Included Free Bundle (R0.00):*\n` +
-      `• 📄 ATS Professional CV (Text & PDF)\n` +
-      `• 📋 Official Z83 Government Form (Auto-Filled)\n` +
-      `• ✉️ Tailored Cover Letter\n` +
-      `• 💡 SA Interview Preparation Guide\n` +
-      `• 🚀 Auto-Broadcast to Verified SA Employers\n\n` +
-      `🖼️ *CV PDF:* ${cvPreviewUrl || 'https://cdn.myai.co.za/cv/preview.pdf'}\n` +
-      `🖼️ *Z83 PDF:* ${z83PreviewUrl || 'https://cdn.myai.co.za/z83/preview.pdf'}\n\n` +
-      `───────────────\n` +
-      `🎁 *TOTAL:* *FREE (R0.00)*\n` +
-      `Tap below to unlock your complete pack instantly!`;
+      `*What mrAI will do:*\n` +
+      `• Build a professional CV from your real information\n` +
+      `• Prepare a tailored cover letter for suitable roles\n` +
+      `• Search credible, current job opportunities\n` +
+      `• Share your profile with suitable employers when you authorise us\n` +
+      `• Submit matching applications on your behalf under your instruction\n` +
+      `• Track applications and employer responses\n\n` +
+      `The service is free to start. We do not guarantee employment; we do the work and pursue genuine opportunities.`;
 
     return {
       type: 'EMPLOYMENT_PACK_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: `tap_approve_${transactionId}`, title: '📄 Unlock Free Readiness Pack' } },
-        { type: 'reply', reply: { id: `tap_cancel_${transactionId}`, title: '❌ Cancel' } }
+        { type: 'reply', reply: { id: 'start_job_seeker_profile', title: '💼 Start My Job Search' } },
+        { type: 'reply', reply: { id: 'cancel_job_seeker_profile', title: '❌ Not Now' } }
       ]
     };
   }

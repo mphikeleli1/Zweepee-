@@ -19,6 +19,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
+import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
@@ -73,6 +74,7 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
+    this.employmentJourney = new EmploymentJourneyEngine(db);
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
@@ -2073,6 +2075,44 @@ export class WhatsAppSessionEngine {
 
     let session = await this.getSession(waId);
 
+    if (buttonPayload === 'start_job_seeker_profile') {
+      session.jobOnboardingActive = true;
+      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.saveSession(waId, session);
+      return { text: 'What kind of work are you looking for? Tell me the role, trade, industry or qualification in your own words.' };
+    }
+    if (buttonPayload === 'cancel_job_seeker_profile') {
+      return { text: 'No problem. Your job search has not been started. You can come back whenever you are ready.' };
+    }
+
+    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(text)) {
+      try {
+        const journey = await this.employmentJourney.getCandidateJourney(waId);
+        if (!journey.success) return { text: 'I could not find a saved employment application record for this number yet.' };
+        const applications = journey.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name} (${item.status})`);
+        const outreach = journey.outreach.map((item) => `${item.company_name}: ${item.status}${item.response_summary ? ` — ${item.response_summary}` : ''}`);
+        return { text: `📋 *Your employment activity*\n\n*Applications*\n${applications.length ? applications.join('\n') : 'No applications recorded yet.'}\n\n*Employer introductions*\n${outreach.length ? outreach.join('\n') : 'No employer introductions recorded yet.'}` };
+      } catch (_) {
+        return { text: 'Your employment tracking is not connected yet. Your saved CV and job profile remain available.' };
+      }
+    }
+
+    if (!buttonPayload && text && !/^(hi|hello|hey|hallo|howzit|menu|start|help|my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(text)) {
+      try {
+        const employerReply = await this.employmentJourney.captureEmployerReply(waId, text);
+        if (employerReply.success) {
+          const role = employerReply.vacancyTitle ? ` for *${employerReply.vacancyTitle}*` : '';
+          return {
+            text: `Thank you. Your reply has been recorded and the applicant has been notified.`,
+            outbound: [{
+              to: employerReply.candidatePhone,
+              text: `📬 *Employer response received*\n\n${employerReply.employerName} replied${role}:\n“${employerReply.summary}”\n\nmrAI has added this to your employment activity.`
+            }]
+          };
+        }
+      } catch (_) {}
+    }
+
     // Flight search retry command
     if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
@@ -2293,8 +2333,8 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return onboardingResult.screen;
     }
-    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
-    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
+    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|need work|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work|apply (for|to) (a )?(job|position)|job (search|openings|opportunities|vacancies)|vacancies|employment opportunities|government job)\b/i;
+    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack)\b/i;
     const isGreeting = looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
@@ -2441,6 +2481,33 @@ export class WhatsAppSessionEngine {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(text) && prof0 && prof0.trade ? TRADES : QUOTE, text);
     }
+    if (!buttonPayload && /^(authorise job applications|authorize job applications|restart employer outreach|resume job applications)[\\s!.?]*$/i.test(text.trim())) {
+      const current = await this.onboardingEngine.getUserProfile(waId);
+      if (!current?.jobProfile) return { text: 'First tell me what kind of work you are looking for so I can build your job profile.' };
+      await this.jobOnboardingEngine.saveOnboardingState(waId, {
+        step: 'EMPLOYMENT_MANDATE',
+        seekerType: current.seekerType || 'GENERAL',
+        data: { ...current.jobProfile }
+      });
+      session.jobOnboardingActive = true;
+      await this.saveSession(waId, session);
+      return { text: 'May mrAI share your CV/profile with suitable employers and submit applications for matching jobs on your behalf? Reply YES or NO. You can withdraw this permission at any time.' };
+    }
+
+    if (!buttonPayload && /^(stop employer outreach|stop job applications|withdraw job consent|withdraw my job application permission|stop sending my cv)[\\s!.?]*$/i.test(text.trim())) {
+      let result = { success: false };
+      try { result = await this.employmentJourney.revokeCandidateMandate(waId); } catch (_) {}
+      const current = await this.onboardingEngine.getUserProfile(waId);
+      if (current?.jobProfile) {
+        await this.onboardingEngine.saveUserProfile(waId, {
+          jobProfile: { ...current.jobProfile, employerOutreachConsent: false, applicationMandate: false, consentRevokedAt: Date.now() }
+        });
+      }
+      return { text: result.success
+        ? 'Your permission has been withdrawn. Queued employer introductions and applications have been cancelled. Anything already sent cannot be recalled; I will not send further applications or CV introductions.'
+        : 'Your permission has been withdrawn from your saved profile. I could not confirm the execution database update, so no new outreach should be queued until the connection is restored.' };
+    }
+
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
@@ -2455,10 +2522,32 @@ export class WhatsAppSessionEngine {
         if (jres.completed) {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
-          await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
-          return { text: `✅ *Your job profile is saved, ${userProfile.name}.*\n\n` +
-            `I'll use it for CVs, applications and job matching.\n` +
-            `ℹ️ Live employer matching is not switched on yet, so I have *not* sent your profile to any employer. I'll only do that with your approval.\n\n` +
+          const savedProfile = await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          let campaign = null;
+          try {
+            campaign = await this.employmentJourney.startCandidateCampaign({
+              phone: waId,
+              name: savedProfile.name || userProfile.name,
+              profile: jres.candidateProfile
+            });
+          } catch (_) {
+            campaign = { success: false, status: 'INTEGRATION_PENDING' };
+          }
+          const authorised = jres.candidateProfile.employerOutreachConsent === true;
+          const outreachQueued = campaign?.outreach?.queued || 0;
+          const applicationsQueued = campaign?.applications?.queued || 0;
+          const campaignText = !authorised
+            ? 'You have not authorised employer outreach or applications. You can change that permission later.'
+            : campaign?.success && campaign.authorised && (outreachQueued || applicationsQueued)
+              ? `Your standing instruction is saved. ${outreachQueued} employer introductions and ${applicationsQueued} job applications are queued. Queued work is not reported as sent or submitted; the connected services will process it and track confirmed outcomes.`
+              : campaign?.success && campaign.authorised
+                ? 'Your standing instruction is saved. There are no verified employer contacts or current matching vacancies in the connected registry yet. The system will keep checking as credible sources are added.'
+                : campaign?.status === 'INCOMPLETE_PROFILE'
+                  ? `Your permission is saved, but we still need these details before employer outreach can start: ${(campaign.missing || []).join(', ')}.`
+                  : 'Your standing instruction is saved. The employment execution database is not connected yet, so no employer message or application has been sent.';
+          return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
+            `I'll prepare your professional CV, search credible opportunities, introduce your profile to suitable employers and submit matching applications on your behalf under the permission you gave. We'll track responses and application outcomes. A job is never guaranteed.\n\n` +
+            `${campaignText}\n\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
         return { text: jres.text };
@@ -2475,7 +2564,7 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
+    if (!buttonPayload && !session.jobOnboardingActive && !hasJobProfile(userProfile) && JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
@@ -2650,20 +2739,8 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'connect_job_agent') {
-        const contractRes = await this.contractEngine.acceptContract({
-          employerId: waId,
-          companyName: userProfile.name || 'Employer Company',
-          candidateId: 'cand_sipho_101'
-        });
-
-        const unlockRes = this.matchingEngine.jobEngine.unlockCandidateForEmployer({
-          candidateId: 'cand_sipho_101',
-          employerId: waId,
-          salaryCents: 500000
-        });
-
         return {
-          text: `${contractRes.confirmationText}\n\n${unlockRes.employerNotice}`
+          text: 'Candidate introductions are not live yet. I will not invent a candidate, reveal anyone\'s contact details, or claim an escrow payment/placement. This will become available only after real candidate consent, employer verification and the payment/contract providers are connected.'
         };
       }
 
@@ -3131,7 +3208,7 @@ export class WhatsAppSessionEngine {
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
     if (intentMode === INTENT_MODES.EMPLOYMENT_PACK) {
-      if (/z83|government job|apply for/i.test(text)) {
+      if (/\bz83\b/i.test(text)) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
@@ -3140,7 +3217,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `📄 I'll build your CV only from what you tell me, so I need a few answers first.\n\nWhat kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*.` };
       }
-      const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
+      const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills) && !(userProfile.jobProfile && userProfile.jobProfile.experienceAndSkills);
       session.cvAwaiting = needsExtras;
       await this.saveSession(waId, session);
       const cv = buildCv({ name: userProfile.name, phone: waId, address: userProfile.address, jobProfile: userProfile.jobProfile, seekerType: userProfile.seekerType, extras: userProfile.cvExtras });
@@ -3149,20 +3226,41 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
-    // Job / Hiring Intent
-    if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const match = this.matchingEngine.matchMultiDimensional({
-        queryText: maskedText,
-        filters: { vertical: 'JOBS', quantity: 11, maxSalaryCents: 500000, qualification: 'Matric' }
-      });
+    // New job seekers must complete onboarding before vacancy matching. Existing
+    // profiles go straight to matching; never show an empty search as an active profile.
+    if (intentMode === INTENT_MODES.JOB_MATCHING && !hasJobProfile(userProfile)) {
+      session.jobOnboardingActive = true;
+      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.saveSession(waId, session);
+      return {
+        text: `💼 I can help you find work and apply on your behalf. First, let's build your professional job-seeker profile.\n\nWhat kind of work are you looking for? Tell me the role, trade, industry or qualification in your own words.`
+      };
+    }
 
-      return this.uiBuilder.renderJobsMatchScreen({
-        jobTitle: 'Cashier / Retail Staff (Matric)',
-        location: 'Midrand, Gauteng',
-        quantity: 11,
-        salaryCents: 500000,
-        agentName: 'Midrand Staffing BA'
+    // Job-seeker vacancy search: rank only verified, current vacancies from the persistent employment registry.
+    if (intentMode === INTENT_MODES.JOB_MATCHING) {
+      const profile = userProfile.jobProfile || {};
+      let matches = { success: false, vacancies: [] };
+      try {
+        matches = await this.employmentJourney.findMatchingVacancies(profile, { limit: 10 });
+      } catch (_) {}
+      if (!matches.success || !matches.vacancies.length) {
+        return {
+          text: `💼 *Your job search is active.*\n\nI don't have a matching, current vacancy from a connected and verified source at this moment. Your profile remains available for employer outreach and future matching. I won't invent job openings, employers or salaries.\n\nI'll keep looking as credible opportunities enter the network.`
+        };
+      }
+      const items = matches.vacancies.map((vacancy, index) => {
+        const salary = vacancy.salary_min_cents == null && vacancy.salary_max_cents == null
+          ? 'Salary not supplied'
+          : `R${vacancy.salary_min_cents == null ? '?' : (vacancy.salary_min_cents / 100).toFixed(0)} - R${vacancy.salary_max_cents == null ? '?' : (vacancy.salary_max_cents / 100).toFixed(0)}`;
+        const link = vacancy.application_url ? `\nDetails / apply: ${vacancy.application_url}` : '';
+        return `${index + 1}. *${vacancy.title}*\n   ${vacancy.company_name} — ${vacancy.location}\n   ${salary} | Source: ${vacancy.source_name}${link}`;
       });
+      let queued = { queued: 0 };
+      if (profile.applicationMandate === true) {
+        try { queued = await this.employmentJourney.queueMatchingApplications(`candidate_${String(waId).replace(/[^0-9]/g, '')}`, profile); } catch (_) {}
+      }
+      return { text: `💼 *Credible job opportunities matching your profile*\n\n${items.join('\n\n')}\n\n${queued.queued ? `${queued.queued} application(s) queued under your standing instruction.` : 'I can prepare applications for matching roles under your saved permission.'}\nI will track submission and employer responses. A listing is not an application confirmation.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:

@@ -15,11 +15,14 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   lines.push('👤 *PERSONAL DETAILS*');
   if (clean(name)) lines.push(`• *Name:* ${clean(name)}`);
   if (clean(phone)) lines.push(`• *Contact:* +${String(phone).replace(/\D/g, '')}`);
+  if (clean(jp.email)) lines.push(`• *Email:* ${clean(jp.email)}`);
   const where = clean(jp.locationAndTransport) || clean(jp.salaryAndLocation) || clean(address);
   if (where) lines.push(`• *Location / transport:* ${where}`);
   lines.push('');
 
-  if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${clean(jp.intent)}`, ''); }
+  const targetRole = clean(jp.targetRole) || clean(jp.intent);
+  if (targetRole) { lines.push('🎯 *TARGET ROLE*', `• ${targetRole}`, ''); }
+  if (targetRole) lines.push('🧭 *PROFESSIONAL PROFILE*', `• Applicant seeking ${targetRole}.`, '');
 
   const edu = [];
   if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${clean(jp.highestEducation)}`);
@@ -39,10 +42,15 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (avail.length) lines.push('🗓️ *AVAILABILITY*', ...avail, '');
 
   if (clean(jp.interests)) lines.push('💡 *INTERESTS & ACTIVITIES*', `• ${clean(jp.interests)}`, '');
+  if (clean(jp.languages)) lines.push('🗣️ *LANGUAGES*', `• ${clean(jp.languages)}`, '');
+  if (clean(jp.workType)) lines.push('💼 *PREFERRED WORK TYPE*', `• ${clean(jp.workType)}`, '');
+  if (clean(jp.availability)) lines.push('🗓️ *AVAILABILITY*', `• ${clean(jp.availability)}`, '');
+  if (clean(jp.salaryExpectation)) lines.push('💰 *PAY EXPECTATION*', `• ${clean(jp.salaryExpectation)}`, '');
   if (clean(jp.story)) lines.push('📝 *ABOUT ME*', `• ${clean(jp.story)}`, '');
   if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
 
   lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  lines.push(clean(extras.experienceAndSkills) ? clean(extras.experienceAndSkills) : '• Not provided yet');
+  const experience = clean(jp.experienceAndSkills) || clean(extras.experienceAndSkills);
+  lines.push(experience || '• Not provided yet');
   return lines.join('\n');
 }
