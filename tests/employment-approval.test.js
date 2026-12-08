@@ -106,5 +106,5 @@ test('candidate-reported external application is tracked without claiming provid
   assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
   assert.equal(result.title, 'Cashier');
   assert.ok(statements.some((entry) => entry.sql.includes("status='CANDIDATE_REPORTED_SUBMITTED'")));
-  assert.ok(statements.some((entry) => entry.sql.includes('Provider submission was not independently verified.')));
+  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO employment_application_events') && entry.args.some((value) => String(value).includes('Provider submission was not independently verified.'))));
 });
