@@ -340,3 +340,13 @@ test('licensing and business regulatory requests route to dedicated preparation 
   assert.equal(regulatory.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(regulatory.destinationId, 'BUSINESS_REGULATORY');
 });
+
+
+test('agriculture and property management requests resolve to dedicated guided destinations', () => {
+  const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm');
+  assert.equal(agriculture.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(agriculture.destinationId, 'AGRICULTURE');
+  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I manage rental properties and need a tenant onboarding workflow');
+  assert.equal(property.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(property.destinationId, 'PROPERTY_RENTALS');
+});
