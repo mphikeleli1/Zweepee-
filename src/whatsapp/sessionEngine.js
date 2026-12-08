@@ -51,6 +51,7 @@ import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
+import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
@@ -60,7 +61,7 @@ export class WhatsAppSessionEngine {
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
-    this.commerce = new CommerceAggregator();
+    this.commerce = new CommerceAggregator(db);
     this.transport = new TransportAggregator();
     this.uiBuilder = new WhatsAppUIBuilder();
     this.scamEngine = new ScamPreventionEngine();
@@ -2078,6 +2079,79 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+
+    // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
+    const menuService = new RestaurantMenuService(this.db);
+    const menuText = String(text || '').trim();
+    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+      session.restaurantMenuStep = 'NAME';
+      session.restaurantMenuDraft = {};
+      await this.saveSession(waId, session);
+      return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
+    }
+    if (!buttonPayload && session.restaurantMenuStep) {
+      const step = session.restaurantMenuStep;
+      if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
+        session.restaurantMenuStep = null;
+        session.restaurantMenuDraft = null;
+        await this.saveSession(waId, session);
+        return { text: 'No problem. Your restaurant menu setup has been cancelled.' };
+      }
+      if (step === 'NAME') {
+        if (menuText.length < 2 || menuText.length > 100) return { text: 'Please send the restaurant name (2–100 characters).' };
+        session.restaurantMenuDraft = { restaurantName: menuText };
+        session.restaurantMenuStep = 'AUTH';
+        await this.saveSession(waId, session);
+        return { text: `Thanks. Before we continue, are you the owner or authorised manager of *${menuText}*? Reply *YES* to confirm, or *NO* to cancel.` };
+      }
+      if (step === 'AUTH') {
+        if (/^no\b/i.test(menuText)) {
+          session.restaurantMenuStep = null;
+          session.restaurantMenuDraft = null;
+          await this.saveSession(waId, session);
+          return { text: 'Understood. Only the restaurant owner or an authorised manager should publish its menu.' };
+        }
+        if (!/^yes\b/i.test(menuText)) return { text: 'Please reply *YES* if you are authorised to manage this restaurant, or *NO* to cancel.' };
+        session.restaurantMenuStep = 'ITEMS';
+        await this.saveSession(waId, session);
+        return { text: 'Now send the menu as text, one item per line, with its price. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nYou can send the full menu in one message. For now, menu photos/PDFs still need text transcription.' };
+      }
+      if (step === 'ITEMS' || step === 'REVIEW') {
+        const items = parseRestaurantMenu(menuText);
+        if (!items.length) return { text: 'I could not read any reliable item-and-price pairs. Please use one per line, like *Chicken burger - R65*. I will not guess missing prices.' };
+        session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), items };
+        session.restaurantMenuStep = 'REVIEW';
+        await this.saveSession(waId, session);
+        return { text: renderMenuReview(session.restaurantMenuDraft.restaurantName, items) };
+      }
+      if (step === 'REVIEW') {
+        if (/^yes\b/i.test(menuText)) {
+          const draft = session.restaurantMenuDraft || {};
+          try {
+            const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [] });
+            session.restaurantMenuStep = null;
+            session.restaurantMenuDraft = null;
+            await this.saveSession(waId, session);
+            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')}.\n\nYou can update it any time by sending *update my menu* followed by the new menu. Customers will only see items and prices you have confirmed.` };
+          } catch (error) {
+            return { text: 'I could not save the menu yet because restaurant menu storage is not ready. Nothing has been published. Please try again later.' };
+          }
+        }
+        if (/^(?:update|change|correct)\b/i.test(menuText)) {
+          session.restaurantMenuStep = 'ITEMS';
+          await this.saveSession(waId, session);
+          return { text: 'Send the corrected full menu, one item and price per line.' };
+        }
+        return { text: 'Please reply *YES* to publish these prices, or send the corrected full menu.' };
+      }
+    }
+    if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+      session.restaurantMenuStep = 'ITEMS';
+      session.restaurantMenuDraft = {};
+      await this.saveSession(waId, session);
+      return { text: 'Send your updated full menu, one item and price per line. I will show it back to you for confirmation before replacing the live menu.' };
+    }
+
     // A direct answer to mrAI's food-budget question belongs to that food conversation,
     // not to the money/payment intent classifier.
     if (!buttonPayload && session.foodRecommendationPending) {
