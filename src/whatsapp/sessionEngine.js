@@ -2075,6 +2075,16 @@ export class WhatsAppSessionEngine {
 
     let session = await this.getSession(waId);
 
+    if (buttonPayload === 'start_job_seeker_profile') {
+      session.jobOnboardingActive = true;
+      await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+      await this.saveSession(waId, session);
+      return { text: 'What kind of work are you looking for? Tell me the role, trade, industry or qualification in your own words.' };
+    }
+    if (buttonPayload === 'cancel_job_seeker_profile') {
+      return { text: 'No problem. Your job search has not been started. You can come back whenever you are ready.' };
+    }
+
     // Flight search retry command
     if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
