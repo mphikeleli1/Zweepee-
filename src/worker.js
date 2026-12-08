@@ -24,6 +24,8 @@ import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
+import { SouthAfricanVacancyFeed } from './employment/vacancyFeeds.js';
+import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 export default {
@@ -450,6 +452,16 @@ export default {
   async scheduled(event, env, ctx) {
     const factory = new AgentFactory(env?.DB);
     const draftResult = await factory.cleanupExpiredDrafts();
+
+    const feedCollector = new SouthAfricanVacancyFeed();
+    const feedResult = await feedCollector.collect(env?.DB);
+    console.log(`Employment feeds: ${JSON.stringify(feedResult)}`);
+
+    // Approved submissions are dispatched only through an explicitly configured
+    // provider adapter. With no adapter, items remain queued and are never claimed sent.
+    const employment = new EmploymentJourneyEngine(env?.DB);
+    const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
+    console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
 
     const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
     const healthReport = await sentinel.runHealthCheckAndSelfHeal();
