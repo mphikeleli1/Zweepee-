@@ -2488,9 +2488,9 @@ export class WhatsAppSessionEngine {
             : campaign?.success && campaign.authorised
               ? `Your standing instruction is saved. ${campaign.outreach?.queued || 0} employer introductions and ${campaign.applications?.queued || 0} job applications are currently queued. Queued work is not reported as sent or submitted; those actions require the connected employer and application services.`
               : 'Your standing instruction is saved. The employment execution database is not fully connected yet, so no employer message or application has been sent.';
-          return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\\n\\n` +
-            `I'll prepare your professional CV, search credible opportunities, introduce your profile to suitable employers and submit matching applications on your behalf under the permission you gave. We'll track responses and application outcomes. A job is never guaranteed.\\n\\n` +
-            `${campaignText}\\n\\n` +
+          return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
+            `I'll prepare your professional CV, search credible opportunities, introduce your profile to suitable employers and submit matching applications on your behalf under the permission you gave. We'll track responses and application outcomes. A job is never guaranteed.\n\n` +
+            `${campaignText}\n\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
         return { text: jres.text };
@@ -3178,21 +3178,21 @@ export class WhatsAppSessionEngine {
       } catch (_) {}
       if (!matches.success || !matches.vacancies.length) {
         return {
-          text: `💼 *Your job search is active.*\\n\\nI don't have a matching, current vacancy from a connected and verified source at this moment. Your profile remains available for employer outreach and future matching. I won't invent job openings, employers or salaries.\\n\\nI'll keep looking as credible opportunities enter the network.`
+          text: `💼 *Your job search is active.*\n\nI don't have a matching, current vacancy from a connected and verified source at this moment. Your profile remains available for employer outreach and future matching. I won't invent job openings, employers or salaries.\n\nI'll keep looking as credible opportunities enter the network.`
         };
       }
       const items = matches.vacancies.map((vacancy, index) => {
         const salary = vacancy.salary_min_cents == null && vacancy.salary_max_cents == null
           ? 'Salary not supplied'
           : `R${vacancy.salary_min_cents == null ? '?' : (vacancy.salary_min_cents / 100).toFixed(0)} - R${vacancy.salary_max_cents == null ? '?' : (vacancy.salary_max_cents / 100).toFixed(0)}`;
-        const link = vacancy.application_url ? `\\nDetails / apply: ${vacancy.application_url}` : '';
-        return `${index + 1}. *${vacancy.title}*\\n   ${vacancy.company_name} — ${vacancy.location}\\n   ${salary} | Source: ${vacancy.source_name}${link}`;
+        const link = vacancy.application_url ? `\nDetails / apply: ${vacancy.application_url}` : '';
+        return `${index + 1}. *${vacancy.title}*\n   ${vacancy.company_name} — ${vacancy.location}\n   ${salary} | Source: ${vacancy.source_name}${link}`;
       });
       let queued = { queued: 0 };
       if (profile.applicationMandate === true) {
         try { queued = await this.employmentJourney.queueMatchingApplications(`candidate_${String(waId).replace(/[^0-9]/g, '')}`, profile); } catch (_) {}
       }
-      return { text: `💼 *Credible job opportunities matching your profile*\\n\\n${items.join('\\n\\n')}\\n\\n${queued.queued ? `${queued.queued} application(s) queued under your standing instruction.` : 'I can prepare applications for matching roles under your saved permission.'}\\nI will track submission and employer responses. A listing is not an application confirmation.` };
+      return { text: `💼 *Credible job opportunities matching your profile*\n\n${items.join('\n\n')}\n\n${queued.queued ? `${queued.queued} application(s) queued under your standing instruction.` : 'I can prepare applications for matching roles under your saved permission.'}\nI will track submission and employer responses. A listing is not an application confirmation.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
