@@ -99,6 +99,54 @@ test('does not change stock when a partial name matches multiple menu items', as
   assert.equal(saved, undefined);
 });
 
+
+test('owner can update one exact menu item price and refresh confirmation time', async () => {
+  const items = [
+    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
+    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
+  ];
+  let savedItems;
+  let savedConfirmedAt;
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ items_json: JSON.stringify(items) }),
+        run: async () => {
+          savedItems = JSON.parse(args[0]);
+          savedConfirmedAt = args[1];
+          return { meta: { changes: 1 } };
+        }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateItemPrice('owner', 'Chicken burger', 7500);
+  assert.equal(result.updated, true);
+  assert.equal(result.itemName, 'Chicken burger');
+  assert.equal(savedItems[0].priceCents, 7500);
+  assert.equal(savedItems[1].priceCents, 8500);
+  assert.ok(savedConfirmedAt > 0);
+});
+
+test('owner price update refuses ambiguous matches and invalid prices', async () => {
+  const items = [
+    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
+    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
+  ];
+  const db = {
+    prepare: () => ({
+      bind: () => ({
+        first: async () => ({ items_json: JSON.stringify(items) }),
+        run: async () => { throw new Error('Should not write an ambiguous item'); }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  const result = await service.updateItemPrice('owner', 'chicken', 7500);
+  assert.equal(result.updated, false);
+  assert.equal(result.ambiguous, true);
+  await assert.rejects(() => service.updateItemPrice('owner', 'Chicken burger', 0), /valid positive price/i);
+});
+
 test('requires a non-empty valid menu before publishing', async () => {
   const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
   const service = new RestaurantMenuService(db);
