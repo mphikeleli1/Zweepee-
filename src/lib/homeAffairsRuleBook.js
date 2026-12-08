@@ -70,8 +70,33 @@ export const HOME_AFFAIRS = {
       }
     },
     {
+      id: 'DEATH_REGISTRATION',
+      match: /\\b(death certificate|register (a )?death|report (a )?death|death registration|copy of (the )?death certificate|unabridged death certificate|abridged death certificate)\\b/i,
+      questions: [
+        { key: 'status', prompt: 'Has the death already been registered with Home Affairs, or does it still need to be reported?', minLength: 3, maxLength: 100 },
+        { key: 'where', prompt: 'Did the death occur in South Africa or another country? If in South Africa, which town/province?', minLength: 3, maxLength: 120 },
+        { key: 'request', prompt: 'What do you need: first death registration, the standard death certificate, an additional/certified copy, or an unabridged certificate?', minLength: 3, maxLength: 120 },
+        { key: 'undertaker', prompt: 'Has an authorised funeral undertaker or Home Affairs official already assisted? You can say no or unsure.', minLength: 2, maxLength: 100 }
+      ],
+      finish: (a) => [
+        '🕊️ *Your death-registration / certificate preparation summary*',
+        `• Registration status: ${value(a.status)}`,
+        `• Where death occurred: ${value(a.where)}`,
+        `• Certificate or service needed: ${value(a.request)}`,
+        `• Official/undertaker assistance: ${value(a.undertaker)}`,
+        '',
+        '*If the death has not yet been registered:* the South African Government says it must be reported to an authorised Home Affairs official, a recognised funeral undertaker, or SAPS where DHA offices are unavailable. If the death occurred abroad, contact the nearest South African mission/embassy/consulate. The official process uses a death-notification record completed by the relevant informant and authorised professionals.',
+        '',
+        '*If the death is already registered:* ask DHA for the correct certificate or copy. The official DHA form for an unabridged certificate/certified register copy is BI-132; confirm the current form, fee and supporting documents before visiting.',
+        '',
+        '*Important:* This is separate from reporting the deceased estate to the Master of the High Court. I have not registered the death, requested a certificate, submitted a form or accessed a DHA record.',
+        'Official government guidance: https://www.gov.za/services/services-residents/end-life/death-certificate',
+        'DHA online services: https://myhomeaffairsonline.dha.gov.za/'
+      ].join('\\n')
+    },
+    {
       id: 'DECEASED_ESTATE',
-      match: /\b(deceased estate|estate of (my|the)|mother'?s death|father'?s death|death certificate|register (a )?death|master of the high court|letters of executorship|letters of authority)\b/i,
+      match: /\b(deceased estate|estate of (my|the)|mother'?s death|father'?s death|master of the high court|letters of executorship|letters of authority)\b/i,
       questions: [
         { key: 'date', prompt: 'What was the date of death? If you are unsure, give the approximate date.', minLength: 3, maxLength: 80 },
         { key: 'province', prompt: 'In which province did the deceased ordinarily live during the 12 months before death?', minLength: 2, maxLength: 80 },
