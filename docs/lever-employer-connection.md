@@ -1,0 +1,45 @@
+# Lever employer connection
+
+mrAI uses employer-specific Lever API credentials for direct application submission. Credentials are never shared between employers.
+
+## Employer-side setup
+
+A Lever Super Admin creates a dedicated API credential in **Settings → Integrations and API → API Credentials**. Grant only the endpoints required by the integration:
+
+- Postings: read/list, so mrAI can validate the credential and retrieve the employer's posting application form
+- Postings: apply/write, so mrAI can submit an applicant to a posting
+- Uploads: write, so mrAI can upload a CV before attaching it to an application
+
+Lever API keys are sensitive and carry the permissions selected at creation. The employer should create a dedicated key for mrAI, not reuse a general-purpose integration key. Never send the key over WhatsApp, email, or this chat.
+
+## Runtime configuration
+
+Configure these Cloudflare Worker secrets:
+
+- `EMPLOYER_INTEGRATION_ADMIN_TOKEN`: long random bearer token protecting the provisioning endpoint
+- `LEVER_CREDENTIAL_ENCRYPTION_KEY`: independent random secret of at least 32 characters used for AES-GCM encryption
+
+The existing `USERS_KV` binding is used to store ciphertext under an employer-specific key. Plaintext API keys are not stored in D1 or KV.
+
+## Provisioning
+
+Only an active employer record with `verified_at` set can be connected. Employer verification must happen through the existing trusted onboarding/verification process first; creating a public Lever vacancy does not verify the employer.
+
+Send the employer ID and API key to the protected endpoint over HTTPS from the trusted provisioning system:
+
+```http
+POST /api/v25/employer/lever/credential
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+Content-Type: application/json
+
+{
+  "employerId": "lever_exampleco",
+  "apiKey": "<employer-issued-key>"
+}
+```
+
+mrAI checks the key against Lever's authenticated `GET /v1/postings?limit=1` endpoint before encrypting and storing it. A 401 means the key is invalid; a 403 means it lacks postings-read permission. Submission still fails closed if the employer-specific credential is missing or cannot be decrypted.
+
+## Important limitation
+
+This is a protected operator provisioning path, not yet a self-service employer OAuth consent flow. Lever's API documentation describes API-key authentication and recommends the Lever partner ecosystem for third-party integrations. Any OAuth/partner route must be confirmed and approved with Lever before being treated as available to mrAI.
