@@ -6,9 +6,6 @@
   "compatibility_date": "2024-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
-  "r2_buckets": [
-    { "binding": "RESUMES_BUCKET", "bucket_name": "mrai-private-resumes" }
-  ],
   "d1_databases": [
     {
       "binding": "DB",
