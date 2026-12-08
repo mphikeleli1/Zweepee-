@@ -23,7 +23,7 @@ The existing `USERS_KV` binding is used to store ciphertext under an employer-sp
 
 ## Provisioning
 
-Only an active employer record with `verified_at` set can be connected. Employer verification must happen through the existing trusted onboarding/verification process first; creating a public Lever vacancy does not verify the employer.
+Only an active employer record with `integration_verified_at` set can be connected. A public Lever vacancy or source-level `verified_at` does not prove that a company representative controls the employer's Lever account.
 
 Send the employer ID and API key to the protected endpoint over HTTPS from the trusted provisioning system:
 
@@ -43,3 +43,24 @@ mrAI checks the key against Lever's authenticated `GET /v1/postings?limit=1` end
 ## Important limitation
 
 This is a protected operator provisioning path, not yet a self-service employer OAuth consent flow. Lever's API documentation describes API-key authentication and recommends the Lever partner ecosystem for third-party integrations. Any OAuth/partner route must be confirmed and approved with Lever before being treated as available to mrAI.
+
+## Employer verification gate
+
+An authorised mrAI operator reviews the employer before connecting an ATS credential:
+
+```http
+POST /api/v25/employer/integrations/verification
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+Content-Type: application/json
+
+{
+  "employerId": "lever_exampleco",
+  "action": "verify",
+  "verificationMethod": "domain_control",
+  "evidenceReference": "internal evidence/ticket reference"
+}
+```
+
+Accepted review methods are `company_registry`, `domain_control`, and `direct_confirmation`. The evidence reference must point to the actual verification record reviewed by the operator. mrAI records reviewer, method, evidence reference, timestamp, and action in `employment_employer_verification_audit`. Verification is a manual approval gate; an evidence URL alone is not automatically treated as proof.
+
+To revoke an employer's integration authorisation, send the same endpoint `action: "revoke"`. This clears the integration verification and deletes that employer's stored Lever credential. The separate public-source `verified_at` field is not changed.
