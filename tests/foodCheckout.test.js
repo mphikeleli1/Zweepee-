@@ -255,3 +255,77 @@ test('Paystack success event requires real reference, amount, currency, status a
     assert.equal(isValidPaystackSuccessEvent(invalid), false);
   }
 });
+
+
+test('courier booking adapter requires configuration and complete order inputs', async () => {
+  const unconfigured = await new TransportAggregator().bookLiveDelivery({
+    orderId: 'order-1', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [{ name: 'Meal' }]
+  });
+  assert.equal(unconfigured.success, false);
+  assert.equal(unconfigured.errorCode, 'COURIER_BOOKING_NOT_CONFIGURED');
+
+  const configured = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => { throw new Error('Must not call with incomplete input'); }
+  });
+  const invalid = await configured.bookLiveDelivery({
+    orderId: 'order-1', providerId: 'pingo', providerQuoteId: '',
+    pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [{ name: 'Meal' }]
+  });
+  assert.equal(invalid.errorCode, 'COURIER_BOOKING_INPUT_INVALID');
+});
+
+test('courier booking adapter confirms only a matching provider booking', async () => {
+  let request;
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) };
+      return new Response(JSON.stringify({
+        status: true,
+        booking: {
+          bookingId: 'booking-123',
+          providerId: 'pingo',
+          status: 'CONFIRMED',
+          etaMinutes: 32,
+          trackingUrl: 'https://track.example.test/booking-123'
+        }
+      }), { status: 200 });
+    }
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-123',
+    providerId: 'pingo',
+    providerQuoteId: 'quote-123',
+    pickupLocation: 'Restaurant, Sandton',
+    dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Burger', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(request.options.headers['Idempotency-Key'], 'food-order-123');
+  assert.equal(request.body.quoteId, 'quote-123');
+  assert.equal(result.success, true);
+  assert.equal(result.bookingId, 'booking-123');
+  assert.equal(result.etaMinutes, 32);
+  assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
+});
+
+test('courier booking adapter rejects mismatched or unconfirmed provider responses', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      status: true,
+      booking: { bookingId: 'booking-123', providerId: 'other', status: 'PENDING', etaMinutes: 30 }
+    }), { status: 200 })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-123',
+    providerId: 'pingo',
+    providerQuoteId: 'quote-123',
+    pickupLocation: 'Restaurant',
+    dropoffLocation: 'Customer',
+    items: [{ name: 'Burger' }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_RESPONSE_INVALID');
+});
