@@ -454,7 +454,7 @@ export default {
     const draftResult = await factory.cleanupExpiredDrafts();
 
     const feedCollector = new SouthAfricanVacancyFeed();
-    const feedResult = await feedCollector.collect(env?.DB);
+    const feedResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
     console.log(`Employment feeds: ${JSON.stringify(feedResult)}`);
 
     // Approved submissions are dispatched only through an explicitly configured
