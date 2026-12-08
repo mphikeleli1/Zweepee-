@@ -9,6 +9,7 @@ const QUESTIONS = {
   GRAD_QUALIFICATION: 'What qualification do you have, where did you study, and when did you complete it?',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
+  TARGET_ROLE: 'Which specific job titles or roles should mrAI target for you? You can list more than one.',
   CONSTRAINT_WEEKENDS: 'Are you willing and able to work weekends or public holidays when a job requires it? Please answer yes, no or depends.',
   EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
   EDUCATION: 'What is your highest school or college qualification? Include the institution and year if you remember them.',
@@ -103,7 +104,7 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'GRAD_QUALIFICATION') {
       setAnswer('qualification');
-      return ask('EXPERIENCE_SKILLS');
+      return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
       setAnswer('highestEducation');
@@ -111,6 +112,10 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'FIRST_TIME_INTERESTS') {
       setAnswer('interests');
+      return ask('TARGET_ROLE');
+    }
+    if (state.step === 'TARGET_ROLE') {
+      setAnswer('targetRole');
       return ask('EXPERIENCE_SKILLS');
     }
     if (state.step === 'CONSTRAINT_WEEKENDS') {
