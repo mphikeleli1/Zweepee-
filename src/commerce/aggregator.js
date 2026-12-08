@@ -89,7 +89,7 @@ export class CommerceAggregator {
 
     const results = [];
     const add = (item) => {
-      if (!results.some((r) => r.id === item.id || r.name === item.name)) results.push(item);
+      if (!results.some((r) => r.id === item.id || (r.name === item.name && r.storeId === item.storeId))) results.push(item);
     };
 
     // 1. Direct store adapters (only the categories each store is declared to sell)
