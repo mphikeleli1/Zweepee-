@@ -37,7 +37,12 @@ test('credential provisioning requires admin auth and a verified active employer
         authorization: 'Bearer admin-token-test', 'content-type': 'application/json'
       },
       body: JSON.stringify({ employerId: 'lever_acme', apiKey: 'employer-api-key-123456' })
-    }), env
+    }), env,
+    fetchImpl: async (url, options) => {
+      assert.equal(url, 'https://api.lever.co/v1/postings?limit=1');
+      assert.equal(options.headers.Authorization, 'Basic ' + btoa('employer-api-key-123456:'));
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }
   });
   assert.equal(connected.status, 200);
   assert.equal(connected.body.status, 'LEVER_CREDENTIAL_CONNECTED');
