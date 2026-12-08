@@ -127,6 +127,6 @@ test('employer integration verification is admin-only, evidence-backed and revoc
   });
   assert.equal(revoked.status, 200);
   assert.equal(revoked.body.status, 'EMPLOYER_INTEGRATION_VERIFICATION_REVOKED');
-  assert.ok(updates.some((entry) => Array.isArray(entry) && entry[0] === 'employment/lever-credentials/lever_acme'));
+  assert.ok(updates.some((entry) => Array.isArray(entry) && entry[0] === 'delete' && entry[1] === 'employment/lever-credentials/lever_acme'));
   assert.equal(audit.length, 2);
 });
