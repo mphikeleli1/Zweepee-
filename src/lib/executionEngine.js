@@ -1,0 +1,140 @@
+/**
+ * Universal, fail-closed execution engine.
+ *
+ * Every destination adapter follows the same contract:
+ * prepare -> explicit user approval of the exact payload -> provider execution
+ * -> provider-confirmed evidence -> tracked outcome.
+ * This module never treats a prepared pack, attempted request, or unverified
+ * response as a completed external action.
+ */
+const nowIso = () => new Date().toISOString();
+const makeId = () => `exec_${crypto.randomUUID()}`;
+
+export async function hashExecutionPayload(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const safeJson = (value) => {
+  try { return JSON.stringify(value ?? {}); } catch { return '{}'; }
+};
+
+export class AgentExecutionEngine {
+  constructor(db, { adapters = {}, clock = nowIso, idFactory = makeId } = {}) {
+    this.db = db;
+    this.adapters = adapters;
+    this.clock = clock;
+    this.idFactory = idFactory;
+  }
+
+  async prepare({ actorId, destination, action, payload, summary, expiresAt } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    if (![actorId, destination, action].every((v) => typeof v === 'string' && v.trim()) ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { success: false, status: 'INVALID_EXECUTION_REQUEST' };
+    }
+    const executionId = this.idFactory();
+    const payloadHash = await hashExecutionPayload(payload);
+    const createdAt = this.clock();
+    const expiry = expiresAt || new Date(Date.parse(createdAt) + 10 * 60 * 1000).toISOString();
+    await this.db.prepare(`
+      INSERT INTO agent_executions
+        (execution_id, actor_id, destination, action, status, payload_json,
+         payload_hash, summary, expires_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', ?, ?, ?, ?, ?, ?)
+    `).bind(executionId, actorId, destination, action, safeJson(payload), payloadHash,
+      String(summary || '').slice(0, 1000), expiry, createdAt, createdAt).run();
+    return {
+      success: true, status: 'AWAITING_APPROVAL', executionId, payloadHash,
+      destination, action, summary: String(summary || ''),
+      expiresAt: expiry
+    };
+  }
+
+  async executeApproved(executionId, approval = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const row = await this.db.prepare(
+      'SELECT * FROM agent_executions WHERE execution_id = ?'
+    ).bind(executionId).first();
+    if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (row.status !== 'AWAITING_APPROVAL') {
+      return { success: false, status: 'NOT_AWAITING_APPROVAL', currentStatus: row.status };
+    }
+    if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
+      await this.#setStatus(executionId, 'EXPIRED');
+      return { success: false, status: 'APPROVAL_EXPIRED' };
+    }
+    const payload = (() => { try { return JSON.parse(row.payload_json); } catch { return null; } })();
+    const actualHash = await hashExecutionPayload(payload);
+    if (!payload || actualHash !== row.payload_hash || approval.payloadHash !== row.payload_hash) {
+      await this.#setStatus(executionId, 'REJECTED');
+      return { success: false, status: 'APPROVAL_PAYLOAD_MISMATCH' };
+    }
+    if (approval.approved !== true || !approval.actorId || approval.actorId !== row.actor_id ||
+        !approval.approvedAt || !Number.isFinite(Date.parse(approval.approvedAt))) {
+      return { success: false, status: 'EXPLICIT_APPROVAL_REQUIRED' };
+    }
+    const adapter = this.adapters[row.destination];
+    if (!adapter || typeof adapter.execute !== 'function') {
+      return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
+    }
+
+    const claimed = await this.db.prepare(`
+      UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
+      WHERE execution_id=? AND status='AWAITING_APPROVAL'
+    `).bind(approval.approvedAt, this.clock(), executionId).run();
+    if (Number(claimed.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
+    }
+
+    let result;
+    try {
+      result = await adapter.execute({
+        executionId, action: row.action, payload, actorId: row.actor_id,
+        idempotencyKey: executionId
+      });
+    } catch (_) {
+      await this.#setStatus(executionId, 'PROVIDER_ERROR');
+      return { success: false, status: 'PROVIDER_ERROR', executed: false, executionId };
+    }
+
+    const evidence = result?.evidence;
+    const validEvidence = result?.verified === true && result?.completed === true &&
+      evidence && typeof evidence.providerReference === 'string' && evidence.providerReference.trim() &&
+      typeof evidence.confirmedAt === 'string' && Number.isFinite(Date.parse(evidence.confirmedAt)) &&
+      typeof evidence.sourceUrl === 'string' && /^https:\/\//i.test(evidence.sourceUrl);
+    if (!validEvidence) {
+      await this.#setStatus(executionId, 'UNVERIFIED_RESPONSE');
+      return { success: false, status: 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, executionId };
+    }
+
+    const completedAt = this.clock();
+    await this.db.prepare(`
+      UPDATE agent_executions SET status='COMPLETED', provider_reference=?,
+        evidence_json=?, completed_at=?, updated_at=?
+      WHERE execution_id=? AND status='EXECUTING'
+    `).bind(evidence.providerReference, safeJson(evidence), completedAt, completedAt, executionId).run();
+    return {
+      success: true, status: 'COMPLETED', executed: true, executionId,
+      providerReference: evidence.providerReference, evidence
+    };
+  }
+
+  async get(executionId, actorId) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const row = await this.db.prepare(
+      'SELECT execution_id, destination, action, status, summary, provider_reference, evidence_json, created_at, approved_at, completed_at, expires_at FROM agent_executions WHERE execution_id=? AND actor_id=?'
+    ).bind(executionId, actorId).first();
+    if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    let evidence = null;
+    try { evidence = row.evidence_json ? JSON.parse(row.evidence_json) : null; } catch { evidence = null; }
+    return { success: true, execution: { ...row, evidence } };
+  }
+
+  async #setStatus(executionId, status) {
+    await this.db.prepare(
+      'UPDATE agent_executions SET status=?, updated_at=? WHERE execution_id=?'
+    ).bind(status, this.clock(), executionId).run();
+  }
+}
