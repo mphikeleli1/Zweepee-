@@ -121,9 +121,13 @@ export class CompilerEngine {
       requiresApproval: true
     };
 
-    // 4. Track
+    // 4. Track honestly. This compiler helper only prepares metadata; it does
+    // not persist a journey, contact a provider, or execute an external action.
     const tracking = {
-      status: 'EXECUTED_AND_LOGGED',
+      status: 'PREPARATION_READY_NOT_EXECUTED',
+      tracked: false,
+      externalActionExecuted: false,
+      requiresApproval: true,
       timestamp: Date.now(),
       until: card.UNTIL
     };
