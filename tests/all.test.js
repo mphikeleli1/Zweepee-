@@ -517,6 +517,14 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
 test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'test_cashier_midrand',
+    fullName: 'Test Candidate',
+    phone: '27820000001',
+    role: 'Cashier / Retail Staff',
+    suburb: 'Midrand, Gauteng',
+    salaryCents: 500000
+  });
 
   const jobsMatch = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
