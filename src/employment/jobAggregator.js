@@ -46,7 +46,7 @@ export class SAJobAggregator {
     const maxAgeMs = Math.max(1, maxAgeDays) * 86400000;
     return [...this.externalVacancies.values()]
       .filter((vacancy) => vacancy.verifiedSource === true)
-      .filter((vacancy) => !vacancy.postedTimestamp || now - vacancy.postedTimestamp <= maxAgeMs)
+      .filter((vacancy) => now - (vacancy.postedTimestamp || vacancy.ingestedAt) <= maxAgeMs)
       .filter((vacancy) => !q || `${vacancy.title} ${vacancy.company}`.toLowerCase().includes(q))
       .filter((vacancy) => !place || vacancy.location.toLowerCase().includes(place))
       .sort((a, b) => (b.postedTimestamp || b.ingestedAt) - (a.postedTimestamp || a.ingestedAt))
