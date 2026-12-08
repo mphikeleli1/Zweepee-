@@ -324,7 +324,7 @@ export async function reviewLeverEmployerVerification({ request, env }) {
     return { status: 400, body: { success: false, status: 'INVALID_REVIEW_REQUEST' } };
   }
   const employer = await env.DB.prepare(
-    'SELECT employer_id, active FROM employment_employers WHERE employer_id = ?'
+    'SELECT employer_id, active, company_verified_at, representative_verified_at FROM employment_employers WHERE employer_id = ?'
   ).bind(employerId).first();
   if (!employer) return { status: 404, body: { success: false, status: 'EMPLOYER_NOT_FOUND' } };
   if (Number(employer.active) !== 1) return { status: 409, body: { success: false, status: 'EMPLOYER_INACTIVE' } };
@@ -337,6 +337,9 @@ export async function reviewLeverEmployerVerification({ request, env }) {
     const allowedMethods = ['company_registry', 'domain_control', 'direct_confirmation'];
     if (!allowedMethods.includes(method) || evidence.length < 8 || evidence.length > 500) {
       return { status: 400, body: { success: false, status: 'VERIFICATION_EVIDENCE_REQUIRED', allowedMethods } };
+    }
+    if (employer.company_verified_at == null || employer.representative_verified_at == null) {
+      return { status: 409, body: { success: false, status: 'COMPANY_AND_REPRESENTATIVE_VERIFICATION_REQUIRED' } };
     }
     await env.DB.prepare(`
       UPDATE employment_employers SET integration_verified_at = ?,
