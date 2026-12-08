@@ -287,7 +287,8 @@ test('12. External Agent Interoperability & Catalog Ingestion Extractor', async 
   assert.equal(response.protocol, 'GOOGLE_A2A_V1');
 
   const extractor = new CatalogExtractor();
-  const rawText = 'Pizza Margherita - R120.00\nBurger Meal - R85.50';
+  const rawText = 'Pizza Margherita - R120.00
+Burger Meal - R85.50';
   const catalog = extractor.parseTextToCatalog(rawText);
 
   assert.equal(catalog.length, 2);
@@ -1710,7 +1711,9 @@ test('Heavyweight adapters reject unverified provider data and accept explicitly
   const verified = await manager.queryCipc({ task: 'annual-return' });
   assert.equal(verified.executed, true);
   assert.equal(verified.provider, 'Companies and Intellectual Property Commission');
-  assert.equal(verified.receipt, 'provider-receipt-1');\n  assert.equal(manager.getIntegrationStatus('cipc').status, 'LIVE_VERIFIED');\n  assert.equal(manager.getIntegrationStatus('cipc').active, true);
+  assert.equal(verified.receipt, 'provider-receipt-1');
+  assert.equal(manager.getIntegrationStatus('cipc').status, 'LIVE_VERIFIED');
+  assert.equal(manager.getIntegrationStatus('cipc').active, true);
 });
 
 test('A verified flag alone cannot activate a provider without traceable source evidence', async () => {
