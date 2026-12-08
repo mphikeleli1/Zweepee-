@@ -127,3 +127,23 @@ test('heavyweight journey can be cancelled cleanly', () => {
   assert.match(response.text, /stopped this preparation journey/i);
   assert.equal(session.heavyweightJourney, null);
 });
+
+
+test('rental housing disputes get a separate multi-step journey from accommodation search', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  assert.equal(start.destination.id, 'RENTAL_HOUSING');
+  assert.match(start.finalRenderText, /province and municipality/i);
+  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+
+  const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit not returned', 'Lease ended last month'];
+  for (const answer of answers) engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  const evidencePrompt = engine.processHeavyweightRuleBookRequest('27820000000', 'I have the lease, bank payment proof and WhatsApp messages', session, {});
+  assert.match(evidencePrompt.text, /What outcome are you asking for/i);
+  const finish = engine.processHeavyweightRuleBookRequest('27820000000', 'Return my deposit', session, {});
+  assert.match(finish.text, /preparation summary/i);
+  assert.match(finish.text, /Rental Housing Tribunal process is provincial/i);
+  assert.match(finish.text, /No application, payment, booking or submission has been made/i);
+  assert.equal(session.heavyweightJourney, null);
+});
