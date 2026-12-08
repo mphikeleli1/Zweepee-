@@ -387,4 +387,5 @@ test('ambiguous destination matches require explicit user clarification', () => 
   assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
   assert.equal(task.destination, 'Needs destination clarification');
   assert.equal(task.destinationOptions.length, 2);
+  assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
 });
