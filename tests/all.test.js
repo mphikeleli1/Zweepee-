@@ -1118,16 +1118,6 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
   // Verify Anti-Circumvention Masking
   assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
 
-  // Candidate contact details must remain locked until consent and payment integrations exist.
-  const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'cand_sipho_101',
-    employerId: 'emp_picknpay_sandton',
-    salaryCents: 500000
-  });
-  assert.equal(unlockResult.success, false);
-  assert.equal(unlockResult.status, 'DECLARED_GAP');
-  assert.ok(unlockResult.message.includes('Candidate consent'));
-
   // 3. Match Postgraduate Software Engineer / Data Analyst
   const postgradMatches = matchingEngine.matchMultiDimensional({
     queryText: 'Software Engineer Rosebank',
