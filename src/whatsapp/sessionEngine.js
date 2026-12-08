@@ -2159,6 +2159,26 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
 
+    if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+      const saved = await this.onboardingEngine.getUserProfile(waId);
+      const jobProfile = saved?.jobProfile || {};
+      const key = jobProfile.resumeObjectKey;
+      if (!key) return { text: 'There is no saved CV on your job profile.' };
+      if (!this.env?.RESUMES_BUCKET?.delete) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
+      try {
+        await this.env.RESUMES_BUCKET.delete(key);
+        const nextJobProfile = { ...jobProfile };
+        delete nextJobProfile.resumeObjectKey;
+        delete nextJobProfile.resumeFileName;
+        delete nextJobProfile.resumeContentType;
+        delete nextJobProfile.resumeUploadedAt;
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile: nextJobProfile });
+        return { text: '🗑️ Your saved CV has been deleted from private storage. No employer was contacted.' };
+      } catch {
+        return { text: 'I could not delete your CV right now. It remains saved privately; please try again.' };
+      }
+    }
+
     // Submission approval, official portal hand-off and reference capture.
     if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
