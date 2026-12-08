@@ -115,3 +115,73 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
   assert.equal(result.status, 'LEVER_SUBMISSION_UNCERTAIN');
   assert.equal(calls, 2);
 });
+
+
+test('Lever adapter uploads the saved CV before mapping the employer file-upload field', async () => {
+  const calls = [];
+  const bucket = {
+    get: async (key) => {
+      assert.equal(key, 'job-resumes/private-owner/cv.pdf');
+      return { arrayBuffer: async () => new TextEncoder().encode('%PDF-1.7\ncv').buffer };
+    }
+  };
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/apply') && options.method === 'GET') {
+      return new Response(JSON.stringify({
+        data: {
+          personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+          customQuestions: [{
+            id: 'documents',
+            fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+          }],
+          urls: []
+        }
+      }), { status: 200 });
+    }
+    if (url.endsWith('/uploads')) {
+      assert.equal(options.method, 'POST');
+      assert.ok(options.body instanceof FormData);
+      return new Response(JSON.stringify({
+        data: { uri: 'https://api.lever.co/v1/uploads/file-id-cv.pdf' }
+      }), { status: 200 });
+    }
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.customQuestions[0].fields[0].value, 'https://api.lever.co/v1/uploads/file-id-cv.pdf');
+    return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-cv' } }), { status: 201 });
+  };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', RESUMES_BUCKET: bucket }, fetchImpl);
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.reference, 'lever-app-with-cv');
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].url, /\/uploads$/);
+  assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
+});
+
+test('Lever adapter blocks required file upload when candidate has no saved CV', async () => {
+  let posts = 0;
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'POST') posts++;
+    return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'documents',
+          fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+        }],
+        urls: []
+      }
+    }), { status: 200 });
+  });
+  const result = await adapter.submitApplication({ vacancy, candidate });
+  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
+  assert.deepEqual(result.missing, ['Upload your CV']);
+  assert.equal(posts, 0);
+});
