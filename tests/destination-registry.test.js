@@ -170,4 +170,5 @@ test('destination keyword matching respects whole words and avoids substring fal
   assert.equal(resolveDestination('Passed Matric 2021')?.id ?? null, null);
   assert.equal(resolveDestination('Forward CV: Curriculum Vitae for a cashier')?.id, 'EMPLOYMENT');
   assert.equal(resolveDestination('ATR compliance report')?.id, 'BUSINESS_REGULATORY');
+  assert.equal(resolveDestination('I need to renew my driving licences')?.id, 'LICENSING');
 });
