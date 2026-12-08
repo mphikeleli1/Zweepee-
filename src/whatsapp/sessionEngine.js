@@ -24,7 +24,7 @@ import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, formatOrchestrationPlan } from '../intentLayer.js';
+import { buildOrchestrationPlan, formatOrchestrationPlan, formatOrchestrationStatus } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
@@ -3383,41 +3383,72 @@ export class WhatsAppSessionEngine {
       return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
-    // Universal orchestration: AI discovers grounded tasks; existing deterministic handlers remain in charge.
-    // Active Rule Book/onboarding/approval conversations have already been handled above this point.
-    if (!buttonPayload && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    // Universal orchestration controls. These are session commands, not inferred service actions.
+    const taskPlan = session.pendingOrchestration;
+    if (!buttonPayload && taskPlan?.tasks?.length) {
+      if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
+        return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
+      }
+      if (/^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
+        session.pendingOrchestration = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
+      }
+      if (/^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
+        const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
+        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
+        active.status = 'PAUSED'; active.updatedAt = Date.now();
+        taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
+      }
+      const done = text.match(/^(?:mark )?task\s+([1-6])\s+(?:done|complete|completed)[.! ]*$/i);
+      if (done) {
+        const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
+        if (!item) return { text: 'That task number is not on your list.' };
+        item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
+        if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
+        taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
+        await this.saveSession(waId, session);
+        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
+      }
+      const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
+      const choice = text.match(/^(?:start\s+|task\s+)?([1-6])(?:\s+please)?[.!]?$/i);
+      const selectedId = nextCommand
+        ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
+        : choice ? Number(choice[1]) : null;
+      if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
+      if (selectedId !== null) {
+        const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
+        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
+        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
+        if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
+        item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
+        taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        await this.saveSession(waId, session);
+        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        return result && typeof result.text === 'string'
+          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
+          : result;
+      }
+    }
+
+    // Interpret a new request only when no task is currently active; never overwrite parked work.
+    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
+            if (taskPlan?.tasks?.length) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Say *cancel plan* to clear the existing list first.' };
             session.pendingOrchestration = { ...plan, createdAt: Date.now() };
             await this.saveSession(waId, session);
             return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
           }
         }
       } catch (_) { this._lastAiInterpretation = { text, result: null }; }
-    }
-
-    // Resume a parked multi-task request by choosing its next task number.
-    if (!buttonPayload && session.pendingOrchestration?.tasks?.length) {
-      if (/^(cancel plan|cancel tasks|clear plan)$/i.test(text)) {
-        session.pendingOrchestration = null;
-        await this.saveSession(waId, session);
-        return { text: 'Your task list has been cleared. What would you like me to do next?' };
-      }
-      const choice = text.match(/^(?:start\s+|task\s+)?([1-6])(?:\s+please)?[.!]?$/i);
-      if (choice) {
-        const task = session.pendingOrchestration.tasks.find((item) => item.id === Number(choice[1]));
-        if (!task) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
-        session.pendingOrchestration.activeTaskId = task.id;
-        await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, task.evidence, null, null);
-        return result && typeof result.text === 'string'
-          ? { ...result, text: `🎼 *Task ${task.id}: ${task.summary}*\n\n${result.text}\n\n_(Your other tasks remain saved. Reply with their number when you're ready.)_` }
-          : result;
-      }
     }
 
     // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept

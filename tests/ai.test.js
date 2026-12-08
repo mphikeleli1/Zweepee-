@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand } from '../src/intentLayer.js';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus } from '../src/intentLayer.js';
 
 const good = { language: 'en', tasks: [
   { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
@@ -138,4 +138,19 @@ test('Universal orchestration: one task or low-confidence guesses do not create 
     { intent: 'TRAVEL_BOOKING', evidence: 'book a flight', confidence: 0.9 },
     { intent: 'COMPLAINT_DISPUTE', evidence: 'cancel fibre', confidence: 0.3 }
   ] }), null);
+});
+
+
+test('Universal orchestration: status distinguishes waiting, active, paused and user-confirmed tasks', () => {
+  const status = formatOrchestrationStatus({ tasks: [
+    { id: 1, summary: 'Book a trip', destination: 'Travel', status: 'ACTIVE', missing: [] },
+    { id: 2, summary: 'Cancel fibre', destination: 'Complaints and disputes', status: 'PENDING', missing: ['account details'] },
+    { id: 3, summary: 'Prepare CV', destination: 'Employment', status: 'PAUSED', missing: [] },
+    { id: 4, summary: 'Find a plumber', destination: 'Trades Rule Book', status: 'USER_CONFIRMED_COMPLETE', missing: [] }
+  ] });
+  assert.ok(status.includes('In progress'));
+  assert.ok(status.includes('Waiting'));
+  assert.ok(status.includes('Paused'));
+  assert.ok(status.includes('Marked complete by you'));
+  assert.ok(status.includes('next task'));
 });

@@ -209,7 +209,8 @@ export function buildOrchestrationPlan(interpretation) {
       summary: str(task.summary, 160) || task.intent,
       evidence: str(task.evidence, 200),
       destination: INTENT_DESTINATIONS[task.intent] || 'Guided destination',
-      missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : []
+      missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
+      status: 'PENDING'
     }));
   return tasks.length >= 2 ? { version: 1, tasks, status: 'AWAITING_TASK_SELECTION' } : null;
 }
@@ -219,4 +220,12 @@ export function formatOrchestrationPlan(plan) {
     `${task.id}. *${task.summary}*\n   Destination: ${task.destination}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
   return `🎼 *I've separated your request into ${plan.tasks.length} tasks.*\n\n${lines.join('\n\n')}\n\nI'll use the relevant mrAI service and its rules for each task. Nothing has been booked, cancelled, sent or paid.\n\nReply with the task number you'd like me to start with. The other tasks will remain on your list.`;
+}
+
+export function formatOrchestrationStatus(plan) {
+  const labels = { PENDING: 'Waiting', ACTIVE: 'In progress', PAUSED: 'Paused', USER_CONFIRMED_COMPLETE: 'Marked complete by you', CANCELLED: 'Cancelled' };
+  const lines = plan.tasks.map((task) =>
+    `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+  );
+  return `📋 *Your mrAI task list*\n\n${lines.join('\n\n')}\n\nReply with a task number to start or resume it. Say *next task* to start the next waiting task, *pause task* to pause the current one, or *cancel plan* to clear the list.`;
 }
