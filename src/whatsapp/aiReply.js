@@ -35,7 +35,7 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       (/^(restaurants?|places? to eat|food places|takeaways?)$/i.test(String(target).trim()) ||
        /\b(somewhere|place)\b.*\b(nearby|near me|nice|lekker)\b/i.test(foodText));
     if (restaurantDiscovery) {
-      lines.push('• You want somewhere good to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
+      lines.push('• You want somewhere to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
       continue;
     }
     if (t.intent === 'FOOD_GROCERY_ORDER' && !target) {
@@ -44,7 +44,7 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const childContext = Number.isInteger(childAge) && childAge > 0 && childAge < 18 ? ` for your ${childAge}-year-old` : '';
       const preference = entities.preference ? ` You asked for something ${entities.preference}.` : '';
       const savedContext = [saved.preference, saved.childAge ? `${saved.childAge}-year-old child` : '', saved.foodType].filter(Boolean).join(', ');
-      const memory = savedContext && !preference && !childContext ? ` I'll keep your usual preferences in mind (${savedContext}).` : '';
+      const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${saved.preference || 'family preferences'}).` : '';
       const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
       lines.push(`• I can help you choose something${childContext}.${preference}${memory} ${question}, and roughly what is your budget? I only recommend child-suitable or spicy options when menu data confirms it.`);
       continue;
