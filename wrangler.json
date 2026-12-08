@@ -35,12 +35,12 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["UserPassportDO"]
+  "exports": {
+    "UserPassportDO": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
-  ],
+  },
   "queues": {
     "producers": [
       {
