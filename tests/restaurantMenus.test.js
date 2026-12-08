@@ -30,6 +30,19 @@ test('searches owner-confirmed menus with natural phrase matching', async () => 
   assert.equal(results[0].priceStatus, 'OWNER_CONFIRMED');
 });
 
+test('includes the owner-confirmed restaurant pickup address in customer offers', async () => {
+  const rows = [{
+    restaurant_id: 'rest_1',
+    restaurant_name: 'Local Grill',
+    pickup_address: '12 Main Road, Sandton, Johannesburg',
+    items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]),
+    confirmed_at: Date.now()
+  }];
+  const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
+  const results = await new RestaurantMenuService(db).search('chicken burger');
+  assert.equal(results[0].pickupAddress, '12 Main Road, Sandton, Johannesburg');
+});
+
 test('does not return unrelated items or any item for an empty query', async () => {
   const rows = [{
     restaurant_name: 'Local Grill',
