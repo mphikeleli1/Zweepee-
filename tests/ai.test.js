@@ -322,3 +322,13 @@ test('Universal orchestration: municipal requests open the municipality-specific
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'MUNICIPAL');
 });
+
+
+test('Orchestration task display uses the resolved destination fallback', () => {
+  const [task] = buildOrchestrationTasks({ tasks: [
+    { intent: 'SASSA', summary: 'help with disability benefit', evidence: 'disability benefit', confidence: 0.91, missing: [] }
+  ] });
+  assert.equal(task.destination, 'SASSA and social grants');
+  assert.equal(task.destinationId, 'SASSA');
+  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+});
