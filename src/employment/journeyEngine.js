@@ -287,18 +287,59 @@ export class EmploymentJourneyEngine {
       ORDER BY posted_at DESC
       LIMIT 250
     `).bind(now(), now() - (30 * 86400000)).all();
-    const roleTerms = words(profile.targetRole || profile.intent);
+    // Deterministic role families widen wording without inventing qualifications.
+    // The original role remains mandatory evidence; synonyms only improve recall.
+    const roleFamilies = [
+      ['cashier', 'till operator', 'checkout operator', 'retail cashier'],
+      ['shop assistant', 'sales assistant', 'retail assistant', 'store assistant'],
+      ['driver', 'delivery driver', 'truck driver', 'code 10 driver', 'code 14 driver'],
+      ['administrator', 'admin clerk', 'office administrator', 'administrative assistant'],
+      ['cleaner', 'cleaning staff', 'housekeeper', 'general cleaner'],
+      ['security guard', 'security officer', ' დაცვის officer'],
+      ['warehouse worker', 'picker packer', 'picker', 'packer', 'warehouse assistant'],
+      ['waiter', 'waitress', 'food server', 'restaurant server'],
+      ['general worker', 'general labourer', 'labourer', 'production worker']
+    ];
+    const targetRole = normalise(profile.targetRole || profile.intent);
+    const roleTerms = words(targetRole);
+    const rolePhrases = new Set([targetRole]);
+    for (const family of roleFamilies) {
+      if (family.some((phrase) => targetRole.includes(normalise(phrase)))) {
+        family.forEach((phrase) => rolePhrases.add(normalise(phrase)));
+      }
+    }
+    const skillTerms = words([
+      profile.experienceAndSkills, profile.highestEducation,
+      profile.qualification, profile.interests
+    ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
+    const locationTerms = words(locationText);
     const ranked = (result.results || []).map((vacancy) => {
-      const roleText = normalise(`${vacancy.title} ${vacancy.description || ''}`);
-      const locationMatch = !locationText || normalise(vacancy.location).includes(locationText) ||
-        words(locationText).some((term) => normalise(vacancy.location).includes(term));
-      const roleScore = roleTerms.filter((term) => roleText.includes(term)).length;
-      return { vacancy, roleScore, locationMatch };
+      const titleText = normalise(vacancy.title);
+      const descriptionText = normalise(vacancy.description || '');
+      const roleText = `${titleText} ${descriptionText}`;
+      const locationValue = normalise(vacancy.location);
+      const locationMatch = !locationText || locationValue.includes(locationText) ||
+        locationTerms.some((term) => locationValue.includes(term));
+      const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
+        (titleText.includes(phrase) || (phrase === targetRole && descriptionText.includes(phrase))));
+      const directTermMatches = roleTerms.filter((term) => roleText.includes(term)).length;
+      const synonymMatches = [...rolePhrases].filter((phrase) => phrase !== targetRole &&
+        phrase.length > 3 && titleText.includes(phrase)).length;
+      const skillMatches = skillTerms.filter((term) => roleText.includes(term)).length;
+      const roleScore = (directPhraseMatch ? 5 : 0) + directTermMatches * 2 +
+        synonymMatches * 3 + Math.min(skillMatches, 4);
+      return { vacancy, roleScore, locationMatch, directPhraseMatch, skillMatches };
     }).filter((item) => item.roleScore > 0 && item.locationMatch)
-      .sort((a, b) => b.roleScore - a.roleScore)
+      .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0))
       .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
-    return { success: true, vacancies: ranked.map((item) => ({ ...item.vacancy, matchScore: item.roleScore })) };
+    return {
+      success: true,
+      vacancies: ranked.map((item) => ({
+        ...item.vacancy, matchScore: item.roleScore,
+        matchEvidence: { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
+      }))
+    };
   }
 
   async queueEmployerOutreach(candidateId) {
