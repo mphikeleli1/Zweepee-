@@ -2274,7 +2274,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'The employer question session expired. Nothing was submitted; please approve the vacancy again to restart.' };
       }
-      if (/\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth)\b/i.test(question.label || '')) {
+      if (/\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\b/i.test(question.label || '')) {
         delete session.pendingLeverQuestions;
         await this.saveSession(waId, session);
         return { text: `For your privacy, please complete this sensitive field directly on the employer’s secure application page. ${pending.applicationUrl ? 'Open: ' + pending.applicationUrl + '. ' : ''}I have not submitted anything.` };
@@ -2748,6 +2748,12 @@ export class WhatsAppSessionEngine {
           return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the recruitment system's response was inconclusive. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
         }
         if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING' && dispatch?.missingQuestions?.length) {
+          const sensitiveQuestion = dispatch.missingQuestions.find((item) =>
+            /\\b(?:password|passcode|otp|one[- ]time|bank account|account number|identity number|national id|passport number|race|ethnicity|religion|sexual orientation|disability|date of birth|gender|marital status|veteran status|national origin|sex)\\b/i.test(item.label || '')
+          );
+          if (sensitiveQuestion) {
+            return { text: `Your approval is recorded, but the employer requires sensitive information (${sensitiveQuestion.label}) that I will not collect in WhatsApp. Please complete the secure employer form directly: ${result.applicationUrl || 'the employer application page'}. Nothing has been submitted by mrAI.` };
+          }
           const first = dispatch.missingQuestions[0];
           session.pendingLeverQuestions = {
             applicationId: result.applicationId, applicationRef: result.applicationRef,
