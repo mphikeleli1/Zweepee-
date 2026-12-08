@@ -154,3 +154,15 @@ test('Universal orchestration: status distinguishes waiting, active, paused and 
   assert.ok(status.includes('Marked complete by you'));
   assert.ok(status.includes('next task'));
 });
+
+
+import { buildOrchestrationTasks } from '../src/intentLayer.js';
+
+test('Universal orchestration: explicitly added requests append without resetting task state', () => {
+  const tasks = buildOrchestrationTasks({ tasks: [
+    { intent: 'TRAVEL_BOOKING', summary: 'book a flight', evidence: 'book a flight', confidence: 0.95, missing: ['date'] }
+  ] });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].status, 'PENDING');
+  assert.equal(tasks[0].destination, 'Travel');
+});
