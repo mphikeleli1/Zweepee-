@@ -29,7 +29,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
-import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations } from './employment/leverCredentials.js';
+import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations } from './employment/leverCredentials.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -94,6 +94,24 @@ export default {
     if (path === '/' || path === '/health') {
       return new Response(JSON.stringify({ status: 'ok', service: 'myAI v25 Network Node' }), {
         headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    if (path === '/api/v25/employer/register' && method === 'POST') {
+      const result = await submitEmployerRegistration({ request, env });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/employer/registrations/pending' && method === 'GET') {
+      const result = await listPendingEmployerRegistrations({
+        request, env, limit: url.searchParams.get('limit')
+      });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }
 
