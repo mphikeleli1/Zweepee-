@@ -113,8 +113,10 @@ test('candidate-reported external application is tracked without claiming provid
 test('application approval is atomic and cannot be approved twice', async () => {
   let updateCount = 0;
   let eventCount = 0;
+  const statements = [];
   const db = {
     prepare(sql) {
+      statements.push({ sql });
       return {
         bind() {
           return {
