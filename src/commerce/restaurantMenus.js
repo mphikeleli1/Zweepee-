@@ -46,7 +46,7 @@ export class RestaurantMenuService {
 
   async search(query) {
     if (!this.db) return [];
-    const rows = await this.db.prepare(`SELECT restaurant_name, items_json, confirmed_at FROM restaurant_menus WHERE status='ACTIVE'`).all();
+    const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at FROM restaurant_menus WHERE status='ACTIVE'`).all();
     const q = String(query || '').toLowerCase().trim();
     const tokens = searchTokens(q);
     const results = [];
@@ -56,7 +56,7 @@ export class RestaurantMenuService {
       for (const item of items) {
         const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
         if (tokens.length && tokens.every(token => hay.some(word => word.startsWith(token)))) {
-          results.push({ ...item, storeName: row.restaurant_name, storeId: 'restaurant_menu', priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
+          results.push({ ...item, id: `${row.restaurant_id}_${item.id}`, storeName: row.restaurant_name, storeId: row.restaurant_id, priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
         }
       }
     }
