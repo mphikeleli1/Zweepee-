@@ -170,6 +170,9 @@ test('orchestrated heavyweight journey updates task status when preparation fini
   for (const answer of answers) result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
   assert.match(result.text, /preparation summary/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
+  assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.province, 'Gauteng, Johannesburg');
+  assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.outcome, 'Return my deposit');
+  assert.match(session.pendingOrchestration.tasks[0].preparedSummary, /Gauteng, Johannesburg/);
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.pendingOrchestration.status, 'IN_PROGRESS');
   assert.equal(session.pendingOrchestration.tasks[1].status, 'PENDING');
