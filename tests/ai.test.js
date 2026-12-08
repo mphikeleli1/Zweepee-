@@ -233,7 +233,7 @@ test('Rule Book registry: only real executable flow modules are discoverable', (
   assert.equal(getRuleBookFlow('TRADES').id, 'TRADES');
   assert.equal(getRuleBookFlow('SASSA'), null);
   assert.equal(getRuleBookFlow('LEGAL_SERVICE'), null);
-  assert.deepEqual(listRuleBookFlows().map((x) => x.id).sort(), ['NSFAS', 'QUOTE', 'TRADES']);
+  assert.deepEqual(listRuleBookFlows().map((x) => x.id).sort(), ['ACCOMMODATION', 'HOME_AFFAIRS', 'NSFAS', 'QUOTE', 'TRADES']);
 });
 
 test('Orchestration: executable Rule Book routes are validated by the live registry', () => {
