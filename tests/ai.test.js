@@ -302,3 +302,16 @@ test('Universal orchestration: heavyweight destination intent can resolve its de
   assert.equal(cipc.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(cipc.destinationId, 'CIPC');
 });
+
+
+test('Universal orchestration: CCMA, health and legal requests enter their dedicated guided journeys', () => {
+  const ccma = resolveOrchestrationRoute('LEGAL_HELP', 'I need help with an unfair dismissal at work and CCMA referral');
+  assert.equal(ccma.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(ccma.destinationId, 'CCMA');
+  const health = resolveOrchestrationRoute('HEALTH_REFERRAL', 'My medical aid rejected a PMB claim');
+  assert.equal(health.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(health.destinationId, 'HEALTH');
+  const legal = resolveOrchestrationRoute('LEGAL_HELP', 'I was served with court papers and need an attorney');
+  assert.equal(legal.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(legal.destinationId, 'LEGAL');
+});
