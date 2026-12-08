@@ -30,10 +30,17 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
   for (const t of real) {
     const entities = t.entities || {};
     const target = entities.store || entities.item || '';
+    const foodText = `${t.summary || ''} ${t.evidence || ''}`;
     const restaurantDiscovery = t.intent === 'FOOD_GROCERY_ORDER' &&
-      /^(restaurants?|places? to eat|food places|takeaways?)$/i.test(String(target).trim());
+      (/^(restaurants?|places? to eat|food places|takeaways?)$/i.test(String(target).trim()) ||
+       /\\b(somewhere|place)\\b.*\\b(nearby|near me|nice|lekker)\\b/i.test(foodText));
     if (restaurantDiscovery) {
-      lines.push('• I can help you find somewhere to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
+      lines.push('• You want somewhere good to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
+      continue;
+    }
+    if (t.intent === 'FOOD_GROCERY_ORDER' && !target) {
+      const preference = entities.preference ? ` I hear you want something ${entities.preference}.` : '';
+      lines.push(`• I can help you choose something to eat.${preference} What kind of food are you in the mood for, and roughly what is your budget?`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
