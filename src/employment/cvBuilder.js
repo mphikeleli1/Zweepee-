@@ -20,8 +20,9 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (where) lines.push(`• *Location / transport:* ${where}`);
   lines.push('');
 
-  if (clean(jp.intent)) { lines.push('🎯 *TARGET ROLE*', `• ${clean(jp.intent)}`, ''); }
-  if (clean(jp.intent)) lines.push('🧭 *PROFESSIONAL PROFILE*', `• Applicant seeking ${clean(jp.intent)}.`, '');
+  const targetRole = clean(jp.targetRole) || clean(jp.intent);
+  if (targetRole) { lines.push('🎯 *TARGET ROLE*', `• ${targetRole}`, ''); }
+  if (targetRole) lines.push('🧭 *PROFESSIONAL PROFILE*', `• Applicant seeking ${targetRole}.`, '');
 
   const edu = [];
   if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${clean(jp.highestEducation)}`);
