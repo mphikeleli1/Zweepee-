@@ -2443,6 +2443,19 @@ export class WhatsAppSessionEngine {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(text) && prof0 && prof0.trade ? TRADES : QUOTE, text);
     }
+    if (!buttonPayload && /^(authorise job applications|authorize job applications|restart employer outreach|resume job applications)[\\s!.?]*$/i.test(text.trim())) {
+      const current = await this.onboardingEngine.getUserProfile(waId);
+      if (!current?.jobProfile) return { text: 'First tell me what kind of work you are looking for so I can build your job profile.' };
+      await this.jobOnboardingEngine.saveOnboardingState(waId, {
+        step: 'EMPLOYMENT_MANDATE',
+        seekerType: current.seekerType || 'GENERAL',
+        data: { ...current.jobProfile }
+      });
+      session.jobOnboardingActive = true;
+      await this.saveSession(waId, session);
+      return { text: 'May mrAI share your CV/profile with suitable employers and submit applications for matching jobs on your behalf? Reply YES or NO. You can withdraw this permission at any time.' };
+    }
+
     if (!buttonPayload && /^(stop employer outreach|stop job applications|withdraw job consent|withdraw my job application permission|stop sending my cv)[\\s!.?]*$/i.test(text.trim())) {
       let result = { success: false };
       try { result = await this.employmentJourney.revokeCandidateMandate(waId); } catch (_) {}
