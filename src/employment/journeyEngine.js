@@ -214,7 +214,7 @@ export class EmploymentJourneyEngine {
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', applications: [], outreach: [] };
     const [applications, outreach] = await Promise.all([
       this.db.prepare(`
-        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.submitted_at, a.outcome, v.title, v.company_name, v.location
+        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.submitted_at, a.provider_reference, a.outcome, v.title, v.company_name, v.location
         FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
         WHERE a.candidate_id = ? ORDER BY a.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all(),
@@ -543,6 +543,8 @@ export class EmploymentJourneyEngine {
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
         result.waitingForApplicationIntegration++;
+        result.lastApplicationStatus = submitted?.status || 'APPLICATION_INTEGRATION_PENDING';
+        if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
       }
     }
     return { success: true, ...result };
