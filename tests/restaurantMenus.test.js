@@ -43,6 +43,21 @@ test('includes the owner-confirmed restaurant pickup address in customer offers'
   assert.equal(results[0].pickupAddress, '12 Main Road, Sandton, Johannesburg');
 });
 
+test('restaurant owner can update pickup address', async () => {
+  let saved;
+  const db = {
+    prepare: () => ({
+      bind: (...args) => ({
+        run: async () => { saved = args; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const updated = await new RestaurantMenuService(db).updatePickupAddress('owner', '12 Main Road, Sandton');
+  assert.equal(updated, true);
+  assert.equal(saved[0], '12 Main Road, Sandton');
+  assert.equal(saved[2], 'owner');
+});
+
 test('does not return unrelated items or any item for an empty query', async () => {
   const rows = [{
     restaurant_name: 'Local Grill',
