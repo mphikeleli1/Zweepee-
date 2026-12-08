@@ -82,11 +82,11 @@ export class SAJobAggregator {
       employerPhone,
       targetRole: targetRole || 'General Role',
       atsScore,
-      summary: `📊 *CV Keyword Alignment Estimate (Score: ${atsScore}%)\\n` +
-        `───────────────\\n\\n` +
-        `• *Target Role:* ${targetRole}\\n` +
-        `• *Keyword alignment:* ${atsScore >= 75 ? 'Strong' : atsScore >= 40 ? 'Partial' : 'Limited'}\\n` +
-        `• *Information mentioned:* ${text.includes('matric') ? 'Matric mentioned (not verified)' : 'No Matric keyword found'}, ${text.includes('experience') ? 'Work history mentioned (not verified)' : 'No experience keyword found'}\\n\\n` +
+      summary: `📊 *CV Keyword Alignment Estimate (Score: ${atsScore}%)\n` +
+        `───────────────\n\n` +
+        `• *Target Role:* ${targetRole}\n` +
+        `• *Keyword alignment:* ${atsScore >= 75 ? 'Strong' : atsScore >= 40 ? 'Partial' : 'Limited'}\n` +
+        `• *Information mentioned:* ${text.includes('matric') ? 'Matric mentioned (not verified)' : 'No Matric keyword found'}, ${text.includes('experience') ? 'Work history mentioned (not verified)' : 'No experience keyword found'}\n\n` +
         `This is a text-based estimate only. It does not verify qualifications, recommend hiring, or schedule an interview.`,
       isRecommended: false
     };
