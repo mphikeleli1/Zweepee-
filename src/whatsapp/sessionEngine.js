@@ -2848,11 +2848,33 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
-      const items = (journey.applications || []).map((a, i) => `${i + 1}. *${a.title}* — ${a.company_name} (${a.status})`);
-      return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to look for more opportunities.` };
+      const items = (journey.applications || []).map((a, i) => {
+        const note = a.status === 'SUBMITTED' ? ' — received by recruitment system' :
+          a.status === 'CANDIDATE_REPORTED_SUBMITTED' ? ' — you reported applying; receipt unverified' :
+          a.status === 'AWAITING_APPROVAL' ? ` — reply APPLY ${a.application_ref} to approve` : '';
+        return `${i + 1}. *${a.title}* — ${a.company_name} (${a.status}${note})`;
+      });
+      return { text: `📋 *Your application history*\\n\\n${items.length ? items.join('\\n') : 'No applications recorded yet.'}\\n\\nSay *find me a job* to refresh your matches.` };
+    }
+    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\\s!.?]*$/i.test(String(text).trim())) {
+      const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
+      const profile = seekerState?.data || {};
+      if (seekerState?.step !== 'COMPLETED') {
+        return { text: 'Let’s finish your job-seeker profile first. Tell me what kind of work you want and I’ll start your profile.' };
+      }
+      if (profile.applicationMandate !== true) {
+        return { text: 'Your saved profile does not currently authorise me to prepare applications. I can still help build your CV, but I will not queue applications without your permission.' };
+      }
+      const campaign = await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
+      if (!campaign?.success) return { text: 'I could not refresh your job search just now. Your saved profile is safe; please try again shortly.' };
+      const pending = await this.employmentJourney.getPendingApplications(waId);
+      const opportunities = (pending.applications || []).map((a, i) =>
+        `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\\n   Source: ${a.source_name}\\n   Ref: *${a.application_ref}*\\n   Reply *APPLY ${a.application_ref}* to approve, or *SKIP ${a.application_ref}* to decline.`
+      );
+      return { text: `🔎 *Your latest verified matches*\\n\\n${opportunities.length ? opportunities.join('\\n\\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\\n\\nYou approve each application separately. Nothing is sent automatically.` };
     }
     if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
       session.parkedJobOnboarding = false;
