@@ -468,7 +468,7 @@ export class EmploymentJourneyEngine {
     return { success: true, applicationId, status: String(eventType).toUpperCase() };
   }
 
-  async dispatchQueuedWork({ limit = 20 } = {}) {
+  async dispatchQueuedWork({ limit = 20, applicationId = null } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const refreshed = await this.refreshAuthorisedCampaigns();
     const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
@@ -509,8 +509,9 @@ export class EmploymentJourneyEngine {
       WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
         AND c.application_mandate = 1 AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND (? IS NULL OR a.application_id = ?)
       ORDER BY a.created_at ASC LIMIT ?
-    `).bind(now(), limit).all();
+    `).bind(now(), applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
       let submitted = null;
