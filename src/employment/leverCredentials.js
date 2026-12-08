@@ -385,7 +385,7 @@ export async function provisionLeverEmployerCredential({ request, env, fetchImpl
     return { status: 400, body: { success: false, status: 'INVALID_EMPLOYER_CREDENTIAL_INPUT' } };
   }
   const employer = await env.DB.prepare(
-    'SELECT employer_id FROM employment_employers WHERE employer_id = ? AND active = 1 AND integration_verified_at IS NOT NULL'
+    'SELECT employer_id FROM employment_employers WHERE employer_id = ? AND active = 1 AND company_verified_at IS NOT NULL AND representative_verified_at IS NOT NULL AND integration_verified_at IS NOT NULL'
   ).bind(employerId).first();
   if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_INTEGRATION_NOT_VERIFIED_OR_INACTIVE' } };
   // Validate the supplied key with Lever before storing it. A successful
