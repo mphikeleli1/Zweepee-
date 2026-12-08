@@ -329,3 +329,21 @@ test('courier booking adapter rejects mismatched or unconfirmed provider respons
   assert.equal(result.success, false);
   assert.equal(result.errorCode, 'COURIER_BOOKING_RESPONSE_INVALID');
 });
+
+
+test('Paystack placeholder operations never fabricate payment, refund or settlement success', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  await assert.rejects(() => gateway.createPaymentSession({
+    transactionId: 'tx-test-001', email: 'customer@example.com', amountCents: 10000
+  }), /not implemented/);
+  await assert.rejects(() => gateway.createPaymentRequest({
+    waId: '27820000000', sessionRef: 'test-001'
+  }), /No payment link was created/);
+  await assert.rejects(() => gateway.processRefund({
+    reference: 'pay-ref-test', amountCents: 10000
+  }), /No refund has been submitted or confirmed/);
+  await assert.rejects(() => gateway.processSplitSettlement({
+    transactionId: 'tx-test-001', merchantAmountCents: 8000,
+    courierAmountCents: 1000, platformMarginCents: 1000
+  }), /no settlement is claimed/i);
+});
