@@ -67,7 +67,7 @@
   "observability": {
     "logs": {
       "enabled": true
-    },
+    }
   },
   "triggers": {
     "crons": ["0 0 * * *"]
