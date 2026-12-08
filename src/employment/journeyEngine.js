@@ -281,7 +281,11 @@ export class EmploymentJourneyEngine {
     const result = await this.db.prepare(`
       SELECT * FROM employment_vacancies
       WHERE status = 'ACTIVE' AND source_verified = 1
-        AND (employer_id IS NULL OR employer_id IN (SELECT employer_id FROM employment_employers WHERE verified_at IS NOT NULL AND active = 1))
+        AND (
+          employer_id IS NULL
+          OR employer_id IN (SELECT employer_id FROM employment_employers WHERE verified_at IS NOT NULL AND active = 1)
+          OR source_name LIKE 'Lever public job board — %'
+        )
         AND (expires_at IS NULL OR expires_at > ?)
         AND posted_at >= ?
       ORDER BY posted_at DESC
@@ -499,8 +503,6 @@ export class EmploymentJourneyEngine {
       WHERE application_id=?
     `).bind(now(), row.application_id).run();
     await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
-    await this.db.prepare(`UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=? WHERE application_id=?`)
-      .bind(now(), row.application_id).run();
     return { success: true, status: 'DECLINED', applicationRef: ref };
   }
 
