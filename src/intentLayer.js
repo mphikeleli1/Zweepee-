@@ -295,7 +295,7 @@ export function formatOrchestrationPlan(plan) {
 export function formatOrchestrationStatus(plan) {
   const labels = { PENDING: 'Waiting', ACTIVE: 'In progress', PAUSED: 'Paused', USER_CONFIRMED_COMPLETE: 'Marked complete by you', CANCELLED: 'Cancelled' };
   const lines = plan.tasks.map((task) =>
-    `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+    `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.providerStatus ? `\n   Execution status: ${task.providerStatus}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
   return `📋 *Your mrAI task list*\n\n${lines.join('\n\n')}\n\nReply with a task number to start or resume it. Say *next task* to start the next waiting task, *pause task* to pause the current one, or *add request: ...* to add more work.`;
 }
