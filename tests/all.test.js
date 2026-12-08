@@ -287,8 +287,7 @@ test('12. External Agent Interoperability & Catalog Ingestion Extractor', async 
   assert.equal(response.protocol, 'GOOGLE_A2A_V1');
 
   const extractor = new CatalogExtractor();
-  const rawText = 'Pizza Margherita - R120.00
-Burger Meal - R85.50';
+  const rawText = 'Pizza Margherita - R120.00\nBurger Meal - R85.50';
   const catalog = extractor.parseTextToCatalog(rawText);
 
   assert.equal(catalog.length, 2);
