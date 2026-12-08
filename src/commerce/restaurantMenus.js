@@ -17,6 +17,16 @@ export function parseRestaurantMenu(text) {
 export class RestaurantMenuService {
   constructor(db) { this.db = db; }
 
+  async getOwnerMenu(ownerPhone) {
+    if (!this.db) return null;
+    const row = await this.db.prepare(`SELECT restaurant_name, items_json FROM restaurant_menus WHERE owner_phone=? AND status='ACTIVE' LIMIT 1`)
+      .bind(String(ownerPhone)).first();
+    if (!row) return null;
+    let items = [];
+    try { items = JSON.parse(row.items_json || '[]'); } catch {}
+    return { restaurantName: row.restaurant_name, items };
+  }
+
   async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
     if (!this.db) throw new Error('Restaurant menu storage is not configured.');
     const now = Date.now();
