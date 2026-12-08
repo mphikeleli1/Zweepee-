@@ -178,20 +178,25 @@ export function classifyIntent(messageText, metadata = {}) {
     return INTENT_MODES.SERVICE_REFERRAL;
   }
 
-  // Employment Pack & Z83 Government Form Intent
+  // CV and official-form preparation. A general job application request is job seeking,
+  // not a Z83-only request.
   if (
     text.includes('cv') ||
     text.includes('resume') ||
     text.includes('z83') ||
     text.includes('employment pack') ||
-    text.includes('job pack') ||
-    text.includes('government job') ||
-    text.includes('apply for job')
+    text.includes('job pack')
   ) {
     return INTENT_MODES.EMPLOYMENT_PACK;
   }
 
-  // Job matching intents
+  // Job-seeker search and application intent. New applicants are onboarded;
+  // existing profiles are sent to vacancy matching.
+  if (/\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|need work|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work|apply (for|to) (a )?(job|position)|job (search|openings|opportunities|vacancies)|vacancies|employment opportunities|government job)\b/i.test(text)) {
+    return INTENT_MODES.JOB_MATCHING;
+  }
+
+  // Existing employer-side matching intent is retained for compatibility.
   if (text.includes('hire') || text.includes('recruitment') || text.includes('cashiers') || text.includes('staff')) {
     return INTENT_MODES.JOB_MATCHING;
   }
