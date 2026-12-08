@@ -36,3 +36,27 @@ test('DHA deceased-estate flow does not claim official forms were generated or l
   assert.match(result.fetcherOutputOrGap, /not connected/i);
   assert.match(result.finalRenderText, /No death certificate, estate form, executor appointment or submission has been created or confirmed/i);
 });
+
+
+test('Home Affairs intake asks a service-specific question without collecting identity numbers', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need to renew my passport', {}, {});
+  assert.match(result.finalRenderText, /passport, smart ID, birth certificate/i);
+  assert.match(result.finalRenderText, /town or province/i);
+  assert.doesNotMatch(result.finalRenderText, /send.*passport number/i);
+});
+
+test('Housing dispute intake gathers province, facts and evidence without claiming filing', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', {}, {});
+  assert.match(result.finalRenderText, /province and municipality/i);
+  assert.match(result.finalRenderText, /lease, messages, payment proof/i);
+  assert.match(result.finalRenderText, /No external action has been taken/i);
+});
+
+test('Accommodation booking intake requests dates and budget but never invents availability', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
+  assert.match(result.finalRenderText, /check-in and check-out dates/i);
+  assert.match(result.finalRenderText, /Live property availability and booking are not connected/i);
+});
