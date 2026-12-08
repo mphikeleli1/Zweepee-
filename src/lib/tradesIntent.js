@@ -37,7 +37,7 @@ export function extractTradesQuotePrefill(value) {
     }
   } else {
     const nounScope = text.match(new RegExp(
-      "\\bfor\\s+(?:a\\s+|an\\s+|the\\s+)?(.+?)\\s+(replacement|installation|repair|fitting)\s+at\\s+" + site + stopSite,
+      "\\bfor\\s+(?:a\\s+|an\\s+|the\\s+)?(.+?)\\s+(replacement|installation|repair|fitting)\\s+at\\s+" + site + stopSite,
       'i'
     ));
     if (nounScope) {
