@@ -2159,7 +2159,7 @@ export class WhatsAppSessionEngine {
     if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\\s*status\\s*[.!]?\\s*$/i.test(text)) {
+      if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
         const status = await this.executionEngine.get(pending.executionId, waId);
         if (status.success) {
           const execution = status.execution;
