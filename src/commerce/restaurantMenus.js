@@ -24,12 +24,36 @@ export class RestaurantMenuService {
 
   async getOwnerMenu(ownerPhone) {
     if (!this.db) return null;
-    const row = await this.db.prepare(`SELECT restaurant_name, items_json FROM restaurant_menus WHERE owner_phone=? AND status='ACTIVE' LIMIT 1`)
+    const row = await this.db.prepare(`SELECT restaurant_name, items_json, status FROM restaurant_menus WHERE owner_phone=? LIMIT 1`)
       .bind(String(ownerPhone)).first();
     if (!row) return null;
     let items = [];
     try { items = JSON.parse(row.items_json || '[]'); } catch {}
-    return { restaurantName: row.restaurant_name, items };
+    return { restaurantName: row.restaurant_name, items, status: row.status };
+  }
+
+  async setRestaurantStatus(ownerPhone, status) {
+    if (!this.db || !['ACTIVE', 'PAUSED'].includes(status)) return false;
+    const result = await this.db.prepare('UPDATE restaurant_menus SET status=?, updated_at=? WHERE owner_phone=?')
+      .bind(status, Date.now(), String(ownerPhone)).run();
+    return Number(result?.meta?.changes || 0) > 0;
+  }
+
+  async updateItemAvailability(ownerPhone, itemQuery, available) {
+    if (!this.db) return { updated: false, itemName: null };
+    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
+      .bind(String(ownerPhone)).first();
+    if (!row) return { updated: false, itemName: null };
+    let items = [];
+    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, itemName: null }; }
+    const query = String(itemQuery || '').toLowerCase().trim();
+    const item = items.find(entry => String(entry.name || '').toLowerCase() === query)
+      || items.find(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
+    if (!item) return { updated: false, itemName: null };
+    item.available = available;
+    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, updated_at=? WHERE owner_phone=?')
+      .bind(JSON.stringify(items), Date.now(), String(ownerPhone)).run();
+    return { updated: true, itemName: item.name };
   }
 
   async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
