@@ -128,7 +128,7 @@ export class WhatsAppSessionEngine {
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
-    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT', 'HOME_AFFAIRS', 'ACCOMMODATION']);
+    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
     const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
     if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
       // Let the universal multi-intent conductor and safety intercepts handle compound requests;
@@ -3538,7 +3538,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
+    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
@@ -3596,52 +3597,12 @@ export class WhatsAppSessionEngine {
         }
       }
 
-      // 2. Physical Items Aggregation & Light Load Sizing
-      const compositeItems = [
-        { id: 'kfc_1', storeName: 'KFC', name: 'Streetwise 2 Meal', priceCents: 4500, category: 'Food' },
-        { id: 'flr_1', storeName: 'Florist', name: 'Fresh Rose Bouquet', priceCents: 25000, category: 'Flowers' },
-        { id: 'ber_1', storeName: 'Tops Liquor', name: '6-Pack Heineken Beer', priceCents: 11000, category: 'Liquor' },
-        { id: 'air_1', storeName: 'Flash API', name: 'R50 Vodacom Airtime', priceCents: 5000, category: 'Digital Airtime' }
-      ];
-
-      const quotes = await this.transport.getQuotes({ distanceKm: 5, items: compositeItems, totalWeightKg: 3 });
-      if (!quotes.cheapestQuote?.isLive) {
-        return { text: 'I can prepare this order, but live restaurant pricing and courier booking are not connected yet. I will not show a made-up total or take payment.' };
-      }
-      const config = await getPricingConfig(this.db);
-
-      const physicalGoodsSubtotalCents = 4500 + 25000 + 11000 + 5000;
-      const hotelPriceCents = 360000;
-      const carPriceCents = 105000;
-      const totalGoodsCents = physicalGoodsSubtotalCents + hotelPriceCents + carPriceCents;
-
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: totalGoodsCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
-      });
-
-      const txId = `tx_composite_${Date.now()}`;
-      session.cart = compositeItems;
-      session.deliveryQuote = quotes.cheapestQuote;
-      session.pricing = pricing;
-      session.transactionId = txId;
-      session.activeAddress = session.activeAddress || userProfile.address || 'Saved Location';
-      session.step = 'STATE_AWAITING_APPROVAL';
-      await this.saveSession(waId, session);
-
-      return this.uiBuilder.renderOneTapCheckoutScreen({
-        storeName: 'KFC + Florist + Tops + Airtime + Amadeus Travel',
-        itemName: 'KFC, Flowers, Beer, R50 Airtime, VW Polo Hire (Sep 21-24), Hotel (Sep 24-27)',
-        itemPriceCents: totalGoodsCents,
-        vehicleClass: quotes.requiredVehicleClass,
-        providerName: quotes.cheapestQuote.providerName,
-        transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-        totalCustomerPaysCents: pricing.totalCustomerPaysCents,
-        deliveryAddress: session.activeAddress,
-        transactionId: txId
-      });
+      // Do not construct a composite checkout from guessed catalogue prices or dates.
+      // The age gate is real; pricing, inventory, travel and courier availability must
+      // each come from live providers before a payable total can ever be shown.
+      return {
+        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing, product availability, travel rates and courier booking are not all connected yet. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
+      };
     }
 
     // Pending Composite Text Continuation after Age Verification
