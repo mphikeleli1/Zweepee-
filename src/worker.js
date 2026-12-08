@@ -605,7 +605,7 @@ export default {
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-undefined`).bind(Date.now()).all();
+          AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       for (const order of pendingCourierOrders.results || []) {
