@@ -4,6 +4,7 @@ import { calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
+import { isValidPaystackSuccessEvent } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -184,4 +185,24 @@ test('Paystack payout onboarding and payment verification fail closed on incompl
     reference: 'food-order-0004',
     expectedAmountCents: 0
   }), /expected amount/);
+});
+
+
+test('Paystack success event requires real reference, amount, currency, status and event id', () => {
+  const valid = {
+    event: 'charge.success',
+    data: { id: 12345, reference: 'food-order-1234', amount: 19800, currency: 'ZAR', status: 'success' }
+  };
+  assert.equal(isValidPaystackSuccessEvent(valid), true);
+  for (const invalid of [
+    { ...valid, event: undefined },
+    { ...valid, data: { ...valid.data, reference: '' } },
+    { ...valid, data: { ...valid.data, amount: 0 } },
+    { ...valid, data: { ...valid.data, amount: 19800.5 } },
+    { ...valid, data: { ...valid.data, currency: 'USD' } },
+    { ...valid, data: { ...valid.data, status: 'pending' } },
+    { ...valid, data: { ...valid.data, id: undefined } }
+  ]) {
+    assert.equal(isValidPaystackSuccessEvent(invalid), false);
+  }
 });
