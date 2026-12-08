@@ -238,10 +238,10 @@ export function resolveOrchestrationRoute(intent) {
   if (binding.availability === 'RULEBOOK_REQUIRED') {
     // A declared destination is not executable until its actual Rule Book exists.
     // Never turn an unavailable service into a generic session dispatch.
-    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: undefined, ruleBookId: undefined };
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
   }
   if (binding.handler === 'RULEBOOK_FLOW' && !getRuleBookFlow(binding.ruleBookId)) {
-    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: undefined, ruleBookId: undefined };
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
   }
   return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
 }
