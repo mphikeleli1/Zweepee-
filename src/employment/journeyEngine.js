@@ -101,7 +101,8 @@ export class EmploymentJourneyEngine {
     const vacancyId = String(data.vacancyId || id('vacancy'));
     const timestamp = now();
     const verified = data.verifiedSource === true;
-    const applicationUrl = typeof data.applicationUrl === 'string' && /^https?:\\/\\//i.test(data.applicationUrl.trim()) ? data.applicationUrl.trim() : null;
+    const suppliedUrl = typeof data.applicationUrl === 'string' ? data.applicationUrl.trim() : '';
+    const applicationUrl = suppliedUrl.startsWith('https://') || suppliedUrl.startsWith('http://') ? suppliedUrl : null;
     await this.db.prepare(`
       INSERT INTO employment_vacancies (
         vacancy_id, employer_id, title, company_name, location, description,
