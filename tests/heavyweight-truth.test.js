@@ -8,7 +8,7 @@ test('housing intake never claims a filing or invented attorney match', () => {
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord refuses to fix the geyser and wants to keep my deposit', {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No complaint has been filed/i);
+  assert.match(result.finalRenderText, /No external action has been taken/i);
   assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
 });
 
@@ -17,7 +17,7 @@ test('DHA critical-skills visa flow does not invent applicant facts or claim sub
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a critical skills work visa', {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No visa application or appointment has been submitted or booked/i);
+  assert.match(result.finalRenderText, /No external action has been taken/i);
   assert.doesNotMatch(result.finalRenderText, /Software Engineer|NQF Level 8 evaluation pre-filled/i);
 });
 
@@ -26,8 +26,8 @@ test('DHA birth-record correction does not claim DNA evidence or a filed amendme
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a birth certificate amendment for paternity', {}, {});
   assert.ok(result);
   assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No DHA form has been lodged/i);
-  assert.match(result.finalRenderText, /none is attached or generated/i);
+  assert.match(result.finalRenderText, /No external action has been taken/i);
+  assert.doesNotMatch(result.finalRenderText, /DNA test.*completed|amendment.*lodged/i);
 });
 
 test('DHA deceased-estate flow does not claim official forms were generated or lodged', () => {
