@@ -2,6 +2,7 @@
  * Deterministic CV builder. Uses ONLY facts the user has told us.
  * Never invents experience, skills, ID numbers, emails or download links.
  */
+import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
 const clean = (v) => (typeof v === 'string' ? v.trim() : '');
 
 export function hasJobProfile(userProfile) {
@@ -19,11 +20,11 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (where) lines.push(`• *Location / transport:* ${where}`);
   lines.push('');
 
-  if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${clean(jp.intent)}`, ''); }
+  if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${polishPhrase(clean(jp.intent))}`, ''); }
 
   const edu = [];
-  if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${clean(jp.highestEducation)}`);
-  if (clean(jp.qualification)) edu.push(`• *Qualification:* ${clean(jp.qualification)}`);
+  if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${polishPhrase(clean(jp.highestEducation))}`);
+  if (clean(jp.qualification)) edu.push(`• *Qualification:* ${tidyQualification(clean(jp.qualification))}`);
   if (edu.length) lines.push('🎓 *EDUCATION*', ...edu, '');
 
   if (seekerType === 'DRIVER' || clean(jp.licenseCode)) {
@@ -34,7 +35,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   }
 
   const avail = [];
-  if (clean(jp.noticePeriod)) avail.push(`• *Available / notice:* ${clean(jp.noticePeriod)}`);
+  if (clean(jp.noticePeriod)) avail.push(`• *Available / notice:* ${polishPhrase(clean(jp.noticePeriod))}`);
   if (typeof jp.workWeekends === 'boolean') avail.push(`• *Weekends & public holidays:* ${jp.workWeekends ? 'Available' : 'Not available'}`);
   if (avail.length) lines.push('🗓️ *AVAILABILITY*', ...avail, '');
 
@@ -43,6 +44,6 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
 
   lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  lines.push(clean(extras.experienceAndSkills) ? clean(extras.experienceAndSkills) : '• Not provided yet');
+  lines.push(clean(extras.experienceAndSkills) ? polishSentence(clean(extras.experienceAndSkills)) : '• Not provided yet');
   return lines.join('\n');
 }
