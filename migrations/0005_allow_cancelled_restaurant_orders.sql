@@ -1,7 +1,5 @@
 -- The original restaurant_orders status constraint omitted CANCELLED.
 -- Rebuild the table so customer cancellations are persisted instead of rejected by D1.
-PRAGMA foreign_keys=OFF;
-
 ALTER TABLE restaurant_orders RENAME TO restaurant_orders_before_cancel_status;
 
 CREATE TABLE restaurant_orders (
@@ -50,4 +48,3 @@ CREATE INDEX IF NOT EXISTS idx_restaurant_orders_owner_status
 CREATE INDEX IF NOT EXISTS idx_restaurant_orders_customer
   ON restaurant_orders (customer_phone, created_at);
 
-PRAGMA foreign_keys=ON;
