@@ -64,3 +64,14 @@ Content-Type: application/json
 Accepted review methods are `company_registry`, `domain_control`, and `direct_confirmation`. The evidence reference must point to the actual verification record reviewed by the operator. mrAI records reviewer, method, evidence reference, timestamp, and action in `employment_employer_verification_audit`. Verification is a manual approval gate; an evidence URL alone is not automatically treated as proof.
 
 To revoke an employer's integration authorisation, send the same endpoint `action: "revoke"`. This clears the integration verification and deletes that employer's stored Lever credential. The separate public-source `verified_at` field is not changed.
+
+## Reviewing the employer queue
+
+List active employers whose Lever integration has not yet been authorised:
+
+```http
+GET /api/v25/employer/integrations/pending?limit=50
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+```
+
+The response contains employer identity and source metadata only; it never returns API credentials. Review the evidence with the employer independently, then use the verification endpoint above. An employer must pass this gate before a Lever API key can be provisioned.
