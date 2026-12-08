@@ -70,3 +70,31 @@ test('missing adapter and unverified provider response never become completed', 
   });
   assert.equal((await unverified.executeApproved('exec_2', approval)).status, 'UNVERIFIED_PROVIDER_RESPONSE');
 });
+
+
+test('official portal handoff is actor-bound and creates a long-lived portal state', async () => {
+  const row = {
+    actor_id: 'user_3', status: 'AWAITING_APPROVAL',
+    expires_at: '2026-12-08T12:10:00.000Z'
+  };
+  const db = fakeDb(row);
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const denied = await engine.beginPortalHandoff('exec_3', 'other_user', 'https://www.sars.gov.za/');
+  assert.equal(denied.status, 'EXECUTION_NOT_FOUND');
+  const allowed = await engine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+  assert.equal(allowed.status, 'AWAITING_USER_PORTAL');
+  assert.ok(db.calls[0].sql.includes("status='AWAITING_USER_PORTAL'"));
+  assert.match(db.calls[0].args[1], /^2027-01-07/);
+});
+
+test('user-reported reference is never marked as provider-confirmed completion', async () => {
+  const row = { actor_id: 'user_4', status: 'AWAITING_USER_PORTAL' };
+  const db = fakeDb(row);
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const result = await engine.recordUserReportedSubmission('exec_4', 'user_4', 'SARS-REF-12345');
+  assert.equal(result.status, 'USER_REPORTED_SUBMISSION');
+  assert.match(result.note, /not yet been independently verified/i);
+  assert.ok(db.calls[0].sql.includes("status='USER_REPORTED_SUBMISSION'"));
+  assert.ok(db.calls[0].sql.includes("proof_status='AWAITING_PROVIDER_VERIFICATION'"));
+  assert.equal((await engine.recordUserReportedSubmission('exec_4', 'user_4', 'bad\\nref')).status, 'INVALID_PROVIDER_REFERENCE');
+});
