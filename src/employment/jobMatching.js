@@ -51,46 +51,11 @@ export class SuperiorJobMatchingEngine {
   /**
    * Unlocks Candidate Full Details & ATS CV for Employer upon placement fee authorization
    */
-  unlockCandidateForEmployer({ candidateId, employerId, salaryCents }) {
-    const candidate = this.candidatePool.get(candidateId);
-    if (!candidate) {
-      return { success: false, message: 'Candidate record not found.' };
-    }
-
-    const sal = salaryCents || candidate.salaryCents || 500000;
-    let feeCents = 50000; // R500 flat default
-    if (sal > 2500000) {
-      feeCents = Math.round(sal * 0.12); // 12%
-    } else if (sal >= 800000) {
-      feeCents = Math.round(sal * 0.08); // 8%
-    }
-
-    const unlockRecord = {
-      candidateId,
-      employerId,
-      unlockedPhone: candidate.phone,
-      unlockedFullName: candidate.fullName,
-      feeCents,
-      status: 'UNLOCKED_ESCROW_PROTECTED',
-      warrantyDays: 14,
-      unlockedAt: Date.now()
-    };
-
+  unlockCandidateForEmployer() {
     return {
-      success: true,
-      unlockRecord,
-      unlockedCandidate: {
-        fullName: candidate.fullName,
-        phone: candidate.phone,
-        role: candidate.role,
-        suburb: candidate.suburb,
-        qualifications: candidate.qualifications
-      },
-      employerNotice: `🔓 *Candidate Contact Details Unlocked!*\n\n` +
-        `• Candidate: *${candidate.fullName}*\n` +
-        `• Phone/WhatsApp: *${candidate.phone}*\n` +
-        `• Placement Fee Held in Escrow: *R${(feeCents / 100).toFixed(2)}*\n\n` +
-        `🛡️ *14-Day Free Replacement Guarantee:* If candidate no-shows or leaves within 14 days, you get a 100% free replacement or full refund!`
+      success: false,
+      status: 'DECLARED_GAP',
+      message: 'Candidate contact unlocking is not enabled. Candidate consent, employer verification, an approved fee schedule and a live payment/escrow provider must be in place before contact details or placement payments can be released.'
     };
   }
 
