@@ -3546,6 +3546,6 @@ export class WhatsAppSessionEngine {
       } catch (_) { /* fall through to the normal message */ }
     }
     if (/^\s*(yes|y|no|n|confirm|approve)\s*[.!]?\s*$/i.test(String(text))) return { text: `There is nothing waiting for your answer right now. 👍 What can I help you with, ${userProfile.name}?` };
-    return { text: `I couldn't find a verified live listing for "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. I won't show sample prices or pretend a retailer is connected. Independent restaurants can publish owner-confirmed menus directly through WhatsApp. You can also send me a GPS location pin.` };
+    return { text: `I couldn't find a verified live listing for "${String(text).replace(/\b(pls|please|thanks|thank you)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40)}" yet. Live restaurant pricing and courier booking are not connected yet. I won't show sample prices or pretend a retailer is connected. Independent restaurants can publish owner-confirmed menus directly through WhatsApp. You can also send me a GPS location pin.` };
   }
 }
