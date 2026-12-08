@@ -88,6 +88,49 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Goods/services category and delivery province', 'Business registration and CSD status (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
     nextStep: 'Use the National Treasury eTenders portal to verify the live notice, closing date, documents and amendments before preparing a bid.'
   }
+  ,
+  CCMA: {
+    steps: [
+      { key: 'province', question: 'Which province is the workplace in, and where did you work?' },
+      { key: 'role', question: 'Are you the employee, employer or an authorised representative?' },
+      { key: 'dispute', question: 'Is this about dismissal, unfair labour practice, wages, retrenchment or another workplace dispute?' },
+      { key: 'dates', question: 'When did the event happen, and when were you notified? Give dates only.' },
+      { key: 'documents', question: 'What documents do you have: contract, payslips, notices, messages or disciplinary records? Describe them without personal or banking details.' },
+      { key: 'outcome', question: 'What outcome are you seeking: reinstatement, compensation, unpaid wages or another resolution?' }
+    ],
+    officialUrl: 'https://www.ccma.org.za/',
+    prompt: 'I can help organise your workplace dispute information and prepare a referral checklist. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
+    checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details redacted', 'The outcome you are seeking'],
+    nextStep: 'Check the CCMA website for the current referral form, jurisdiction rules and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral.'
+  },
+  HEALTH: {
+    steps: [
+      { key: 'service', question: 'What do you need help with: checking a practitioner register, a medical-scheme complaint, a PMB dispute or finding the correct health regulator?' },
+      { key: 'provider', question: 'Which practitioner, medical scheme or organisation is involved? Share its public name only.' },
+      { key: 'issue', question: 'Briefly describe the issue and what response you have already received. Leave out patient numbers and medical record identifiers.' },
+      { key: 'dates', question: 'When did this happen, and is there a response or appeal deadline?' },
+      { key: 'outcome', question: 'What do you want to happen next: verify registration, request reasons, prepare a complaint or identify the correct regulator?' }
+    ],
+    officialUrl: 'https://www.hpcsa.co.za/',
+    prompt: 'I can help identify the relevant South African health regulator and organise a complaint or verification pack. Tell me whether this concerns a practitioner, medical scheme or PMB issue. Do not share medical record numbers, ID numbers or sensitive clinical details.',
+    checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
+    nextStep: 'Practitioner registration and professional complaints may fall under different statutory bodies. Verify the correct regulator and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+  },
+  LEGAL: {
+    steps: [
+      { key: 'matter', question: 'What is the matter about: a contract, family matter, debt, eviction, court papers, business dispute or something else?' },
+      { key: 'location', question: 'Which town or province is the matter connected to?' },
+      { key: 'stage', question: 'Is this an early enquiry, a formal demand, an existing case or court papers already served?' },
+      { key: 'dates', question: 'Are there any court dates or response deadlines? Give dates only.' },
+      { key: 'documents', question: 'What documents do you have? Describe them without sharing identity numbers, account details or confidential information.' },
+      { key: 'support', question: 'Do you need help finding a legal practitioner, locating legal aid or organising a document pack?' }
+    ],
+    officialUrl: 'https://www.lpc.org.za/',
+    prompt: 'I can help organise the facts and identify an appropriate South African legal-support route. I am not a lawyer and cannot advise on your legal rights or represent you. Tell me the matter type, location and any deadlines. Do not share confidential or identifying details.',
+    checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with confidential details redacted', 'Whether you need Legal Aid or a registered legal practitioner'],
+    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
