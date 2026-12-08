@@ -157,3 +157,5 @@ Content-Type: application/json
 The target employer must be active and have both company and representative verification timestamps. Supported evidence methods are `lever_admin_confirmation`, `domain_control`, and `direct_confirmation`. A successful link is audited. Subsequent feed syncs attach the board's vacancies to that canonical employer record and use its registered company name, rather than creating a duplicate Lever-only employer. The link can be revoked with `action: "revoke"` plus the same provider and source account ID; revocation is audited.
 
 This link establishes ownership of the public vacancy source only. It does not authorise ATS access, applicant-data access, or application submission; those remain separately gated by the employer's ATS integration verification and credentials.
+
+**Additional trust gate:** ATS integration verification and credential provisioning are blocked unless both `company_verified_at` and `representative_verified_at` are already set. A company cannot bypass identity review by presenting a valid Lever API key. Revocation remains available so an operator can immediately disable an existing integration.
