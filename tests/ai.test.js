@@ -209,7 +209,7 @@ test('Universal orchestration: missing Rule Books cannot be started through gene
   for (const intent of ['GOV_APPLICATION', 'SASSA', 'LEGAL_HELP', 'TAX_SARS', 'BUSINESS_REGISTRATION', 'COMPLAINT_DISPUTE']) {
     const route = resolveOrchestrationRoute(intent);
     assert.equal(route.availability, 'RULEBOOK_REQUIRED');
-    assert.equal(route.dispatch, undefined);
+    assert.equal(route.dispatch, 'GUIDED_PREPARATION');
     assert.equal(route.ruleBookId, undefined);
   }
 });
