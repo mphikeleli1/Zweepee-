@@ -78,6 +78,8 @@ export class RestaurantMenuService {
       let items = [];
       try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
       for (const item of items) {
+        // A sold-out item must never appear in customer search results.
+        if (item.available === false) continue;
         const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
         if (tokens.length && tokens.every(token => hay.some(word => word.startsWith(token)))) {
           results.push({ ...item, id: `${row.restaurant_id}_${item.id}`, storeName: row.restaurant_name, storeId: row.restaurant_id, priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
