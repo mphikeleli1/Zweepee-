@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute, getTaskOperationalStatus, parseTaskSelectionCommand } from '../src/intentLayer.js';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute, getTaskOperationalStatus, parseTaskSelectionCommand, buildOrchestrationTasks } from '../src/intentLayer.js';
 
 const good = { language: 'en', tasks: [
   { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
@@ -376,4 +376,15 @@ test('stokvel administration requests route to a guided preparation journey', ()
   const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel');
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'STOKVEL');
+});
+
+
+test('ambiguous destination matches require explicit user clarification', () => {
+  const route = resolveOrchestrationRoute('TRAVEL_BOOKING', 'flight hotel');
+  assert.equal(route.dispatch, 'DESTINATION_CLARIFICATION');
+  assert.deepEqual(route.candidates.map((candidate) => candidate.id).sort(), ['ACCOMMODATION', 'TRAVEL']);
+  const [task] = buildOrchestrationTasks({ tasks: [{ intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', confidence: 0.95 }] });
+  assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
+  assert.equal(task.destination, 'Needs destination clarification');
+  assert.equal(task.destinationOptions.length, 2);
 });
