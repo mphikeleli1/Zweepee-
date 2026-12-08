@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute } from '../src/intentLayer.js';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute, getTaskOperationalStatus } from '../src/intentLayer.js';
 
 const good = { language: 'en', tasks: [
   { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
@@ -167,8 +167,6 @@ test('Universal orchestration: explicitly added requests append without resettin
   assert.equal(tasks[0].destination, 'Flights and travel');
 });
 
-
-import { resolveOrchestrationRoute, getTaskOperationalStatus } from '../src/intentLayer.js';
 
 test('Universal orchestration: tasks carry explicit bindings to existing execution paths', () => {
   const nsfas = resolveOrchestrationRoute('NSFAS');
