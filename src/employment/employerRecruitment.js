@@ -168,8 +168,62 @@ export async function updateEmployerApplicationStatus({ request, env }) {
     env.DB.prepare(`INSERT INTO employment_recruitment_audit
       (audit_id, employer_id, application_id, action, previous_status, new_status, actor, occurred_at)
       VALUES (?, ?, ?, 'STATUS_CHANGED', ?, ?, ?, ?)`)
-      .bind(auditId, employer.employer_id, applicationId, previous, nextStatus, employer.token_id, timestamp)
+      .bind(auditId, employer.employer_id, applicationId, previous, nextStatus, employer.token_id, timestamp),
+    env.DB.prepare(`INSERT INTO employment_candidate_notifications
+      (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+      SELECT ?, a.application_id, a.candidate_id, 'APPLICATION_STATUS', ?, 'QUEUED', ?, ?
+      FROM employment_applications a WHERE a.application_id = ?`)
+      .bind(id('candidate_notification'), `Your application ${application.application_id} has an update: ${nextStatus.replace(/_/g, ' ')}.`, timestamp, timestamp, applicationId)
   ]);
   return { status: 200, body: { success: true, status: 'APPLICATION_STATUS_UPDATED',
     applicationId, previousStatus: previous, newStatus: nextStatus } };
+}
+
+
+/**
+ * Deliver candidate application updates from the durable outbox.
+ * A send may be retried after a provider/network ambiguity; message text is
+ * intentionally concise and contains no employer notes or private application data.
+ */
+export async function dispatchCandidateEmploymentNotifications({ db, env, limit = 20, fetchImpl = globalThis.fetch } = {}) {
+  if (!db?.prepare) return { sent: 0, failed: 0, skipped: 0 };
+  const rows = await db.prepare(`
+    SELECT n.notification_id, n.application_id, n.candidate_id, n.message_text,
+      n.attempts, c.phone_number
+    FROM employment_candidate_notifications n
+    JOIN employment_candidates c ON c.candidate_id = n.candidate_id
+    WHERE (n.status IN ('QUEUED', 'FAILED') AND n.attempts < 5)
+       OR (n.status = 'SENDING' AND n.updated_at < ?)
+    ORDER BY n.created_at ASC LIMIT ?
+  `).bind(Date.now() - 15 * 60 * 1000, Math.min(100, Math.max(1, Number(limit) || 20))).all();
+  const result = { sent: 0, failed: 0, skipped: 0 };
+  for (const row of rows.results || []) {
+    const claim = await db.prepare(`
+      UPDATE employment_candidate_notifications
+      SET status = 'SENDING', attempts = attempts + 1, updated_at = ?
+      WHERE notification_id = ? AND attempts < 5
+        AND (status IN ('QUEUED', 'FAILED') OR (status = 'SENDING' AND updated_at < ?))
+    `).bind(Date.now(), row.notification_id, Date.now() - 15 * 60 * 1000).run();
+    if (!Number(claim.meta?.changes || 0)) { result.skipped++; continue; }
+    try {
+      const { WhatsAppTransportAdapter } = await import('../whatsapp/transport.js');
+      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env, fetchImpl);
+      await whatsapp.sendMessage(row.phone_number, row.message_text);
+      await db.prepare(`
+        UPDATE employment_candidate_notifications
+        SET status = 'SENT', sent_at = ?, updated_at = ?, last_error_code = NULL
+        WHERE notification_id = ? AND status = 'SENDING'
+      `).bind(Date.now(), Date.now(), row.notification_id).run();
+      result.sent++;
+    } catch (error) {
+      const code = String(error?.message || 'WHATSAPP_SEND_FAILED').slice(0, 120);
+      await db.prepare(`
+        UPDATE employment_candidate_notifications
+        SET status = 'FAILED', last_error_code = ?, updated_at = ?
+        WHERE notification_id = ? AND status = 'SENDING'
+      `).bind(code, Date.now(), row.notification_id).run();
+      result.failed++;
+    }
+  }
+  return result;
 }
