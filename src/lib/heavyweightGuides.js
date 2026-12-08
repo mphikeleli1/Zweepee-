@@ -5,7 +5,7 @@
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
   HOME_AFFAIRS: {
     steps: [
-      { key: 'service', question: 'Which Home Affairs service is this for: passport, smart ID, visa/permit, birth record, marriage, death registration or another service?' },
+      { key: 'service', question: 'Which Home Affairs service is this for: passport, smart ID, birth certificate, visa/permit, marriage, death registration or another service, and which town or province are you in?' },
       { key: 'applicationType', question: 'Is this a first application, renewal, correction, review or replacement?' },
       { key: 'location', question: 'Which town and province should we use to identify the correct official service route?' }
     ],
