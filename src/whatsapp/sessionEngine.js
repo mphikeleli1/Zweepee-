@@ -2195,10 +2195,16 @@ export class WhatsAppSessionEngine {
         return { text: 'Your employer registration session expired. Please send REGISTER AS AN EMPLOYER to start again.' };
       }
       const answer = text.trim();
-      if (current.optional && /^skip$/i.test(answer)) draft.data[current.key] = '';
-      else if (!answer || answer.length > (current.key === 'companyDescription' ? 1000 : 254)) {
-        return { text: `Please provide a valid ${current.label}.\n\n${current.prompt}` };
-      } else draft.data[current.key] = answer;
+      const skipped = current.optional && /^skip$/i.test(answer);
+      let invalid = !answer || answer.length > (current.key === 'companyDescription' ? 1000 : 254);
+      if (!skipped && current.key === 'contactEmail') invalid = !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(answer);
+      if (!skipped && current.key === 'contactPhone') invalid = !/^\\+?[0-9 ()-]{8,20}$/.test(answer);
+      if (!skipped && current.key === 'websiteUrl') {
+        try { const website = new URL(answer); invalid = website.protocol !== 'https:' || Boolean(website.username || website.password); }
+        catch { invalid = true; }
+      }
+      if (invalid) return { text: `Please provide a valid ${current.label}.${current.key === 'websiteUrl' ? ' Use a full HTTPS address, or reply SKIP.' : ''}\n\n${current.prompt}` };
+      draft.data[current.key] = skipped ? '' : answer;
       const next = steps[index + 1];
       if (next) {
         draft.step = next.key;
