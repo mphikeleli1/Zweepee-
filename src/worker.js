@@ -408,11 +408,33 @@ export default {
         return new Response('Invalid signature', { status: 400 });
       }
 
-      let payload = {};
-      try { payload = JSON.parse(rawBody); } catch (_) {}
+      let payload;
+      try { payload = JSON.parse(rawBody); } catch (_) {
+        return new Response('Invalid JSON payload', { status: 400 });
+      }
 
-      const eventType = payload?.event || 'charge.success';
-      const eventId = payload?.data?.id || sig || Date.now();
+      // Never infer a successful payment from a missing event, reference or amount.
+      // Paystack sends many event types; only charge.success is a payment signal.
+      const eventType = payload?.event;
+      if (eventType !== 'charge.success') {
+        return new Response(JSON.stringify({ status: 'ignored', eventProcessed: eventType || null }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      const txId = payload?.data?.reference;
+      const amountCents = payload?.data?.amount;
+      if (typeof txId !== 'string' || !txId.trim() ||
+          !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+          String(payload?.data?.currency || '').toUpperCase() !== 'ZAR' ||
+          payload?.data?.status !== 'success') {
+        return new Response('Invalid payment event data', { status: 400 });
+      }
+
+      const eventId = payload?.data?.id;
+      if (!eventId) {
+        return new Response('Missing Paystack event id', { status: 400 });
+      }
 
       const idempotency = new IdempotencyManager(env?.SESSIONS_KV);
       const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
@@ -420,39 +442,30 @@ export default {
         return new Response('Duplicate event ignored', { status: 200 });
       }
 
-      if (eventType === 'charge.success') {
-        const txId = payload?.data?.reference || `tx_paystack_${Date.now()}`;
-        const amountCents = payload?.data?.amount || 0;
-        const ledger = new DoubleEntryLedger(env?.DB);
-
-        await ledger.recordTransaction({
-          transactionId: txId,
-          idempotencyKey: `idem_paystack_${eventId}`,
-          entries: [
-            { account: 'ASSETS:PAYSTACK_CLEARING', type: 'DEBIT', amountCents: amountCents || 10000 },
-            { account: 'LIABILITIES:MERCHANT_PAYABLE', type: 'CREDIT', amountCents: Math.round((amountCents || 10000) * 0.7) },
-            { account: 'REVENUE:MYAI_MARGIN', type: 'CREDIT', amountCents: Math.round((amountCents || 10000) * 0.3) }
-          ],
-          description: 'Paystack Charge Success Payment Webhook Settlement'
+      // Do not create generic ledger entries here: the old 70/30 split was
+      // unrelated to actual order terms and could fabricate settlement records.
+      // A payment is recorded only by a future order-specific handler after it
+      // matches a stored order, expected amount and configured payout split.
+      if (txId.includes('concierge')) {
+        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
+        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
+          reference: txId,
+          amountCents,
+          gateway: 'PAYSTACK',
+          isSuccess: true
         });
 
-        // Check if reference is a R350 flight concierge fee
-        if (txId.includes('concierge')) {
-          const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-          const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-            reference: txId,
-            amountCents: amountCents || 35000,
-            gateway: 'PAYSTACK',
-            isSuccess: true
-          });
-
-          await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
-          return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-        }
+        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
+        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
       }
 
-      await idempotency.complete(`paystack_${eventId}`, { processed: true });
-      return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType }), { headers: { 'Content-Type': 'application/json' } });
+      await idempotency.complete(`paystack_${eventId}`, { processed: true, paymentRecorded: false });
+      return new Response(JSON.stringify({
+        status: 'accepted',
+        eventProcessed: eventType,
+        paymentRecorded: false,
+        message: 'No matching order-specific payment handler is configured.'
+      }), { headers: { 'Content-Type': 'application/json' } });
     }
 
     if (path === '/api/v25/webhook/payfast' && method === 'POST') {
