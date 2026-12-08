@@ -119,7 +119,7 @@ export class RestaurantMenuService {
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
       WHERE courier_booking_id=? AND delivery_status=?`)
-      .bind(normalized, normalized === 'DELIVERED' ? 'DELIVERED' : 'COURIER_BOOKED',
+      .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
         normalized, Date.now(), Date.now(), String(bookingId), row.delivery_status).run();
     return { updated: Number(result?.meta?.changes || 0) === 1, orderId: row.order_id };
   }
