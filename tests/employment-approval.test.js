@@ -175,3 +175,29 @@ test('job vacancy aggregator starts empty and rejects unsourced sample records',
   assert.equal(accepted.vacancy.salaryCents, null);
   assert.equal(aggregator.externalVacancies.size, 1);
 });
+
+test('employer application answers are stored in the correct candidate profile field map', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ candidate_id: 'candidate_27820000005', profile_json: JSON.stringify({ targetRole: 'Administrator', leverAnswers: { existing: 'kept' } }) }),
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.saveCandidateApplicationAnswer('27820000005', {
+    kind: 'custom', fieldId: 'work-authorisation'
+  }, 'Yes');
+  assert.equal(result.success, true);
+  const update = statements.find((entry) => entry.sql.includes('UPDATE employment_candidates SET profile_json'));
+  const saved = JSON.parse(update.args[0]);
+  assert.equal(saved.leverAnswers.existing, 'kept');
+  assert.equal(saved.leverAnswers['work-authorisation'], 'Yes');
+});
