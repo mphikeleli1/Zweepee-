@@ -33,6 +33,14 @@ export class RestaurantMenuService {
     return { restaurantName: row.restaurant_name, items, status: row.status, pickupAddress: row.pickup_address || null };
   }
 
+  async updatePickupAddress(ownerPhone, pickupAddress) {
+    const address = clean(pickupAddress);
+    if (!this.db || address.length < 8 || address.length > 240) return false;
+    const result = await this.db.prepare('UPDATE restaurant_menus SET pickup_address=?, updated_at=? WHERE owner_phone=?')
+      .bind(address, Date.now(), String(ownerPhone)).run();
+    return Number(result?.meta?.changes || 0) > 0;
+  }
+
   async setRestaurantStatus(ownerPhone, status) {
     if (!this.db || !['ACTIVE', 'PAUSED'].includes(status)) return false;
     const result = await this.db.prepare('UPDATE restaurant_menus SET status=?, updated_at=? WHERE owner_phone=?')
