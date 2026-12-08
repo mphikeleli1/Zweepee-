@@ -25,6 +25,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
+import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
@@ -2158,6 +2159,67 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
+
+    const employerRegistrationSession = await this.getSession(waId);
+    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
+      await this.saveSession(waId, employerRegistrationSession);
+      return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
+    }
+    if (buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') {
+      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
+      await this.saveSession(waId, employerRegistrationSession);
+      return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
+    }
+    if (employerRegistrationSession.employerRegistrationDraft) {
+      const draft = employerRegistrationSession.employerRegistrationDraft;
+      if (/^cancel$/i.test(text)) {
+        delete employerRegistrationSession.employerRegistrationDraft;
+        await this.saveSession(waId, employerRegistrationSession);
+        return { text: 'Employer registration cancelled. No company details were submitted.' };
+      }
+      const steps = [
+        { key: 'companyName', label: 'registered company name', prompt: '*1/7 — What is your company’s registered name?*', optional: false },
+        { key: 'registrationNumber', label: 'CIPC registration number', prompt: '*2/7 — What is your CIPC registration number? Reply SKIP if unavailable.*', optional: true },
+        { key: 'contactName', label: 'your full name', prompt: '*3/7 — What is your full name and position at the company?*', optional: false },
+        { key: 'contactEmail', label: 'business email', prompt: '*4/7 — What is your business email address?*', optional: false },
+        { key: 'contactPhone', label: 'business contact number', prompt: '*5/7 — What is your business contact number, including country code?*', optional: false },
+        { key: 'websiteUrl', label: 'company website', prompt: '*6/7 — What is your company website? Reply SKIP if you do not have one.*', optional: true },
+        { key: 'companyDescription', label: 'company description', prompt: '*7/7 — Briefly describe what your company does.*', optional: true }
+      ];
+      const index = steps.findIndex((step) => step.key === draft.step);
+      const current = steps[index];
+      if (!current) {
+        delete employerRegistrationSession.employerRegistrationDraft;
+        await this.saveSession(waId, employerRegistrationSession);
+        return { text: 'Your employer registration session expired. Please send REGISTER AS AN EMPLOYER to start again.' };
+      }
+      const answer = text.trim();
+      if (current.optional && /^skip$/i.test(answer)) draft.data[current.key] = '';
+      else if (!answer || answer.length > (current.key === 'companyDescription' ? 1000 : 254)) {
+        return { text: `Please provide a valid ${current.label}.\n\n${current.prompt}` };
+      } else draft.data[current.key] = answer;
+      const next = steps[index + 1];
+      if (next) {
+        draft.step = next.key;
+        await this.saveSession(waId, employerRegistrationSession);
+        return { text: next.prompt + '\n\nReply CANCEL to stop.' };
+      }
+      const request = new Request('https://mrai.internal/api/v25/employer/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(draft.data)
+      });
+      const submitted = await submitEmployerRegistration({ request, env: this.env });
+      delete employerRegistrationSession.employerRegistrationDraft;
+      await this.saveSession(waId, employerRegistrationSession);
+      if (submitted.status === 202) {
+        return { text: `✅ Your company registration has been received.\n\n*Reference:* ${submitted.body.requestId}\n*Status:* Pending review\n\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
+      }
+      if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
+      if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
+      return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
+    }
 
     if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
