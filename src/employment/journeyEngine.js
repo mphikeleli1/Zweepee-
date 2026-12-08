@@ -13,7 +13,20 @@ const parseJson = (value, fallback = {}) => {
 const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'from', 'have', 'has', 'had', 'you', 'your', 'are', 'was', 'were', 'this', 'that', 'job', 'work', 'looking', 'experience', 'years', 'year']);
 const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2 && !STOP_WORDS.has(word));
-const containsTerm = (text, term) => (' ' + normalise(text) + ' ').includes(' ' + normalise(term) + ' ');
+const containsTerm = (text, term) => {
+  const haystack = ' ' + normalise(text) + ' ';
+  const needle = normalise(term);
+  if (!needle) return false;
+  if (haystack.includes(' ' + needle + ' ')) return true;
+  // Small, deterministic singular/plural bridge for common skill wording.
+  if (!needle.includes(' ')) {
+    const singular = needle.endsWith('s') && !needle.endsWith('ss') ? needle.slice(0, -1) : null;
+    const plural = !needle.endsWith('s') ? needle + 's' : null;
+    return Boolean((singular && haystack.includes(' ' + singular + ' ')) ||
+      (plural && haystack.includes(' ' + plural + ' ')));
+  }
+  return false;
+};
 
 export class EmploymentJourneyEngine {
   constructor(db, adapters = {}) {
