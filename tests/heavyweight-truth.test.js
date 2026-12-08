@@ -147,3 +147,43 @@ test('rental housing disputes get a separate multi-step journey from accommodati
   assert.match(finish.text, /No application, payment, booking or submission has been made/i);
   assert.equal(session.heavyweightJourney, null);
 });
+
+
+test('orchestrated heavyweight journey updates task status when preparation finishes', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    activeOrchestrationTaskId: 4,
+    pendingOrchestration: {
+      activeTaskId: 4,
+      status: 'IN_PROGRESS',
+      tasks: [
+        { id: 4, summary: 'Rental deposit dispute', status: 'ACTIVE' },
+        { id: 5, summary: 'Renew passport', status: 'PENDING' }
+      ]
+    }
+  };
+  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
+  assert.equal(session.heavyweightJourney.orchestrationTaskId, 4);
+  assert.equal(session.activeOrchestrationTaskId, undefined);
+  const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit', 'Last month', 'Lease and payment proof', 'Return my deposit'];
+  let result;
+  for (const answer of answers) result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
+  assert.match(result.text, /preparation summary/i);
+  assert.equal(session.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
+  assert.equal(session.pendingOrchestration.activeTaskId, null);
+  assert.equal(session.pendingOrchestration.status, 'IN_PROGRESS');
+  assert.equal(session.pendingOrchestration.tasks[1].status, 'PENDING');
+});
+
+test('cancelling an orchestrated heavyweight journey pauses its task without losing it', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 2, stepIndex: 0, answers: {} },
+    pendingOrchestration: { activeTaskId: 2, status: 'IN_PROGRESS', tasks: [{ id: 2, status: 'ACTIVE' }] }
+  };
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
+  assert.match(result.text, /task is paused/i);
+  assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
+  assert.equal(session.pendingOrchestration.activeTaskId, null);
+  assert.equal(session.heavyweightJourney, null);
+});
