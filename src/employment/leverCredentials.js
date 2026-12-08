@@ -36,6 +36,85 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+export async function submitEmployerRegistration({ request, env }) {
+  if (!env?.DB?.prepare || !env?.USERS_KV?.put) {
+    return { status: 503, body: { success: false, status: 'EMPLOYER_REGISTRATION_NOT_CONFIGURED' } };
+  }
+  let body;
+  try { body = await request.json(); } catch {
+    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
+  }
+  const companyName = clean(body?.companyName);
+  const contactName = clean(body?.contactName);
+  const email = clean(body?.contactEmail).toLowerCase();
+  const phone = clean(body?.contactPhone).replace(/[^0-9+]/g, '');
+  const registrationNumber = clean(body?.registrationNumber);
+  const website = clean(body?.websiteUrl);
+  const description = clean(body?.companyDescription);
+  if (companyName.length < 2 || companyName.length > 180 ||
+      contactName.length < 2 || contactName.length > 120 ||
+      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+      !/^\\+?[0-9]{8,15}$/.test(phone) ||
+      registrationNumber.length > 80 || description.length > 1000) {
+    return { status: 400, body: { success: false, status: 'INVALID_EMPLOYER_DETAILS' } };
+  }
+  let websiteUrl = null;
+  if (website) {
+    try {
+      const parsed = new URL(website);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('invalid');
+      websiteUrl = parsed.origin;
+    } catch {
+      return { status: 400, body: { success: false, status: 'INVALID_COMPANY_WEBSITE' } };
+    }
+  }
+  const ip = clean(request.headers.get('cf-connecting-ip')) || 'unknown';
+  const rateKey = 'employer-registration-rate:' + btoa(unescape(encodeURIComponent(ip + '|' + email))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 100);
+  const prior = await env.USERS_KV.get(rateKey);
+  if (prior) return { status: 429, body: { success: false, status: 'REGISTRATION_RATE_LIMITED' } };
+  await env.USERS_KV.put(rateKey, '1', { expirationTtl: 3600 });
+  const duplicate = await env.DB.prepare(`
+    SELECT request_id FROM employment_employer_registration_requests
+    WHERE contact_email = ? AND status IN ('PENDING_REVIEW', 'APPROVED')
+    ORDER BY created_at DESC LIMIT 1
+  `).bind(email).first();
+  if (duplicate) return { status: 409, body: { success: false, status: 'REGISTRATION_ALREADY_RECEIVED' } };
+  const timestamp = Date.now();
+  const requestId = 'employer_reg_' + crypto.randomUUID();
+  await env.DB.prepare(`
+    INSERT INTO employment_employer_registration_requests (
+      request_id, company_name, registration_number, contact_name, contact_email,
+      contact_phone, website_url, company_description, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_REVIEW', ?, ?)
+  `).bind(
+    requestId, companyName, registrationNumber || null, contactName, email,
+    phone, websiteUrl, description || null, timestamp, timestamp
+  ).run();
+  return {
+    status: 202,
+    body: {
+      success: true, status: 'EMPLOYER_REGISTRATION_RECEIVED',
+      requestId, message: 'Your details have been received for review. This does not yet verify your company or authorise access to vacancies or applicant data.'
+    }
+  };
+}
+
+export async function listPendingEmployerRegistrations({ request, env, limit = 50 }) {
+  const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
+  const rows = await env.DB.prepare(`
+    SELECT request_id, company_name, registration_number, contact_name, contact_email,
+      contact_phone, website_url, company_description, status, created_at
+    FROM employment_employer_registration_requests
+    WHERE status = 'PENDING_REVIEW'
+    ORDER BY created_at ASC LIMIT ?
+  `).bind(Math.max(1, Math.min(100, Number(limit) || 50))).all();
+  return { status: 200, body: { success: true, status: 'PENDING_EMPLOYER_REGISTRATIONS', registrations: rows.results || [] } };
+}
+
 export async function listPendingEmployerIntegrations({ request, env, limit = 50 }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
