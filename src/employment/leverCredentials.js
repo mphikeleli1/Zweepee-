@@ -214,6 +214,78 @@ export async function listPendingEmployerRegistrations({ request, env, limit = 5
   return { status: 200, body: { success: true, status: 'PENDING_EMPLOYER_REGISTRATIONS', registrations: rows.results || [] } };
 }
 
+export async function linkEmployerVacancySource({ request, env }) {
+  const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
+  let body;
+  try { body = await request.json(); } catch {
+    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
+  }
+  const action = clean(body?.action).toLowerCase();
+  const provider = clean(body?.provider).toUpperCase();
+  const sourceAccountId = clean(body?.sourceAccountId).toLowerCase();
+  const employerId = clean(body?.employerId);
+  const method = clean(body?.verificationMethod).toLowerCase();
+  const evidence = clean(body?.evidenceReference);
+  if (provider !== 'LEVER' || !/^[a-z0-9-]{2,80}$/.test(sourceAccountId) ||
+      !['link', 'revoke'].includes(action)) {
+    return { status: 400, body: { success: false, status: 'INVALID_VACANCY_SOURCE_LINK' } };
+  }
+  const existing = await env.DB.prepare(`
+    SELECT source_link_id, employer_id FROM employment_employer_source_links
+    WHERE provider = ? AND source_account_id = ?
+  `).bind(provider, sourceAccountId).first();
+  const timestamp = Date.now();
+  const reviewer = clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator';
+  if (action === 'revoke') {
+    if (!existing) return { status: 404, body: { success: false, status: 'SOURCE_LINK_NOT_FOUND' } };
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE employment_employer_source_links SET active = 0 WHERE source_link_id = ?`).bind(existing.source_link_id),
+      env.DB.prepare(`
+        INSERT INTO employment_employer_source_link_audit
+          (audit_id, source_link_id, employer_id, action, evidence_reference, reviewer, occurred_at)
+        VALUES (?, ?, ?, 'REVOKED', ?, ?, ?)
+      `).bind('employer_source_audit_' + crypto.randomUUID(), existing.source_link_id, existing.employer_id, clean(body?.reviewNotes).slice(0, 500) || null, reviewer, timestamp)
+    ]);
+    return { status: 200, body: { success: true, status: 'VACANCY_SOURCE_LINK_REVOKED', provider, sourceAccountId } };
+  }
+  if (!employerId || !['lever_admin_confirmation', 'domain_control', 'direct_confirmation'].includes(method) ||
+      evidence.length < 8 || evidence.length > 500) {
+    return { status: 400, body: { success: false, status: 'EMPLOYER_AND_SOURCE_OWNERSHIP_EVIDENCE_REQUIRED' } };
+  }
+  const employer = await env.DB.prepare(`
+    SELECT employer_id, company_name FROM employment_employers
+    WHERE employer_id = ? AND active = 1
+      AND company_verified_at IS NOT NULL AND representative_verified_at IS NOT NULL
+  `).bind(employerId).first();
+  if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_IDENTITY_NOT_VERIFIED' } };
+  const sourceLinkId = existing?.source_link_id || 'employer_source_' + crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO employment_employer_source_links (
+        source_link_id, provider, source_account_id, employer_id, verification_method,
+        evidence_reference, verified_by, verified_at, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+      ON CONFLICT(provider, source_account_id) DO UPDATE SET
+        employer_id=excluded.employer_id, verification_method=excluded.verification_method,
+        evidence_reference=excluded.evidence_reference, verified_by=excluded.verified_by,
+        verified_at=excluded.verified_at, active=1
+    `).bind(sourceLinkId, provider, sourceAccountId, employerId, method, evidence, reviewer, timestamp),
+    env.DB.prepare(`
+      INSERT INTO employment_employer_source_link_audit
+        (audit_id, source_link_id, employer_id, action, evidence_reference, reviewer, occurred_at)
+      VALUES (?, ?, ?, 'LINKED', ?, ?, ?)
+    `).bind('employer_source_audit_' + crypto.randomUUID(), sourceLinkId, employerId, evidence, reviewer, timestamp)
+  ]);
+  return {
+    status: 200,
+    body: { success: true, status: 'VACANCY_SOURCE_LINKED', sourceLinkId, provider, sourceAccountId, employerId, companyName: employer.company_name }
+  };
+}
+
 export async function listPendingEmployerIntegrations({ request, env, limit = 50 }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
