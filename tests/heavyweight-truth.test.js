@@ -187,3 +187,13 @@ test('cancelling an orchestrated heavyweight journey pauses its task without los
   assert.equal(session.pendingOrchestration.activeTaskId, null);
   assert.equal(session.heavyweightJourney, null);
 });
+
+
+test('an active orchestrated journey cannot be hijacked by an unrelated destination message', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = { heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 1, stepIndex: 0, answers: {} } };
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me with my SASSA grant', session, {});
+  assert.match(result.text, /currently working on Task 1/i);
+  assert.match(result.text, /CANCEL/i);
+  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+});
