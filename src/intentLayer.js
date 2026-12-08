@@ -279,6 +279,7 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
 export function getTaskOperationalStatus(route) {
   if (!route) return 'NO_VERIFIED_ROUTE';
   if (route.dispatch === 'HEAVYWEIGHT_GUIDE') return 'GUIDED_PREPARATION_ONLY';
+  if (route.dispatch === 'DESTINATION_CLARIFICATION') return 'DESTINATION_NEEDS_CLARIFICATION';
   if (route.dispatch === 'TRAVEL_UNAVAILABLE') return 'NOT_AVAILABLE';
   if (route.availability === 'RULEBOOK_REQUIRED') return 'RULEBOOK_NOT_REGISTERED';
   if (route.handler === 'RULEBOOK_FLOW' && route.availability === 'CONNECTED') return 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED';
