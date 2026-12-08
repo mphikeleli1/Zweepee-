@@ -6,7 +6,7 @@
   "compatibility_date": "2024-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
-  "d1_databases": [
+  "r2_buckets": [\n    { "binding": "RESUMES_BUCKET", "bucket_name": "mrai-private-resumes" }\n  ],\n  "d1_databases": [
     {
       "binding": "DB",
       "database_name": "myai-v25-db",
