@@ -3043,23 +3043,24 @@ export class WhatsAppSessionEngine {
           return { text: 'No payment was taken and no order was placed. Live payment, restaurant ordering and courier booking are not connected yet. I will not mark this as confirmed until all three are verified.' };
         }
 
-        session.step = 'STATE_LIVE_ORDER';
-        await this.saveSession(waId, session);
-
-        return this.uiBuilder.renderLiveOrderScreen({
-          orderId: `ord_${txId.substring(0, 6)}`,
-          status: 'CONFIRMED - COURIER DISPATCHED',
-          courierName: session.deliveryQuote?.providerName || 'PicUp Courier',
-          driverName: 'Sipho',
-          etaMinutes: 3
-        });
+        if (txId !== session.transactionId) {
+          return { text: 'That approval request has expired. Please start again.' };
+        }
+        return { text: 'I have your approval, but I cannot confirm payment, booking or dispatch without a verified payment and live provider confirmation. Nothing has been paid or dispatched.' };
       }
 
       if (buttonPayload.startsWith('tap_cancel_')) {
+        const txId = buttonPayload.replace('tap_cancel_', '');
+        if (!session.transactionId || txId !== session.transactionId) {
+          return { text: 'That cancellation request has expired. Your current session has not been changed.' };
+        }
         session.step = 'STATE_IDLE';
         session.cart = [];
+        session.deliveryQuote = null;
+        session.pricing = null;
+        session.transactionId = null;
         await this.saveSession(waId, session);
-        return { text: '❌ Order cancelled. What else can I help you with today?' };
+        return { text: '❌ Cancelled. No payment was taken and no order was placed. What else can I help with?' };
       }
 
       if (buttonPayload.startsWith('add_')) {
