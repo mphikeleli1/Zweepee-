@@ -44,7 +44,7 @@ function fieldValue(profile, field, kind) {
 }
 
 function buildApplicationPayload(form, candidate) {
-  const profile = candidate.profile || {};
+  const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
   const personalInformation = (form.personalInformation || []).map((field) => {
     const value = fieldValue(profile, field, 'personal');
