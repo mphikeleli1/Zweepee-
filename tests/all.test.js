@@ -1093,8 +1093,31 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
 
 test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
   const matchingEngine = new AgentMatchingEngine();
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'cand_sipho_101',
+    fullName: 'Sipho Dlamini',
+    phone: '27821112222',
+    role: 'Cashier / Retail Staff',
+    suburb: 'Midrand, Gauteng',
+    location: { lat: -25.998, lng: 28.126 },
+    qualifications: ['Matric', 'Code 8 Drivers License'],
+    languages: ['English', 'isiZulu', 'Sotho'],
+    experienceYears: 3,
+    hasPoliceClearance: true,
+    salaryCents: 500000
+  });
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'cand_lindiwe_202',
+    fullName: 'Lindiwe Khumalo',
+    phone: '27823334444',
+    role: 'Junior Software Engineer / Data Analyst',
+    suburb: 'Rosebank, Johannesburg',
+    qualifications: ['BSc Computer Science', 'Matric'],
+    experienceYears: 2,
+    salaryCents: 1800000
+  });
 
-  // 1. Match Cashiers (< 5km Proximity Priority)
+  // 1. Match only explicitly registered candidates (no seeded demo people).
   const cashierMatches = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
@@ -1106,7 +1129,7 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
   const topMatch = cashierMatches.matched[0];
   assert.ok(topMatch.title.includes('Cashier'));
   assert.ok(topMatch.proximityBadge.includes('📍'));
-  assert.ok(topMatch.verifiedBadge.includes('Police Cleared'));
+  assert.ok(topMatch.verifiedBadge.includes('verification pending'));
 
   // Verify Anti-Circumvention Masking
   assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
@@ -1174,45 +1197,42 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
 
   const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.ok(forwardResponse.text.includes('ATS Candidate Match Report'));
+  assert.ok(forwardResponse.text.includes('CV Keyword Alignment Estimate'));
 });
 
-test('40. Intent-First & Constraint-First Job Seeker Onboarding (PAUSE/Resume Support)', async () => {
+test('40. Job seeker onboarding captures a usable profile, supports pause and never claims an employer broadcast', async () => {
   const onboarding = new JobSeekerOnboardingEngine();
 
-  // 1. Intent First Question
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
-  assert.ok(q1.text.includes('Driver Profile Setup'));
-  assert.ok(q1.text.includes('license code'));
+  assert.ok(q1.text.includes('Driver profile'));
+  assert.ok(q1.text.includes('licence code'));
 
-  // 2. PAUSE Command
   const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
-  assert.ok(pauseRes.text.includes('Onboarding Paused'));
-
-  // 3. Resume Command
+  assert.ok(pauseRes.text.includes('progress is saved'));
   await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
 
-  // 4. Continue Question Sequence
-  const q2 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
-  assert.ok(q2.text.includes('PDP'));
+  await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
+  const pdp = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
+  assert.ok(pdp.text.includes('work experience'));
+  await onboarding.handleJobSeekerMessage('27840001111', '3 years truck driving, deliveries and route planning');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, Gauteng; taxi and train; up to 20km');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Permanent or contract');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Immediately; day shift');
+  const completed = await onboarding.handleJobSeekerMessage('27840001111', 'R12,000 to R15,000 per month');
+  assert.equal(completed.completed, true);
+  assert.equal(completed.seekerType, 'DRIVER');
+  assert.equal(completed.candidateProfile.licenseCode, 'Code 10');
+  assert.equal(completed.candidateProfile.experienceAndSkills, '3 years truck driving, deliveries and route planning');
+  assert.equal(completed.candidateProfile.locationAndTransport, 'Soweto, Gauteng; taxi and train; up to 20km');
+  assert.ok(!completed.text.toLowerCase().includes('broadcast'));
 
-  const q3 = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
-  assert.ok(q3.text.includes('located'));
-
-  const q4 = await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, up to 20km');
-  assert.equal(q4.completed, true);
-  assert.equal(q4.seekerType, 'DRIVER');
-
-  // 5. Conversational "Tell Me About Yourself" Profiling Flow
-  const conv1 = await onboarding.handleJobSeekerMessage('27840002222', 'Tell me about yourself - start profiling');
-  assert.ok(conv1.text.includes('Tell Me A Bit About Yourself'));
-
-  const conv2 = await onboarding.handleJobSeekerMessage('27840002222', 'I am a software engineer with BSc CompSci from Wits and 2.5 yrs experience in Node.js');
-  assert.ok(conv2.text.includes('wonderful background'));
-
-  const conv3 = await onboarding.handleJobSeekerMessage('27840002222', 'R22,000/mo salary in Rosebank');
-  assert.equal(conv3.completed, true);
-  assert.equal(conv3.seekerType, 'PROFESSIONAL_CONVERSATIONAL');
+  const aggregator = new SAJobAggregator();
+  assert.equal(aggregator.searchVacancies().length, 0, 'No fictional vacancies may appear by default');
+  const unverified = aggregator.ingestExternalVacancy({ source: 'Unverified feed', title: 'Cashier', company: 'Example', location: 'Soweto' });
+  assert.equal(unverified.verifiedSource, false);
+  assert.equal(aggregator.searchVacancies().length, 0, 'Unverified vacancies must not be shown');
+  aggregator.ingestExternalVacancy({ source: 'Connected test feed', title: 'Cashier', company: 'Test Employer', location: 'Soweto', verifiedSource: true });
+  assert.equal(aggregator.searchVacancies().length, 1);
 });
 
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
