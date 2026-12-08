@@ -193,3 +193,77 @@ test('hides restaurant menus whose prices were last confirmed more than 30 days 
   const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
   assert.deepEqual(await new RestaurantMenuService(db).search('chicken burger'), []);
 });
+
+
+test('creates a pending restaurant order only against an active owner-managed restaurant', async () => {
+  const writes = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('SELECT owner_phone, restaurant_name')
+          ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE' }
+          : sql.includes('SELECT * FROM restaurant_orders')
+            ? { order_id: args[0], restaurant_name: 'Local Grill', status: 'PENDING_RESTAURANT' }
+            : null,
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  const order = await service.createPendingOrder({
+    orderId: 'food-12345678',
+    transactionId: 'food-12345678',
+    customerPhone: '+27821111111',
+    restaurantId: 'rest_1',
+    itemName: 'Chicken burger',
+    itemPriceCents: 6500,
+    deliveryAddress: '10 Main Road, Sandton, Johannesburg',
+    pickupAddress: '12 Main Road, Sandton, Johannesburg',
+    courierProvider: 'Pingo',
+    courierQuoteId: 'quote-1',
+    courierAmountCents: 4000,
+    customerTotalCents: 15300,
+    quoteExpiresAt: Date.now() + 60000
+  });
+  assert.equal(order.ownerPhone, '+27820000000');
+  assert.equal(order.status, 'PENDING_RESTAURANT');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].sql, /INSERT OR IGNORE INTO restaurant_orders/);
+});
+
+test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
+  const service = new RestaurantMenuService({ prepare: () => { throw new Error('DB must not be called'); } });
+  const input = {
+    orderId: 'food-12345678', transactionId: 'food-12345678',
+    customerPhone: '+27821111111', restaurantId: 'rest_1',
+    itemName: 'Chicken burger', itemPriceCents: 6500,
+    deliveryAddress: '10 Main Road, Sandton', pickupAddress: '12 Main Road, Sandton',
+    courierAmountCents: 4000, customerTotalCents: 15300,
+    quoteExpiresAt: Date.now() - 1
+  };
+  await assert.rejects(() => service.createPendingOrder(input), /unexpired live courier quote/i);
+});
+
+test('only the registered restaurant owner can accept a pending order once', async () => {
+  const updates = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('FROM restaurant_orders')
+          ? { order_id: 'food-12345678', restaurant_id: 'rest_1', customer_phone: '+27821111111', quote_expires_at: Date.now() + 60000, status: 'PENDING_RESTAURANT' }
+          : { owner_phone: '+27820000000' },
+        run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  const denied = await service.decideOrder('+27829999999', 'food-12345678', 'ACCEPTED_BY_RESTAURANT');
+  assert.equal(denied.updated, false);
+  assert.equal(denied.reason, 'NOT_AUTHORISED');
+  assert.equal(updates.length, 0);
+  const accepted = await service.decideOrder('+27820000000', 'food-12345678', 'ACCEPTED_BY_RESTAURANT');
+  assert.equal(accepted.updated, true);
+  assert.equal(accepted.customerPhone, '+27821111111');
+  assert.equal(updates.length, 1);
+  assert.match(updates[0].sql, /status='PENDING_RESTAURANT'/);
+});
