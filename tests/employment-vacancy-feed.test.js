@@ -88,7 +88,7 @@ test('Lever public feed stores only direct, published employer postings with sub
   const saved = [];
   const db = {
     prepare(sql) {
-      return { bind(...args) { return { run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+      return { bind(...args) { return { first: async () => null, run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
     }
   };
   const requested = [];
