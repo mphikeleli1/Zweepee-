@@ -291,8 +291,8 @@ export class EmploymentJourneyEngine {
           (outreach_id, candidate_id, employer_id, status, created_at, updated_at)
         VALUES (?, ?, ?, 'QUEUED', ?, ?)
         ON CONFLICT(candidate_id, employer_id) DO UPDATE SET
-          status=CASE WHEN employment_outreach.status='CANCELLED' THEN 'QUEUED' ELSE employment_outreach.status END,
-          updated_at=excluded.updated_at
+          status='QUEUED', updated_at=excluded.updated_at
+        WHERE employment_outreach.status='CANCELLED'
       `).bind(id('outreach'), candidateId, employer.employer_id, now(), now()).run();
       queued += Number(result.meta?.changes || 0);
     }
@@ -312,8 +312,8 @@ export class EmploymentJourneyEngine {
           (application_id, candidate_id, vacancy_id, status, created_at, updated_at)
         VALUES (?, ?, ?, 'QUEUED', ?, ?)
         ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
-          status=CASE WHEN employment_applications.status='CANCELLED' THEN 'QUEUED' ELSE employment_applications.status END,
-          updated_at=excluded.updated_at
+          status='QUEUED', updated_at=excluded.updated_at
+        WHERE employment_applications.status='CANCELLED'
       `).bind(id('application'), candidateId, vacancy.vacancy_id, now(), now()).run();
       queued += Number(result.meta?.changes || 0);
     }
