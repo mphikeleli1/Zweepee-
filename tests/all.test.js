@@ -1161,7 +1161,7 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.ok(resumeRes.text.includes('Code 8'));
 
   const answers = [
-    'Code 10', 'Yes', 'I drove delivery trucks for three years',
+    'Code 10', 'Yes', 'Code 10 delivery driver', 'I drove delivery trucks for three years',
     'Matric 2004', 'English and isiZulu', 'skip',
     'Soweto, up to 20km', 'Permanent', 'Immediately', 'R15,000'
   ];
