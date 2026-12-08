@@ -61,8 +61,17 @@ export function resolveDestination(input) {
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
   if (!matches.length) return null;
+  const topScore = matches[0].score;
+  const topMatches = matches.filter((item) => item.score === topScore);
   const { keywords, ...destination } = matches[0].destination;
-  return { ...destination, score: matches[0].score, ambiguous: matches[1]?.score === matches[0].score };
+  return {
+    ...destination,
+    score: topScore,
+    ambiguous: topMatches.length > 1,
+    alternatives: topMatches.length > 1
+      ? topMatches.map(({ destination: item }) => ({ id: item.id, label: item.label, category: item.category }))
+      : []
+  };
 }
 
 export function getDestination(id) {
