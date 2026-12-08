@@ -155,6 +155,9 @@ export function parseGreenApiIncoming(body) {
     ? { url: fileData.downloadUrl, mimeType: String(fileData.mimeType || 'audio/ogg') }
     : null;
   const mediaKind = ['imageMessage', 'videoMessage', 'documentMessage'].includes(typeMessage) ? typeMessage.replace('Message', '') : null;
+  const media = mediaKind && typeof fileData.downloadUrl === 'string' && fileData.downloadUrl
+    ? { url: fileData.downloadUrl, mimeType: String(fileData.mimeType || ''), fileName: String(fileData.fileName || '') }
+    : null;
 
   const text = firstString(
     textData.textMessage,
@@ -210,5 +213,6 @@ export function parseGreenApiIncoming(body) {
   };
   if (audio) parsed.audio = audio;
   if (unsupportedMedia) parsed.unsupportedMedia = unsupportedMedia;
+  if (media) parsed.media = media;
   return parsed;
 }
