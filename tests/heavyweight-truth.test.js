@@ -58,7 +58,9 @@ test('Accommodation booking intake requests dates and budget but never invents a
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
   assert.match(result.finalRenderText, /check-in and check-out dates/i);
-  assert.match(result.finalRenderText, /Live property availability and booking are not connected/i);
+  assert.match(result.finalRenderText, /official provider connection is not live yet/i);
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  assert.match(getHeavyweightGuide('ACCOMMODATION_BOOKING').nextStep, /Live property availability and booking are not connected/i);
 });
 
 
