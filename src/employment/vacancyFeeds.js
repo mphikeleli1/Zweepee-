@@ -173,3 +173,116 @@ export class AdzunaSouthAfricaFeed {
     return summary;
   }
 }
+
+
+/**
+ * Public Lever job-board feed. Public postings are read directly from the
+ * employer's published Lever board; submission still requires employer API
+ * authorisation. Configure LEVER_JOB_SITES as "slug:Employer Name".
+ */
+export class LeverPublicVacancyFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(db, { sites = [] } = {}) {
+    if (!db) return { success: false, status: 'DECLARED_GAP', fetched: 0, stored: 0 };
+    const configured = (Array.isArray(sites) ? sites : [])
+      .map((entry) => {
+        const [slug, ...labelParts] = String(entry || '').split(':');
+        return { slug: slug.trim(), companyName: labelParts.join(':').trim() || slug.trim() };
+      })
+      .filter((entry) => /^[a-z0-9-]{2,80}$/i.test(entry.slug))
+      .slice(0, 50);
+    if (!configured.length) return { success: false, status: 'SITE_CONFIGURATION_REQUIRED', fetched: 0, stored: 0 };
+
+    const summary = { success: true, provider: 'LEVER_PUBLIC_POSTINGS', sites: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
+    for (const site of configured) {
+      try {
+        const url = new URL('https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug));
+        url.searchParams.set('mode', 'json');
+        const response = await this.fetch(url.toString(), {
+          headers: { Accept: 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
+        const payload = await response.json();
+        if (!Array.isArray(payload)) throw new Error('Lever public postings response was not an array');
+
+        for (const posting of payload) {
+          const postingId = String(posting?.id || '').trim();
+          const title = String(posting?.text || '').trim();
+          const location = String(posting?.categories?.location || '').trim();
+          const hostedUrl = String(posting?.hostedUrl || '').trim();
+          const applyUrl = String(posting?.applyUrl || '').trim();
+          let validHosted = false;
+          let validApply = false;
+          try {
+            const hosted = new URL(hostedUrl);
+            validHosted = hosted.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname);
+          } catch {}
+          try {
+            const apply = new URL(applyUrl);
+            validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
+          } catch {}
+          if (!postingId || !title || !location || !validHosted || !validApply ||
+              (posting?.state && !['published', 'internal'].includes(String(posting.state).toLowerCase()))) {
+            summary.skipped++;
+            continue;
+          }
+
+          const createdAt = Number(posting.createdAt);
+          const postedAt = Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now();
+          const closingAt = Number(posting.closingAt);
+          const expiresAt = Number.isFinite(closingAt) && closingAt > 0 ? closingAt : null;
+          if (expiresAt && expiresAt <= Date.now()) { summary.skipped++; continue; }
+
+          const salary = posting.salaryRange || {};
+          const currency = String(salary.currency || '').toUpperCase();
+          const salaryMinCents = currency === 'ZAR' && Number.isFinite(Number(salary.min))
+            ? Math.round(Number(salary.min) * 100) : null;
+          const salaryMaxCents = currency === 'ZAR' && Number.isFinite(Number(salary.max))
+            ? Math.round(Number(salary.max) * 100) : null;
+          const description = String(posting.descriptionPlain || posting.description || '')
+            .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
+          const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
+          const raw = {
+            lever: { provider: 'LEVER', postingId, jobUrl: hostedUrl, site: site.slug },
+            source: 'https://api.lever.co/v0/postings/' + encodeURIComponent(site.slug),
+            workplaceType: posting.workplaceType || null,
+            commitment: posting.categories?.commitment || null,
+            department: posting.categories?.department || null,
+            team: posting.categories?.team || null
+          };
+          const sql = [
+            'INSERT INTO employment_vacancies (',
+            'vacancy_id, employer_id, title, company_name, location, description,',
+            'salary_min_cents, salary_max_cents, application_url, application_method,',
+            'source_name, source_reference, source_verified, posted_at, expires_at,',
+            'status, raw_json, created_at, updated_at',
+            ") VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 'LEVER_API', ?, ?, 1, ?, ?, 'ACTIVE', ?, ?, ?)",
+            'ON CONFLICT(vacancy_id) DO UPDATE SET',
+            'title=excluded.title, company_name=excluded.company_name,',
+            'location=excluded.location, description=excluded.description,',
+            'salary_min_cents=excluded.salary_min_cents, salary_max_cents=excluded.salary_max_cents,',
+            'application_url=excluded.application_url, application_method=excluded.application_method,',
+            'source_name=excluded.source_name, source_reference=excluded.source_reference,',
+            'source_verified=1, posted_at=excluded.posted_at, expires_at=excluded.expires_at,',
+            "status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at"
+          ].join('\n');
+          const saved = await db.prepare(sql).bind(
+            vacancyId, title.slice(0, 300), site.companyName.slice(0, 200), location.slice(0, 200),
+            description, salaryMinCents, salaryMaxCents, applyUrl,
+            'Lever public job board — ' + site.slug, hostedUrl,
+            postedAt, expiresAt, JSON.stringify(raw), Date.now(), Date.now()
+          ).run();
+          summary.fetched++;
+          summary.stored += Number(saved.meta?.changes || 0);
+        }
+        summary.sites++;
+      } catch (error) {
+        summary.errors.push({ site: site.slug, error: String(error?.message || error).slice(0, 180) });
+      }
+    }
+    return summary;
+  }
+}
