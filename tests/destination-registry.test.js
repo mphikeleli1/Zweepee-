@@ -66,3 +66,17 @@ test('central heavyweight gate prevents legacy mock execution claims', () => {
     assert.doesNotMatch(result.finalRenderText, /pre-filled|submitted|booked|approved|issued|ready for payment/i);
   }
 });
+
+
+test('CCMA, health and legal guides prepare evidence without claiming professional action', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  for (const id of ['CCMA', 'HEALTH', 'LEGAL']) {
+    const guide = getHeavyweightGuide(id);
+    assert.ok(guide.steps.length >= 5, id);
+    assert.match(guide.officialUrl, /^https:\/\//, id);
+    assert.ok(guide.checklist.length >= 4, id);
+    assert.match(guide.nextStep, /verify|seek|check/i, id);
+  }
+  assert.match(getHeavyweightGuide('LEGAL').prompt, /not a lawyer/i);
+  assert.match(getHeavyweightGuide('HEALTH').prompt, /not share/i);
+});
