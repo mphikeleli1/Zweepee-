@@ -226,6 +226,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records reconciled by authorised members', 'Meeting minutes and a documented dispute process'],
     nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services provider or investment product, verify the provider and its authorisation through the relevant official regulator. This guide creates administration material only; it never handles or controls stokvel funds.'
   },
+  ACCOMMODATION_BOOKING: {
+    steps: [
+      { key: 'destination', question: 'Where do you need to stay? Give the town, suburb or area.' },
+      { key: 'dates', question: 'What are your check-in and check-out dates?' },
+      { key: 'guests', question: 'How many adults and children will stay? Give children’s ages only if relevant.' },
+      { key: 'budget', question: 'What is your total budget for the stay, and which currency?' },
+      { key: 'requirements', question: 'What matters most: private bathroom, parking, breakfast, accessibility, family-friendly space, or another requirement?' },
+      { key: 'provider', question: 'Do you have a preferred hotel or booking platform, or should we prepare criteria for comparing options?' }
+    ],
+    officialUrl: 'https://www.southafrica.net/',
+    prompt: 'I can organise your accommodation requirements and help compare verified options when a live provider source is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time PINs in chat.',
+    checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
+    nextStep: 'No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
+  },
   SUBSCRIPTIONS: {
     steps: [
       { key: 'provider', question: 'Which company provides the service: your fibre ISP, mobile network, gym or another provider? Give the public company name only.' },
