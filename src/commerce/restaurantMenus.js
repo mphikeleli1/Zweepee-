@@ -108,6 +108,66 @@ export class RestaurantMenuService {
     return { restaurantId: id, confirmedAt: now };
   }
 
+
+  async createPendingOrder(order) {
+    if (!this.db) throw new Error('Restaurant order storage is not configured.');
+    const required = ['orderId', 'transactionId', 'customerPhone', 'restaurantId', 'itemName', 'deliveryAddress', 'pickupAddress'];
+    if (required.some(key => !String(order?.[key] || '').trim()) ||
+        !Number.isSafeInteger(order.itemPriceCents) || order.itemPriceCents <= 0 ||
+        !Number.isSafeInteger(order.courierAmountCents) || order.courierAmountCents <= 0 ||
+        !Number.isSafeInteger(order.customerTotalCents) || order.customerTotalCents <= 0 ||
+        !Number.isFinite(Number(order.quoteExpiresAt)) || Number(order.quoteExpiresAt) <= Date.now()) {
+      throw new TypeError('A complete order and unexpired live courier quote are required.');
+    }
+    const restaurant = await this.db.prepare(
+      "SELECT owner_phone, restaurant_name, status FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
+    ).bind(String(order.restaurantId)).first();
+    if (!restaurant || restaurant.status !== 'ACTIVE' || !restaurant.owner_phone) {
+      throw new Error('The restaurant is not active or has no authorised WhatsApp contact.');
+    }
+    const now = Date.now();
+    const insertResult = await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
+      (order_id, transaction_id, customer_phone, restaurant_id, restaurant_name, item_name,
+       item_price_cents, delivery_address, pickup_address, courier_provider, courier_quote_id,
+       courier_amount_cents, customer_total_cents, quote_expires_at, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
+      .bind(order.orderId, order.transactionId, order.customerPhone, order.restaurantId,
+        restaurant.restaurant_name, order.itemName, order.itemPriceCents, order.deliveryAddress,
+        order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
+        order.courierAmountCents, order.customerTotalCents, Number(order.quoteExpiresAt), now, now).run();
+    const saved = await this.db.prepare(
+      'SELECT * FROM restaurant_orders WHERE transaction_id=? LIMIT 1'
+    ).bind(order.transactionId).first();
+    if (!saved) throw new Error('The restaurant order could not be saved.');
+    return { ...saved, ownerPhone: restaurant.owner_phone, created: Number(insertResult?.meta?.changes || 0) === 1 };
+  }
+
+  async decideOrder(ownerPhone, orderId, decision) {
+    if (!this.db || !['ACCEPTED_BY_RESTAURANT', 'REJECTED_BY_RESTAURANT'].includes(decision)) {
+      return { updated: false, reason: 'INVALID_DECISION' };
+    }
+    const row = await this.db.prepare(
+      'SELECT * FROM restaurant_orders WHERE order_id=? AND status=\'PENDING_RESTAURANT\' LIMIT 1'
+    ).bind(String(orderId)).first();
+    if (!row) return { updated: false, reason: 'NOT_PENDING' };
+    const owner = await this.db.prepare(
+      'SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1'
+    ).bind(row.restaurant_id).first();
+    if (!owner || String(owner.owner_phone) !== String(ownerPhone)) {
+      return { updated: false, reason: 'NOT_AUTHORISED' };
+    }
+    if (Number(row.quote_expires_at) <= Date.now()) {
+      await this.db.prepare("UPDATE restaurant_orders SET status='EXPIRED', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT'")
+        .bind(Date.now(), String(orderId)).run();
+      return { updated: false, reason: 'QUOTE_EXPIRED', customerPhone: row.customer_phone };
+    }
+    const result = await this.db.prepare(
+      "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
+    ).bind(decision, Date.now(), String(orderId), Date.now()).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, reason: 'ALREADY_DECIDED' };
+    return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
+  }
+
   async search(query) {
     if (!this.db) return [];
     const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE status='ACTIVE'`).all();
