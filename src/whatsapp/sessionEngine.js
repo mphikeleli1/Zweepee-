@@ -52,6 +52,7 @@ import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
+import { isTravelBundleRequest, updateTravelRequest, nextTravelQuestion, renderTravelIntake } from '../commerce/travelConcierge.js';
 
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
@@ -634,31 +635,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // Request 9: Flight + hotel + car hire + check-in
-    if (lower.includes('flight') && lower.includes('hotel') && lower.includes('car hire') && (lower.includes('checkin') || lower.includes('check-in'))) {
-      return {
-        ruleBooksLoaded: ['TRAVEL'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['passport_number', 'frequent_flyer'], TOOLS: ['aeronology_sa_iata', 'amadeus_hotel_api', 'onecheckin_adapter'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Turnkey travel bundle: flight search, hotel booking, car rental, and T-24h automated check-in', locate: 'Aeronology SA Host IATA, Amadeus, 1Checkin', prepare: 'Travel Bundle Reservation & Paystack Single Total Checkout Link', track: 'PNR ticket issuance & 1Checkin boarding pass monitoring' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before issuing travel tickets and charging travel bundle payment',
-        fetcherOutputOrGap: 'Aeronology SA Host IATA live. Amadeus live. 1Checkin adapter active.',
-        feeModeDeclared: 'REFERRAL_AFFILIATE (5% Commission R577.50 on R11,150 Component Total = R11,727.50 Total)',
-        finalRenderText: `🌴 *Complete Travel & Flight Concierge Package*\n` +
-          `───────────────\n\n` +
-          `✈️ *Flight:* FlySafair JNB ➔ CPT (R3,500.00)\n` +
-          `🏨 *Hotel:* Sea Point Beachfront Hotel 4 Nights (R6,500.00)\n` +
-          `🚗 *Car Hire:* VW Polo Hatchback 5 Days (R1,150.00)\n` +
-          `🎟️ *Auto Check-In:* 1Checkin active — boarding pass on WhatsApp at T-24h.\n` +
-          `🛡️ *Booking Fee (5% Referral Commission):* R577.50\n\n` +
-          `💳 *ONE TOTAL YOU PAY:* *R11,727.50*\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to execute travel bundle booking.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 10: Unfair dismissal + CCMA + UIF
+    // Legacy hard-coded travel bundle removed: all travel requests use Travel Concierge intake.\n\n    // Request 10: Unfair dismissal + CCMA + UIF
     if (lower.includes('unfair dismissal') || (lower.includes('ccma') && lower.includes('uif'))) {
       return {
         ruleBooksLoaded: ['LEGAL_SERVICE', 'JOB_SEEKER_WORK_OS', 'SASSA_BRIDGE'],
@@ -1999,6 +1976,23 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+
+    // Travel Concierge: collect a complete, structured itinerary before searching.
+    // This flow deliberately does not call legacy mock travel adapters or claim bookings.
+    if (!buttonPayload && isTravelBundleRequest(text, Boolean(session.travelIntakeActive))) {
+      session.travelRequest = updateTravelRequest(session.travelRequest, text);
+      session.travelIntakeActive = true;
+      const nextQuestion = nextTravelQuestion(session.travelRequest);
+      if (!nextQuestion) session.travelIntakeActive = false;
+      await this.saveSession(waId, session);
+      return {
+        text: nextQuestion
+          ? renderTravelIntake(session.travelRequest, nextQuestion)
+          : renderTravelIntake(session.travelRequest, 'Your trip details are captured. Live hotel, airline and car-rental supplier connections are not yet enabled, so I cannot truthfully compare availability or prices or make reservations. Nothing has been booked or paid.'),
+        type: 'TRAVEL_CONCIERGE_INTAKE',
+        travelRequest: session.travelRequest
+      };
+    }
 
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
