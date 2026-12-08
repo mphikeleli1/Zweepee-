@@ -1,4 +1,5 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 import { resolveDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
@@ -238,8 +239,11 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const matchedDestination = resolveDestination(evidence);
-  if (matchedDestination && ['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
-    return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+  if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
+    if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
+      return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+    }
+    return { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: matchedDestination.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
   }
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
   if (!binding) return null;
@@ -262,6 +266,7 @@ export function resolveOrchestrationRoute(intent, evidence = '') {
  */
 export function getTaskOperationalStatus(route) {
   if (!route) return 'NO_VERIFIED_ROUTE';
+  if (route.dispatch === 'HEAVYWEIGHT_GUIDE') return 'GUIDED_PREPARATION_ONLY';
   if (route.dispatch === 'TRAVEL_UNAVAILABLE') return 'NOT_AVAILABLE';
   if (route.availability === 'RULEBOOK_REQUIRED') return 'RULEBOOK_NOT_REGISTERED';
   if (route.handler === 'RULEBOOK_FLOW' && route.availability === 'CONNECTED') return 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED';
