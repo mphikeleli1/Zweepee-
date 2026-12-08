@@ -286,10 +286,16 @@ export class EmploymentJourneyEngine {
     `).bind(limit).all();
     for (const row of outreachRows.results || []) {
       if (!this.employerOutreachAdapter?.sendCandidateProfile) { result.waitingForOutreachIntegration++; continue; }
-      const sent = await this.employerOutreachAdapter.sendCandidateProfile({
-        employer: row,
-        candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
-      });
+      let sent = null;
+      try {
+        sent = await this.employerOutreachAdapter.sendCandidateProfile({
+          employer: row,
+          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+        });
+      } catch (_) {
+        result.waitingForOutreachIntegration++;
+        continue;
+      }
       if (sent?.success === true) {
         await this.db.prepare('UPDATE employment_outreach SET status = ?, channel = ?, provider_reference = ?, sent_at = ?, updated_at = ? WHERE outreach_id = ?')
           .bind('SENT', sent.channel || null, sent.reference || null, now(), now(), row.outreach_id).run();
@@ -309,10 +315,16 @@ export class EmploymentJourneyEngine {
     `).bind(limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
-      const submitted = await this.applicationAdapter.submitApplication({
-        vacancy: row,
-        candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
-      });
+      let submitted = null;
+      try {
+        submitted = await this.applicationAdapter.submitApplication({
+          vacancy: row,
+          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+        });
+      } catch (_) {
+        result.waitingForApplicationIntegration++;
+        continue;
+      }
       if (submitted?.success === true && submitted.submitted === true) {
         await this.db.prepare('UPDATE employment_applications SET status = ?, submission_channel = ?, provider_reference = ?, submitted_at = ?, updated_at = ? WHERE application_id = ?')
           .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
