@@ -68,6 +68,7 @@ export class EmploymentJourneyEngine {
     const sourceName = String(data.sourceName || '').trim();
     if (!companyName || !sourceName) return { success: false, status: 'REJECTED', missing: ['companyName', 'sourceName'].filter((key) => !String(data[key] || '').trim()) };
     const employerId = String(data.employerId || id('employer'));
+    const contactPhone = String(data.contactPhone || '').replace(/[^0-9]/g, '');
     const timestamp = now();
     const verifiedAt = data.verifiedSource === true ? (Number(data.verifiedAt) || timestamp) : null;
     await this.db.prepare(`
@@ -85,7 +86,7 @@ export class EmploymentJourneyEngine {
         active=excluded.active, updated_at=excluded.updated_at
     `).bind(
       employerId, companyName, data.contactName || null, data.contactEmail || null,
-      data.contactPhone || null, data.websiteUrl || null, sourceName,
+      contactPhone || null, data.websiteUrl || null, sourceName,
       data.sourceReference || null, verifiedAt, JSON.stringify(Array.isArray(data.roles) ? data.roles : []),
       JSON.stringify(Array.isArray(data.locations) ? data.locations : []),
       data.active === false ? 0 : 1, timestamp, timestamp
