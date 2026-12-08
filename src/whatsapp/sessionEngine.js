@@ -3106,6 +3106,9 @@ export class WhatsAppSessionEngine {
       ];
 
       const quotes = await this.transport.getQuotes({ distanceKm: 5, items: compositeItems, totalWeightKg: 3 });
+      if (!quotes.cheapestQuote?.isLive) {
+        return { text: 'I can prepare this order, but live restaurant pricing and courier booking are not connected yet. I will not show a made-up total or take payment.' };
+      }
       const config = await getPricingConfig(this.db);
 
       const physicalGoodsSubtotalCents = 4500 + 25000 + 11000 + 5000;
