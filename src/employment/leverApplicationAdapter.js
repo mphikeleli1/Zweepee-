@@ -99,9 +99,22 @@ function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
 
 export class LeverApplicationAdapter {
   constructor(env = {}, fetchImpl = globalThis.fetch) {
-    this.apiKey = clean(env.LEVER_API_KEY);
+    this.env = env;
+    this.legacyApiKey = clean(env.LEVER_API_KEY);
+    this.employerApiKeys = (() => {
+      try {
+        const parsed = JSON.parse(env.LEVER_EMPLOYER_API_KEYS || '{}');
+        return isObject(parsed) ? parsed : {};
+      } catch { return {}; }
+    })();
     this.resumesStore = env.RESUMES_KV || env.USERS_KV || null;
     this.fetch = fetchImpl;
+  }
+
+  apiKeyForVacancy(vacancy, raw) {
+    const employerId = clean(vacancy?.employer_id || raw?.lever?.employerId);
+    if (employerId) return clean(this.employerApiKeys[employerId]);
+    return this.legacyApiKey;
   }
 
   async submitApplication({ vacancy, candidate } = {}) {
@@ -110,7 +123,8 @@ export class LeverApplicationAdapter {
     })();
     const postingId = clean(raw?.lever?.postingId);
     const jobUrl = leverJobUrl(raw);
-    if (!this.apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
+    const apiKey = this.apiKeyForVacancy(vacancy, raw);
+    if (!apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
       return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
     }
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
@@ -118,7 +132,7 @@ export class LeverApplicationAdapter {
     }
 
     const headers = {
-      Authorization: 'Basic ' + btoa(this.apiKey + ':'),
+      Authorization: 'Basic ' + btoa(apiKey + ':'),
       Accept: 'application/json'
     };
     const controller = new AbortController();
