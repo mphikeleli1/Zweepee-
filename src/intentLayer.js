@@ -31,7 +31,8 @@ export const INTENT_WHITELIST = Object.freeze([
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
 export function parseTaskSelectionCommand(value) {
-  const match = String(value || '').trim().match(/^(?:(?:start|resume|continue)\s+)?(?:task\s+)?(\d{1,2})(?:\s+please)?[.!]?$/i);
+  const normalized = String(value || '').trim();
+  const match = normalized.match(/^(?:(?:start|resume|continue)\s+)?(?:task\s+)?(\d{1,2})(?:\s+please)?[.!]?$/i) || normalized.match(/^restart\s+task\s+(\d{1,2})[.!]?$/i);
   return match ? Number(match[1]) : null;
 }
 
