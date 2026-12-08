@@ -2534,11 +2534,17 @@ export class WhatsAppSessionEngine {
             campaign = { success: false, status: 'INTEGRATION_PENDING' };
           }
           const authorised = jres.candidateProfile.employerOutreachConsent === true;
+          const outreachQueued = campaign?.outreach?.queued || 0;
+          const applicationsQueued = campaign?.applications?.queued || 0;
           const campaignText = !authorised
             ? 'You have not authorised employer outreach or applications. You can change that permission later.'
-            : campaign?.success && campaign.authorised
-              ? `Your standing instruction is saved. ${campaign.outreach?.queued || 0} employer introductions and ${campaign.applications?.queued || 0} job applications are currently queued. Queued work is not reported as sent or submitted; those actions require the connected employer and application services.`
-              : 'Your standing instruction is saved. The employment execution database is not fully connected yet, so no employer message or application has been sent.';
+            : campaign?.success && campaign.authorised && (outreachQueued || applicationsQueued)
+              ? `Your standing instruction is saved. ${outreachQueued} employer introductions and ${applicationsQueued} job applications are queued. Queued work is not reported as sent or submitted; the connected services will process it and track confirmed outcomes.`
+              : campaign?.success && campaign.authorised
+                ? 'Your standing instruction is saved. There are no verified employer contacts or current matching vacancies in the connected registry yet. The system will keep checking as credible sources are added.'
+                : campaign?.status === 'INCOMPLETE_PROFILE'
+                  ? `Your permission is saved, but we still need these details before employer outreach can start: ${(campaign.missing || []).join(', ')}.`
+                  : 'Your standing instruction is saved. The employment execution database is not connected yet, so no employer message or application has been sent.';
           return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
             `I'll prepare your professional CV, search credible opportunities, introduce your profile to suitable employers and submit matching applications on your behalf under the permission you gave. We'll track responses and application outcomes. A job is never guaranteed.\n\n` +
             `${campaignText}\n\n` +
