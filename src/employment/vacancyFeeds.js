@@ -24,7 +24,8 @@ const stableId = (value) => 'govposts_' + Array.from(String(value)).reduce((h, c
 export class SouthAfricanVacancyFeed {
   constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
 
-  async collect(db) {
+  async collect(db, { commercialPermission = false } = {}) {
+    if (!commercialPermission) return { success: false, status: 'SOURCE_PERMISSION_REQUIRED', fetched: 0, staged: 0 };
     if (!db) return { success: false, status: 'DECLARED_GAP', fetched: 0, staged: 0 };
     const summary = { success: true, feeds: 0, fetched: 0, staged: 0, skipped: 0, errors: [] };
     for (const feed of FEEDS) {
