@@ -24,6 +24,7 @@ import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
+import { buildOrchestrationPlan, formatOrchestrationPlan } from '../intentLayer.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
@@ -3382,6 +3383,43 @@ export class WhatsAppSessionEngine {
       return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
+    // Universal orchestration: AI discovers grounded tasks; existing deterministic handlers remain in charge.
+    // Active Rule Book/onboarding/approval conversations have already been handled above this point.
+    if (!buttonPayload && typeof this.aiInterpreter === 'function' && text.length > 3) {
+      try {
+        const ai = await this.aiInterpreter(text);
+        this._lastAiInterpretation = { text, result: ai };
+        if (ai?.ok) {
+          const plan = buildOrchestrationPlan(ai.interpretation);
+          if (plan) {
+            session.pendingOrchestration = { ...plan, createdAt: Date.now() };
+            await this.saveSession(waId, session);
+            return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
+          }
+        }
+      } catch (_) { this._lastAiInterpretation = { text, result: null }; }
+    }
+
+    // Resume a parked multi-task request by choosing its next task number.
+    if (!buttonPayload && session.pendingOrchestration?.tasks?.length) {
+      if (/^(cancel plan|cancel tasks|clear plan)$/i.test(text)) {
+        session.pendingOrchestration = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your task list has been cleared. What would you like me to do next?' };
+      }
+      const choice = text.match(/^(?:start\s+|task\s+)?([1-6])(?:\s+please)?[.!]?$/i);
+      if (choice) {
+        const task = session.pendingOrchestration.tasks.find((item) => item.id === Number(choice[1]));
+        if (!task) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
+        session.pendingOrchestration.activeTaskId = task.id;
+        await this.saveSession(waId, session);
+        const result = await this.handleIncomingMessage(waId, task.evidence, null, null);
+        return result && typeof result.text === 'string'
+          ? { ...result, text: `🎼 *Task ${task.id}: ${task.summary}*\n\n${result.text}\n\n_(Your other tasks remain saved. Reply with their number when you're ready.)_` }
+          : result;
+      }
+    }
+
     // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
     const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
     if (heavyweightMatch) {
@@ -3716,7 +3754,9 @@ export class WhatsAppSessionEngine {
     // AI-assisted fallback: only when nothing deterministic matched. Never replaces a normal answer.
     if (typeof this.aiInterpreter === 'function' && !buttonPayload && String(text).trim().length > 2) {
       try {
-        const ai = await this.aiInterpreter(text);
+        const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
+        const ai = cached || await this.aiInterpreter(text);
+        this._lastAiInterpretation = null;
         if (ai && ai.ok) {
           if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
             const fstart = startFlow(NSFAS, text, userProfile.name);
