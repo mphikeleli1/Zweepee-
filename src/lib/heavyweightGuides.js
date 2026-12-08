@@ -238,7 +238,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.southafrica.net/',
     prompt: 'I can organise your accommodation requirements and help compare verified options when a live provider source is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time PINs in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
-    nextStep: 'No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
+    nextStep: 'Live property availability and booking are not connected. No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [
