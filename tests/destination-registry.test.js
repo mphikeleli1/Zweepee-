@@ -172,3 +172,10 @@ test('destination keyword matching respects whole words and avoids substring fal
   assert.equal(resolveDestination('ATR compliance report')?.id, 'BUSINESS_REGULATORY');
   assert.equal(resolveDestination('I need to renew my driving licences')?.id, 'LICENSING');
 });
+
+
+test('legacy heavyweight gate refuses to choose a tied destination automatically', () => {
+  const engine = new WhatsAppSessionEngine();
+  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'flight hotel', {}, { name: 'Test' });
+  assert.equal(result, null);
+});
