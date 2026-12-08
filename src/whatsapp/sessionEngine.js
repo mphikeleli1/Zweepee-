@@ -2164,9 +2164,9 @@ export class WhatsAppSessionEngine {
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
       if (!key) return { text: 'There is no saved CV on your job profile.' };
-      if (!this.env?.RESUMES_BUCKET?.delete) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
+      if (!this.env?.USERS_KV?.delete) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
       try {
-        await this.env.RESUMES_BUCKET.delete(key);
+        await this.env.USERS_KV.delete(key);
         const nextJobProfile = { ...jobProfile };
         delete nextJobProfile.resumeObjectKey;
         delete nextJobProfile.resumeFileName;
