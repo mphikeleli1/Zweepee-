@@ -468,11 +468,11 @@ export default {
             jobProfile: candidate.profile,
             seekerType: candidate.profile.seekerType
           });
-          const message = `💼 *Candidate introduction via mrAI*\\n\\n` +
-            `The applicant has authorised mrAI to share this professional profile with suitable employers.\\n\\n` +
-            `*Target role:* ${candidate.profile.intent || 'Not specified'}\\n` +
-            `*Candidate:* ${candidate.fullName}\\n\\n` +
-            `${cv}\\n\\n` +
+          const message = `💼 *Candidate introduction via mrAI*\n\n` +
+            `The applicant has authorised mrAI to share this professional profile with suitable employers.\n\n` +
+            `*Target role:* ${candidate.profile.intent || 'Not specified'}\n` +
+            `*Candidate:* ${candidate.fullName}\n\n` +
+            `${cv}\n\n` +
             `If you have a suitable opportunity, please reply with the role details or contact the applicant directly.`;
           const sent = await transport.sendMessage(employer.contact_phone, { text: message });
           return { success: true, channel: 'WHATSAPP', reference: sent.messageId || null };
@@ -489,10 +489,10 @@ export default {
             jobProfile: candidate.profile,
             seekerType: candidate.profile.seekerType
           });
-          const message = `📨 *Job application via mrAI*\\n\\n` +
-            `*Position:* ${vacancy.title}\\n` +
-            `*Employer:* ${vacancy.company_name}\\n` +
-            `The applicant has authorised mrAI to submit this application on their behalf.\\n\\n` +
+          const message = `📨 *Job application via mrAI*\n\n` +
+            `*Position:* ${vacancy.title}\n` +
+            `*Employer:* ${vacancy.company_name}\n` +
+            `The applicant has authorised mrAI to submit this application on their behalf.\n\n` +
             `${cv}`;
           const sent = await transport.sendMessage(vacancy.employer_contact_phone, { text: message });
           return { success: true, submitted: true, channel: 'WHATSAPP', reference: sent.messageId || null };
