@@ -3812,7 +3812,7 @@ export class WhatsAppSessionEngine {
       };
       session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
       await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\\n\\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
+      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
     }
 
     // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
