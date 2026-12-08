@@ -3149,20 +3149,20 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
-    // Job / Hiring Intent
+    // Job-seeker vacancy search: show only records supplied by a trusted live source adapter.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const match = this.matchingEngine.matchMultiDimensional({
-        queryText: maskedText,
-        filters: { vertical: 'JOBS', quantity: 11, maxSalaryCents: 500000, qualification: 'Matric' }
+      const vacancies = this.jobAggregator.searchVacancies({ limit: 10 });
+      if (!vacancies.length) {
+        return {
+          text: `💼 *Your job search is ready.*\\n\\nI don't currently have a connected, verified live vacancy feed, so I can't honestly show you real openings yet. I won't invent employers, salaries or vacancies.\\n\\nYour saved profile and CV can still be prepared. Once a trusted job-board or employer feed is connected, mrAI can match your profile against genuine vacancies and show the source and application details.`
+        };
+      }
+      const items = vacancies.map((vacancy, index) => {
+        const salary = vacancy.salaryCents === null ? 'Salary not supplied' : `R${(vacancy.salaryCents / 100).toFixed(2)}`;
+        const link = vacancy.applicationUrl ? `\\nApply: ${vacancy.applicationUrl}` : '';
+        return `${index + 1}. *${vacancy.title}*\\n   ${vacancy.company} — ${vacancy.location}\\n   ${salary} | Source: ${vacancy.source}${link}`;
       });
-
-      return this.uiBuilder.renderJobsMatchScreen({
-        jobTitle: 'Cashier / Retail Staff (Matric)',
-        location: 'Midrand, Gauteng',
-        quantity: 11,
-        salaryCents: 500000,
-        agentName: 'Midrand Staffing BA'
-      });
+      return { text: `💼 *Verified job opportunities*\\n\\n${items.join('\\n\\n')}\\n\\nThese listings came from connected sources. Check each employer's details before applying.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
