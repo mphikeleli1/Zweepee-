@@ -159,7 +159,8 @@ test('WhatsApp task clarification stores the user choice before starting a desti
   const result = await engine.handleIncomingMessage('27820000000', '2');
   assert.match(result.text, /Accommodation and housing/);
   assert.equal(task.destinationId, 'ACCOMMODATION');
-  assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(task.route.dispatch, 'ACCOMMODATION_FLOW');
+  assert.equal(task.route.handler, 'RULEBOOK_FLOW');
   assert.equal(task.status, 'PENDING');
   assert.equal(session.pendingDestinationClarification, undefined);
 });
