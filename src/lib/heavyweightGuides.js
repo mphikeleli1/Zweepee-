@@ -195,6 +195,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Property-practitioner registration and rental-dispute processes are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
   }
 
+  ,
+  FINANCIAL_REFERRALS: {
+    steps: [
+      { key: 'service', question: 'Is this about insurance, funeral cover, credit, a loan, a financial adviser, a policy complaint or verifying a financial-services provider?' },
+      { key: 'provider', question: 'What is the provider or product name? Share its public name only.' },
+      { key: 'registration', question: 'Do you have the provider’s FSP number or registration details? Share only the public registration number, never account or policy numbers.' },
+      { key: 'issue', question: 'What do you need: verify authorisation, understand a disclosure document, prepare a complaint or find the correct ombud?' },
+      { key: 'history', question: 'Have you already contacted the provider or received a written response? Summarise it without personal or financial identifiers.' },
+      { key: 'outcome', question: 'What would you like prepared next: a verification checklist, questions for the provider or a complaint evidence pack?' }
+    ],
+    officialUrl: 'https://www.fsca.co.za/',
+    prompt: 'I can help you verify a South African financial-services provider and organise questions or a complaint pack. I do not recommend loans, insurance or investments. Share only public provider details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
+    checklist: ['Provider and product public names', 'Public FSP or registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and provider response', 'Questions or complaint outcome you want to raise'],
+    nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The correct ombud depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
