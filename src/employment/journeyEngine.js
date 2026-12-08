@@ -50,7 +50,7 @@ export class EmploymentJourneyEngine {
         application_mandate=excluded.application_mandate,
         consent_version=excluded.consent_version,
         consent_at=CASE WHEN excluded.application_mandate=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
-        consent_revoked_at=CASE WHEN excluded.application_mandate=0 AND employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
+        consent_revoked_at=CASE WHEN excluded.application_mandate=1 THEN NULL WHEN employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
         status='ACTIVE', updated_at=excluded.updated_at
     `).bind(
       candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(profile),
@@ -157,15 +157,19 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const text = String(message || '').trim();
     if (!phoneNumber || !text) return { success: false, status: 'INVALID_REPLY' };
-    const outreach = await this.db.prepare(`
+    const reference = text.match(/\\b(MR-[A-Z0-9-]+)\\b/i)?.[1]?.toUpperCase() || null;
+    const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.candidate_id, c.full_name, c.phone_number, e.company_name
       FROM employment_outreach o
       JOIN employment_candidates c ON c.candidate_id = o.candidate_id
       JOIN employment_employers e ON e.employer_id = o.employer_id
       WHERE e.contact_phone = ? AND o.status = 'SENT'
-      ORDER BY o.sent_at DESC LIMIT 1
-    `).bind(phoneNumber).first();
-    if (outreach) {
+      ORDER BY o.sent_at DESC LIMIT 2
+    `).bind(phoneNumber).all();
+    const outreachMatches = outreachRows.results || [];
+    if (outreachMatches.length > 1) return { success: false, status: 'AMBIGUOUS_EMPLOYER_THREAD', message: 'Employer reply needs a unique application reference.' };
+    if (outreachMatches.length === 1) {
+      const outreach = outreachMatches[0];
       await this.recordEmployerResponse(outreach.outreach_id, text);
       return {
         success: true,
@@ -176,16 +180,21 @@ export class EmploymentJourneyEngine {
         summary: text.slice(0, 500)
       };
     }
-    const application = await this.db.prepare(`
-      SELECT a.application_id, c.full_name, c.phone_number, e.company_name, v.title
+    const applicationSql = `
+      SELECT a.application_id, a.application_ref, c.full_name, c.phone_number, e.company_name, v.title
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       JOIN employment_employers e ON e.employer_id = v.employer_id
       WHERE e.contact_phone = ? AND a.status = 'SUBMITTED'
-      ORDER BY a.submitted_at DESC LIMIT 1
-    `).bind(phoneNumber).first();
-    if (!application) return { success: false, status: 'NO_ACTIVE_EMPLOYMENT_THREAD' };
+        ${reference ? 'AND a.application_ref = ?' : ''}
+      ORDER BY a.submitted_at DESC LIMIT 2
+    `;
+    const applicationRows = await this.db.prepare(applicationSql).bind(...(reference ? [phoneNumber, reference] : [phoneNumber])).all();
+    const applicationMatches = applicationRows.results || [];
+    if (!applicationMatches.length) return { success: false, status: 'NO_ACTIVE_EMPLOYMENT_THREAD' };
+    if (applicationMatches.length > 1) return { success: false, status: 'AMBIGUOUS_EMPLOYER_THREAD', message: 'Please include the application reference in your reply so it reaches the correct applicant.' };
+    const application = applicationMatches[0];
     await this.recordApplicationEvent(application.application_id, 'EMPLOYER_RESPONSE', text);
     return {
       success: true,
