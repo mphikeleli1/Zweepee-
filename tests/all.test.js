@@ -747,75 +747,39 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   assert.ok(bizActiveConfirmation.text.includes('Thabo Spaza'));
 });
 
-test('31. Full 10-API South African Gateway Stack & PayAt Municipal Rates', async () => {
+test('31. Declared South African providers fail closed until real adapters are connected', async () => {
   const saStack = new SAApiStackManager();
-
-  // 1. Flash Prepaid Electricity
-  const flashRes = await saStack.queryFlashPrepaid({ serviceType: 'ELECTRICITY', accountNumber: '04123456789', amountCents: 20000 });
-  assert.equal(flashRes.gateway, 'Flash API');
-  assert.equal(flashRes.affiliateEarningCents, 600); // 3% rebate
-
-  // 10. PayAt Municipal Rates (Tshwane / Joburg / Ekurhuleni)
-  const payAtRes = await saStack.queryPayAtMunicipalBills({
-    municipality: 'City of Tshwane',
-    billType: 'RATES_AND_TAXES',
-    accountOrNoticeNumber: 'TSH_123456',
-    amountCents: 150000 // R1,500 municipal rates
-  });
-  assert.equal(payAtRes.gateway, 'PayAt / 3PE / SwitchPay API');
-  assert.equal(payAtRes.isMunicipalRates, true);
-  assert.equal(payAtRes.hasAffiliateProgram, false);
-
-  // Pricing Rule check for Non-Affiliate Municipal Bills (Transparent R10.00 Convenience Fee, 0% Store Markup Preserved)
-  const billPricing = calculatePricing({
-    intentMode: 'BILL_PAYMENT',
-    goodsSubtotalCents: 150000,
-    hasAffiliateCommissionProgram: false
-  });
-
-  assert.equal(billPricing.goodsMarkupCents, 0, 'Physical Store Goods markup must remain strictly 0%');
-  assert.equal(billPricing.serviceConvenienceFeeCents, 1000, 'Non-affiliate municipal rates bill payment must apply R10.00 transparent service fee');
-  assert.equal(billPricing.platformFeeCents, 1000);
-
-  // 2. Travelpayouts Bus
-  const busRes = await saStack.queryTravelpayoutsBus({ origin: 'PTA', destination: 'CPT', departureDate: '2025-10-01' });
-  assert.equal(busRes.gateway, 'Travelpayouts API');
-  assert.equal(busRes.affiliateEarningCents, 2450);
-
-  // 3. Airalo eSIM
-  const esimRes = await saStack.queryAiraloESIM({ countryCode: 'ZA', dataSizeMb: 5000 });
-  assert.equal(esimRes.gateway, 'Airalo API');
-  assert.equal(esimRes.affiliateEarningCents, 1800);
-
-  // 4. Quicket
-  const quicketRes = await saStack.queryQuicketTickets({ eventQuery: 'Cape Town Jazz Fest' });
-  assert.equal(quicketRes.gateway, 'Quicket API');
-  assert.equal(quicketRes.affiliateEarningCents, 1250);
-
-  // 5. Amadeus
-  const amadeusRes = await saStack.queryAmadeusTravel({ origin: 'JNB', destination: 'CPT' });
-  assert.equal(amadeusRes.gateway, 'Amadeus API');
-  assert.equal(amadeusRes.affiliateEarningCents, 13500);
-
-  // 6. Awin
-  const awinRes = await saStack.queryAwinGoods({ searchQuery: 'Samsung TV' });
-  assert.equal(awinRes.gateway, 'Awin API');
-  assert.equal(awinRes.affiliateEarningCents, 3150);
-
-  // 7. Comparisure
-  const compRes = await saStack.queryComparisureFinancials({ serviceType: 'FUNERAL_COVER' });
-  assert.equal(compRes.gateway, 'Comparisure / Root API');
-  assert.equal(compRes.leadReferralPayoutCents, 7500);
-
-  // 8. Courier Guy / PUDO
-  const pudoRes = await saStack.queryCourierGuyPudo({ pickupLocker: 'Rosebank Locker', dropoffAddress: 'Sandton', packageWeightKg: 2 });
-  assert.equal(pudoRes.gateway, 'Courier Guy / PUDO API');
-  assert.equal(pudoRes.quoteCents, 6000);
-
-  // 9. Stitch
-  const stitchRes = await saStack.queryStitchDirectBankPayment({ bankName: 'FNB', amountCents: 50000 });
-  assert.equal(stitchRes.gateway, 'Stitch API');
-  assert.equal(stitchRes.status, 'STITCH_PAYMENT_INITIATED');
+  const methods = [
+    () => saStack.queryFlashPrepaid({ serviceType: 'ELECTRICITY', accountNumber: '04123456789', amountCents: 20000 }),
+    () => saStack.queryPayAtMunicipalBills({ municipality: 'City of Tshwane', accountOrNoticeNumber: 'TSH_123456', amountCents: 150000 }),
+    () => saStack.queryTravelpayoutsBus({ origin: 'PTA', destination: 'CPT', departureDate: '2026-12-20' }),
+    () => saStack.queryAiraloESIM({ countryCode: 'ZA', dataSizeMb: 5000 }),
+    () => saStack.queryQuicketTickets({ eventQuery: 'Cape Town Jazz Fest' }),
+    () => saStack.queryAmadeusTravel({ origin: 'JNB', destination: 'CPT' }),
+    () => saStack.queryAwinGoods({ searchQuery: 'Samsung TV' }),
+    () => saStack.queryComparisureFinancials({ serviceType: 'FUNERAL_COVER' }),
+    () => saStack.queryCourierGuyPudo({ pickupLocker: 'Rosebank Locker', dropoffAddress: 'Sandton', packageWeightKg: 2 }),
+    () => saStack.queryStitchDirectBankPayment({ bankName: 'FNB', amountCents: 50000 }),
+    () => saStack.queryBlueLabelVouchers({ voucherType: '1VOUCHER', amountCents: 10000 }),
+    () => saStack.queryAxxessFibreInstall({ address: 'Sandton', speedMbps: 100 }),
+    () => saStack.queryTakealotFreshGrocery({ searchQuery: 'milk' }),
+    () => saStack.queryPayJustNowBNPL({ amountCents: 10000 }),
+    () => saStack.queryMukuruRemittance({ recipientCountry: 'Zimbabwe', amountCents: 10000 }),
+    () => saStack.queryPayPropRentCollection({ rentCents: 100000, landlordId: 'landlord-1' })
+  ];
+  for (const call of methods) {
+    const result = await call();
+    assert.equal(result.status, 'DECLARED_NOT_CONNECTED');
+    assert.equal(result.executed, false);
+    assert.equal(result.priceCents, undefined);
+    assert.equal(result.referenceNumber, undefined);
+    assert.equal(result.pin, undefined);
+  }
+  const fallback = await saStack.executeBrowserRenderingFallback({ portalName: 'DHA' });
+  assert.equal(fallback.status, 'DECLARED_NOT_CONNECTED');
+  assert.equal(fallback.surrogateCredentialUsed, false);
+  assert.equal(fallback.executed, false);
+  assert.ok(saStack.listIntegrationStatuses().every((item) => item.status === 'DECLARED_NOT_CONNECTED'));
 });
 
 test('32. PayFast Instant EFT Zero Fee Waiver Threshold (<= R3,000.00)', async () => {
