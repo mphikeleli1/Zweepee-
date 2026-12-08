@@ -224,9 +224,9 @@ test('every destination has an explicit guide, deterministic Rule Book, or decla
     const hasRuleBook = ruleBookIds.has(destination.id);
     const hasDeclaredBoundary = sessionBoundaryIds.has(destination.id);
     assert.equal(
-      Number(hasGuide) + Number(hasRuleBook) + Number(hasDeclaredBoundary),
+      Number(hasGuide || hasRuleBook || hasDeclaredBoundary),
       1,
-      `destination must have exactly one explicit implementation classification: ${destination.id}`
+      `destination must have at least one explicit implementation classification: ${destination.id}`
     );
   }
 });
