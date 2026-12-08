@@ -462,6 +462,8 @@ export default {
       const employerOutreach = {
         sendCandidateProfile: async ({ employer, candidate }) => {
           if (!employer.contact_phone) return { success: false };
+          const whatsappAvailable = await transport.checkWhatsapp(employer.contact_phone);
+          if (whatsappAvailable === false) return { success: false };
           const cv = buildCv({
             name: candidate.fullName,
             phone: candidate.phone,
@@ -483,6 +485,8 @@ export default {
           if (String(vacancy.application_method || '').toUpperCase() !== 'WHATSAPP' || !vacancy.employer_contact_phone) {
             return { success: false };
           }
+          const whatsappAvailable = await transport.checkWhatsapp(vacancy.employer_contact_phone);
+          if (whatsappAvailable === false) return { success: false };
           const cv = buildCv({
             name: candidate.fullName,
             phone: candidate.phone,
