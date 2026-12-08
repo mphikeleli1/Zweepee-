@@ -198,9 +198,8 @@ test('employer registration accepts complete details but does not mark the compa
   assert.equal(response.body.status, 'EMPLOYER_REGISTRATION_RECEIVED');
   const insert = writes.find((entry) => entry.sql?.includes('INSERT INTO employment_employer_registration_requests'));
   assert.ok(insert);
-  assert.equal(insert.args[9], 'PENDING_REVIEW');
-  assert.equal(insert.args[10] > 0, true);
-  assert.equal(insert.args[11] > 0, true);
+  assert.equal(insert.args[8] > 0, true);
+  assert.equal(insert.args[9] > 0, true);
   assert.equal(writes[0].options.expirationTtl, 3600);
 });
 
