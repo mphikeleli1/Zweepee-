@@ -1088,16 +1088,22 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   const aggregator = new SAJobAggregator();
 
   // 1. External Vacancy Ingestion (< 5-minute push window)
+  assert.equal(aggregator.externalVacancies.size, 0, 'no invented vacancies are seeded');
+
   const vac = aggregator.ingestExternalVacancy({
     source: 'Careers24 / Indeed API',
+    sourceReference: 'https://example.com/vacancy/123',
+    verifiedSource: true,
     title: 'Store Assistant',
     company: 'Woolworths SA',
     location: 'Sandton',
     salaryCents: 550000
   });
 
-  assert.ok(vac.vacancyId.includes('vac_'));
-  assert.equal(vac.company, 'Woolworths SA');
+  assert.equal(vac.success, true);
+  assert.ok(vac.vacancy.vacancyId.includes('vac_'));
+  assert.equal(vac.vacancy.company, 'Woolworths SA');
+  assert.equal(vac.vacancy.sourceVerified, true);
 
   // 2. Employer "Forward-a-CV" WhatsApp Endpoint
   const rawCv = 'Curriculum Vitae for Thabo Mokoena. Passed Matric 2021. Worked as Cashier at Pick n Pay for 2 years. Code 8 Driver License.';
@@ -1108,8 +1114,9 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   });
 
   assert.equal(cvReport.success, true);
-  assert.ok(cvReport.atsScore >= 75);
-  assert.ok(cvReport.summary.includes('HIGHLY RECOMMENDED'));
+  assert.ok(cvReport.keywordScore >= 75);
+  assert.match(cvReport.summary, /not an independently validated ATS score/i);
+  assert.equal(cvReport.isRecommended, false);
 
   // 3. Candidate Interview Attendance Reputation Graph
   const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
