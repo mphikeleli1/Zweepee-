@@ -2882,7 +2882,7 @@ export class WhatsAppSessionEngine {
             vehicleClass: quotes.requiredVehicleClass,
             providerName: quotes.cheapestQuote.providerName,
             transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-            totalCustomerPaysCents: pricing.totalCustomerPaysCents,
+            totalCustomerPaysCents: pricing.customerTotalCents,
             deliveryAddress: session.activeAddress,
             transactionId: txId
           });
@@ -3337,13 +3337,9 @@ export class WhatsAppSessionEngine {
       if (!quotes.cheapestQuote?.isLive) {
         return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
       }
-      const config = await getPricingConfig(this.db);
-
-      const pricing = calculatePricing({
-        intentMode: 'BUY_PLUS_DELIVER',
-        goodsSubtotalCents: explicitItem.priceCents,
-        rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-        config
+      const pricing = calculateFoodDeliveryPrice({
+        foodSubtotalCents: explicitItem.priceCents,
+        courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
       const txId = `tx_fast_${Date.now()}`;
