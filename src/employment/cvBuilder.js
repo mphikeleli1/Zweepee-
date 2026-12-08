@@ -15,6 +15,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   lines.push('👤 *PERSONAL DETAILS*');
   if (clean(name)) lines.push(`• *Name:* ${clean(name)}`);
   if (clean(phone)) lines.push(`• *Contact:* +${String(phone).replace(/\D/g, '')}`);
+  if (clean(jp.email)) lines.push(`• *Email:* ${clean(jp.email)}`);
   const where = clean(jp.locationAndTransport) || clean(jp.salaryAndLocation) || clean(address);
   if (where) lines.push(`• *Location / transport:* ${where}`);
   lines.push('');
