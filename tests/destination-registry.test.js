@@ -179,3 +179,10 @@ test('legacy heavyweight gate refuses to choose a tied destination automatically
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'flight hotel', {}, { name: 'Test' });
   assert.equal(result, null);
 });
+
+
+test('landlord deposit and repair wording prioritises rental disputes over incidental geyser work', () => {
+  const match = resolveDestination('My landlord refuses to fix the geyser and wants to keep my deposit');
+  assert.equal(match.id, 'RENTAL_HOUSING');
+  assert.equal(match.ambiguous, false);
+});
