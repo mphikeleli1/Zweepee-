@@ -142,6 +142,21 @@ export class WhatsAppSessionEngine {
         TOOLS: ['destination_intake', 'evidence_checklist'],
         UNTIL: 'user_cancels_or_destination_changes'
       };
+      const destinationPrompt = destination.id === 'HOME_AFFAIRS'
+        ? (/visa|immigration|permit/i.test(complaint)
+          ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
+          : /birth|paternity|amendment/i.test(complaint)
+            ? 'Is this a correction to a birth record, late registration, or a parent-detail change? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
+            : /death|deceased|estate/i.test(complaint)
+              ? 'Has the death already been registered, and do you have a death-notification document? Which province will handle the matter? Do not send identity or account numbers.'
+              : 'Is this for a passport, smart ID, birth certificate, death registration, or another DHA service? Which town or province are you in?')
+        : destination.id === 'ACCOMMODATION'
+          ? (/landlord|tenant|deposit|geyser|eviction|rental housing|repair/i.test(complaint)
+            ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
+            : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
+          : destination.id === 'ACCOMMODATION_BOOKING'
+            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
+            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.';
       return {
         ruleBooksLoaded: [destination.id],
         destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
@@ -155,7 +170,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
         fetcherOutputOrGap: 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken.\n\nYour approval will be required before lodging anything. Tell me a little more about what you need, and I’ll prepare the next steps without inventing information.${destination.id === 'ACCOMMODATION' ? '\n\nNo complaint has been filed.' : ''}${destination.id === 'HOME_AFFAIRS' && /visa/i.test(String(rawText || '')) ? '\n\nNo visa application or appointment has been submitted or booked.' : ''}${destination.id === 'HOME_AFFAIRS' && /birth|paternity|amendment/i.test(String(rawText || '')) ? ' No DHA form has been lodged. None is attached or generated.' : ''}`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\nThe official provider connection is not live yet. I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken. Your approval will be required before any binding action.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
