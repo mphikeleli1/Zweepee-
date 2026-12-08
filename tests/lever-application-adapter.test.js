@@ -211,3 +211,23 @@ test('Lever adapter returns structured required questions for WhatsApp follow-up
   assert.equal(result.missingFields[0].fieldId, 'work-authorisation');
   assert.deepEqual(result.missingFields[0].options, ['Yes', 'No']);
 });
+
+test('Lever adapter refuses to collect required EEO details in WhatsApp', async () => {
+  let postCount = 0;
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'POST') postCount++;
+    return new Response(JSON.stringify({
+      data: {
+        personalInformation: [],
+        customQuestions: [],
+        eeoQuestions: {
+          race: { text: 'Race', required: true, type: 'dropdown' }
+        }
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const result = await adapter.submitApplication({ vacancy, candidate });
+  assert.equal(result.status, 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL');
+  assert.deepEqual(result.missing, ['Race']);
+  assert.equal(postCount, 0);
+});
