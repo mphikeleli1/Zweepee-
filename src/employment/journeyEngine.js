@@ -287,10 +287,9 @@ export class EmploymentJourneyEngine {
           OR source_name LIKE 'Lever public job board — %'
         )
         AND (expires_at IS NULL OR expires_at > ?)
-        AND posted_at >= ?
       ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now(), now() - (30 * 86400000)).all();
+    `).bind(now()).all();
     // Deterministic role families widen wording without inventing qualifications.
     // The original role remains mandatory evidence; synonyms only improve recall.
     const roleFamilies = [
