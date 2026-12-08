@@ -171,8 +171,8 @@ export class WhatsAppSessionEngine {
         },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
-        fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. No provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\\n\\nPreparation checklist:\\n• ${guide.checklist.join('\\n• ')}\\n\\n${guide.nextStep}` : ''}\n\nI cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
+        fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider connection is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\\n\\nPreparation checklist:\\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nI cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
