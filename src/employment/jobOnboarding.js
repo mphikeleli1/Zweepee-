@@ -100,7 +100,7 @@ export class JobSeekerOnboardingEngine {
     if (state.step === 'DRIVER_PDP') {
       if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) return { text: 'Please answer yes or no. Do you currently have a valid PDP?' };
       state.data.hasPdp = YES.test(input) ? true : NO.test(input) ? false : null;
-      return ask('EXPERIENCE_SKILLS');
+      return ask('TARGET_ROLE');
     }
     if (state.step === 'GRAD_QUALIFICATION') {
       setAnswer('qualification');
@@ -123,7 +123,7 @@ export class JobSeekerOnboardingEngine {
         return { text: 'Please answer yes, no or depends. Are weekends and public holidays possible for you?' };
       }
       state.data.workWeekends = YES.test(input) ? true : NO.test(input) ? false : null;
-      return ask('EXPERIENCE_SKILLS');
+      return ask('TARGET_ROLE');
     }
     if (state.step === 'EXPERIENCE_SKILLS') {
       setAnswer('experienceAndSkills');
