@@ -156,7 +156,7 @@ export function parseGreenApiIncoming(body) {
     : null;
   const mediaKind = ['imageMessage', 'videoMessage', 'documentMessage'].includes(typeMessage) ? typeMessage.replace('Message', '') : null;
   const media = mediaKind && typeof fileData.downloadUrl === 'string' && fileData.downloadUrl
-    ? { url: fileData.downloadUrl, mimeType: String(fileData.mimeType || ''), fileName: String(fileData.fileName || '') }
+    ? { kind: mediaKind, url: fileData.downloadUrl, mimeType: String(fileData.mimeType || ''), fileName: String(fileData.fileName || '') }
     : null;
 
   const text = firstString(
