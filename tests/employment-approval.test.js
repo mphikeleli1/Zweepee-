@@ -56,3 +56,26 @@ test('application approval is bound to the candidate and rejects stale vacancies
   assert.equal(result.status, 'VACANCY_STALE');
   assert.ok(statements.some((s) => s.sql.includes("status='EXPIRED'")));
 });
+
+test('employer replies are not routed when multiple applications share the employer contact', async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => sql.includes('FROM employment_outreach')
+              ? { results: [] }
+              : { results: [
+                  { application_id: 'app_1', application_ref: 'MR-ONE-11111', full_name: 'Candidate One' },
+                  { application_id: 'app_2', application_ref: 'MR-TWO-22222', full_name: 'Candidate Two' }
+                ] }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.captureEmployerReply('27840001111', 'Please call me about the role.');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'AMBIGUOUS_EMPLOYER_THREAD');
+});
