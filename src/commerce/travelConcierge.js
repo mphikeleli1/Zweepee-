@@ -48,7 +48,7 @@ export function updateTravelRequest(previous, text) {
   }
   const hotelMatch = lower.match(/(?:hotel|accommodation|guesthouse)(?:\s+in)?\s+(johannesburg|jhb|joburg|durban|dbn|cape town|cpt|pretoria|pta)/i);
   if (hotelMatch) request.hotelCity = cityIn(hotelMatch[1])?.label;
-  if (lower.includes('walking distance') || lower.includes('walkable')) request.hotelWalkableToMall = true;
+  if (lower.includes('walking distance') || lower.includes('walkable') || lower.includes('mall')) request.hotelWalkableToMall = true;\n  if (/(safe|safest|secure|security)/.test(lower)) request.hotelSafetyPriority = true;
   const budget = raw.match(/\br\s?([\d,]+(?:\.\d{1,2})?)\b/i);
   if (budget) request.budgetZar = Number(budget[1].replace(/,/g, ''));
   const dates = exactDates(raw);
