@@ -755,8 +755,28 @@ export default {
 
     const feedCollector = new SouthAfricanVacancyFeed();
     const govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
-    const adzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || 'jobs')
-      .split(',').map((term) => term.trim()).filter(Boolean).slice(0, 5);
+    // Target feed collection to the roles opted-in seekers actually want.
+    const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
+      .split(',').map((term) => term.trim()).filter(Boolean);
+    let seekerRoleTerms = [];
+    if (env?.DB) {
+      try {
+        const seekers = await env.DB.prepare(
+          "SELECT profile_json FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 ORDER BY updated_at DESC LIMIT 100"
+        ).all();
+        seekerRoleTerms = (seekers.results || []).flatMap((row) => {
+          try {
+            const profile = JSON.parse(row.profile_json || '{}');
+            const role = String(profile.targetRole || profile.intent || '').trim();
+            return role ? [role] : [];
+          } catch { return []; }
+        });
+      } catch (error) {
+        console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
+      }
+    }
+    const adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms, ...(seekerRoleTerms.length || configuredAdzunaTerms.length ? [] : ['jobs'])])]
+      .slice(0, 5);
     const adzunaCollector = new AdzunaSouthAfricaFeed();
     const adzunaResult = await adzunaCollector.collect(env?.DB, {
       appId: env?.ADZUNA_APP_ID,
