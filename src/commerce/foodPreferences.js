@@ -10,7 +10,7 @@ export function extractFoodPreferences(message, existing = {}) {
   const next = { ...(existing && typeof existing === 'object' ? existing : {}) };
   let changed = false;
 
-  const ageMatch = text.match(/\b(\d{1,2})[- ]year[- ]old\b|\b(?:my\s+)?(?:son|daughter|child|kid)\s+(?:is\s+)?(\d{1,2})\b/);
+  const ageMatch = text.match(/\b(\d{1,2})[- ](?:year|yr)[- ]old\b|\b(?:my\s+)?(?:son|daughter|child|kid)\s+(?:is\s+)?(\d{1,2})\b/);
   const age = Number(ageMatch?.[1] || ageMatch?.[2]);
   if (Number.isInteger(age) && age > 0 && age <= MAX_AGE) {
     next.childAge = age;
