@@ -15,6 +15,7 @@ import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -449,10 +450,65 @@ export default {
         return new Response('Duplicate event ignored', { status: 200 });
       }
 
+      // Restaurant payments are matched to the persisted order and exact total.
+      // Paystack's signed charge.success event is the payment evidence; no
+      // generic ledger split or caller-supplied amount is trusted.
+      const restaurantOrders = new RestaurantMenuService(env?.DB);
+      const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
+      if (foodOrder) {
+        if (Number(foodOrder.customer_total_cents) !== amountCents ||
+            foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING') {
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
+          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        }
+        const paid = await restaurantOrders.markPaymentVerified({
+          reference: txId, amountCents, eventId: String(eventId), paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+        });
+        if (!paid.updated && !paid.duplicate) {
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: paid.reason });
+          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: paid.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        }
+        const order = paid.order || foodOrder;
+        let booking = null;
+        if (paid.updated) {
+          const courier = new TransportAggregator({ env });
+          booking = await courier.bookLiveDelivery({
+            orderId: order.order_id,
+            providerId: order.courier_provider,
+            providerQuoteId: order.courier_quote_id,
+            pickupLocation: order.pickup_address,
+            dropoffLocation: order.delivery_address,
+            items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+          });
+          if (booking?.success) {
+            await restaurantOrders.recordCourierBooking({
+              orderId: order.order_id, bookingId: booking.bookingId,
+              trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+            });
+          }
+          try {
+            const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+            const message = booking?.success
+              ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
+              : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry/resolve the courier booking.`;
+            await whatsapp.sendMessage(order.customer_phone, { text: message });
+            if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
+          } catch (notifyError) {
+            console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
+          }
+        }
+        await idempotency.complete(`paystack_${eventId}`, {
+          processed: true, orderId: order.order_id, paymentRecorded: true,
+          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+        });
+        return new Response(JSON.stringify({
+          status: 'success', orderId: order.order_id, paymentRecorded: true,
+          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
-      // A payment is recorded only by a future order-specific handler after it
-      // matches a stored order, expected amount and configured payout split.
       if (txId.includes('concierge')) {
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
         const flightScreen = await sessionEngine.processConciergePaymentWebhook({
