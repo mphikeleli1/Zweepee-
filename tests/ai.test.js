@@ -112,3 +112,30 @@ test('Names are capitalised nicely', () => {
   assert.equal(cleanName('sipho mokoena'), 'Sipho Mokoena');
   assert.equal(cleanName('McDonald'), 'McDonald');
 });
+
+
+import { buildOrchestrationPlan, formatOrchestrationPlan } from '../src/intentLayer.js';
+
+test('Universal orchestration: two grounded tasks map to their established destinations', () => {
+  const plan = buildOrchestrationPlan({ tasks: [
+    { intent: 'TRAVEL_BOOKING', summary: 'book a flight', evidence: 'book a flight', confidence: 0.92, missing: ['departure date'] },
+    { intent: 'COMPLAINT_DISPUTE', summary: 'cancel fibre subscription', evidence: 'cancel my fibre subscription', confidence: 0.88, missing: [] }
+  ] });
+  assert.equal(plan.status, 'AWAITING_TASK_SELECTION');
+  assert.equal(plan.tasks.length, 2);
+  assert.equal(plan.tasks[0].destination, 'Travel');
+  assert.equal(plan.tasks[1].destination, 'Complaints and disputes');
+  const reply = formatOrchestrationPlan(plan);
+  assert.ok(reply.includes('Nothing has been booked, cancelled, sent or paid'));
+  assert.ok(reply.includes('Reply with the task number'));
+});
+
+test('Universal orchestration: one task or low-confidence guesses do not create a plan', () => {
+  assert.equal(buildOrchestrationPlan({ tasks: [
+    { intent: 'TRAVEL_BOOKING', evidence: 'book a flight', confidence: 0.9 }
+  ] }), null);
+  assert.equal(buildOrchestrationPlan({ tasks: [
+    { intent: 'TRAVEL_BOOKING', evidence: 'book a flight', confidence: 0.9 },
+    { intent: 'COMPLAINT_DISPUTE', evidence: 'cancel fibre', confidence: 0.3 }
+  ] }), null);
+});
