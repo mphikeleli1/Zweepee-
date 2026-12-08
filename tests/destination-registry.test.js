@@ -68,6 +68,20 @@ test('Home Affairs marriage requests enter the dedicated marriage-record prepara
   assert.match(result, /have not registered a marriage/i);
 });
 
+test('Home Affairs personal-particulars changes use a dedicated safe preparation flow', () => {
+  const phrase = 'I need to change my surname on my Smart ID';
+  assert.equal(resolveDestination(phrase)?.id, 'HOME_AFFAIRS');
+  assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'PERSONAL_DETAILS');
+  const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
+  assert.equal(started.state.problem, 'PERSONAL_DETAILS');
+  assert.match(started.text, /What needs to be corrected or changed/i);
+  const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'PERSONAL_DETAILS').finish({
+    change: 'surname', record: 'Smart ID', reason: 'legal name change', evidence: 'marriage certificate', location: 'Johannesburg'
+  });
+  assert.match(result, /not necessarily the same process/i);
+  assert.match(result, /have not changed a record/i);
+});
+
 test('destination metadata never implies an unconnected provider is live', () => {
   const dha = getDestination('HOME_AFFAIRS');
   assert.equal(dha.capability, 'PREPARATION_ONLY');
