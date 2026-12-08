@@ -166,3 +166,27 @@ test('Universal orchestration: explicitly added requests append without resettin
   assert.equal(tasks[0].status, 'PENDING');
   assert.equal(tasks[0].destination, 'Travel');
 });
+
+
+import { resolveOrchestrationRoute } from '../src/intentLayer.js';
+
+test('Universal orchestration: tasks carry explicit bindings to existing execution paths', () => {
+  const nsfas = resolveOrchestrationRoute('NSFAS');
+  assert.equal(nsfas.handler, 'RULEBOOK_FLOW');
+  assert.equal(nsfas.ruleBookId, 'NSFAS');
+  const trades = resolveOrchestrationRoute('TRADES_HIRE');
+  assert.equal(trades.ruleBookId, 'TRADES');
+  const jobs = resolveOrchestrationRoute('JOB_SEEKING');
+  assert.equal(jobs.handler, 'EMPLOYMENT_JOURNEY');
+  assert.equal(jobs.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
+  assert.equal(resolveOrchestrationRoute('OTHER'), null);
+  assert.equal(resolveOrchestrationRoute('NOT_A_REAL_INTENT'), null);
+});
+
+test('Universal orchestration: task records preserve the resolved route binding', () => {
+  const [task] = buildOrchestrationTasks({ tasks: [
+    { intent: 'NSFAS', summary: 'appeal NSFAS', evidence: 'appeal NSFAS', confidence: 0.9, missing: [] }
+  ] });
+  assert.equal(task.route.ruleBookId, 'NSFAS');
+  assert.equal(task.route.availability, 'CONNECTED');
+});
