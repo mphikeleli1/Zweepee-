@@ -2155,15 +2155,15 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
 
     // Submission is a separate, typed approval of the exact prepared payload.
-    if (this.db && /^\\s*(?:submit|cancel)\\s*[.!]?\\s*$/i.test(text)) {
+    if (this.db && /^\s*(?:submit|cancel)\s*[.!]?\s*$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\\s*cancel\\s*[.!]?\\s*$/i.test(text)) {
+      if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
-      if (pending && /^\\s*submit\\s*[.!]?\\s*$/i.test(text)) {
+      if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
@@ -2412,7 +2412,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (!buttonPayload) {
-      const customerCancel = menuText.match(/^cancel order\\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
+      const customerCancel = menuText.match(/^cancel order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (customerCancel) {
         const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
         if (!result.updated) {
@@ -2606,7 +2606,7 @@ export class WhatsAppSessionEngine {
 
     // Candidate-reported external applications are tracked without pretending
     // that mrAI or the employer independently verified submission.
-    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\\s+)?(?:APPLIED|SUBMITTED)\\s+(MR-[A-Z0-9-]+)$/i);
+    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
@@ -2614,8 +2614,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\\s+(MR-[A-Z0-9-]+)$/i);
+    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'This vacancy has no direct application link, so I cannot submit it automatically.\n\n'}Nothing has been submitted by mrAI.` };
@@ -3819,7 +3819,7 @@ export class WhatsAppSessionEngine {
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
           return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
         }
-        const restartSelected = /^restart\\s+task\\s+\\d{1,2}[.! ]*$/i.test(text);
+        const restartSelected = /^restart\s+task\s+\\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
           const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
           const answers = item.preparedAnswers || {};
