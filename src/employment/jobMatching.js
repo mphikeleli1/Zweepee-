@@ -14,61 +14,38 @@ export class SuperiorJobMatchingEngine {
   constructor() {
     this.candidatePool = new Map();
     this.jobAggregator = new SAJobAggregator();
-    this.seedSampleCandidates();
   }
 
-  seedSampleCandidates() {
-    this.registerCandidate({
-      candidateId: 'cand_sipho_101',
-      fullName: 'Sipho Dlamini',
-      phone: '27821112222',
-      role: 'Cashier / Retail Staff',
-      suburb: 'Midrand, Gauteng',
-      location: { lat: -25.998, lng: 28.126 },
-      qualifications: ['Matric', 'Code 8 Drivers License'],
-      languages: ['English', 'isiZulu', 'Sotho'],
-      experienceYears: 3,
-      hasPoliceClearance: true,
-      referenceRatingStars: 4.9,
-      salaryCents: 500000 // R5,000/mo
-    });
-
-    this.registerCandidate({
-      candidateId: 'cand_lindiwe_202',
-      fullName: 'Lindiwe Khumalo (BSc Postgraduate)',
-      phone: '27823334444',
-      role: 'Junior Software Engineer / Data Analyst',
-      suburb: 'Rosebank, Johannesburg',
-      location: { lat: -26.145, lng: 28.043 },
-      qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
-      languages: ['English', 'isiXhosa', 'Afrikaans'],
-      experienceYears: 2,
-      hasPoliceClearance: true,
-      referenceRatingStars: 5.0,
-      salaryCents: 1800000 // R18,000/mo
-    });
-  }
-
-  registerCandidate(candidateData) {
-    const candidateId = candidateData.candidateId || `cand_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  // Candidates enter this pool only when an explicit, real registration flow
+  // supplies their details. Never preload fictional people or qualifications.
+  registerCandidate(candidateData = {}) {
+    const fullName = String(candidateData.fullName || '').trim();
+    const role = String(candidateData.role || '').trim();
+    const suburb = String(candidateData.suburb || '').trim();
+    if (!fullName || !role || !suburb) {
+      return { success: false, status: 'REJECTED', message: 'A real candidate name, target role and location are required.' };
+    }
+    const candidateId = candidateData.candidateId || `cand_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     const record = {
       candidateId,
-      fullName: candidateData.fullName || 'Job Candidate',
-      phone: candidateData.phone || '',
-      role: candidateData.role || 'General Staff',
-      suburb: candidateData.suburb || 'Gauteng',
-      location: candidateData.location || { lat: -26.204, lng: 28.047 }, // JHB Default
-      qualifications: candidateData.qualifications || ['Matric'],
-      languages: candidateData.languages || ['English'],
-      experienceYears: candidateData.experienceYears || 1,
-      hasPoliceClearance: Boolean(candidateData.hasPoliceClearance),
-      referenceRatingStars: candidateData.referenceRatingStars || 4.8,
-      salaryCents: candidateData.salaryCents || 500000,
+      fullName,
+      phone: String(candidateData.phone || ''),
+      role,
+      suburb,
+      location: candidateData.location && Number.isFinite(candidateData.location.lat) && Number.isFinite(candidateData.location.lng)
+        ? { lat: candidateData.location.lat, lng: candidateData.location.lng }
+        : null,
+      qualifications: Array.isArray(candidateData.qualifications) ? candidateData.qualifications.filter(v => typeof v === 'string' && v.trim()) : [],
+      languages: Array.isArray(candidateData.languages) ? candidateData.languages.filter(v => typeof v === 'string' && v.trim()) : [],
+      experienceYears: Number.isFinite(candidateData.experienceYears) && candidateData.experienceYears >= 0 ? candidateData.experienceYears : null,
+      hasPoliceClearance: candidateData.hasPoliceClearance === true,
+      policeClearanceVerified: candidateData.policeClearanceVerified === true,
+      referenceRatingStars: Number.isFinite(candidateData.referenceRatingStars) ? Math.max(0, Math.min(5, candidateData.referenceRatingStars)) : null,
+      salaryCents: Number.isFinite(candidateData.salaryCents) && candidateData.salaryCents >= 0 ? candidateData.salaryCents : null,
       registeredAt: Date.now()
     };
-
     this.candidatePool.set(candidateId, record);
-    return record;
+    return { success: true, ...record };
   }
 
   /**
@@ -148,7 +125,7 @@ export class SuperiorJobMatchingEngine {
       if (!isRoleMatch) continue;
 
       // LEVEL 2: CONSTRAINTS MATCH (Salary cap, weekend/shift willingness)
-      if (maxSalaryCents && candidate.salaryCents > maxSalaryCents) continue;
+      if (maxSalaryCents && candidate.salaryCents !== null && candidate.salaryCents > maxSalaryCents) continue;
       if (constraints.requireWeekends && candidate.workWeekends === false) continue;
 
       // LEVEL 3: SKILLS & EDUCATION MATCH
