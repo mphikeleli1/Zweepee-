@@ -21,6 +21,9 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   lines.push('');
 
   if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${polishPhrase(clean(jp.intent))}`, ''); }
+  if (clean(jp.email)) lines.push(`• *Email:* ${clean(jp.email)}`);
+  if (clean(jp.languages)) lines.push(`• *Languages:* ${polishPhrase(clean(jp.languages))}`);
+  if (clean(jp.workType)) lines.push(`• *Preferred work:* ${polishPhrase(clean(jp.workType))}`);
 
   const edu = [];
   if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${polishPhrase(clean(jp.highestEducation))}`);
@@ -44,6 +47,6 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
 
   lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  lines.push(clean(extras.experienceAndSkills) ? polishSentence(clean(extras.experienceAndSkills)) : '• Not provided yet');
+  const experience = clean(extras.experienceAndSkills) || clean(jp.experienceAndSkills);\n  lines.push(experience ? polishSentence(experience) : '• Not provided yet');
   return lines.join('\n');
 }
