@@ -2666,7 +2666,21 @@ export class WhatsAppSessionEngine {
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
-      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'This vacancy has no direct application link, so I cannot submit it automatically.\n\n'}Nothing has been submitted by mrAI.` };
+      if (result.status === 'APPROVED') {
+        const dispatch = await this.employmentJourney.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
+        if (dispatch?.applicationsSubmitted > 0) {
+          const journey = await this.employmentJourney.getCandidateJourney(waId);
+          const submitted = (journey.applications || []).find((item) => item.application_ref === result.applicationRef);
+          return { text: `✅ *Application submitted.*\n\n${result.title} at ${result.companyName} was accepted by the recruitment system. Reference: *${submitted?.provider_reference || result.applicationRef}*.\n\nI will track its status. This confirms receipt by the recruitment system, not a job offer.` };
+        }
+        if (dispatch?.submissionUncertain > 0) {
+          return { text: `⚠️ Your approval for *${result.applicationRef}* was recorded, but the recruitment system's response was inconclusive. I have stopped automatic retries to avoid a duplicate application. Please check with the employer before trying again.` };
+        }
+        if (dispatch?.lastApplicationStatus === 'LEVER_REQUIRED_ANSWERS_MISSING') {
+          return { text: `✅ Approval recorded for *${result.applicationRef}*. The employer's application form requires more information before I can submit it: ${(dispatch.missingFields || []).join(', ')}. I have not submitted the application yet.` };
+        }
+        return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this employer application link: ${result.applicationUrl}\n\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\n\n` : 'The employer has not authorised a live mrAI submission connection for this vacancy yet.\n\n'}No submission has been confirmed.` };
+      }
       if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
       return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
     }
