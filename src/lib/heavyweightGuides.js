@@ -26,7 +26,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://myhomeaffairsonline.dha.gov.za/',
     prompt: 'Is this for a visa or permit, passport, smart ID, birth certificate, paternity/record amendment, marriage or death registration, or another DHA service? Tell me your town or province and whether this is a first application, renewal or correction. Do not send ID, passport or certificate numbers here.',
     checklist: ['Service required and whether first application, renewal or correction', 'Town/province and preferred service location', 'Relevant original supporting documents to take to the official channel'],
-    nextStep: 'Use the official My Home Affairs Online portal to check available services and appointment options.'
+    nextStep: 'Use My Home Affairs Online for the services it currently lists and for branch appointments. Eligible Smart ID and passport applications are handled through eHomeAffairs. A branch visit may still be required for biometrics; mrAI must not claim an application is lodged until the DHA confirms it.'
   },
   SASSA: {
     steps: [
@@ -62,7 +62,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.cipc.co.za/',
     prompt: 'Is this company registration, annual returns, beneficial ownership, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
-    nextStep: 'CIPC filings are completed through its official electronic platforms; I can prepare a checklist, but cannot lodge the filing from this chat.'
+    nextStep: 'Use CIPC BizPortal or eServices for current filings. CIPC APIVerse currently documents a read-only Companies API; its Filing API is marked Coming Soon. mrAI must use an authorised filing channel and must not claim a filing is lodged until CIPC confirms it.'
   },
   TENDERS: {
     steps: [
