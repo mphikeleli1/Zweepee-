@@ -2638,7 +2638,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
       }
-      return { text: 'I can prepare this combined request, but live restaurant pricing, product availability, travel rates and courier booking are not all connected yet. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
+      return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
     }
 
     const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
@@ -3625,7 +3625,7 @@ export class WhatsAppSessionEngine {
       // The age gate is real; pricing, inventory, travel and courier availability must
       // each come from live providers before a payable total can ever be shown.
       return {
-        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing, product availability, travel rates and courier booking are not all connected yet. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
+        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
       };
     }
 
