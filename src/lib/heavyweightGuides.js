@@ -5,7 +5,7 @@
 export const HEAVYWEIGHT_GUIDES = Object.freeze({
   HOME_AFFAIRS: {
     officialUrl: 'https://myhomeaffairsonline.dha.gov.za/',
-    prompt: 'Which service do you need: passport, smart ID, birth/marriage/death record, citizenship or immigration? Tell me your town/province and whether this is a first application, renewal or correction. Do not send ID, passport or certificate numbers here.',
+    prompt: 'Is this for a visa or permit, passport, smart ID, birth certificate, paternity/record amendment, marriage or death registration, or another DHA service? Tell me your town or province and whether this is a first application, renewal or correction. Do not send ID, passport or certificate numbers here.',
     checklist: ['Service required and whether first application, renewal or correction', 'Town/province and preferred service location', 'Relevant original supporting documents to take to the official channel'],
     nextStep: 'Use the official My Home Affairs Online portal to check available services and appointment options.'
   },
