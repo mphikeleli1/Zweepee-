@@ -528,6 +528,18 @@ export class EmploymentJourneyEngine {
           .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference || null);
         result.applicationsSubmitted++;
+      } else if (submitted?.uncertain === true) {
+        // Provider may have accepted the request but the response was lost.
+        // Remove it from the automatic queue to prevent duplicate applications.
+        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_UNCERTAIN', updated_at=? WHERE application_id=? AND status='QUEUED'")
+          .bind(now(), row.application_id).run();
+        await this.recordApplicationEvent(
+          row.application_id,
+          'SUBMISSION_UNCERTAIN',
+          'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
+          null
+        );
+        result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
         result.waitingForApplicationIntegration++;
       }
