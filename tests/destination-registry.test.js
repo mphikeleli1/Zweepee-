@@ -15,7 +15,7 @@ test('subscription cancellation resolves to a provider-specific preparation jour
   const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
   const guide = getHeavyweightGuide('SUBSCRIPTIONS');
   assert.ok(guide.steps.length >= 5);
-  assert.match(guide.prompt, /does not send account numbers/i);
+  assert.match(guide.prompt, /Do not send account numbers/i);
   assert.match(guide.nextStep, /does not access your account, cancel the service or stop a debit order/i);
 });
 
