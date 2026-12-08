@@ -58,7 +58,7 @@ function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
       const isFile = String(field.type || '').toLowerCase() === 'file-upload';
       const suppliedFile = isFile
         ? (profile.leverFiles?.[field.id] || profile.leverFiles?.[field.text] ||
-          (/\\b(resume|cv)\\b/i.test(String(field.text || field.description || '')) ? uploadedResumeUri : null))
+          (/\b(resume|cv)\b/i.test(String(field.text || field.description || '')) ? uploadedResumeUri : null))
         : null;
       const value = isFile ? suppliedFile : fieldValue(profile, field, 'custom');
       if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.id);
@@ -88,6 +88,7 @@ function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
 export class LeverApplicationAdapter {
   constructor(env = {}, fetchImpl = globalThis.fetch) {
     this.apiKey = clean(env.LEVER_API_KEY);
+    this.resumesBucket = env.RESUMES_BUCKET || null;
     this.fetch = fetchImpl;
   }
 
@@ -134,7 +135,7 @@ export class LeverApplicationAdapter {
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const hasResumeField = formFields.some((field) =>
       String(field.type || '').toLowerCase() === 'file-upload' &&
-      /\\b(resume|cv)\\b/i.test(String(field.text || field.description || ''))
+      /\b(resume|cv)\b/i.test(String(field.text || field.description || ''))
     );
     const resumeKey = clean(candidate?.profile?.resumeObjectKey);
     if (hasResumeField && resumeKey) {
