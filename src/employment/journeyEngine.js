@@ -295,7 +295,7 @@ export class EmploymentJourneyEngine {
       ['driver', 'delivery driver', 'truck driver', 'code 10 driver', 'code 14 driver'],
       ['administrator', 'admin clerk', 'office administrator', 'administrative assistant'],
       ['cleaner', 'cleaning staff', 'housekeeper', 'general cleaner'],
-      ['security guard', 'security officer', ' დაცვის officer'],
+      ['security guard', 'security officer', 'security personnel'],
       ['warehouse worker', 'picker packer', 'picker', 'packer', 'warehouse assistant'],
       ['waiter', 'waitress', 'food server', 'restaurant server'],
       ['general worker', 'general labourer', 'labourer', 'production worker']
