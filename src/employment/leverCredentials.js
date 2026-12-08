@@ -36,6 +36,62 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+export async function reviewLeverEmployerVerification({ request, env }) {
+  const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
+
+  let body;
+  try { body = await request.json(); } catch {
+    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
+  }
+  const employerId = clean(body?.employerId);
+  const action = clean(body?.action).toLowerCase();
+  if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || !['verify', 'revoke'].includes(action)) {
+    return { status: 400, body: { success: false, status: 'INVALID_REVIEW_REQUEST' } };
+  }
+  const employer = await env.DB.prepare(
+    'SELECT employer_id, active FROM employment_employers WHERE employer_id = ?'
+  ).bind(employerId).first();
+  if (!employer) return { status: 404, body: { success: false, status: 'EMPLOYER_NOT_FOUND' } };
+  if (Number(employer.active) !== 1) return { status: 409, body: { success: false, status: 'EMPLOYER_INACTIVE' } };
+
+  const timestamp = Date.now();
+  const reviewer = clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator';
+  if (action === 'verify') {
+    const method = clean(body?.verificationMethod).toLowerCase();
+    const evidence = clean(body?.evidenceReference);
+    const allowedMethods = ['company_registry', 'domain_control', 'direct_confirmation'];
+    if (!allowedMethods.includes(method) || evidence.length < 8 || evidence.length > 500) {
+      return { status: 400, body: { success: false, status: 'VERIFICATION_EVIDENCE_REQUIRED', allowedMethods } };
+    }
+    await env.DB.prepare(`
+      UPDATE employment_employers SET integration_verified_at = ?,
+        integration_verification_method = ?, integration_verification_reference = ?,
+        integration_verified_by = ?, updated_at = ? WHERE employer_id = ?
+    `).bind(timestamp, method, evidence, reviewer, timestamp, employerId).run();
+  } else {
+    await env.DB.prepare(`
+      UPDATE employment_employers SET integration_verified_at = NULL,
+        integration_verification_method = NULL, integration_verification_reference = NULL,
+        integration_verified_by = ?, updated_at = ? WHERE employer_id = ?
+    `).bind(reviewer, timestamp, employerId).run();
+    await env.USERS_KV?.delete?.('employment/lever-credentials/' + employerId);
+  }
+  await env.DB.prepare(`
+    INSERT INTO employment_employer_verification_audit
+      (audit_id, employer_id, action, verification_method, evidence_reference, reviewer, occurred_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    'employer_verify_' + timestamp + '_' + crypto.randomUUID(),
+    employerId, action, clean(body?.verificationMethod) || null,
+    clean(body?.evidenceReference) || null, reviewer, timestamp
+  ).run();
+  return { status: 200, body: { success: true, status: action === 'verify' ? 'EMPLOYER_INTEGRATION_VERIFIED' : 'EMPLOYER_INTEGRATION_VERIFICATION_REVOKED', employerId } };
+}
+
 export async function provisionLeverEmployerCredential({ request, env, fetchImpl = globalThis.fetch }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
@@ -55,9 +111,9 @@ export async function provisionLeverEmployerCredential({ request, env, fetchImpl
     return { status: 400, body: { success: false, status: 'INVALID_EMPLOYER_CREDENTIAL_INPUT' } };
   }
   const employer = await env.DB.prepare(
-    'SELECT employer_id FROM employment_employers WHERE employer_id = ? AND active = 1 AND verified_at IS NOT NULL'
+    'SELECT employer_id FROM employment_employers WHERE employer_id = ? AND active = 1 AND integration_verified_at IS NOT NULL'
   ).bind(employerId).first();
-  if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_NOT_VERIFIED_OR_INACTIVE' } };
+  if (!employer) return { status: 409, body: { success: false, status: 'EMPLOYER_INTEGRATION_NOT_VERIFIED_OR_INACTIVE' } };
   // Validate the supplied key with Lever before storing it. A successful
   // response proves the key is live and has at least postings-read access.
   let validation;
