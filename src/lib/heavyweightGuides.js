@@ -225,6 +225,20 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     prompt: 'I can help organise stokvel rules, meeting records and contribution tracking templates. I do not hold, transfer, collect or distribute members’ money. Tell me the group type, your role and what document or process you need. Do not share members’ ID numbers or bank details.',
     checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records reconciled by authorised members', 'Meeting minutes and a documented dispute process'],
     nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services provider or investment product, verify the provider and its authorisation through the relevant official regulator. This guide creates administration material only; it never handles or controls stokvel funds.'
+  },
+  SUBSCRIPTIONS: {
+    steps: [
+      { key: 'provider', question: 'Which company provides the service: your fibre ISP, mobile network, gym or another provider? Give the public company name only.' },
+      { key: 'service', question: 'What service or package do you want to cancel? Do not send an account number, ID number, password or OTP.' },
+      { key: 'contract', question: 'Is this month-to-month or a fixed-term contract? If fixed-term, when did it start and what end date is shown on your agreement, if known?' },
+      { key: 'reason', question: 'Why are you cancelling: moving, price, poor service, duplicate service or another reason?' },
+      { key: 'notice', question: 'Have you already given notice or contacted the provider? If yes, when and what response did you receive?' },
+      { key: 'outcome', question: 'When should the cancellation take effect, and do you want a final-bill check or a written cancellation confirmation?' }
+    ],
+    officialUrl: 'https://www.gov.za/',
+    prompt: 'I can prepare a clear cancellation request and checklist for your service provider. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, OTPs or banking details.',
+    checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
+    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
   }
 
 });
