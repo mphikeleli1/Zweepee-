@@ -52,3 +52,17 @@ The CV is stored as base64 in the existing private Cloudflare KV namespace under
 When a Lever application form requires a resume/CV file field, the adapter reads the private KV value, uploads it to Lever's temporary `POST /v1/uploads` endpoint, then includes the returned URI in the application payload. Lever's upload URI expires after 24 hours, so the upload is performed immediately before the application. If a required file or answer is missing, submission stops.
 
 No CV is shared with an employer until the candidate has approved that specific application. A successful KV save only confirms private storage; it is not an application submission. Candidates can send `DELETE MY CV` in WhatsApp to remove their stored CV.
+
+## Discovering live employer vacancies
+
+Set the Worker variable `LEVER_JOB_SITES` to a comma-separated list of public Lever site slugs. Use `site-slug:Employer Name` so the company name shown to candidates is explicit, for example:
+
+```text
+exampleco:Example Company,anotherco:Another Company
+```
+
+The scheduled Worker reads each configured public board from Lever's public Postings API and stores the returned published postings as source-verified vacancies. It retains the posting UID, official hosted job URL and application URL. Only ZAR salary ranges are converted to Rand values; other currencies are not mislabelled as Rand.
+
+This feed does not require an employer API key to read public jobs. Actual in-WhatsApp submission still requires a separate employer-issued Lever API key with permission to retrieve application questions, upload files and apply to postings. Without that key, the candidate receives the official application link and mrAI does not claim submission.
+
+The public feed is opt-in by site slug: mrAI does not crawl or invent employer site names. Official reference: https://github.com/lever/postings-api
