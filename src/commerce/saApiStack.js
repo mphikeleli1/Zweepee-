@@ -64,9 +64,19 @@ export class SAApiStackManager {
     }
     try {
       const result = await adapter[operation](input);
-      if (!result || result.verified !== true || result.status === 'DECLARED_NOT_CONNECTED') {
+      const proof = result?.verification;
+      const hasEvidence = Boolean(
+        proof &&
+        typeof proof.providerRequestId === 'string' && proof.providerRequestId.trim() &&
+        typeof proof.checkedAt === 'string' && Number.isFinite(Date.parse(proof.checkedAt)) &&
+        typeof proof.sourceUrl === 'string' && /^https:\/\//i.test(proof.sourceUrl)
+      );
+      if (!result || result.verified !== true || result.status === 'DECLARED_NOT_CONNECTED' || !hasEvidence) {
         return { status: 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, provider: integration.name, operation };
       }
+      integration.active = true;
+      integration.status = 'LIVE_VERIFIED';
+      integration.lastVerifiedAt = proof.checkedAt;
       return { ...result, provider: integration.name, executed: true };
     } catch (error) {
       return { status: 'PROVIDER_ERROR', executed: false, provider: integration.name, operation, message: 'The provider could not confirm this request.' };
