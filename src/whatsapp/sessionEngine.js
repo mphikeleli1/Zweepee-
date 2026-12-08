@@ -2145,9 +2145,16 @@ export class WhatsAppSessionEngine {
           return { text: 'Understood. Only the restaurant owner or an authorised manager should publish its menu.' };
         }
         if (!/^yes\b/i.test(menuText)) return { text: 'Please reply *YES* if you are authorised to manage this restaurant, or *NO* to cancel.' };
+        session.restaurantMenuStep = 'ADDRESS';
+        await this.saveSession(waId, session);
+        return { text: 'Great. What is the restaurant\'s full street address, including suburb and city? Couriers need this exact pickup location.' };
+      }
+      if (step === 'ADDRESS') {
+        if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
+        session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), pickupAddress: menuText };
         session.restaurantMenuStep = 'ITEMS';
         await this.saveSession(waId, session);
-        return { text: 'Send the menu as text (one item and price per line), or send a clear JPG, PNG or WEBP menu photo. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nI can read supported menu photos. PDF menus are not supported yet. I will show you the extracted items and prices for checking before anything is published.' };
+        return { text: 'Thanks. Now send the menu as text (one item and price per line), or send a clear JPG, PNG or WEBP menu photo. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nI will show you the extracted items and prices for checking before anything is published.' };
       }
       if (step === 'ITEMS') {
         const items = parseRestaurantMenu(menuText);
@@ -2161,7 +2168,7 @@ export class WhatsAppSessionEngine {
         if (/^yes\b/i.test(menuText)) {
           const draft = session.restaurantMenuDraft || {};
           try {
-            const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [] });
+            const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [], pickupAddress: draft.pickupAddress || null });
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
@@ -2182,7 +2189,7 @@ export class WhatsAppSessionEngine {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
-      session.restaurantMenuDraft = { restaurantName: existing.restaurantName };
+      session.restaurantMenuDraft = { restaurantName: existing.restaurantName, pickupAddress: existing.pickupAddress || null };
       await this.saveSession(waId, session);
       return { text: `Send your updated full menu for *${existing.restaurantName}*, one item and price per line. I will show it back to you for confirmation before replacing the live menu.` };
     }
@@ -2744,7 +2751,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'Live restaurant pricing and courier booking are not connected yet. I cannot calculate a safe delivery total without a real menu item and live courier quote. Nothing has been ordered or paid.' };
       }
-      const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [explicitItem] });
+      const quotes = await this.transport.getQuotes({ pickupLocation: explicitItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [explicitItem] });
       if (!quotes.cheapestQuote?.isLive) {
         return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
       }
