@@ -2636,7 +2636,7 @@ export class WhatsAppSessionEngine {
       if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
         session.pendingCompositeText = text;
         await this.saveSession(waId, session);
-        return { text: `🔞 *Age Gate Verification Required*\\n\\nYour request includes alcohol. South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
+        return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
       }
       return { text: 'I can prepare this combined request, but live restaurant pricing, product availability, travel rates and courier booking are not all connected yet. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
     }
