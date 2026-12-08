@@ -110,3 +110,14 @@ test('overlapping regulator keywords resolve to one clear destination', () => {
   assert.equal(resolveDestination('drone remote pilot licence')?.id, 'LICENSING');
   assert.equal(resolveDestination('SABS fire safety certification')?.id, 'BUSINESS_REGULATORY');
 });
+
+
+test('agriculture and property management guides avoid collecting sensitive records or claiming external execution', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const agriculture = getHeavyweightGuide('AGRICULTURE');
+  const property = getHeavyweightGuide('PROPERTY_RENTALS');
+  assert.ok(agriculture.steps.length >= 5);
+  assert.ok(property.steps.length >= 5);
+  assert.match(agriculture.nextStep, /does not approve funding or issue permits/i);
+  assert.match(property.nextStep, /does not collect rent, screen tenants or make legal determinations/i);
+});
