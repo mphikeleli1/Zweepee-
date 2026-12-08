@@ -1,0 +1,169 @@
+/**
+ * Employer-authorised Lever ATS application adapter.
+ *
+ * Requires an employer-issued Lever API key. It submits only to vacancies
+ * explicitly tagged with Lever posting metadata and only after the existing
+ * per-application approval/mandate checks have queued the application.
+ */
+const clean = (value) => typeof value === 'string' ? value.trim() : '';
+const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
+
+function leverJobUrl(raw) {
+  const value = clean(raw?.lever?.jobUrl);
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !['jobs.lever.co', 'jobs.eu.lever.co'].includes(url.hostname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function fieldValue(profile, field, kind) {
+  const maps = kind === 'personal'
+    ? [profile.leverPersonalInformation, profile.applicationPersonalInformation]
+    : kind === 'url'
+      ? [profile.leverUrls, profile.applicationUrls]
+      : [profile.leverAnswers, profile.applicationAnswers];
+  for (const map of maps) {
+    if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.name)) return map[field.name];
+    if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.id)) return map[field.id];
+  }
+  if (kind === 'personal') {
+    const aliases = {
+      fullName: profile.fullName,
+      email: profile.email,
+      phone: profile.phone,
+      currentCompany: profile.currentCompany,
+      additionalInformation: profile.additionalInformation,
+      resume: profile.leverResumeUri
+    };
+    return aliases[field.name];
+  }
+  return undefined;
+}
+
+function buildApplicationPayload(form, candidate) {
+  const profile = candidate.profile || {};
+  const missing = [];
+  const personalInformation = (form.personalInformation || []).map((field) => {
+    const value = fieldValue(profile, field, 'personal');
+    if (field.required && (value === undefined || value === null || String(value).trim() === '')) missing.push(field.text || field.name);
+    return { name: field.name, value: value ?? null };
+  });
+
+  const customQuestions = (form.customQuestions || []).map((set) => ({
+    id: set.id,
+    fields: (set.fields || []).map((field) => {
+      const value = fieldValue(profile, field, 'custom');
+      if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.id);
+      return { value: value ?? null };
+    })
+  }));
+
+  const urls = (form.urls || []).map((field) => {
+    const value = fieldValue(profile, field, 'url');
+    if (field.required && (value === undefined || value === null || value === '')) missing.push(field.text || field.name);
+    return { name: field.name, value: value ?? null };
+  });
+
+  if (!clean(candidate.fullName)) missing.push('Full name');
+  if (!clean(profile.email)) missing.push('Email address');
+  if (missing.length) return { missing: [...new Set(missing)] };
+
+  return {
+    personalInformation,
+    customQuestions,
+    urls,
+    consent: { marketing: false },
+    source: 'mrAI'
+  };
+}
+
+export class LeverApplicationAdapter {
+  constructor(env = {}, fetchImpl = globalThis.fetch) {
+    this.apiKey = clean(env.LEVER_API_KEY);
+    this.fetch = fetchImpl;
+  }
+
+  async submitApplication({ vacancy, candidate } = {}) {
+    const raw = (() => {
+      try { return JSON.parse(vacancy?.raw_json || '{}'); } catch { return {}; }
+    })();
+    const postingId = clean(raw?.lever?.postingId);
+    const jobUrl = leverJobUrl(raw);
+    if (!this.apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
+      return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+    }
+    if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
+      return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
+    }
+
+    const headers = {
+      Authorization: 'Basic ' + btoa(this.apiKey + ':'),
+      Accept: 'application/json'
+    };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let formResponse;
+    try {
+      formResponse = await this.fetch(
+        'https://api.lever.co/v1/postings/' + encodeURIComponent(postingId) + '/apply',
+        { method: 'GET', headers, redirect: 'error', signal: controller.signal }
+      );
+    } catch {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_LOOKUP_UNCERTAIN', uncertain: true };
+    }
+    if (!formResponse.ok) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_LOOKUP_FAILED', httpStatus: formResponse.status };
+    }
+
+    let form;
+    try { form = await formResponse.json(); } catch {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_INVALID' };
+    }
+    const payload = buildApplicationPayload(form?.data || {}, candidate || {});
+    if (payload.missing) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing };
+    }
+
+    let response;
+    try {
+      response = await this.fetch(
+        'https://api.lever.co/v1/postings/' + encodeURIComponent(postingId) + '/apply?send_confirmation_email=true',
+        {
+          method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload), redirect: 'error', signal: controller.signal
+        }
+      );
+    } catch {
+      clearTimeout(timeout);
+      // Lever does not document an idempotency key for this endpoint. Never
+      // automatically retry a request whose acceptance may be unknown.
+      return { success: false, status: 'LEVER_SUBMISSION_UNCERTAIN', uncertain: true };
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (response.status !== 201) {
+      return { success: false, status: 'LEVER_SUBMISSION_REJECTED', httpStatus: response.status };
+    }
+    let result;
+    try { result = await response.json(); } catch {
+      return { success: false, status: 'LEVER_RECEIPT_INVALID', uncertain: true };
+    }
+    const reference = clean(result?.data?.applicationId);
+    if (!reference) return { success: false, status: 'LEVER_RECEIPT_MISSING_REFERENCE', uncertain: true };
+    return {
+      success: true,
+      submitted: true,
+      channel: 'LEVER_API',
+      reference,
+      sourceUrl: jobUrl,
+      confirmedAt: new Date().toISOString()
+    };
+  }
+}
