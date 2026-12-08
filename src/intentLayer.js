@@ -308,7 +308,7 @@ export function formatOrchestrationPlan(plan) {
 }
 
 export function formatOrchestrationStatus(plan) {
-  const labels = { PENDING: 'Waiting', ACTIVE: 'In progress', PAUSED: 'Paused', USER_CONFIRMED_COMPLETE: 'Marked complete by you', CANCELLED: 'Cancelled' };
+  const labels = { PENDING: 'Waiting', ACTIVE: 'In progress', PAUSED: 'Paused', PREPARATION_READY: 'Preparation ready', USER_CONFIRMED_COMPLETE: 'Marked complete by you', CANCELLED: 'Cancelled' };
   const lines = plan.tasks.map((task) =>
     `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.providerStatus ? `\n   Execution status: ${task.providerStatus}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
