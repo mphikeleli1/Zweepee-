@@ -755,28 +755,43 @@ export default {
 
     const feedCollector = new SouthAfricanVacancyFeed();
     const govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
-    // Target feed collection to the roles opted-in seekers actually want.
+    // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
+    // sample would repeatedly search the same few roles and starve everyone else.
     const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
       .split(',').map((term) => term.trim()).filter(Boolean);
     let seekerRoleTerms = [];
     if (env?.DB) {
       try {
-        const seekers = await env.DB.prepare(
-          "SELECT profile_json FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 ORDER BY updated_at DESC LIMIT 100"
-        ).all();
-        seekerRoleTerms = (seekers.results || []).flatMap((row) => {
-          try {
-            const profile = JSON.parse(row.profile_json || '{}');
-            const role = String(profile.targetRole || profile.intent || '').trim();
-            return role ? [role] : [];
-          } catch { return []; }
-        });
+        const roleCount = await env.DB.prepare(
+          "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
+        ).first();
+        const totalRoles = Math.max(0, Number(roleCount?.total) || 0);
+        const cursorKey = 'employment:adzuna:role_cursor';
+        let cursor = Number(await env?.SESSIONS_KV?.get(cursorKey)) || 0;
+        if (cursor >= totalRoles) cursor = 0;
+        if (totalRoles > 0) {
+          const batch = await env.DB.prepare(
+            "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT 5 OFFSET ?"
+          ).bind(cursor).all();
+          seekerRoleTerms = (batch.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean);
+          if (seekerRoleTerms.length < 5 && cursor + seekerRoleTerms.length < totalRoles) {
+            const wrap = await env.DB.prepare(
+              "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT ? OFFSET 0"
+            ).bind(5 - seekerRoleTerms.length).all();
+            seekerRoleTerms = [...new Set([...seekerRoleTerms, ...(wrap.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean)])];
+          }
+          const nextCursor = cursor + Math.min(5, totalRoles - cursor);
+          await env?.SESSIONS_KV?.put(cursorKey, String(nextCursor >= totalRoles ? 0 : nextCursor));
+        } else {
+          await env?.SESSIONS_KV?.put(cursorKey, '0');
+        }
       } catch (error) {
         console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
       }
     }
-    const adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms, ...(seekerRoleTerms.length || configuredAdzunaTerms.length ? [] : ['jobs'])])]
+    const adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
       .slice(0, 5);
+    if (!adzunaTerms.length) adzunaTerms.push('jobs');
     const adzunaCollector = new AdzunaSouthAfricaFeed();
     const adzunaResult = await adzunaCollector.collect(env?.DB, {
       appId: env?.ADZUNA_APP_ID,
