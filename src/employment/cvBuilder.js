@@ -22,7 +22,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
 
   if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${polishPhrase(clean(jp.intent))}`, ''); }
   if (clean(jp.email)) lines.push(`• *Email:* ${clean(jp.email)}`);
-  if (clean(jp.languages)) lines.push(`• *Languages:* ${polishPhrase(clean(jp.languages))}`);
+  if (clean(jp.languages)) lines.push(`• *Languages:* ${clean(jp.languages)}`);
   if (clean(jp.workType)) lines.push(`• *Preferred work:* ${polishPhrase(clean(jp.workType))}`);
 
   const edu = [];
