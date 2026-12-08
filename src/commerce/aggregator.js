@@ -1,6 +1,7 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
 import { UniversalClickCollectAdapter } from './adapters/universal.js';
 import { OneCartAggregatorAdapter } from './adapters/onecart.js';
+import { RestaurantMenuService } from './restaurantMenus.js';
 
 export class MockStoreAdapter extends CommerceAdapterInterface {
   constructor(storeId, storeName) {
@@ -60,7 +61,9 @@ function matchesTokens(item, storeName, tokens) {
 }
 
 export class CommerceAggregator {
-  constructor() {
+  constructor(db = null) {
+    this.db = db;
+    this.restaurantMenus = new RestaurantMenuService(db);
     this.adapters = new Map();
     this.onecartAdapter = new OneCartAggregatorAdapter();
     this.registerAdapter('kfc', new MockStoreAdapter('kfc', 'KFC'));
@@ -104,7 +107,11 @@ export class CommerceAggregator {
       if (!raw || matchesTokens(item, item.storeName, tokens)) add(item);
     }
 
-    // 3. Universal Click & Collect long-tail stores (known stores only, no invented items)
+    // 3. Owner-confirmed independent restaurant menus (long-tail restaurant coverage).
+    // Only published menus are returned; no prices are inferred.
+    for (const item of await this.restaurantMenus.search(raw)) add(item);
+
+    // 4. Universal Click & Collect long-tail stores (known stores only, no invented items)
     const searchParam = tokens.join(' ') || 'groceries';
     const universalAdapter = new UniversalClickCollectAdapter(searchParam, 'Click & Collect Store');
     for (const item of await universalAdapter.fetchCatalog(searchParam)) {
