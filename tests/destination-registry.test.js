@@ -205,3 +205,29 @@ test('standalone ambiguous request is clarified before legacy destination handle
   assert.match(result.text, /choose before starting anything/i);
   assert.ok(engine.inMemorySessions.get('session:27820000001')?.pendingOrchestration?.tasks?.[0]?.route?.dispatch === 'DESTINATION_CLARIFICATION');
 });
+
+test('every destination has an explicit guide, deterministic Rule Book, or declared session boundary', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const { listRuleBookFlows } = await import('../src/lib/ruleBookRegistry.js');
+  const ruleBookIds = new Set(listRuleBookFlows().map((flow) => flow.id));
+  // These destinations intentionally use specialised session handlers or remain
+  // unavailable until a provider/catalogue is connected. They are not preparation
+  // guides and must never be described as completed external services.
+  const sessionBoundaryIds = new Set([
+    'EMPLOYMENT', 'TRAVEL', 'ACCOMMODATION_BOOKING', 'PAYMENTS',
+    'REMITTANCE', 'RETAIL', 'GROCERY', 'COURIER', 'TRANSPORT',
+    'WORK_AUTOMATION'
+  ]);
+  const destinations = listDestinations();
+  for (const destination of destinations) {
+    const hasGuide = Boolean(getHeavyweightGuide(destination.id)?.steps?.length);
+    const hasRuleBook = ruleBookIds.has(destination.id);
+    const hasDeclaredBoundary = sessionBoundaryIds.has(destination.id);
+    assert.equal(
+      Number(hasGuide) + Number(hasRuleBook) + Number(hasDeclaredBoundary),
+      1,
+      `destination must have exactly one explicit implementation classification: ${destination.id}`
+    );
+  }
+});
+
