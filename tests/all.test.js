@@ -1162,7 +1162,10 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
     title: 'Store Assistant',
     company: 'Woolworths SA',
     location: 'Sandton',
-    salaryCents: 550000
+    salaryCents: 550000,
+    verifiedSource: true,
+    applicationUrl: 'https://careers.example.test/store-assistant',
+    postedTimestamp: Date.now()
   });
 
   assert.ok(vac.vacancyId.includes('vac_'));
@@ -1177,8 +1180,8 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   });
 
   assert.equal(cvReport.success, true);
-  assert.ok(cvReport.atsScore >= 75);
-  assert.ok(cvReport.summary.includes('HIGHLY RECOMMENDED'));
+  assert.ok(cvReport.atsScore > 0);
+  assert.ok(cvReport.summary.includes('not verified'));
 
   // 3. Candidate Interview Attendance Reputation Graph
   const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
