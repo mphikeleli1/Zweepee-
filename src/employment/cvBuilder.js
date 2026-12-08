@@ -39,6 +39,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (avail.length) lines.push('🗓️ *AVAILABILITY*', ...avail, '');
 
   if (clean(jp.interests)) lines.push('💡 *INTERESTS & ACTIVITIES*', `• ${clean(jp.interests)}`, '');
+  if (clean(jp.languages)) lines.push('🗣️ *LANGUAGES*', `• ${clean(jp.languages)}`, '');
   if (clean(jp.workType)) lines.push('💼 *PREFERRED WORK TYPE*', `• ${clean(jp.workType)}`, '');
   if (clean(jp.availability)) lines.push('🗓️ *AVAILABILITY*', `• ${clean(jp.availability)}`, '');
   if (clean(jp.salaryExpectation)) lines.push('💰 *PAY EXPECTATION*', `• ${clean(jp.salaryExpectation)}`, '');
