@@ -100,6 +100,7 @@ export class AdzunaSouthAfricaFeed {
     const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
       .map((term) => String(term || '').trim()).filter(Boolean))].slice(0, Math.max(1, Math.min(10, maxTerms)));
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
+    const seenVacancies = new Set();
 
     for (const term of terms) {
       try {
@@ -131,6 +132,8 @@ export class AdzunaSouthAfricaFeed {
             continue;
           }
           const vacancyId = 'adzuna_za_' + sourceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+          if (seenVacancies.has(vacancyId)) { summary.skipped++; continue; }
+          seenVacancies.add(vacancyId);
           const expiresAt = Number.isFinite(postedAt) ? postedAt + (30 * 86400000) : Date.now() + (30 * 86400000);
           const salaryMinCents = Number.isFinite(Number(ad?.salary_min)) && ad.salary_min != null
             ? Math.round(Number(ad.salary_min) * 100) : null;
