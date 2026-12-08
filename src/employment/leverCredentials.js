@@ -99,6 +99,105 @@ export async function submitEmployerRegistration({ request, env }) {
   };
 }
 
+export async function reviewEmployerRegistration({ request, env }) {
+  const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
+
+  let body;
+  try { body = await request.json(); } catch {
+    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
+  }
+  const requestId = clean(body?.requestId);
+  const action = clean(body?.action).toLowerCase();
+  if (!/^employer_reg_[a-zA-Z0-9-]{20,60}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
+    return { status: 400, body: { success: false, status: 'INVALID_REGISTRATION_REVIEW' } };
+  }
+  const registration = await env.DB.prepare(`
+    SELECT * FROM employment_employer_registration_requests
+    WHERE request_id = ? AND status = 'PENDING_REVIEW'
+  `).bind(requestId).first();
+  if (!registration) return { status: 404, body: { success: false, status: 'PENDING_REGISTRATION_NOT_FOUND' } };
+
+  const timestamp = Date.now();
+  const reviewer = clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator';
+  const employerId = 'registered_' + requestId.slice('employer_reg_'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  if (action === 'reject') {
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE employment_employer_registration_requests
+        SET status = 'REJECTED', review_notes = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+        WHERE request_id = ? AND status = 'PENDING_REVIEW'
+      `).bind(clean(body?.reviewNotes).slice(0, 1000) || null, reviewer, timestamp, timestamp, requestId),
+      env.DB.prepare(`
+        INSERT INTO employment_employer_registration_audit
+          (audit_id, request_id, employer_id, action, reviewer, occurred_at)
+        VALUES (?, ?, NULL, 'REJECTED', ?, ?)
+      `).bind('employer_reg_audit_' + crypto.randomUUID(), requestId, reviewer, timestamp)
+    ]);
+    return { status: 200, body: { success: true, status: 'EMPLOYER_REGISTRATION_REJECTED', requestId } };
+  }
+
+  const companyMethod = clean(body?.companyVerificationMethod).toLowerCase();
+  const companyEvidence = clean(body?.companyEvidenceReference);
+  const representativeMethod = clean(body?.representativeVerificationMethod).toLowerCase();
+  const representativeEvidence = clean(body?.representativeEvidenceReference);
+  if (!['company_registry', 'domain_control', 'direct_confirmation'].includes(companyMethod) ||
+      !['domain_control', 'direct_confirmation'].includes(representativeMethod) ||
+      companyEvidence.length < 8 || companyEvidence.length > 500 ||
+      representativeEvidence.length < 8 || representativeEvidence.length > 500) {
+    return { status: 400, body: { success: false, status: 'COMPANY_AND_REPRESENTATIVE_EVIDENCE_REQUIRED' } };
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT OR IGNORE INTO employment_employers (
+        employer_id, company_name, contact_name, contact_email, contact_phone,
+        website_url, source_name, source_reference, verified_at, roles_json,
+        locations_json, active, created_at, updated_at, registration_number,
+        company_verified_at, company_verification_method, company_verification_reference,
+        representative_verified_at, representative_verification_method,
+        representative_verification_reference
+      )
+      SELECT ?, company_name, contact_name, contact_email, contact_phone,
+        website_url, 'mrAI employer registration review', request_id, NULL, '[]',
+        '[]', 1, ?, ?, registration_number, ?, ?, ?, ?, ?, ?
+      FROM employment_employer_registration_requests
+      WHERE request_id = ? AND status = 'PENDING_REVIEW'
+    `).bind(
+      employerId, timestamp, timestamp, timestamp, companyMethod, companyEvidence,
+      timestamp, representativeMethod, representativeEvidence, requestId
+    ),
+    env.DB.prepare(`
+      UPDATE employment_employer_registration_requests
+      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+      WHERE request_id = ? AND status = 'PENDING_REVIEW'
+    `).bind(reviewer, timestamp, timestamp, requestId),
+    env.DB.prepare(`
+      INSERT INTO employment_employer_registration_audit (
+        audit_id, request_id, employer_id, action, company_verification_method,
+        company_evidence_reference, representative_verification_method,
+        representative_evidence_reference, reviewer, occurred_at
+      ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?)
+    `).bind(
+      'employer_reg_audit_' + crypto.randomUUID(), requestId, employerId,
+      companyMethod, companyEvidence, representativeMethod, representativeEvidence,
+      reviewer, timestamp
+    )
+  ]);
+  return {
+    status: 200,
+    body: {
+      success: true, status: 'EMPLOYER_REGISTERED_AND_IDENTITY_VERIFIED',
+      requestId, employerId,
+      integrationStatus: 'NOT_CONNECTED',
+      nextStep: 'Employer-specific ATS authorisation must be completed separately.'
+    }
+  };
+}
+
 export async function listPendingEmployerRegistrations({ request, env, limit = 50 }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
