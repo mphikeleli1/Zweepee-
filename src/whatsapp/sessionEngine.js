@@ -199,7 +199,7 @@ export class WhatsAppSessionEngine {
           compilerCard: card,
           sentinelPause: 'Y',
           fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
-          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
+          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. Nothing will be submitted or paid from this chat.`,
           text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
           matchesDeclaredShape: true,
           defaultCartFallback: 'N'
