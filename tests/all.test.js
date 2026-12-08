@@ -1011,6 +1011,19 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   // CV contains only what the user said; nothing invented
   const cvOut = buildCv({ name: 'Thabo', phone: '27820001111', jobProfile: { intent: 'cashier', highestEducation: 'Matric 2022' }, extras: {} });
   assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022') && cvOut.includes('Not provided yet'));
+  const seekerCv = buildCv({
+    name: 'Nomsa', phone: '27820002222',
+    jobProfile: {
+      intent: 'shop assistant', highestEducation: 'Matric 2021',
+      experienceAndSkills: 'Worked as a cashier for two years and handled customer queries',
+      email: 'nomsa@example.com', languages: 'isiZulu and English', workType: 'Permanent'
+    },
+    seekerType: 'GENERAL'
+  });
+  assert.ok(seekerCv.includes('cashier for two years'));
+  assert.ok(seekerCv.includes('nomsa@example.com'));
+  assert.ok(seekerCv.includes('isiZulu and English'));
+  assert.ok(!seekerCv.includes('Not provided yet'));
   assert.ok(!/@|780101|candidate@|Retail & Customer Operations/.test(cvOut));
 });
 
