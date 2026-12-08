@@ -1,4 +1,6 @@
 const clean = (value) => String(value || '').trim();
+const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
+const searchTokens = (value) => String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(token => token && !SEARCH_FILLER.has(token));
 
 export function parseRestaurantMenu(text) {
   const items = [];
@@ -43,14 +45,14 @@ export class RestaurantMenuService {
     if (!this.db) return [];
     const rows = await this.db.prepare(`SELECT restaurant_name, items_json, confirmed_at FROM restaurant_menus WHERE status='ACTIVE'`).all();
     const q = String(query || '').toLowerCase().trim();
-    const tokens = q.split(/[^a-z0-9]+/).filter(Boolean);
+    const tokens = searchTokens(q);
     const results = [];
     for (const row of rows.results || []) {
       let items = [];
       try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
       for (const item of items) {
-        const hay = String(item.name || '').toLowerCase();
-        if (tokens.length && tokens.every(token => hay.includes(token))) {
+        const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        if (tokens.length && tokens.every(token => hay.some(word => word.startsWith(token)))) {
           results.push({ ...item, storeName: row.restaurant_name, storeId: 'restaurant_menu', priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
         }
       }
