@@ -1676,3 +1676,39 @@ test('Configured provider adapters are not marked active before a verified respo
   assert.equal(status.active, false);
   assert.equal(status.status, 'CONFIGURED_UNVERIFIED');
 });
+
+
+test('Heavyweight government and housing adapters are declared but fail closed', async () => {
+  const manager = new SAApiStackManager();
+  const cases = [
+    ['dha', () => manager.queryHomeAffairs({ service: 'passport' })],
+    ['sassa', () => manager.querySassa({ grant: 'SRD' })],
+    ['sars', () => manager.querySars({ task: 'tax-clearance' })],
+    ['cipc', () => manager.queryCipc({ task: 'annual-return' })],
+    ['rht', () => manager.queryRentalHousingTribunal({ province: 'Gauteng' })],
+    ['municipal', () => manager.queryMunicipalService({ municipality: 'Johannesburg' })],
+    ['etenders', () => manager.queryGovernmentTenders({ category: 'supplies' })]
+  ];
+  for (const [id, invoke] of cases) {
+    assert.equal(manager.getIntegrationStatus(id).active, false);
+    const result = await invoke();
+    assert.equal(result.status, 'DECLARED_NOT_CONNECTED');
+    assert.equal(result.executed, false);
+  }
+});
+
+test('Heavyweight adapters reject unverified provider data and accept explicitly verified responses', async () => {
+  const manager = new SAApiStackManager({
+    adapters: {
+      sassa: { queryGrantStatus: async () => ({ status: 'APPROVED', verified: false, grantAmount: 370 }) },
+      cipc: { queryCompanyOrFiling: async () => ({ status: 'RECEIVED', verified: true, receipt: 'provider-receipt-1' }) }
+    }
+  });
+  const unverified = await manager.querySassa({ grant: 'SRD' });
+  assert.equal(unverified.status, 'UNVERIFIED_PROVIDER_RESPONSE');
+  assert.equal(unverified.executed, false);
+  const verified = await manager.queryCipc({ task: 'annual-return' });
+  assert.equal(verified.executed, true);
+  assert.equal(verified.provider, 'Companies and Intellectual Property Commission');
+  assert.equal(verified.receipt, 'provider-receipt-1');
+});
