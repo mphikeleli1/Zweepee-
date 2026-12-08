@@ -199,12 +199,12 @@ export function parseGreenApiIncoming(body) {
 
   // Real Green-API media arrives under fileMessageData (not the *MessageData names above).
   let unsupportedMedia = null;
-  if (!normalizedText && !audio && mediaKind) {
+  if (!normalizedText && !audio && mediaKind && !media) {
     const caption = firstString(fileData.caption);
     if (caption) normalizedText = `${mediaKind}: ${caption}`;
     else unsupportedMedia = mediaKind;
   }
-  if (!normalizedText.trim() && !buttonPayload && !locationObj && !audio && !unsupportedMedia) return null;
+  if (!normalizedText.trim() && !buttonPayload && !locationObj && !audio && !unsupportedMedia && !media) return null;
   const parsed = {
     sender: sender.replace(/@c\.us$/, ''),
     messageText: normalizedText,
