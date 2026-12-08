@@ -19,7 +19,7 @@ test('searches owner-confirmed menus with natural phrase matching', async () => 
       { id: 'menu_1', name: 'Chicken burger', priceCents: 6500, category: 'Food' },
       { id: 'menu_2', name: 'Beef wrap', priceCents: 7200, category: 'Food' }
     ]),
-    confirmed_at: 123
+    confirmed_at: Date.now()
   }];
   const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
   const service = new RestaurantMenuService(db);
@@ -34,7 +34,7 @@ test('does not return unrelated items or any item for an empty query', async () 
   const rows = [{
     restaurant_name: 'Local Grill',
     items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]),
-    confirmed_at: 123
+    confirmed_at: Date.now()
   }];
   const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
   const service = new RestaurantMenuService(db);
@@ -47,7 +47,7 @@ test('keeps the same dish from different restaurants as separate offers', async 
     restaurant_id,
     restaurant_name: index ? 'Burger Spot B' : 'Burger Spot A',
     items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: index ? 7000 : 6500 }]),
-    confirmed_at: 123
+    confirmed_at: Date.now()
   }));
   const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
   const results = await new RestaurantMenuService(db).search('chicken burger');
@@ -64,7 +64,7 @@ test('does not show sold-out items in customer search', async () => {
       { id: 'menu_1', name: 'Chicken burger', priceCents: 6500 },
       { id: 'menu_2', name: 'Beef burger', priceCents: 7000, available: false }
     ]),
-    confirmed_at: 123
+    confirmed_at: Date.now()
   }];
   const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
   const results = await new RestaurantMenuService(db).search('burger');
@@ -104,4 +104,16 @@ test('requires a non-empty valid menu before publishing', async () => {
   const service = new RestaurantMenuService(db);
   await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [] }), /at least one valid/i);
   await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [{ name: 'Tea', priceCents: 0 }] }), /at least one valid/i);
+});
+
+
+test('hides restaurant menus whose prices were last confirmed more than 30 days ago', async () => {
+  const rows = [{
+    restaurant_id: 'rest_old',
+    restaurant_name: 'Old Menu Cafe',
+    items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]),
+    confirmed_at: Date.now() - (31 * 24 * 60 * 60 * 1000)
+  }];
+  const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
+  assert.deepEqual(await new RestaurantMenuService(db).search('chicken burger'), []);
 });
