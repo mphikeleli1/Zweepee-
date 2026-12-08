@@ -2115,6 +2115,30 @@ export class WhatsAppSessionEngine {
       }
     }
     if (!buttonPayload) {
+      const customerCancel = menuText.match(/^cancel order\\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
+      if (customerCancel) {
+        const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
+        if (!result.updated) {
+          const messages = {
+            NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
+            NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
+            QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
+            ALREADY_DECIDED: 'The restaurant has already actioned that order.'
+          };
+          return { text: messages[result.reason] || 'I could not safely cancel that order.' };
+        }
+        return {
+          text: `❌ Order *${customerCancel[1]}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
+          outbound: result.ownerPhone ? [{
+            to: result.ownerPhone,
+            ref: customerCancel[1],
+            text: `❌ *Customer cancelled order request*\\n\\nOrder: *${customerCancel[1]}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+          }] : []
+        };
+      }
+    }
+
+    if (!buttonPayload) {
       const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
       const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
       const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
@@ -3102,7 +3126,7 @@ export class WhatsAppSessionEngine {
               return { text: `Your order request *${order.order_id}* has already been sent to the restaurant. It is still awaiting their decision. No payment has been taken.` };
             }
             return {
-              text: `📨 *Order request sent to ${order.restaurant_name}.*\\n\\nOrder: *${order.order_id}*\\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet.`,
+              text: `📨 *Order request sent to ${order.restaurant_name}.*\\n\\nOrder: *${order.order_id}*\\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet. Reply *CANCEL ORDER ${order.order_id}* if you change your mind.`,
               outbound: [{
                 to: order.ownerPhone,
                 ref: order.order_id,
