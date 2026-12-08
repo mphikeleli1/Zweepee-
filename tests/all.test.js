@@ -328,16 +328,16 @@ test('14. GPS Location Pin Capturing & Universal Click & Collect Stores', async 
 
   const commerce = new CommerceAggregator();
   const makroItems = await commerce.searchCatalog('makro');
-  assert.ok(makroItems.some(i => i.storeName === 'Makro'));
+  assert.deepEqual(makroItems, [], 'no fabricated Makro offers before a live feed is connected');
 
   const dischemItems = await commerce.searchCatalog('dischem');
-  assert.ok(dischemItems.some(i => i.storeName === 'Dis-Chem Pharmacy'));
+  assert.deepEqual(dischemItems, [], 'no fabricated Dis-Chem offers before a live feed is connected');
 
   const specsaversItems = await commerce.searchCatalog('specsavers');
-  assert.ok(specsaversItems.some(i => i.storeName === 'Specsavers'));
+  assert.deepEqual(specsaversItems, [], 'no fabricated Specsavers offers before a live feed is connected');
 
   const vetItems = await commerce.searchCatalog('vet');
-  assert.ok(vetItems.some(i => i.storeName === 'Vet Clinic & Pet Shop'));
+  assert.deepEqual(vetItems, [], 'no fabricated vet offers before a live feed is connected');
 });
 
 test('15. Dispute Resolution Engine & OneCart Aggregator', async () => {
@@ -358,7 +358,7 @@ test('15. Dispute Resolution Engine & OneCart Aggregator', async () => {
 
   const onecart = new OneCartAggregatorAdapter();
   const items = await onecart.fetchCatalog('woolworths');
-  assert.ok(items.length > 0);
+  assert.deepEqual(items, [], 'no OneCart sample prices before the real API is connected');
 });
 
 test('16. Fleet Fault Rider Theft Claim', async () => {
