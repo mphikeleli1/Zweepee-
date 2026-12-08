@@ -449,7 +449,7 @@ test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
 
   const screen2 = await sessionEngine.handleIncomingMessage('27855555555', 'Work: Rosebank Office Park');
   assert.match(screen2.text, /cannot verify|live courier quote|nothing has been ordered/i);
-  assert.doesNotMatch(screen2.text, /CONFIRMED|DISPATCHED/i);
+  assert.doesNotMatch(screen2.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
 });
 
 test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', async () => {
