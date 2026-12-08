@@ -261,3 +261,14 @@ test('Universal orchestration: route status is derived from real executable capa
   assert.match(planText, /Execution status: NOT_AVAILABLE/);
   assert.match(planText, /Execution status: RULEBOOK_NOT_REGISTERED/);
 });
+
+
+test('Task selection commands accept plain, start, resume and continue forms', async () => {
+  const { parseTaskSelectionCommand } = await import('../src/intentLayer.js');
+  for (const command of ['3', 'task 3', 'start 3', 'start task 3', 'resume task 3', 'continue task 3', '3 please']) {
+    assert.equal(parseTaskSelectionCommand(command), 3, command);
+  }
+  for (const command of ['resume', 'task three', 'resume task 13 please later']) {
+    assert.equal(parseTaskSelectionCommand(command), null, command);
+  }
+});
