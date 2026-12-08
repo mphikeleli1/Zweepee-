@@ -257,7 +257,7 @@ export function buildOrchestrationTasks(interpretation) {
       intent: task.intent,
       summary: str(task.summary, 160) || task.intent,
       evidence: str(task.evidence, 200),
-      destination: resolveDestination(task.evidence + ' ' + task.summary)?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+      destination: INTENT_DESTINATIONS[task.intent] || resolveDestination(task.evidence + ' ' + task.summary)?.label || 'Guided destination',
       destinationId: resolveDestination(task.evidence + ' ' + task.summary)?.id || null,
       capability: resolveDestination(task.evidence + ' ' + task.summary)?.capability || 'ROUTE_CHECK_REQUIRED',
       providerStatus: resolveDestination(task.evidence + ' ' + task.summary)?.providerStatus || 'ROUTE_CHECK_REQUIRED',
