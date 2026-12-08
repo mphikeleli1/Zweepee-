@@ -25,7 +25,7 @@ export function classifyLoadVehicle({ items = [], totalWeightKg = 1 }) {
 
 export class TransportAggregator {
   constructor(options = {}) {
-    const { providers = [], env = {}, fetchImpl = globalThis.fetch } = options || {};
+    const { providers = (Array.isArray(options) ? options : []), env = {}, fetchImpl = globalThis.fetch } = options || {};
     this.env = env;
     this.fetchImpl = fetchImpl;
     this.providers = providers.length > 0 ? providers : [
