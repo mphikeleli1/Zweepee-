@@ -197,8 +197,8 @@ export const INTENT_DESTINATIONS = Object.freeze({
   COMPLAINT_DISPUTE: 'Complaints and disputes'
 });
 
-export function buildOrchestrationPlan(interpretation) {
-  const tasks = (interpretation?.tasks || [])
+export function buildOrchestrationTasks(interpretation) {
+  return (interpretation?.tasks || [])
     .filter((task) => task && task.intent !== 'OTHER' &&
       task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6 &&
       typeof task.evidence === 'string' && task.evidence.trim())
@@ -212,6 +212,10 @@ export function buildOrchestrationPlan(interpretation) {
       missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
       status: 'PENDING'
     }));
+}
+
+export function buildOrchestrationPlan(interpretation) {
+  const tasks = buildOrchestrationTasks(interpretation);
   return tasks.length >= 2 ? { version: 1, tasks, status: 'AWAITING_TASK_SELECTION' } : null;
 }
 
@@ -227,5 +231,5 @@ export function formatOrchestrationStatus(plan) {
   const lines = plan.tasks.map((task) =>
     `${task.id}. *${task.summary}* — ${labels[task.status] || 'Waiting'}${task.destination ? `\n   ${task.destination}` : ''}${task.missing?.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
-  return `📋 *Your mrAI task list*\n\n${lines.join('\n\n')}\n\nReply with a task number to start or resume it. Say *next task* to start the next waiting task, *pause task* to pause the current one, or *cancel plan* to clear the list.`;
+  return `📋 *Your mrAI task list*\n\n${lines.join('\n\n')}\n\nReply with a task number to start or resume it. Say *next task* to start the next waiting task, *pause task* to pause the current one, or *add request: ...* to add more work.`;
 }
