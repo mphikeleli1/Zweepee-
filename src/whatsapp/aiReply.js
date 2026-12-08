@@ -42,11 +42,19 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const saved = profile.foodPreferences || {};
       const childAge = Number(entities.childAge || saved.childAge);
       const childContext = Number.isInteger(childAge) && childAge > 0 && childAge < 18 ? ` for your ${childAge}-year-old` : '';
-      const preference = entities.preference ? ` You asked for something ${entities.preference}.` : '';
+      const mealText = `${foodText} ${entities.preference || ''}`.toLowerCase();
+      const meal = /\\b(lunch|lunchtime)\\b/.test(mealText) ? 'lunch'
+        : /\\b(dinner|supper|tonight)\\b/.test(mealText) ? 'dinner'
+        : /\\b(breakfast)\\b/.test(mealText) ? 'breakfast' : '';
+      const preferenceValue = String(entities.preference || '').trim();
+      const preference = preferenceValue && !/^(lunch|lunchtime|dinner|supper|breakfast)$/i.test(preferenceValue)
+        ? ` You mentioned ${preferenceValue}.` : '';
       const savedContext = [saved.preference, saved.childAge ? `${saved.childAge}-year-old child` : '', saved.foodType].filter(Boolean).join(', ');
-      const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${saved.preference || 'family preferences'}).` : '';
-      const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
-      lines.push(`🍽️ *LET'S FIND YOU SOMETHING DELICIOUS*\n\nI can help you choose something${childContext}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI'll only suggest food that matches your budget and preferences — no made-up menu items or prices.`);
+      const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${savedContext}).` : '';
+      const opener = meal ? `🍽️ *LET'S SORT OUT ${meal.toUpperCase()}!*\n\nLooking for ${meal} ideas? I can help you find something tasty.`
+        : `🍽️ *LET'S FIND YOU SOMETHING DELICIOUS*\n\nI can help you choose a meal${childContext}.`;
+      const question = childContext ? 'What kind of food do they enjoy' : 'What would you feel like eating';
+      lines.push(`${opener}${childContext ? ` for your ${childAge}-year-old` : ''}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI'll suggest options that fit your budget and preferences — and only show real menu items and prices.`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
