@@ -121,10 +121,59 @@ export class AgentExecutionEngine {
     };
   }
 
+  async beginPortalHandoff(executionId, actorId, portalUrl) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const row = await this.db.prepare(
+      'SELECT status, actor_id, expires_at FROM agent_executions WHERE execution_id=?'
+    ).bind(executionId).first();
+    if (!row || row.actor_id !== actorId) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (!['AWAITING_APPROVAL', 'AWAITING_USER_PORTAL'].includes(row.status)) {
+      return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF' };
+    }
+    if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
+      await this.#setStatus(executionId, 'EXPIRED');
+      return { success: false, status: 'APPROVAL_EXPIRED' };
+    }
+    if (typeof portalUrl !== 'string' || !/^https:\/\//i.test(portalUrl)) {
+      return { success: false, status: 'INVALID_PORTAL_URL' };
+    }
+    await this.db.prepare(`
+      UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
+        portal_url=?, updated_at=? WHERE execution_id=? AND actor_id=?
+    `).bind(portalUrl, this.clock(), executionId, actorId).run();
+    return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl };
+  }
+
+  async recordUserReportedSubmission(executionId, actorId, providerReference) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const reference = String(providerReference || '').trim();
+    if (!reference || reference.length > 160 || /[\\r\\n<>]/.test(reference)) {
+      return { success: false, status: 'INVALID_PROVIDER_REFERENCE' };
+    }
+    const row = await this.db.prepare(
+      'SELECT status, actor_id FROM agent_executions WHERE execution_id=?'
+    ).bind(executionId).first();
+    if (!row || row.actor_id !== actorId) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (row.status !== 'AWAITING_USER_PORTAL') {
+      return { success: false, status: 'NOT_AWAITING_PORTAL_SUBMISSION', currentStatus: row.status };
+    }
+    const reportedAt = this.clock();
+    await this.db.prepare(`
+      UPDATE agent_executions SET status='USER_REPORTED_SUBMISSION',
+        user_reported_reference=?, user_reported_at=?, proof_status='AWAITING_PROVIDER_VERIFICATION',
+        updated_at=? WHERE execution_id=? AND actor_id=? AND status='AWAITING_USER_PORTAL'
+    `).bind(reference, reportedAt, reportedAt, executionId, actorId).run();
+    return {
+      success: true, status: 'USER_REPORTED_SUBMISSION',
+      providerReference: reference, reportedAt,
+      note: 'User supplied a reference. Provider receipt or status has not yet been independently verified.'
+    };
+  }
+
   async get(executionId, actorId) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const row = await this.db.prepare(
-      'SELECT execution_id, destination, action, status, summary, provider_reference, evidence_json, created_at, approved_at, completed_at, expires_at FROM agent_executions WHERE execution_id=? AND actor_id=?'
+      'SELECT execution_id, destination, action, status, summary, provider_reference, evidence_json, portal_url, user_reported_reference, user_reported_at, proof_status, created_at, approved_at, completed_at, expires_at FROM agent_executions WHERE execution_id=? AND actor_id=?'
     ).bind(executionId, actorId).first();
     if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
     let evidence = null;
