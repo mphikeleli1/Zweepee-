@@ -276,7 +276,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before lodging any application or document with the official authority',
         fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\\n\\nPreparation checklist:\\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe official provider connection is not live yet. I cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe official provider connection is not live yet. I cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -2156,15 +2156,15 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\\s*(?:submit|cancel)\\s*[.!]?\\s*|\\s*(?:i\\s+)?submitted\\s*:\\s*.+)$/i.test(text)) {
+    if (this.db && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\\s*cancel\\s*[.!]?\\s*$/i.test(text)) {
+      if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
-      if (pending && /^\\s*submit\\s*[.!]?\\s*$/i.test(text)) {
+      if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
@@ -2184,7 +2184,7 @@ export class WhatsAppSessionEngine {
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
               await this.saveSession(waId, pendingSession);
               return {
-                text: `Your submission pack is ready and approved. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\\n\\n*Official ${channel.provider} portal:* ${portalUrl}\\n\\n${channel.note || ''}\\n\\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                text: `Your submission pack is ready and approved. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
                 execution: handoff
               };
             }
@@ -2195,7 +2195,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
       }
-      const reportMatch = text.match(/^\\s*(?:i\\s+)?submitted\\s*:\\s*(.+)$/i);
+      const reportMatch = text.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i);
       if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
         const report = await this.executionEngine.recordUserReportedSubmission(
           pending.executionId, waId, reportMatch[1]
@@ -3856,9 +3856,9 @@ export class WhatsAppSessionEngine {
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
           const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
           const answers = item.preparedAnswers || {};
-          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\\n') || item.preparedSummary || 'Your preparation answers are saved.';
+          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
           return {
-            text: `*Task ${item.id}: ${item.summary} — preparation saved*\\n\\n${summary}\\n\\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\\n\\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
+            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
           };
         }
         if (restartSelected && item.status === 'PREPARATION_READY') {
@@ -3943,7 +3943,7 @@ export class WhatsAppSessionEngine {
               task.updatedAt = Date.now();
             }
             delete session.lastCompletedHeavyweightJourney;
-            heavyweightMatch.text += '\\n\\n*Next: authorise submission*\\nReview the preparation summary above. If everything is correct, reply *SUBMIT* within 10 minutes. If no verified authority connection exists, I will tell you plainly and nothing will be sent.';
+            heavyweightMatch.text += '\n\n*Next: authorise submission*\nReview the preparation summary above. If everything is correct, reply *SUBMIT* within 10 minutes. If no verified authority connection exists, I will tell you plainly and nothing will be sent.';
           }
         }
       }
