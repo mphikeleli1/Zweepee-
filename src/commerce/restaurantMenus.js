@@ -47,17 +47,24 @@ export class RestaurantMenuService {
     let items = [];
     try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, itemName: null }; }
     const query = String(itemQuery || '').toLowerCase().trim();
-    const item = items.find(entry => String(entry.name || '').toLowerCase() === query)
-      || items.find(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
-    if (!item) return { updated: false, itemName: null };
+    if (!query) return { updated: false, ambiguous: false, itemName: null };
+    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
+    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
+    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
+    const item = matches[0];
     item.available = available;
     await this.db.prepare('UPDATE restaurant_menus SET items_json=?, updated_at=? WHERE owner_phone=?')
       .bind(JSON.stringify(items), Date.now(), String(ownerPhone)).run();
-    return { updated: true, itemName: item.name };
+    return { updated: true, ambiguous: false, itemName: item.name };
   }
 
   async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
     if (!this.db) throw new Error('Restaurant menu storage is not configured.');
+    if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
+        !Array.isArray(items) || items.length === 0 ||
+        items.some(item => !String(item?.name || '').trim() || !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
+      throw new Error('A restaurant name and at least one valid, priced menu item are required.');
+    }
     const now = Date.now();
     const id = `rest_${String(ownerPhone).replace(/\D/g, '')}`;
     await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at)
