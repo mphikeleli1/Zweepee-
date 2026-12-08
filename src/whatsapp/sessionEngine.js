@@ -2085,6 +2085,34 @@ export class WhatsAppSessionEngine {
       return { text: 'No problem. Your job search has not been started. You can come back whenever you are ready.' };
     }
 
+    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(text)) {
+      try {
+        const journey = await this.employmentJourney.getCandidateJourney(waId);
+        if (!journey.success) return { text: 'I could not find a saved employment application record for this number yet.' };
+        const applications = journey.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name} (${item.status})`);
+        const outreach = journey.outreach.map((item) => `${item.company_name}: ${item.status}${item.response_summary ? ` — ${item.response_summary}` : ''}`);
+        return { text: `📋 *Your employment activity*\\n\\n*Applications*\\n${applications.length ? applications.join('\\n') : 'No applications recorded yet.'}\\n\\n*Employer introductions*\\n${outreach.length ? outreach.join('\\n') : 'No employer introductions recorded yet.'}` };
+      } catch (_) {
+        return { text: 'Your employment tracking is not connected yet. Your saved CV and job profile remain available.' };
+      }
+    }
+
+    if (!buttonPayload && text && !/^(hi|hello|hey|hallo|howzit|menu|start|help|my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(text)) {
+      try {
+        const employerReply = await this.employmentJourney.captureEmployerReply(waId, text);
+        if (employerReply.success) {
+          const role = employerReply.vacancyTitle ? ` for *${employerReply.vacancyTitle}*` : '';
+          return {
+            text: `Thank you. Your reply has been recorded and the applicant has been notified.`,
+            outbound: [{
+              to: employerReply.candidatePhone,
+              text: `📬 *Employer response received*\\n\\n${employerReply.employerName} replied${role}:\\n“${employerReply.summary}”\\n\\nmrAI has added this to your employment activity.`
+            }]
+          };
+        }
+      } catch (_) {}
+    }
+
     // Flight search retry command
     if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
