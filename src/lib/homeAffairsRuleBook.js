@@ -21,7 +21,7 @@ export const HOME_AFFAIRS = {
   problems: [
     {
       id: 'PERSONAL_DETAILS',
-      match: /\b(change (my )?(name|surname)|surname change|change of surname|amend (my )?(id|identity|personal details|particulars)|correct (my )?(name|date of birth|id details)|wrong (name|date of birth) on (my )?(id|birth certificate)|personal particulars)\\b/i,
+      match: /\b(change (my )?(name|surname)|surname change|change of surname|amend (my )?(id|identity|personal details|particulars)|correct (my )?(name|date of birth|id details)|wrong (name|date of birth) on (my )?(id|birth certificate)|personal particulars)\b/i,
       questions: [
         { key: 'change', prompt: 'What needs to be corrected or changed: first name, surname, date/place of birth, gender marker, or another personal detail?', minLength: 3, maxLength: 120 },
         { key: 'record', prompt: 'Which Home Affairs record or document is affected: Smart ID, birth certificate, passport, or National Population Register record?', minLength: 3, maxLength: 120 },
