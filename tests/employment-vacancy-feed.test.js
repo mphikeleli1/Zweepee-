@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AdzunaSouthAfricaFeed } from '../src/employment/vacancyFeeds.js';
+import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from '../src/employment/vacancyFeeds.js';
 
 const sample = {
   results: [{
@@ -71,6 +71,79 @@ test('Adzuna feed discards malformed or non-HTTPS application links', async () =
   const result = await feed.collect(db, {
     appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
   });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(saved.length, 0);
+});
+
+test('Lever public feed requires explicit employer site configuration', async () => {
+  let calls = 0;
+  const feed = new LeverPublicVacancyFeed(async () => { calls++; throw new Error('must not call'); });
+  const result = await feed.collect({}, { sites: [] });
+  assert.equal(result.status, 'SITE_CONFIGURATION_REQUIRED');
+  assert.equal(calls, 0);
+});
+
+test('Lever public feed stores only direct, published employer postings with submission metadata', async () => {
+  const saved = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return { run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+    }
+  };
+  const requested = [];
+  const feed = new LeverPublicVacancyFeed(async (url, options) => {
+    requested.push({ url: new URL(url), options });
+    return {
+      ok: true,
+      json: async () => [{
+        id: 'posting-abc',
+        text: 'Warehouse Assistant',
+        state: 'published',
+        categories: { location: 'Johannesburg, Gauteng', team: 'Operations', commitment: 'Full-time' },
+        hostedUrl: 'https://jobs.lever.co/exampleco/posting-abc',
+        applyUrl: 'https://jobs.lever.co/exampleco/posting-abc/apply',
+        descriptionPlain: 'Receive and dispatch stock.',
+        createdAt: 1796112000000,
+        salaryRange: { min: 12000, max: 16000, currency: 'ZAR' }
+      }]
+    };
+  });
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 1);
+  assert.equal(result.stored, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].args[0], 'lever_exampleco_posting-abc');
+  assert.equal(saved[0].args[1], 'Warehouse Assistant');
+  assert.equal(saved[0].args[2], 'Example Co');
+  assert.equal(saved[0].args[3], 'Johannesburg, Gauteng');
+  assert.equal(saved[0].args[5], 1200000);
+  assert.equal(saved[0].args[6], 1600000);
+  assert.equal(saved[0].args[7], 'https://jobs.lever.co/exampleco/posting-abc/apply');
+  assert.match(saved[0].sql, /source_verified, posted_at, expires_at/);
+  const raw = JSON.parse(saved[0].args[12]);
+  assert.equal(raw.lever.provider, 'LEVER');
+  assert.equal(raw.lever.postingId, 'posting-abc');
+  assert.equal(requested[0].url.hostname, 'api.lever.co');
+  assert.equal(requested[0].options.redirect, 'error');
+});
+
+test('Lever public feed rejects untrusted apply URLs', async () => {
+  const saved = [];
+  const db = { prepare() { return { bind() { return { run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'bad-posting',
+      text: 'Driver',
+      state: 'published',
+      categories: { location: 'Soweto' },
+      hostedUrl: 'https://jobs.lever.co/exampleco/bad-posting',
+      applyUrl: 'https://attacker.example/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 1);
   assert.equal(saved.length, 0);
