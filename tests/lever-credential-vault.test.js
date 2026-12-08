@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations } from '../src/employment/leverCredentials.js';
+import { encryptLeverCredential, decryptLeverCredential, provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration } from '../src/employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 const secret = 'test-encryption-secret-with-at-least-32-characters';
@@ -237,4 +237,51 @@ test('pending employer registrations require operator authorisation and expose o
   assert.equal(allowed.body.registrations[0].company_name, 'Acme');
   assert.match(sql, /status = 'PENDING_REVIEW'/);
   assert.doesNotMatch(sql, /api_key|credential/i);
+});
+
+test('employer registration approval verifies company and representative separately without granting ATS access', async () => {
+  const requestId = 'employer_reg_12345678-1234-1234-1234-123456789abc';
+  const batches = [];
+  const registration = {
+    request_id: requestId, company_name: 'Acme Engineering (Pty) Ltd',
+    registration_number: '2024/123456/07', contact_name: 'Thabo Mokoena',
+    contact_email: 'thabo@acme.example', contact_phone: '+27821234567',
+    website_url: 'https://acme.example', company_description: 'Engineering services'
+  };
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    EMPLOYER_INTEGRATION_ADMIN_ID: 'reviewer-1',
+    DB: {
+      prepare: (sql) => ({ bind: (...args) => ({ first: async () => registration, sql, args }) }),
+      batch: async (statements) => { batches.push(statements); return []; }
+    }
+  };
+  const makeRequest = (body) => new Request('https://mrai.test/api/v25/employer/registrations/review', {
+    method: 'POST',
+    headers: { authorization: 'Bearer admin-token-test', 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const missingEvidence = await reviewEmployerRegistration({
+    request: makeRequest({ requestId, action: 'approve' }), env
+  });
+  assert.equal(missingEvidence.status, 400);
+  assert.equal(batches.length, 0);
+
+  const approved = await reviewEmployerRegistration({
+    request: makeRequest({
+      requestId, action: 'approve',
+      companyVerificationMethod: 'company_registry',
+      companyEvidenceReference: 'CIPC verification record 2026-123',
+      representativeVerificationMethod: 'direct_confirmation',
+      representativeEvidenceReference: 'signed authority letter 2026-456'
+    }), env
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.status, 'EMPLOYER_REGISTERED_AND_IDENTITY_VERIFIED');
+  assert.equal(approved.body.integrationStatus, 'NOT_CONNECTED');
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /INSERT OR IGNORE INTO employment_employers/);
+  assert.match(batches[0][0].sql, /company_verified_at/);
+  assert.match(batches[0][0].sql, /representative_verified_at/);
+  assert.doesNotMatch(batches[0][0].sql, /integration_verified_at/);
 });
