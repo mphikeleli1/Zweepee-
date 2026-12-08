@@ -1,4 +1,5 @@
 const clean = (value) => String(value || '').trim();
+const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
 const searchTokens = (value) => String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(token => token && !SEARCH_FILLER.has(token));
 
@@ -82,6 +83,9 @@ export class RestaurantMenuService {
     const tokens = searchTokens(q);
     const results = [];
     for (const row of rows.results || []) {
+      const confirmedAt = Number(row.confirmed_at);
+      // Prices older than 30 days are no longer treated as reliable customer offers.
+      if (!Number.isFinite(confirmedAt) || confirmedAt <= 0 || Date.now() - confirmedAt > MAX_MENU_AGE_MS) continue;
       let items = [];
       try { items = JSON.parse(row.items_json || '[]'); } catch { continue; }
       for (const item of items) {
