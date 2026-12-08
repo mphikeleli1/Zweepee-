@@ -111,3 +111,26 @@ Registration is intake only. The reviewer must independently verify the company 
 A company representative can start the guided intake by sending **REGISTER AS AN EMPLOYER** to mrAI. The conversation collects the registered company name, optional CIPC number, representative's name, business email and phone, HTTPS website, and a short description. The user can reply `SKIP` to optional questions or `CANCEL` to stop.
 
 On completion, mrAI returns a registration reference and confirms that the request is pending review. The conversation does not claim that the company or representative has been verified. No applicant information or Lever credentials are exposed during registration.
+
+## Approving or rejecting an employer registration
+
+After reviewing a pending registration, an authorised operator can approve it only by recording separate evidence for the company and the representative:
+
+```http
+POST /api/v25/employer/registrations/review
+Authorization: Bearer <EMPLOYER_INTEGRATION_ADMIN_TOKEN>
+Content-Type: application/json
+
+{
+  "requestId": "employer_reg_<registration-uuid>",
+  "action": "approve",
+  "companyVerificationMethod": "company_registry",
+  "companyEvidenceReference": "CIPC record or internal verification reference",
+  "representativeVerificationMethod": "direct_confirmation",
+  "representativeEvidenceReference": "signed mandate or independently confirmed authority"
+}
+```
+
+Accepted company methods: `company_registry`, `domain_control`, `direct_confirmation`. Accepted representative methods: `domain_control`, `direct_confirmation`. Both evidence references are mandatory. The operation creates an employer record with separate company and representative verification fields and an audit entry. It deliberately leaves `integration_verified_at` unset and does not connect Lever.
+
+To reject a request, send `action: "reject"` with the same request reference. A rejection is also audited.
