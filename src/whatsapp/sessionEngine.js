@@ -2184,8 +2184,8 @@ export class WhatsAppSessionEngine {
               pendingSession.pendingAgentExecution.portalUrl = portalUrl;
               await this.saveSession(waId, pendingSession);
               return {
-                text: `Your submission pack is ready and approved. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
-                execution: handoff
+                text: `Your submission pack is ready and approved. No verified submission connection is live yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                execution: { ...result, handoff }
               };
             }
           }
