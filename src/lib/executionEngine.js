@@ -170,6 +170,60 @@ export class AgentExecutionEngine {
     };
   }
 
+  async confirmProviderEvidence(input = {}, secret) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    if (!secret || typeof secret !== 'string') return { success: false, status: 'CALLBACK_SECRET_NOT_CONFIGURED' };
+    const {
+      executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt, signature
+    } = input;
+    if (![executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt, signature]
+      .every((value) => typeof value === 'string' && value.trim())) {
+      return { success: false, status: 'INVALID_CALLBACK' };
+    }
+    if (!/^[a-zA-Z0-9._-]{2,80}$/.test(providerId) ||
+        !/^https:\/\//i.test(sourceUrl) ||
+        !Number.isFinite(Date.parse(confirmedAt)) ||
+        !Number.isFinite(Date.parse(sentAt)) ||
+        Math.abs(Date.parse(this.clock()) - Date.parse(sentAt)) > 5 * 60 * 1000 ||
+        !/^[a-f0-9]{64}$/i.test(signature)) {
+      return { success: false, status: 'INVALID_CALLBACK' };
+    }
+    const signed = [executionId, providerId, providerReference, confirmedAt, sourceUrl, sentAt].join('|');
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
+    );
+    const signatureBytes = Uint8Array.from(signature.match(/.{2}/g), (pair) => parseInt(pair, 16));
+    const verified = await crypto.subtle.verify(
+      'HMAC', key, signatureBytes, new TextEncoder().encode(signed)
+    );
+    if (!verified) return { success: false, status: 'INVALID_CALLBACK_SIGNATURE' };
+
+    const row = await this.db.prepare(
+      'SELECT status, user_reported_reference FROM agent_executions WHERE execution_id=?'
+    ).bind(executionId).first();
+    if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    if (!['AWAITING_USER_PORTAL', 'USER_REPORTED_SUBMISSION'].includes(row.status)) {
+      return { success: false, status: 'NOT_AWAITING_PROVIDER_CONFIRMATION' };
+    }
+    if (row.user_reported_reference && row.user_reported_reference !== providerReference) {
+      return { success: false, status: 'PROVIDER_REFERENCE_MISMATCH' };
+    }
+    const evidence = {
+      providerId, providerReference, confirmedAt, sourceUrl,
+      verification: 'SIGNED_PROVIDER_CALLBACK'
+    };
+    const completedAt = this.clock();
+    const updated = await this.db.prepare(`
+      UPDATE agent_executions SET status='COMPLETED', provider_reference=?,
+        evidence_json=?, proof_status='PROVIDER_VERIFIED', completed_at=?, updated_at=?
+      WHERE execution_id=? AND status IN ('AWAITING_USER_PORTAL','USER_REPORTED_SUBMISSION')
+    `).bind(providerReference, safeJson(evidence), completedAt, completedAt, executionId).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'CALLBACK_ALREADY_PROCESSED' };
+    }
+    return { success: true, status: 'COMPLETED', providerReference, evidence };
+  }
+
   async get(executionId, actorId) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const row = await this.db.prepare(
