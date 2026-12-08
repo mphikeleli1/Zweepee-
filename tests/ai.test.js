@@ -370,3 +370,10 @@ test('legal, health and insurance intent categories resolve even when evidence i
   assert.equal(resolveOrchestrationRoute('HEALTH_REFERRAL', 'I need help with a health services issue').destinationId, 'HEALTH');
   assert.equal(resolveOrchestrationRoute('INSURANCE', 'I need help with insurance').destinationId, 'FINANCIAL_REFERRALS');
 });
+
+
+test('stokvel administration requests route to a guided preparation journey', () => {
+  const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel');
+  assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(route.destinationId, 'STOKVEL');
+});
