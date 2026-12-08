@@ -25,7 +25,7 @@ import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
-import { SouthAfricanVacancyFeed } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -590,11 +590,20 @@ export default {
     const draftResult = await factory.cleanupExpiredDrafts();
 
     const feedCollector = new SouthAfricanVacancyFeed();
-    const feedResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
-    console.log(`Employment feeds: ${JSON.stringify(feedResult)}`);
+    const govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
+    const adzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || 'jobs')
+      .split(',').map((term) => term.trim()).filter(Boolean).slice(0, 5);
+    const adzunaCollector = new AdzunaSouthAfricaFeed();
+    const adzunaResult = await adzunaCollector.collect(env?.DB, {
+      appId: env?.ADZUNA_APP_ID,
+      appKey: env?.ADZUNA_APP_KEY,
+      commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
+      searchTerms: adzunaTerms
+    });
+    console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult })}`);
 
-    // Approved submissions are dispatched only through an explicitly configured
-    // provider adapter. With no adapter, items remain queued and are never claimed sent.
+    // Applications remain individually approved. No adapter means no false
+    // submission claim; candidates still receive the original verified apply link.
     const employment = new EmploymentJourneyEngine(env?.DB);
     const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
     console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
