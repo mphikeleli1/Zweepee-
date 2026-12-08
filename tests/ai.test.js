@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute, getTaskOperationalStatus } from '../src/intentLayer.js';
+import { interpretMessage, normalizeInterpretation, INTENT_WHITELIST, formatInterpretations, isAiDebugCommand, formatOrchestrationStatus, resolveOrchestrationRoute, getTaskOperationalStatus, parseTaskSelectionCommand } from '../src/intentLayer.js';
 
 const good = { language: 'en', tasks: [
   { intent: 'FOOD_GROCERY_ORDER', summary: 'order KFC', evidence: 'kfc', entities: { store: 'KFC' }, missing: [], confidence: 0.9 },
@@ -356,4 +356,10 @@ test('financial-services complaints and provider checks route to a safe preparat
   const route = resolveOrchestrationRoute('INSURANCE', 'I want to check if this insurance provider is authorised by the FSCA');
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'FINANCIAL_REFERRALS');
+});
+
+
+test('task selection parser supports explicit restart commands', () => {
+  assert.equal(parseTaskSelectionCommand('restart task 3'), 3);
+  assert.equal(parseTaskSelectionCommand('resume task 2'), 2);
 });
