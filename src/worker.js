@@ -1,4 +1,5 @@
 import { classifyIntent } from './lib/router.js';
+import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
 import { TransactionStateMachine, TRANSACTION_STATES } from './lib/stateMachine.js';
@@ -149,6 +150,27 @@ export default {
         });
       } catch (err) {
         return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+      }
+    }
+
+    if (path === '/api/v25/executions/provider-confirmation' && method === 'POST') {
+      if (!env?.PROVIDER_CALLBACK_SECRET) {
+        return new Response(JSON.stringify({ success: false, status: 'CALLBACK_NOT_CONFIGURED' }), {
+          status: 503, headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      try {
+        const body = await request.json();
+        const engine = new AgentExecutionEngine(env?.DB);
+        const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
+        const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
+        return new Response(JSON.stringify(result), {
+          status, headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (_) {
+        return new Response(JSON.stringify({ success: false, status: 'INVALID_CALLBACK' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' }
+        });
       }
     }
 
