@@ -1999,6 +1999,7 @@ export class WhatsAppSessionEngine {
 
     let session = await this.getSession(waId);
 
+
     if (!isSuccess) {
       return this.uiBuilder.renderFlightHoldExpiredScreen();
     }
@@ -2077,6 +2078,21 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // A direct answer to mrAI's food-budget question belongs to that food conversation,
+    // not to the money/payment intent classifier.
+    if (!buttonPayload && session.foodRecommendationPending) {
+      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+      if (budgetMatch) {
+        const budget = Number(budgetMatch[1].replace(',', '.'));
+        if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
+          session.foodRecommendationBudgetCents = Math.round(budget * 100);
+          session.foodRecommendationPending = false;
+          session.foodRecommendationAwaitingFoodType = true;
+          await this.saveSession(waId, session);
+          return { text: `Got it — your food budget is *R${budget.toFixed(2)}*. 👍 What are you in the mood for: chicken, burgers, pizza, kota, or something else?` };
+        }
+      }
+    }
 
     // Each application requires its own explicit WhatsApp approval.
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
@@ -3393,7 +3409,7 @@ export class WhatsAppSessionEngine {
           }
           const foodPreferenceUpdate = extractFoodPreferences(text, userProfile.foodPreferences || {});
           if (foodPreferenceUpdate) userProfile = await this.onboardingEngine.saveUserProfile(waId, { foodPreferences: foodPreferenceUpdate });
-          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: (q) => this.commerce.searchCatalog(q) });
+          const composed = await composeReply({ interpretation: ai.interpretation, name: userProfile.name, profile: userProfile, searchCatalog: async (q) => { const matches = await this.commerce.searchCatalog(q); return session.foodRecommendationBudgetCents ? matches.filter((item) => Number(item.priceCents) <= session.foodRecommendationBudgetCents) : matches; } });
           if (composed && composed.kind === 'CATALOG') {
             session.cart = [];
             await this.saveSession(waId, session);
@@ -3401,7 +3417,14 @@ export class WhatsAppSessionEngine {
             const screen = this.uiBuilder.renderProductScreen({ storeName: names.join(' & ') || 'Store', items: composed.items });
             return { ...screen, text: composed.noteText + (screen.text || '') };
           }
-          if (composed && composed.text) return { text: composed.text };
+          if (composed && composed.text) {
+            if (/roughly what is your budget/i.test(composed.text) && ai.interpretation.tasks.some((t) => t.intent === 'FOOD_GROCERY_ORDER')) {
+              session.foodRecommendationPending = true;
+              session.foodRecommendationAwaitingFoodType = false;
+              await this.saveSession(waId, session);
+            }
+            return { text: composed.text };
+          }
         }
       } catch (_) { /* fall through to the normal message */ }
     }
