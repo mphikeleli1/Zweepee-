@@ -1010,59 +1010,43 @@ test('35. Complete 16 SA Revenue API Stack & 7 Courier Provider Aggregation', as
   assert.equal(quotes.cheapestQuote.providerId, 'pargo', 'Pargo smart pickup should be cheapest for BIKE class');
 });
 
-test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.00)', async () => {
+test('36. Employment readiness documents never invent applicant facts or claim submissions', async () => {
   const empEngine = new EmploymentReadinessEngine();
-
-  // 1. ATS CV Generation
   const cv = empEngine.generateATSCV({
     fullName: 'Sipho Dlamini',
     phone: '0821234567',
-    email: 'sipho@gmail.com',
     address: 'Soweto, Johannesburg',
-    matricYear: 2020,
     skills: ['Retail Operations', 'Cashier', 'Customer Service']
   });
-
-  assert.equal(cv.isATSCompliant, true);
+  assert.equal(cv.isATSCompliant, false);
+  assert.equal(cv.pdfDownloadUrl, null);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
-  assert.ok(cv.cvText.includes('CURRICULUM VITAE (ATS-OPTIMIZED)'));
-  assert.ok(cv.pdfDownloadUrl.includes('.pdf'));
+  assert.ok(!cv.cvText.includes('candidate@gmail.com'));
+  assert.ok(!cv.cvText.includes('Basic Computer Literacy'));
 
-  // 2. Official Z83 Government Form Auto-Filler
-  const z83 = empEngine.fillZ83GovernmentForm({
-    fullName: 'Sipho Dlamini',
-    idNumber: '0001015800088',
-    departmentName: 'Department of Health',
-    postReferenceNumber: 'REF-HEALTH-2025-01',
-    positionAppliedFor: 'Admin Clerk'
-  });
+  const z83 = empEngine.fillZ83GovernmentForm({ fullName: 'Sipho Dlamini' });
+  assert.equal(z83.success, false);
+  assert.equal(z83.status, 'DECLARED_GAP');
+  assert.equal(z83.pdfDownloadUrl, null);
 
-  assert.ok(z83.z83Text.includes('OFFICIAL Z83 GOVERNMENT APPLICATION FORM'));
-  assert.ok(z83.z83Text.includes('Department of Health'));
-  assert.ok(z83.z83Text.includes('0001015800088'));
-
-  // 3. Employment Readiness Pack Assembly (R29.00)
   const pack = empEngine.assembleReadinessPack({
     fullName: 'Sipho Dlamini',
-    positionAppliedFor: 'Admin Clerk'
+    positionAppliedFor: 'Admin Clerk',
+    skills: ['Customer service']
   });
+  assert.equal(pack.priceCents, 0);
+  assert.ok(pack.coverLetter.includes('Admin Clerk'));
+  assert.ok(pack.interviewGuide.includes('INTERVIEW PREPARATION'));
+  assert.ok(!pack.bundleSummary.toLowerCase().includes('auto-broadcasted'));
 
-  assert.equal(pack.priceCents, 0, 'Pack price must be 100% FREE (R0.00)');
-  assert.ok(pack.coverLetter.includes('Dear Hiring Manager'));
-  assert.ok(pack.interviewGuide.includes('SA INTERVIEW PREPARATION GUIDE'));
-
-  // 4. Session Engine Intercept
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.handleIncomingMessage('27831111111', 'hi');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
   await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
-
   const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
-  assert.equal(packScreen.type, 'EMPLOYMENT_PACK_SCREEN');
-  assert.ok(packScreen.text.includes('Employment Readiness Pack'));
-  assert.ok(packScreen.buttons[0].reply.title.includes('Unlock Free Readiness Pack'));
+  assert.ok(packScreen.text.includes('not switched on yet'));
+  assert.ok(!packScreen.text.includes('PDF'));
 });
-
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
@@ -1200,31 +1184,33 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   assert.ok(forwardResponse.text.includes('CV Keyword Alignment Estimate'));
 });
 
-test('40. Job seeker onboarding captures a usable profile, supports pause and never claims an employer broadcast', async () => {
+test('40. Job seeker onboarding builds a complete profile and captures the employer/application mandate', async () => {
   const onboarding = new JobSeekerOnboardingEngine();
 
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
   assert.ok(q1.text.includes('Driver profile'));
   assert.ok(q1.text.includes('licence code'));
-
-  const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
-  assert.ok(pauseRes.text.includes('progress is saved'));
-  await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
-
   await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
   const pdp = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
   assert.ok(pdp.text.includes('work experience'));
   await onboarding.handleJobSeekerMessage('27840001111', '3 years truck driving, deliveries and route planning');
+  await onboarding.handleJobSeekerMessage('27840001111', 'Matric, 2018');
+  await onboarding.handleJobSeekerMessage('27840001111', 'English and isiZulu');
   await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, Gauteng; taxi and train; up to 20km');
   await onboarding.handleJobSeekerMessage('27840001111', 'Permanent or contract');
   await onboarding.handleJobSeekerMessage('27840001111', 'Immediately; day shift');
-  const completed = await onboarding.handleJobSeekerMessage('27840001111', 'R12,000 to R15,000 per month');
+  const mandateQuestion = await onboarding.handleJobSeekerMessage('27840001111', 'R12,000 to R15,000 per month');
+  assert.ok(mandateQuestion.text.includes('share your CV'));
+  const completed = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
   assert.equal(completed.completed, true);
   assert.equal(completed.seekerType, 'DRIVER');
   assert.equal(completed.candidateProfile.licenseCode, 'Code 10');
   assert.equal(completed.candidateProfile.experienceAndSkills, '3 years truck driving, deliveries and route planning');
   assert.equal(completed.candidateProfile.locationAndTransport, 'Soweto, Gauteng; taxi and train; up to 20km');
-  assert.ok(!completed.text.toLowerCase().includes('broadcast'));
+  assert.equal(completed.candidateProfile.employerOutreachConsent, true);
+  assert.equal(completed.candidateProfile.applicationMandate, true);
+  assert.equal(completed.candidateProfile.consentVersion, 'employment-mandate-v1');
+  assert.ok(completed.text.includes('authorised mrAI'));
 
   const aggregator = new SAJobAggregator();
   assert.equal(aggregator.searchVacancies().length, 0, 'No fictional vacancies may appear by default');
@@ -1234,7 +1220,6 @@ test('40. Job seeker onboarding captures a usable profile, supports pause and ne
   aggregator.ingestExternalVacancy({ source: 'Connected test feed', title: 'Cashier', company: 'Test Employer', location: 'Soweto', verifiedSource: true });
   assert.equal(aggregator.searchVacancies().length, 1);
 });
-
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
   const contractEngine = new RecruitmentContractEngine();
 
