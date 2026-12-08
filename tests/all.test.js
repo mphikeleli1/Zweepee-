@@ -1025,7 +1025,8 @@ test('36. Employment readiness documents never invent applicant facts or claim s
     address: 'Soweto, Johannesburg',
     skills: ['Retail Operations', 'Cashier', 'Customer Service']
   });
-  assert.equal(cv.isATSCompliant, false);
+  assert.equal(cv.isATSCompliant, null);
+  assert.equal(cv.atsValidationStatus, 'NOT_VALIDATED');
   assert.equal(cv.pdfDownloadUrl, null);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
   assert.ok(!cv.cvText.includes('candidate@gmail.com'));
