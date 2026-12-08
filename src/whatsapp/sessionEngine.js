@@ -3220,20 +3220,35 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
-    // Job / Hiring Intent
+    // Job matching uses only current, source-verified vacancies in the employment registry.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const match = this.matchingEngine.matchMultiDimensional({
-        queryText: maskedText,
-        filters: { vertical: 'JOBS', quantity: 11, maxSalaryCents: 500000, qualification: 'Matric' }
+      const profile = userProfile.jobProfile || {};
+      if (!hasJobProfile(userProfile)) {
+        session.jobOnboardingActive = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        return { text: `💼 Let's build your professional job-seeker profile first. What kind of work are you looking for?` };
+      }
+      let matches = { success: false, vacancies: [] };
+      try { matches = await this.employmentJourney.findMatchingVacancies(profile, { limit: 10 }); } catch (_) {}
+      if (!matches.success || !matches.vacancies.length) {
+        return { text: `💼 *Your job search is ready.*\n\nI do not currently have a matching, current vacancy from a connected and verified source. I will not invent jobs, employers or salaries. Your profile and CV remain available while we wait for credible listings.` };
+      }
+      let pending = { applications: [] };
+      if (profile.applicationMandate === true) {
+        try {
+          await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
+          pending = await this.employmentJourney.getPendingApplications(waId);
+        } catch (_) {}
+      }
+      const pendingByVacancy = new Map((pending.applications || []).map((a) => [a.title + '|' + a.company_name, a]));
+      const items = matches.vacancies.map((v, i) => {
+        const salary = v.salary_min_cents == null && v.salary_max_cents == null ? 'Salary not supplied' :
+          `R${v.salary_min_cents == null ? '?' : Math.round(v.salary_min_cents / 100)}–R${v.salary_max_cents == null ? '?' : Math.round(v.salary_max_cents / 100)}`;
+        const app = pendingByVacancy.get(v.title + '|' + v.company_name);
+        return `${i + 1}. *${v.title}* — ${v.company_name}, ${v.location}\n   ${salary} | Source: ${v.source_name}${v.application_url ? `\n   ${v.application_url}` : ''}${app ? `\n   Ref: *${app.application_ref}* — reply *APPLY ${app.application_ref}* to approve this one, or *SKIP ${app.application_ref}*.` : ''}`;
       });
-
-      return this.uiBuilder.renderJobsMatchScreen({
-        jobTitle: 'Cashier / Retail Staff (Matric)',
-        location: 'Midrand, Gauteng',
-        quantity: 11,
-        salaryCents: 500000,
-        agentName: 'Midrand Staffing BA'
-      });
+      return { text: `💼 *Verified job opportunities matching your profile*\n\n${items.join('\n\n')}\n\nEvery application requires your separate YES. A match is not an application, and nothing is sent automatically.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
