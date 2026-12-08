@@ -1,0 +1,70 @@
+/**
+ * Canonical destination catalogue for mrAI's guided service network.
+ *
+ * This catalogue makes destinations discoverable; it does NOT claim that
+ * external providers are connected or that a transaction can be completed.
+ * Executable Rule Books remain governed by ruleBookRegistry.js.
+ */
+const DESTINATIONS = [
+  { id: 'HOME_AFFAIRS', label: 'Home Affairs', category: 'GOVERNMENT', keywords: ['home affairs', 'dha', 'ehomeaffairs', 'birth certificate', 'death certificate', 'smart id', 'passport', 'critical skills visa', 'work visa'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'ACCOMMODATION', label: 'Accommodation and housing', category: 'HOUSING', keywords: ['accommodation', 'find a place to stay', 'hotel', 'guest house', 'bnb', 'rent a room', 'rental housing', 'landlord', 'tenant', 'rental deposit', 'eviction', 'geyser repair', 'rental housing tribunal'], capability: 'INTAKE_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'PROPERTY_RENTALS', label: 'Property and rent management', category: 'PROPERTY', keywords: ['payprop', 'collect rent', 'rental collection', 'property management', 'tenant screening'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'SASSA', label: 'SASSA and social grants', category: 'GOVERNMENT', keywords: ['sassa', 'social grant', 'old age grant', 'child support grant', 'disability grant', 'srd grant'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'NSFAS', label: 'NSFAS and student funding', category: 'EDUCATION', keywords: ['nsfas', 'student funding', 'nsfas appeal', 'allowance'], capability: 'EXECUTABLE_RULEBOOK', providerStatus: 'NO_EXTERNAL_SUBMISSION' },
+  { id: 'SARS', label: 'SARS and tax', category: 'GOVERNMENT', keywords: ['sars', 'efiling', 'tax return', 'tax clearance', 'customs declaration', 'vat return', 'paye'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'CIPC', label: 'CIPC and company compliance', category: 'BUSINESS', keywords: ['cipc', 'company registration', 'pty ltd', 'annual return', 'beneficial ownership', 'bizportal'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'MUNICIPAL', label: 'Municipal services and bills', category: 'GOVERNMENT', keywords: ['municipal', 'city of joburg', 'city of tshwane', 'ekurhuleni', 'rates account', 'water bill', 'electricity bill', 'traffic fine', 'indigent'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'TENDERS', label: 'Government tenders', category: 'BUSINESS', keywords: ['tender', 'etenders', 'csd registration', 'sbd form', 'bid submission'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'EMPLOYMENT', label: 'Jobs and employment', category: 'EMPLOYMENT', keywords: ['job', 'jobs', 'employment', 'cv', 'resume', 'vacancy', 'learnership', 'apply for work'], capability: 'EXECUTABLE_RULEBOOK', providerStatus: 'LIVE_FEEDS_REQUIRE_VERIFICATION' },
+  { id: 'TRAVEL', label: 'Flights and travel', category: 'TRAVEL', keywords: ['flight', 'flights', 'air ticket', 'car hire', 'travel booking', 'check in'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'ACCOMMODATION_BOOKING', label: 'Hotel and short-stay booking', category: 'TRAVEL', keywords: ['hotel booking', 'book a hotel', 'guesthouse booking', 'short stay'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'HEALTH', label: 'Health services and professional registers', category: 'HEALTH', keywords: ['hpcsa', 'doctor register', 'medical scheme', 'health practitioner'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'LEGAL', label: 'Legal support and practitioner directory', category: 'LEGAL', keywords: ['attorney', 'lawyer', 'lpc', 'legal practitioner', 'court papers', 'summons'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'CCMA', label: 'CCMA and labour disputes', category: 'EMPLOYMENT', keywords: ['ccma', 'unfair dismissal', 'labour dispute', 'retrenchment', 'wage dispute'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'FINANCIAL_REFERRALS', label: 'Insurance and financial referrals', category: 'FINANCE', keywords: ['insurance quote', 'funeral cover', 'loan', 'credit provider', 'payjustnow', 'mobicred'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'PAYMENTS', label: 'Payments and bill settlement', category: 'PAYMENTS', keywords: ['pay my bill', 'make a payment', 'eft', 'stitch', 'payfast', 'paystack'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'REMITTANCE', label: 'Cross-border money transfers', category: 'FINANCE', keywords: ['mukuru', 'mama money', 'send money to zimbabwe', 'remittance'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'RETAIL', label: 'Retail and product sourcing', category: 'COMMERCE', keywords: ['takealot', 'buy a product', 'find a product', 'retail order'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'GROCERY', label: 'Groceries and food ordering', category: 'COMMERCE', keywords: ['groceries', 'grocery order', 'restaurant order', 'food delivery'], capability: 'PREPARATION_ONLY', providerStatus: 'LIVE_CATALOGUE_REQUIRED' },
+  { id: 'COURIER', label: 'Courier and parcel delivery', category: 'LOGISTICS', keywords: ['courier', 'pudo', 'parcel delivery', 'send a parcel'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'TRANSPORT', label: 'Passenger and goods transport', category: 'TRANSPORT', keywords: ['taxi', 'ride', 'transport', 'move furniture', 'bakkie', 'truck'], capability: 'PREPARATION_ONLY', providerStatus: 'LIVE_SUPPLIER_QUOTE_REQUIRED' },
+  { id: 'LICENSING', label: 'Vehicle and driver licensing', category: 'TRANSPORT', keywords: ['natis', 'driving licence', 'drivers license', 'vehicle licence', 'aart o', 'dl tc'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'AGRICULTURE', label: 'Agriculture and farming', category: 'AGRICULTURE', keywords: ['agriculture', 'dalrrd', 'farm grant', 'cas p', 'water use licence'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'BUSINESS_REGULATORY', label: 'Business permits and regulatory registrations', category: 'BUSINESS', keywords: ['cidb', 'psira', 'liquor licence', 'npo registration', 'sacaa', 'qcto'], capability: 'PREPARATION_ONLY', providerStatus: 'NOT_CONNECTED' },
+  { id: 'QUOTE', label: 'Trade and service quotations', category: 'TRADES', keywords: ['quote for my customer', 'prepare a quote', 'plumber quote', 'electrician quote'], capability: 'EXECUTABLE_RULEBOOK', providerStatus: 'NO_EXTERNAL_SUBMISSION' },
+  { id: 'TRADES', label: 'Trades and home services', category: 'TRADES', keywords: ['plumber', 'electrician', 'handyman', 'geyser', 'painting job', 'roof repair'], capability: 'EXECUTABLE_RULEBOOK', providerStatus: 'NO_EXTERNAL_SUBMISSION' }
+];
+
+export const DESTINATION_REGISTRY = Object.freeze(DESTINATIONS.map((item) => Object.freeze({
+  ...item,
+  keywords: Object.freeze([...item.keywords])
+})));
+
+export function listDestinations() {
+  return DESTINATION_REGISTRY.map(({ keywords, ...item }) => ({ ...item }));
+}
+
+export function resolveDestination(input) {
+  const text = String(input || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!text) return null;
+  const matches = DESTINATION_REGISTRY
+    .map((destination) => ({
+      destination,
+      score: destination.keywords.reduce((score, keyword) => {
+        const normalized = keyword.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return score + (text.includes(normalized) ? normalized.split(' ').length + 1 : 0);
+      }, 0)
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  if (!matches.length) return null;
+  const { keywords, ...destination } = matches[0].destination;
+  return { ...destination, score: matches[0].score, ambiguous: matches[1]?.score === matches[0].score };
+}
+
+export function getDestination(id) {
+  const destination = DESTINATION_REGISTRY.find((item) => item.id === id);
+  if (!destination) return null;
+  const { keywords, ...publicItem } = destination;
+  return { ...publicItem };
+}
