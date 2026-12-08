@@ -6,11 +6,15 @@
 import { NSFAS } from './nsfasRuleBook.js';
 import { QUOTE } from './quoteRuleBook.js';
 import { TRADES } from './tradesRuleBook.js';
+import { HOME_AFFAIRS } from './homeAffairsRuleBook.js';
+import { ACCOMMODATION } from './accommodationRuleBook.js';
 
 export const RULEBOOK_FLOW_REGISTRY = Object.freeze({
   NSFAS,
   QUOTE,
-  TRADES
+  TRADES,
+  HOME_AFFAIRS,
+  ACCOMMODATION
 });
 
 export function getRuleBookFlow(id) {
