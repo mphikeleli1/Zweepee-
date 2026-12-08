@@ -18,7 +18,7 @@ export function extractFoodPreferences(message, existing = {}) {
     changed = true;
   }
 
-  if (/\b(?:not spicy|no spice|mild|doesn.t like spicy|can't handle spicy)\b/.test(text)) {
+  if (/\b(?:not spicy|no spice|mild|doesn.t like spicy|does not like spicy|can't handle spicy)\b/.test(text)) {
     next.preference = uniquePreferences([...String(next.preference || '').split(', '), 'mild']).join(', ');
     changed = true;
   } else if (/\bspicy\b/.test(text)) {
