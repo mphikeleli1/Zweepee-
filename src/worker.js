@@ -30,7 +30,7 @@ import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed 
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
-import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus } from './employment/employerRecruitment.js';
+import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -774,6 +774,9 @@ export default {
     const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
     const dispatchResult = await employment.dispatchQueuedWork({ limit: 20 });
     console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+
+    const employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
+    console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
 
     // Retry courier booking for orders whose Paystack payment was verified
     // but whose courier provider was temporarily unavailable.
