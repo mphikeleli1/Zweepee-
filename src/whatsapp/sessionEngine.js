@@ -2086,7 +2086,7 @@ export class WhatsAppSessionEngine {
 
     // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
     if (!buttonPayload) {
-      const orderDecision = menuText.match(/^(accept|reject) order\\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
+      const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (orderDecision) {
         const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
         const result = await menuService.decideOrder(waId, orderDecision[2], decision);
