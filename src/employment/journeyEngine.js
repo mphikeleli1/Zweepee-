@@ -254,9 +254,10 @@ export class EmploymentJourneyEngine {
       WHERE status = 'ACTIVE' AND source_verified = 1
         AND (employer_id IS NULL OR employer_id IN (SELECT employer_id FROM employment_employers WHERE verified_at IS NOT NULL AND active = 1))
         AND (expires_at IS NULL OR expires_at > ?)
-      ORDER BY COALESCE(posted_at, created_at) DESC
+        AND posted_at >= ?
+      ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now()).all();
+    `).bind(now(), now() - (30 * 86400000)).all();
     const roleTerms = words(profile.targetRole || profile.intent);
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
     const ranked = (result.results || []).map((vacancy) => {
