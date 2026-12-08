@@ -74,3 +74,99 @@ export class SouthAfricanVacancyFeed {
     return summary;
   }
 }
+
+
+/**
+ * Live Adzuna South Africa feed.
+ * Only runs when credentials AND explicit commercial permission are configured.
+ * Provider-returned ads are source-verified, but still expire and are rechecked
+ * at application approval time. Adzuna attribution is retained in source_name.
+ */
+export class AdzunaSouthAfricaFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(db, {
+    appId,
+    appKey,
+    commercialPermission = false,
+    searchTerms = ['jobs'],
+    where = 'South Africa',
+    maxTerms = 5
+  } = {}) {
+    if (!commercialPermission) return { success: false, status: 'SOURCE_PERMISSION_REQUIRED', fetched: 0, stored: 0 };
+    if (!appId || !appKey) return { success: false, status: 'CREDENTIALS_REQUIRED', fetched: 0, stored: 0 };
+    if (!db) return { success: false, status: 'DECLARED_GAP', fetched: 0, stored: 0 };
+
+    const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
+      .map((term) => String(term || '').trim()).filter(Boolean))].slice(0, Math.max(1, Math.min(10, maxTerms)));
+    const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
+
+    for (const term of terms) {
+      try {
+        const url = new URL('https://api.adzuna.com/v1/api/jobs/za/search/1');
+        url.searchParams.set('app_id', appId);
+        url.searchParams.set('app_key', appKey);
+        url.searchParams.set('what', term);
+        url.searchParams.set('where', where);
+        url.searchParams.set('results_per_page', '50');
+        url.searchParams.set('max_days_old', '30');
+        url.searchParams.set('content-type', 'application/json');
+
+        const response = await this.fetch(url.toString(), {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error('Adzuna HTTP ' + response.status);
+        const payload = await response.json();
+        const ads = Array.isArray(payload?.results) ? payload.results : [];
+        for (const ad of ads) {
+          const title = String(ad?.title || '').trim();
+          const company = String(ad?.company?.display_name || '').trim();
+          const location = String(ad?.location?.display_name || '').trim();
+          const link = String(ad?.redirect_url || '').trim();
+          const sourceId = String(ad?.id || '').trim();
+          const postedAt = ad?.created ? Date.parse(ad.created) : Date.now();
+          if (!title || !company || !location || !sourceId || !/^https:\/\//i.test(link)) {
+            summary.skipped++;
+            continue;
+          }
+          const vacancyId = 'adzuna_za_' + sourceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+          const expiresAt = Number.isFinite(postedAt) ? postedAt + (30 * 86400000) : Date.now() + (30 * 86400000);
+          const salaryMinCents = Number.isFinite(Number(ad?.salary_min)) && ad.salary_min != null
+            ? Math.round(Number(ad.salary_min) * 100) : null;
+          const salaryMaxCents = Number.isFinite(Number(ad?.salary_max)) && ad.salary_max != null
+            ? Math.round(Number(ad.salary_max) * 100) : null;
+
+          const saved = await db.prepare(`
+            INSERT INTO employment_vacancies (
+              vacancy_id, employer_id, title, company_name, location, description,
+              salary_min_cents, salary_max_cents, application_url, application_method,
+              source_name, source_reference, source_verified, posted_at, expires_at,
+              status, raw_json, created_at, updated_at
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_LINK', 'Adzuna', ?, 1, ?, ?, 'ACTIVE', ?, ?, ?)
+            ON CONFLICT(vacancy_id) DO UPDATE SET
+              title=excluded.title, company_name=excluded.company_name,
+              location=excluded.location, description=excluded.description,
+              salary_min_cents=excluded.salary_min_cents, salary_max_cents=excluded.salary_max_cents,
+              application_url=excluded.application_url, source_name=excluded.source_name,
+              source_reference=excluded.source_reference, source_verified=1,
+              posted_at=excluded.posted_at, expires_at=excluded.expires_at,
+              status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at
+          `).bind(
+            vacancyId, title.slice(0, 300), company.slice(0, 200), location.slice(0, 200),
+            String(ad.description || ad.description_snippet || '').slice(0, 6000),
+            salaryMinCents, salaryMaxCents, link, sourceId,
+            Number.isFinite(postedAt) ? postedAt : Date.now(), expiresAt,
+            JSON.stringify({ provider: 'Adzuna', searchTerm: term, category: ad.category?.label || null }),
+            Date.now(), Date.now()
+          ).run();
+          summary.fetched++;
+          summary.stored += Number(saved.meta?.changes || 0);
+        }
+      } catch (error) {
+        summary.errors.push({ searchTerm: term, error: String(error?.message || error).slice(0, 180) });
+      }
+    }
+    return summary;
+  }
+}
