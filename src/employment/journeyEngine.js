@@ -356,8 +356,9 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, c.candidate_id, v.status AS vacancy_status,
-             v.source_verified, v.expires_at
+      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+             v.status AS vacancy_status, v.source_verified, v.expires_at,
+             v.title, v.company_name, v.application_url
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -380,7 +381,44 @@ export class EmploymentJourneyEngine {
     await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
     await this.db.prepare(`UPDATE employment_applications SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=? WHERE application_id=?`)
       .bind(now(), now(), row.application_id).run();
-    return { success: true, status: 'APPROVED', applicationId: row.application_id, applicationRef: ref };
+    return {
+      success: true, status: 'APPROVED', applicationId: row.application_id,
+      applicationRef: ref, title: row.title, companyName: row.company_name,
+      applicationUrl: row.application_url || null
+    };
+  }
+
+  async recordCandidateReportedApplication(phone, applicationRef) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const row = await this.db.prepare(`
+      SELECT a.application_id, a.status, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number = ? AND a.application_ref = ?
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (!['QUEUED', 'AWAITING_APPROVAL'].includes(row.status)) {
+      return { success: false, status: 'NOT_REPORTABLE', currentStatus: row.status };
+    }
+    const timestamp = now();
+    await this.db.prepare(`
+      UPDATE employment_applications SET status='CANDIDATE_REPORTED_SUBMITTED',
+        submission_channel='CANDIDATE_EXTERNAL', submitted_at=?, updated_at=?
+      WHERE application_id=?
+    `).bind(timestamp, timestamp, row.application_id).run();
+    await this.recordApplicationEvent(
+      row.application_id,
+      'CANDIDATE_REPORTED_SUBMITTED',
+      'Candidate reported completing the external application. Provider submission was not independently verified.',
+      ref
+    );
+    return {
+      success: true, status: 'CANDIDATE_REPORTED_SUBMITTED',
+      applicationRef: ref, title: row.title, companyName: row.company_name
+    };
   }
 
   async declineApplication(phone, applicationRef) {
