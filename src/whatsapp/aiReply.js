@@ -28,7 +28,14 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
   const found = [];
   const lines = [];
   for (const t of real) {
-    const target = t.entities.store || t.entities.item || '';
+    const entities = t.entities || {};
+    const target = entities.store || entities.item || '';
+    const restaurantDiscovery = t.intent === 'FOOD_GROCERY_ORDER' &&
+      /^(restaurants?|places? to eat|food places|takeaways?)$/i.test(String(target).trim());
+    if (restaurantDiscovery) {
+      lines.push('• I can help you find somewhere to eat. Live nearby restaurant listings are not connected yet. Send me your WhatsApp location pin so I can use it when local restaurant discovery is switched on.');
+      continue;
+    }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
       const res = await searchCatalog(target);
       if (res.length) { found.push(...res); continue; }
