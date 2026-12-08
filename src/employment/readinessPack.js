@@ -1,127 +1,109 @@
 /**
- * ATS CV Builder, Z83 Government Form Filler & Employment Readiness Pack Module
+ * Employment readiness documents.
  *
- * 1. ATS-Compliant Professional CV Builder & Editor (PDF link + editable WhatsApp text)
- * 2. Official Z83 South African Government Job Application Form Auto-Filler
- * 3. Employment Readiness Pack Bundle (R29.00 - R99.00):
- *    - Professional ATS-Optimized CV
- *    - Completed Official Z83 Government Form
- *    - Tailored Government / Corporate Cover Letter
- *    - SA Interview Preparation Q&A Guide
- *    - Auto-Broadcast to myAI Open Recruitment Network
+ * All applicant details must come from the candidate. This module produces
+ * text drafts only; it never fabricates qualifications, work history, PDF URLs,
+ * Z83 answers, vacancy submissions or employer broadcasts.
  */
+const clean = (value) => typeof value === 'string' ? value.trim() : '';
+const list = (value) => Array.isArray(value) ? value.map((item) => clean(String(item))).filter(Boolean) : [];
 
 export class EmploymentReadinessEngine {
   constructor() {
-    this.packPriceCents = 0; // 100% Strictly FREE (R0.00) for all job candidates
+    this.packPriceCents = 0;
   }
 
-  /**
-   * Generates ATS-Compliant Professional CV structure
-   */
-  generateATSCV({ fullName, phone, email, address, matricYear, tertiary, skills = [], experience = [] }) {
-    const formattedSkills = skills.length > 0 ? skills.join(', ') : 'Customer Service, Communication, Basic Computer Literacy, Teamwork';
-
-    const cvText = `📄 *CURRICULUM VITAE (ATS-OPTIMIZED)*\n` +
-      `───────────────────────────────\n\n` +
-      `👤 *PERSONAL DETAILS*\n` +
-      `• *Full Name:* ${fullName || 'Job Candidate'}\n` +
-      `• *Contact Number:* ${phone || 'Available on request'}\n` +
-      `• *Email Address:* ${email || 'candidate@myai.co.za'}\n` +
-      `• *Location:* ${address || 'Gauteng, South Africa'}\n\n` +
-      `🎓 *EDUCATION & QUALIFICATIONS*\n` +
-      `• *Matric Certificate:* ${matricYear ? `Passed (${matricYear})` : 'National Senior Certificate (Passed)'}\n` +
-      `${tertiary ? `• *Tertiary Qualification:* ${tertiary}\n` : ''}\n` +
-      `🛠️ *CORE COMPETENCIES & ATS KEYWORDS*\n` +
-      `• ${formattedSkills}\n\n` +
-      `💼 *WORK EXPERIENCE*\n` +
-      `${experience.length > 0 ? experience.map(e => `• *${e.role}* at ${e.company} (${e.period || 'Recent'})`).join('\n') : '• *Retail & Customer Operations Assistant* — General Duties & Admin Support'}\n\n` +
-      `📜 *DECLARATION*\n` +
-      `I hereby declare that the information provided above is true and correct to the best of my knowledge.`;
-
-    const pdfDownloadUrl = `https://cdn.myai.co.za/cv/ats_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.pdf`;
-
+  generateATSCV({ fullName, phone, email, address, matricYear, tertiary, skills = [], experience = [], languages = [] } = {}) {
+    const lines = [
+      'CURRICULUM VITAE',
+      '================================',
+      '',
+      'PERSONAL DETAILS'
+    ];
+    if (clean(fullName)) lines.push(`Full Name: ${clean(fullName)}`);
+    if (clean(phone)) lines.push(`Contact Number: ${clean(phone)}`);
+    if (clean(email)) lines.push(`Email Address: ${clean(email)}`);
+    if (clean(address)) lines.push(`Location: ${clean(address)}`);
+    lines.push('');
+    const education = [];
+    if (matricYear) education.push(`Matric / National Senior Certificate: ${String(matricYear)}`);
+    if (clean(tertiary)) education.push(`Further Education: ${clean(tertiary)}`);
+    if (education.length) lines.push('EDUCATION & QUALIFICATIONS', ...education, '');
+    const skillList = list(skills);
+    if (skillList.length) lines.push('SKILLS', skillList.map((item) => `• ${item}`).join('\n'), '');
+    const languageList = list(languages);
+    if (languageList.length) lines.push('LANGUAGES', languageList.map((item) => `• ${item}`).join('\n'), '');
+    if (experience.length) {
+      lines.push('WORK EXPERIENCE');
+      for (const item of experience) {
+        if (typeof item === 'string' && item.trim()) lines.push(`• ${item.trim()}`);
+        else if (item && typeof item === 'object') {
+          const role = clean(item.role);
+          const company = clean(item.company);
+          const period = clean(item.period);
+          const detail = [role, company ? `at ${company}` : '', period ? `(${period})` : ''].filter(Boolean).join(' ');
+          if (detail) lines.push(`• ${detail}`);
+        }
+      }
+      lines.push('');
+    }
+    lines.push('REFERENCES', 'Available on request (only if the applicant confirms this).');
     return {
-      cvText,
-      pdfDownloadUrl,
-      isATSCompliant: true
+      cvText: lines.join('\n'),
+      pdfDownloadUrl: null,
+      isATSCompliant: false,
+      status: 'TEXT_DRAFT_ONLY',
+      note: 'This is a structured text draft. PDF generation and formal ATS validation are not connected.'
     };
   }
 
-  /**
-   * Fills Official South African Z83 Government Job Application Form
-   */
-  fillZ83GovernmentForm({
-    fullName,
-    idNumber,
-    departmentName = 'Department of Health / Education',
-    postReferenceNumber = 'REF-2025-019',
-    positionAppliedFor = 'Admin Clerk / General Assistant',
-    gender = 'Unspecified',
-    race = 'African',
-    disability = 'No',
-    languageProficiency = 'English (Fluent), isiZulu (Fluent)',
-    qualifications = 'Matric Certificate'
-  }) {
-    const z83Text = `📋 *OFFICIAL Z83 GOVERNMENT APPLICATION FORM*\n` +
-      `───────────────────────────────\n` +
-      `🏛️ *DEPARTMENT:* ${departmentName}\n` +
-      `📌 *POST REFERENCE NO:* ${postReferenceNumber}\n` +
-      `💼 *POSITION APPLIED FOR:* ${positionAppliedFor}\n\n` +
-      `👤 *SECTION A: PERSONAL INFORMATION*\n` +
-      `1. Surname & Initials: ${fullName || 'Candidate'}\n` +
-      `2. Identity Number: ${idNumber || '780101XXXX088'}\n` +
-      `3. Gender: ${gender} | Race: ${race}\n` +
-      `4. Disability: ${disability}\n` +
-      `5. Citizenship: South African\n\n` +
-      `🗣️ *SECTION B: LANGUAGE PROFICIENCY*\n` +
-      `• ${languageProficiency}\n\n` +
-      `🎓 *SECTION C: QUALIFICATIONS*\n` +
-      `• ${qualifications}\n\n` +
-      `📜 *SECTION D: DECLARATION*\n` +
-      `I declare that all the information provided in this form is true and correct. I understand that any false information may lead to disqualification or dismissal.`;
-
-    const pdfDownloadUrl = `https://cdn.myai.co.za/z83/z83_filled_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.pdf`;
-
+  fillZ83GovernmentForm() {
     return {
-      z83Text,
-      pdfDownloadUrl,
-      departmentName,
-      postReferenceNumber
+      success: false,
+      status: 'DECLARED_GAP',
+      z83Text: null,
+      pdfDownloadUrl: null,
+      message: 'The official current Z83 form and its complete field mapping are not connected. No Z83 form has been completed or submitted.'
     };
   }
 
-  /**
-   * Assembles Full R29.00 Employment Readiness Pack
-   */
   assembleReadinessPack(candidateData = {}) {
     const atsCv = this.generateATSCV(candidateData);
-    const z83Form = this.fillZ83GovernmentForm(candidateData);
-
-    const coverLetter = `✉️ *TAILORED COVER LETTER*\n` +
-      `Dear Hiring Manager,\n\n` +
-      `I am writing to express my enthusiastic interest in the ${candidateData.positionAppliedFor || 'advertised position'}. With my strong work ethic, qualification in ${candidateData.qualifications || 'Matric'}, and passion for service excellence, I am confident in my ability to contribute positively to your organization.\n\n` +
-      `Thank you for considering my application.\n\n` +
-      `Sincerely,\n${candidateData.fullName || 'Applicant'}`;
-
-    const interviewGuide = `💡 *SA INTERVIEW PREPARATION GUIDE*\n` +
-      `1. *"Tell us about yourself?"* — Focus on your qualifications, positive attitude, and reliability.\n` +
-      `2. *"Why do you want to work for government/our company?"* — Mention public service excellence and community impact.\n` +
-      `3. *"How do you handle conflict?"* — Focus on clear communication and respect.`;
-
+    const position = clean(candidateData.positionAppliedFor);
+    const fullName = clean(candidateData.fullName);
+    const qualifications = clean(candidateData.qualifications || candidateData.tertiary);
+    const experience = list(candidateData.skills);
+    const coverLetter = [
+      'COVER LETTER — DRAFT',
+      '',
+      'Dear Hiring Manager,',
+      '',
+      position ? `I wish to apply for the position of ${position}.` : 'I wish to be considered for a suitable opportunity at your organisation.',
+      qualifications ? `My education and qualifications include: ${qualifications}.` : '',
+      experience.length ? `My stated skills include: ${experience.join(', ')}.` : '',
+      '',
+      'I would welcome the opportunity to discuss how my background may meet your requirements.',
+      '',
+      'Kind regards,',
+      fullName || '[Applicant name to be added]'
+    ].filter(Boolean).join('\n');
+    const interviewGuide = [
+      'INTERVIEW PREPARATION',
+      '1. Prepare a short, truthful introduction about yourself.',
+      '2. Be ready to explain the experience and skills listed on your CV.',
+      '3. Read about the employer and understand the advertised role.',
+      '4. Prepare examples that show reliability, teamwork and problem-solving.',
+      '5. Ask about duties, working hours, location, pay and the next steps.'
+    ].join('\n');
+    const z83Form = this.fillZ83GovernmentForm();
     return {
-      packageName: 'myAI™ Employment Readiness Pack',
-      priceCents: this.packPriceCents, // R29.00
+      packageName: 'mrAI Employment Readiness Pack',
+      priceCents: this.packPriceCents,
       atsCv,
       z83Form,
       coverLetter,
       interviewGuide,
-      bundleSummary: `🎉 *Your Employment Readiness Pack is Ready! (100% FREE - R0.00)*\n` +
-        `• 📄 ATS-Optimized Professional CV (PDF & Editable Text)\n` +
-        `• 📋 Official Z83 Government Form Auto-Filled\n` +
-        `• ✉️ Tailored Professional Cover Letter\n` +
-        `• 💡 SA Interview Preparation Q&A Guide\n` +
-        `• 🚀 Auto-broadcasted to active employers on myAI Recruitment Network!`
+      bundleSummary: 'Your CV and cover-letter drafts and interview preparation guide are ready. Vacancy matching, employer outreach and applications are handled by the employment journey when credible sources and submission services are connected.'
     };
   }
 }
