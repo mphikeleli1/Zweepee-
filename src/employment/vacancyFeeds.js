@@ -238,9 +238,9 @@ export class LeverPublicVacancyFeed {
 
           const salary = posting.salaryRange || {};
           const currency = String(salary.currency || '').toUpperCase();
-          const salaryMinCents = currency === 'ZAR' && Number.isFinite(Number(salary.min))
+          const salaryMinCents = currency === 'ZAR' && salary.min != null && Number.isFinite(Number(salary.min))
             ? Math.round(Number(salary.min) * 100) : null;
-          const salaryMaxCents = currency === 'ZAR' && Number.isFinite(Number(salary.max))
+          const salaryMaxCents = currency === 'ZAR' && salary.max != null && Number.isFinite(Number(salary.max))
             ? Math.round(Number(salary.max) * 100) : null;
           const description = String(posting.descriptionPlain || posting.description || '')
             .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
