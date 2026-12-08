@@ -277,6 +277,13 @@ test('Task selection commands accept plain, start, resume and continue forms', a
 });
 
 
+test('Universal orchestration routes fibre cancellation to its dedicated guided destination', () => {
+  const route = resolveOrchestrationRoute('COMPLAINT_DISPUTE', 'cancel my fibre subscription');
+  assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(route.destinationId, 'SUBSCRIPTIONS');
+  assert.equal(route.availability, 'PREPARATION_ONLY');
+});
+
 test('Universal orchestration: heavyweight guided destinations start their dedicated journey when selected', () => {
   const [task] = buildOrchestrationTasks({ tasks: [
     { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', confidence: 0.94, missing: [] }
