@@ -201,9 +201,17 @@ test('Universal orchestration: route bindings select concrete existing dispatch 
 });
 
 
-test('Universal orchestration: other established routes use the normal deterministic session dispatcher', () => {
+test('Universal orchestration: established commerce routes use the session dispatcher', () => {
   assert.equal(resolveOrchestrationRoute('FOOD_GROCERY_ORDER').dispatch, 'SESSION_DISPATCH');
-  assert.equal(resolveOrchestrationRoute('COMPLAINT_DISPUTE').dispatch, 'SESSION_DISPATCH');
+});
+
+test('Universal orchestration: missing Rule Books cannot be started through generic dispatch', () => {
+  for (const intent of ['GOV_APPLICATION', 'SASSA', 'LEGAL_HELP', 'TAX_SARS', 'BUSINESS_REGISTRATION', 'COMPLAINT_DISPUTE']) {
+    const route = resolveOrchestrationRoute(intent);
+    assert.equal(route.availability, 'RULEBOOK_REQUIRED');
+    assert.equal(route.dispatch, undefined);
+    assert.equal(route.ruleBookId, undefined);
+  }
 });
 
 
