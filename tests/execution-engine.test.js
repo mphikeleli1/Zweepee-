@@ -98,3 +98,36 @@ test('user-reported reference is never marked as provider-confirmed completion',
   assert.ok(db.calls[0].sql.includes("proof_status='AWAITING_PROVIDER_VERIFICATION'"));
   assert.equal((await engine.recordUserReportedSubmission('exec_4', 'user_4', 'bad\\nref')).status, 'INVALID_PROVIDER_REFERENCE');
 });
+
+
+test('only a signed, fresh provider callback upgrades a user report to verified completion', async () => {
+  const secret = 'test-provider-callback-secret';
+  const input = {
+    executionId: 'exec_callback_1',
+    providerId: 'SARS_EFILING_PARTNER',
+    providerReference: 'SARS-REF-900',
+    confirmedAt: '2026-12-08T12:00:00.000Z',
+    sourceUrl: 'https://www.sarsefiling.co.za/',
+    sentAt: '2026-12-08T12:00:00.000Z'
+  };
+  const signed = [
+    input.executionId, input.providerId, input.providerReference,
+    input.confirmedAt, input.sourceUrl, input.sentAt
+  ].join('|');
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signed));
+  input.signature = [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const db = fakeDb({
+    actor_id: 'user_5', status: 'USER_REPORTED_SUBMISSION',
+    user_reported_reference: 'SARS-REF-900'
+  });
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:30.000Z' });
+  const result = await engine.confirmProviderEvidence(input, secret);
+  assert.equal(result.status, 'COMPLETED');
+  assert.equal(result.evidence.verification, 'SIGNED_PROVIDER_CALLBACK');
+  assert.ok(db.calls[0].sql.includes("proof_status='PROVIDER_VERIFIED'"));
+  const replay = await engine.confirmProviderEvidence({ ...input, signature: '0'.repeat(64) }, secret);
+  assert.equal(replay.status, 'INVALID_CALLBACK_SIGNATURE');
+});
