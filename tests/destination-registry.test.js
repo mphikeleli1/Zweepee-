@@ -90,3 +90,16 @@ test('municipal guide collects complaint facts without exposing account credenti
   assert.match(guide.nextStep, /differ by municipality/i);
   assert.match(guide.nextStep, /No complaint, payment or account change/i);
 });
+
+
+test('licensing and business regulatory guides preserve regulator-specific verification boundaries', async () => {
+  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
+  const licensing = getHeavyweightGuide('LICENSING');
+  const regulatory = getHeavyweightGuide('BUSINESS_REGULATORY');
+  assert.ok(licensing.steps.length >= 5);
+  assert.ok(regulatory.steps.length >= 5);
+  assert.match(licensing.nextStep, /differ by licence type and province/i);
+  assert.match(regulatory.nextStep, /differ significantly between regulators/i);
+  assert.match(licensing.nextStep, /does not issue, renew or amend/i);
+  assert.match(regulatory.nextStep, /does not grant accreditation or registration/i);
+});
