@@ -2146,10 +2146,12 @@ export class WhatsAppSessionEngine {
       }
     }
     if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+      const existing = await menuService.getOwnerMenu(waId);
+      if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
-      session.restaurantMenuDraft = {};
+      session.restaurantMenuDraft = { restaurantName: existing.restaurantName };
       await this.saveSession(waId, session);
-      return { text: 'Send your updated full menu, one item and price per line. I will show it back to you for confirmation before replacing the live menu.' };
+      return { text: `Send your updated full menu for *${existing.restaurantName}*, one item and price per line. I will show it back to you for confirmation before replacing the live menu.` };
     }
 
     // A direct answer to mrAI's food-budget question belongs to that food conversation,
