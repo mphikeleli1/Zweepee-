@@ -55,3 +55,25 @@ test('keeps the same dish from different restaurants as separate offers', async 
   assert.notEqual(results[0].id, results[1].id);
   assert.deepEqual(results.map(item => item.storeName).sort(), ['Burger Spot A', 'Burger Spot B']);
 });
+
+test('does not show sold-out items in customer search', async () => {
+  const rows = [{
+    restaurant_id: 'rest_1',
+    restaurant_name: 'Local Grill',
+    items_json: JSON.stringify([
+      { id: 'menu_1', name: 'Chicken burger', priceCents: 6500 },
+      { id: 'menu_2', name: 'Beef burger', priceCents: 7000, available: false }
+    ]),
+    confirmed_at: 123
+  }];
+  const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
+  const results = await new RestaurantMenuService(db).search('burger');
+  assert.deepEqual(results.map(item => item.name), ['Chicken burger']);
+});
+
+test('does not show items from paused restaurants', async () => {
+  let sql = '';
+  const db = { prepare: (query) => { sql = query; return { all: async () => ({ results: [] }) }; } };
+  await new RestaurantMenuService(db).search('burger');
+  assert.match(sql, /status='ACTIVE'/);
+});
