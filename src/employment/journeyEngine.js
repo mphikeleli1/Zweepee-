@@ -35,7 +35,7 @@ export class EmploymentJourneyEngine {
       }) };
     }
     const candidateId = `candidate_${phoneNumber}`;
-    const authorised = profile.employerOutreachConsent === true && profile.applicationMandate === true;
+    const authorised = profile.applicationMandate === true;
     const timestamp = now();
     await this.db.prepare(`
       INSERT INTO employment_candidates (
@@ -49,12 +49,12 @@ export class EmploymentJourneyEngine {
         employer_outreach_consent=excluded.employer_outreach_consent,
         application_mandate=excluded.application_mandate,
         consent_version=excluded.consent_version,
-        consent_at=CASE WHEN excluded.employer_outreach_consent=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
-        consent_revoked_at=CASE WHEN excluded.employer_outreach_consent=0 AND employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
+        consent_at=CASE WHEN excluded.application_mandate=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
+        consent_revoked_at=CASE WHEN excluded.application_mandate=0 AND employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
         status='ACTIVE', updated_at=excluded.updated_at
     `).bind(
       candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(profile),
-      authorised ? 1 : 0, authorised ? 1 : 0, profile.consentVersion || null,
+      0, authorised ? 1 : 0, profile.consentVersion || null,
       authorised ? (Number(profile.consentAt) || timestamp) : null, timestamp, timestamp
     ).run();
     const row = await this.db.prepare('SELECT * FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
@@ -233,7 +233,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { candidates: 0, outreachQueued: 0, applicationsQueued: 0 };
     const rows = await this.db.prepare(`
       SELECT candidate_id, profile_json FROM employment_candidates
-      WHERE status='ACTIVE' AND employer_outreach_consent=1 AND application_mandate=1
+      WHERE status='ACTIVE' AND application_mandate=1
     `).all();
     let outreachQueued = 0;
     let applicationsQueued = 0;
