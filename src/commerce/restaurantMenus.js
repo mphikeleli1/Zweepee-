@@ -59,6 +59,29 @@ export class RestaurantMenuService {
     return { updated: true, ambiguous: false, itemName: item.name };
   }
 
+  async updateItemPrice(ownerPhone, itemQuery, priceCents) {
+    if (!this.db) return { updated: false, ambiguous: false, itemName: null };
+    if (!Number.isSafeInteger(priceCents) || priceCents <= 0 || priceCents > 10000000) {
+      throw new TypeError('A valid positive price in cents is required.');
+    }
+    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
+      .bind(String(ownerPhone)).first();
+    if (!row) return { updated: false, ambiguous: false, itemName: null };
+    let items = [];
+    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, ambiguous: false, itemName: null }; }
+    const query = String(itemQuery || '').toLowerCase().trim();
+    if (!query) return { updated: false, ambiguous: false, itemName: null };
+    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
+    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
+    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
+    const item = matches[0];
+    item.priceCents = priceCents;
+    const now = Date.now();
+    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, confirmed_at=?, updated_at=? WHERE owner_phone=?')
+      .bind(JSON.stringify(items), now, now, String(ownerPhone)).run();
+    return { updated: true, ambiguous: false, itemName: item.name, priceCents, confirmedAt: now };
+  }
+
   async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
     if (!this.db) throw new Error('Restaurant menu storage is not configured.');
     if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
