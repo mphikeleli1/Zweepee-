@@ -127,7 +127,7 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     // Central destination gate: recognised services without a verified execution
     // adapter receive an honest preparation-only response, never legacy mock success.
-    const destination = resolveDestination(rawText) || (/\\b(ccma|unfair dismissal|labour dispute)\\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
+    const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
     if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]/.test(String(rawText || ''))) {
       const complaint = String(rawText || '').trim();
