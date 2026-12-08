@@ -3538,6 +3538,13 @@ export class WhatsAppSessionEngine {
       }
       const explicitItem = items.find(i => maskedText.toLowerCase().includes(i.name.toLowerCase().substring(0, 4))) || items[0];
 
+      if (!session.activeAddress && !userProfile.address) {
+        session.cart = [explicitItem];
+        session.step = 'AWAITING_NEW_ADDRESS';
+        await this.saveSession(waId, session);
+        return { text: `I found *${explicitItem.name}* at *${explicitItem.storeName}*. What is the full delivery address, including suburb and city?` };
+      }
+
       const quotes = await this.transport.getQuotes({ pickupLocation: explicitItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [explicitItem] });
       if (!quotes.cheapestQuote?.isLive) {
         return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
