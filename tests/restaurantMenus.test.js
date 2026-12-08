@@ -41,3 +41,17 @@ test('does not return unrelated items or any item for an empty query', async () 
   assert.deepEqual(await service.search('pizza'), []);
   assert.deepEqual(await service.search(''), []);
 });
+
+test('keeps the same dish from different restaurants as separate offers', async () => {
+  const rows = ['restaurant_1', 'restaurant_2'].map((restaurant_id, index) => ({
+    restaurant_id,
+    restaurant_name: index ? 'Burger Spot B' : 'Burger Spot A',
+    items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: index ? 7000 : 6500 }]),
+    confirmed_at: 123
+  }));
+  const db = { prepare: () => ({ all: async () => ({ results: rows }) }) };
+  const results = await new RestaurantMenuService(db).search('chicken burger');
+  assert.equal(results.length, 2);
+  assert.notEqual(results[0].id, results[1].id);
+  assert.deepEqual(results.map(item => item.storeName).sort(), ['Burger Spot A', 'Burger Spot B']);
+});
