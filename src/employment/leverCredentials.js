@@ -36,6 +36,27 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+export async function listPendingEmployerIntegrations({ request, env, limit = 50 }) {
+  const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
+  if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
+  const rows = await env.DB.prepare(`
+    SELECT employer_id, company_name, contact_name, contact_email, contact_phone,
+      website_url, source_name, source_reference, verified_at,
+      integration_verified_at, integration_verification_method,
+      created_at, updated_at
+    FROM employment_employers
+    WHERE active = 1 AND integration_verified_at IS NULL
+    ORDER BY created_at DESC LIMIT ?
+  `).bind(Math.max(1, Math.min(100, Number(limit) || 50))).all();
+  return {
+    status: 200,
+    body: { success: true, status: 'PENDING_EMPLOYER_INTEGRATIONS', employers: rows.results || [] }
+  };
+}
+
 export async function reviewLeverEmployerVerification({ request, env }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
