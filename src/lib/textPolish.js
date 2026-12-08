@@ -18,7 +18,7 @@ const MONTHS = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', ju
 const INFORMAL = {
   u: 'you', ur: 'your', pls: 'please', plz: 'please', thx: 'thanks', cos: 'because', coz: 'because', bcos: 'because',
   wont: "won't", dont: "don't", cant: "can't", didnt: "didn't", doesnt: "doesn't", isnt: "isn't", havent: "haven't",
-  hasnt: "hasn't", wasnt: "wasn't", couldnt: "couldn't", im: "I'm", ive: "I've", i: 'I', ppl: 'people', msg: 'message'
+  hasnt: "hasn't", wasnt: "wasn't", couldnt: "couldn't", im: "I'm", ive: "I've", i: 'I', ppl: 'people', msg: 'message', hav: 'have', hve: 'have', abt: 'about', tmrw: 'tomorrow', tmr: 'tomorrow', gonna: 'going to', wanna: 'want to'
 };
 
 const key = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z]/g, '');
@@ -47,4 +47,14 @@ export function polishPhrase(text) {
 export function polishSentence(text) {
   const t = polishPhrase(text);
   return t && !/[.!?]$/.test(t) ? `${t}.` : t;
+}
+
+/** "I said I hav a BCom degree" -> "BCom degree". Strips only the lead-in words; never changes the qualification itself. */
+export function tidyQualification(text) {
+  let t = String(text || '').trim();
+  t = t.replace(/^(i said|i told you|as i said|like i said)[,:\s]+(that\s+)?/i, '')
+    .replace(/^my (highest )?(qualification|degree|education) is\s+(a|an)?\s*/i, '')
+    .replace(/^i\s+(have|hav|hve|got|completed|finished|did|studied|hold|obtained|graduated with)\s+(a|an|the)?\s*/i, '')
+    .replace(/^(have|hav|got)\s+(a|an)?\s*/i, '');
+  return polishPhrase(t.trim() || text);
 }

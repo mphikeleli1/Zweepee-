@@ -167,6 +167,8 @@ export function fastLane(text) {
     // Without a separator we cannot tell where a customer name ends, so only accept when the first item looks like an item.
     if (scanned.length && scanned[0].desc.split(/\s+/).length <= 4 && !TITLE_START.test(scanned[0].desc) && !/\b(for|to)\b/i.test(scanned[0].desc)) items = scanned;
   }
+  // Items that contain sentence filler or are very long mean the message was a sentence, not a list: ask instead of guessing.
+  if (items.some((it) => it.desc.split(/\s+/).length > 5 || FILLER_IN_ITEM.test(it.desc))) items = [];
   const prefill = {}; const found = [];
   if (items.length) {
     prefill.items = items.map((it) => `${it.desc} ${it.qty} x R${(it.unit / 100).toFixed(2)}`).join('\n');
@@ -179,3 +181,13 @@ export function fastLane(text) {
   if (v && parseInt(v[1], 10) >= 1 && parseInt(v[1], 10) <= 90) { prefill.valid = String(parseInt(v[1], 10)); found.push(`valid ${prefill.valid} days`); }
   return { prefill, found };
 }
+
+/** Normalises common typos and local-language words for MATCHING only ("qoute", "invioce", "i-quote", "kwotasie", "faktuur"). */
+export function fixQuoteWords(text) {
+  return String(text || '')
+    .replace(/\bi-?(quote|qoute|invoice|invois[ey]?|invoyisi)\b/gi, '$1')
+    .replace(/\b(qoute|quot|qute|quoute|kwotasie|kwotasi|kwota)s?\b/gi, 'quote')
+    .replace(/\b(qoutation|quatation|quotasion)\b/gi, 'quotation')
+    .replace(/\b(invioce|invoce|inovice|invoise|invoyisi|inv0ice|faktuur|faktura)s?\b/gi, 'invoice');
+}
+const FILLER_IN_ITEM = /\b(quote|quotation|invoice|estimate|please|pls|need|make|send|customer|client|ok|okay|so|its|it's|can|you|me|for|to)\b/i;

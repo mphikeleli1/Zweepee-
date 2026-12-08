@@ -12,7 +12,7 @@ const validTradeNames = {
   plumber: 'plumber', plumbing: 'plumber', electrician: 'electrician', electrical: 'electrician',
   builder: 'builder', building: 'builder', handyman: 'handyman', handyperson: 'handyman'
 };
-const tradeValidate = (t) => (validTradeNames[String(t || '').trim().toLowerCase()] || /^[A-Za-z][A-Za-z \/-]{2,29}$/.test(t) ? null : 'Please tell me your trade in a word or two, for example *plumber*, *electrician*, *builder* or *handyman*. Say *cancel* to stop.');
+const tradeValidate = (t) => { const v = String(t || '').trim(); return (validTradeNames[v.toLowerCase()] || (/^[A-Za-z][A-Za-z \/-]{2,29}$/.test(v) && v.split(/\s+/).length <= 3)) ? null : 'Please tell me your trade in a word or two, for example *plumber* or *electrician*. (Say *cancel* to stop and ask for something else.)'; };
 
 const validityDays = (value) => {
   const v = String(value || '').trim().toLowerCase().replace(/[.!]$/, '');
