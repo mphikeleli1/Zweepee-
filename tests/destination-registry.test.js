@@ -103,3 +103,10 @@ test('licensing and business regulatory guides preserve regulator-specific verif
   assert.match(licensing.nextStep, /does not issue, renew or amend/i);
   assert.match(regulatory.nextStep, /does not grant accreditation or registration/i);
 });
+
+
+test('overlapping regulator keywords resolve to one clear destination', () => {
+  assert.equal(resolveDestination('PSIRA registration for my security company')?.id, 'BUSINESS_REGULATORY');
+  assert.equal(resolveDestination('drone remote pilot licence')?.id, 'LICENSING');
+  assert.equal(resolveDestination('SABS fire safety certification')?.id, 'BUSINESS_REGULATORY');
+});
