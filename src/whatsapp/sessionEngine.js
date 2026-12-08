@@ -129,7 +129,8 @@ export class WhatsAppSessionEngine {
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText) || (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]/.test(String(rawText || ''))) {
+    const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job|z83)\b/i.test(String(rawText || ''));
+    if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
       const complaint = String(rawText || '').trim();
       const card = {
         COMPLAINT: complaint,
