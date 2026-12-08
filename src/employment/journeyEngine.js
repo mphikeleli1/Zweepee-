@@ -10,7 +10,7 @@ const id = (prefix) => `${prefix}_${now()}_${Math.random().toString(36).slice(2,
 const parseJson = (value, fallback = {}) => {
   try { return JSON.parse(value); } catch (_) { return fallback; }
 };
-const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();
+const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2);
 
 export class EmploymentJourneyEngine {
