@@ -211,6 +211,22 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The correct ombud depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
+  ,
+  STOKVEL: {
+    steps: [
+      { key: 'group', question: 'What type of stokvel is this: savings, grocery, burial, investment, rotating payout or another group?' },
+      { key: 'role', question: 'Are you the chairperson, treasurer, secretary, member or someone setting up the group?' },
+      { key: 'rules', question: 'Does the group already have a written constitution or rules covering contributions, meetings, payouts and missed payments?' },
+      { key: 'records', question: 'What records exist: member register, meeting minutes, contribution ledger, bank statements or payout schedule? Do not share member names, account numbers or bank statements here.' },
+      { key: 'issue', question: 'Are you setting up the group, improving recordkeeping, preparing a meeting, resolving a dispute or reviewing group rules?' },
+      { key: 'outcome', question: 'What should I prepare: a constitution outline, meeting agenda, contribution ledger template, payout schedule or dispute record?' }
+    ],
+    officialUrl: 'https://www.fsca.co.za/',
+    prompt: 'I can help organise stokvel rules, meeting records and contribution tracking templates. I do not hold, transfer, collect or distribute members’ money. Tell me the group type, your role and what document or process you need. Do not share members’ ID numbers or bank details.',
+    checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records reconciled by authorised members', 'Meeting minutes and a documented dispute process'],
+    nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services provider or investment product, verify the provider and its authorisation through the relevant official regulator. This guide creates administration material only; it never handles or controls stokvel funds.'
+  }
+
 });
 
 export function getHeavyweightGuide(destinationId) {
