@@ -16,7 +16,8 @@ test('South African vacancy feed collector stages RSS jobs as unverified, never 
   </channel></rss>`;
   const collector = new SouthAfricanVacancyFeed(async () => new Response(rss, { status: 200 }));
   const result = await collector.collect(db, { commercialPermission: true });
-  assert.deepEqual(result.errors, []);\n  assert.equal(result.success, true);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.success, true);
   assert.equal(result.fetched, 2);
   assert.equal(writes.length, 2);
   for (const write of writes) {
