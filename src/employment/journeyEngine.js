@@ -50,7 +50,7 @@ export class EmploymentJourneyEngine {
         application_mandate=excluded.application_mandate,
         consent_version=excluded.consent_version,
         consent_at=CASE WHEN excluded.employer_outreach_consent=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
-        consent_revoked_at=CASE WHEN excluded.employer_outreach_consent=0 THEN excluded.updated_at ELSE NULL END,
+        consent_revoked_at=CASE WHEN excluded.employer_outreach_consent=0 AND employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
         status='ACTIVE', updated_at=excluded.updated_at
     `).bind(
       candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(profile),
