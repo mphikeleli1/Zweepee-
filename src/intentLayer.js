@@ -1,4 +1,5 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { resolveDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -256,7 +257,10 @@ export function buildOrchestrationTasks(interpretation) {
       intent: task.intent,
       summary: str(task.summary, 160) || task.intent,
       evidence: str(task.evidence, 200),
-      destination: INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+      destination: resolveDestination(task.evidence + ' ' + task.summary)?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+      destinationId: resolveDestination(task.evidence + ' ' + task.summary)?.id || null,
+      capability: resolveDestination(task.evidence + ' ' + task.summary)?.capability || 'ROUTE_CHECK_REQUIRED',
+      providerStatus: resolveDestination(task.evidence + ' ' + task.summary)?.providerStatus || 'ROUTE_CHECK_REQUIRED',
       route: resolveOrchestrationRoute(task.intent),
       missing: Array.isArray(task.missing) ? task.missing.slice(0, 5) : [],
       status: 'PENDING'
@@ -270,7 +274,7 @@ export function buildOrchestrationPlan(interpretation) {
 
 export function formatOrchestrationPlan(plan) {
   const lines = plan.tasks.map((task) =>
-    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
+    `${task.id}. *${task.summary}*\n   Destination: ${task.destination}\n   Service status: ${task.providerStatus || 'ROUTE_CHECK_REQUIRED'}${task.missing.length ? `\n   Still needed: ${task.missing.join('; ')}` : ''}`
   );
   return `🎼 *I've separated your request into ${plan.tasks.length} tasks.*\n\n${lines.join('\n\n')}\n\nI'll use the relevant mrAI service and its rules for each task. Nothing has been booked, cancelled, sent or paid.\n\nReply with the task number you'd like me to start with. The other tasks will remain on your list.`;
 }
