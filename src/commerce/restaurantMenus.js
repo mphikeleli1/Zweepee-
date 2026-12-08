@@ -5,7 +5,10 @@ const searchTokens = (value) => String(value || '').toLowerCase().split(/[^a-z0-
 export function parseRestaurantMenu(text) {
   const items = [];
   for (const line of String(text || '').split(/[\n;]+/)) {
-    const match = line.trim().match(/^(.+?)\s*(?:-|:|—)\s*R?\s*([0-9]+(?:[.,][0-9]{1,2})?)$/i)
+    const normalizedLine = line.trim();
+    // A negative price must never be reinterpreted as a positive number.
+    if (/(?:-|:|—)\s*R?\s*-\s*\d/i.test(normalizedLine)) continue;
+    const match = normalizedLine.match(/^(.+?)\s*(?:-|:|—)\s*R?\s*([0-9]+(?:[.,][0-9]{1,2})?)$/i)
       || line.trim().match(/^(.+?)\s+R\s*([0-9]+(?:[.,][0-9]{1,2})?)$/i);
     if (!match) continue;
     const name = clean(match[1]).replace(/^[•*-]\s*/, '');
