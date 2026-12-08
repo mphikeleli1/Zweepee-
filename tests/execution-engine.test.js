@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AgentExecutionEngine } from '../src/lib/executionEngine.js';
+
+function fakeDb(row = null) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => row,
+          run: async () => { calls.push({ sql, args }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+}
+
+test('universal execution requires explicit actor-bound approval and provider proof', async () => {
+  const db = fakeDb();
+  const engine = new AgentExecutionEngine(db, {
+    idFactory: () => 'exec_test_1',
+    clock: () => '2026-12-08T12:00:00.000Z'
+  });
+  const prepared = await engine.prepare({
+    actorId: 'user_1', destination: 'DHA', action: 'SUBMIT_APPLICATION',
+    payload: { form: 'BI-9', applicant: 'A Person' }, summary: 'Submit passport application'
+  });
+  assert.equal(prepared.status, 'AWAITING_APPROVAL');
+  assert.ok(db.calls[0].sql.includes('INSERT INTO agent_executions'));
+});
+
+test('execution refuses approval for a different payload or actor', async () => {
+  const payload = { form: 'BI-9' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const db = fakeDb({
+    execution_id: 'exec_1', actor_id: 'user_1', destination: 'DHA',
+    action: 'SUBMIT', status: 'AWAITING_APPROVAL', payload_json: JSON.stringify(payload),
+    payload_hash: hash, expires_at: '2026-12-09T00:00:00.000Z'
+  });
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const wrongActor = await engine.executeApproved('exec_1', {
+    approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z'
+  });
+  assert.equal(wrongActor.status, 'EXPLICIT_APPROVAL_REQUIRED');
+  const wrongHash = await engine.executeApproved('exec_1', {
+    approved: true, actorId: 'user_1', payloadHash: 'wrong', approvedAt: '2026-12-08T12:00:00.000Z'
+  });
+  assert.equal(wrongHash.status, 'APPROVAL_PAYLOAD_MISMATCH');
+});
+
+test('missing adapter and unverified provider response never become completed', async () => {
+  const payload = { request: 'submit' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_2', actor_id: 'user_2', destination: 'SARS',
+    action: 'FILE_RETURN', status: 'AWAITING_APPROVAL', payload_json: JSON.stringify(payload),
+    payload_hash: hash, expires_at: '2026-12-09T00:00:00.000Z'
+  };
+  const noAdapter = new AgentExecutionEngine(fakeDb(row), { clock: () => '2026-12-08T12:00:00.000Z' });
+  const approval = { approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z' };
+  assert.equal((await noAdapter.executeApproved('exec_2', approval)).status, 'PROVIDER_NOT_CONNECTED');
+
+  const unverified = new AgentExecutionEngine(fakeDb(row), {
+    clock: () => '2026-12-08T12:00:00.000Z',
+    adapters: { SARS: { execute: async () => ({ success: true, completed: true }) } }
+  });
+  assert.equal((await unverified.executeApproved('exec_2', approval)).status, 'UNVERIFIED_PROVIDER_RESPONSE');
+});
