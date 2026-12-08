@@ -2014,6 +2014,27 @@ export class WhatsAppSessionEngine {
           : 'I could not save that payout account. Check the subaccount code and make sure you are messaging from the registered restaurant owner number.' };
       }
 
+      const statusMatch = menuText.match(/^order status\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
+      if (statusMatch) {
+        const order = await menuService.getCustomerOrder(statusMatch[1], waId);
+        if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
+        const statusText = {
+          PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
+          ACCEPTED_BY_RESTAURANT: 'Restaurant accepted. Waiting for your payment.',
+          PAYMENT_PENDING: 'Waiting for Paystack to confirm your payment.',
+          PAID: 'Payment verified. Courier booking is pending.',
+          COURIER_BOOKED: 'Courier booked. Your order is being prepared for collection.',
+          PICKED_UP: 'Courier has collected your order.',
+          IN_TRANSIT: 'Your order is on its way.',
+          DELIVERED: 'Your order has been delivered.',
+          DELIVERY_FAILED: 'Courier reported a delivery problem. Support intervention is required.',
+          REJECTED_BY_RESTAURANT: 'Restaurant declined the order. No payment was taken.',
+          CANCELLED: 'Order request was cancelled.',
+          EXPIRED: 'The order request expired before restaurant acceptance.'
+        };
+        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
+      }
+
       const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);
       if (paymentMatch) {
         const orderId = paymentMatch[1];
