@@ -30,6 +30,7 @@ import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed 
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
+import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -153,6 +154,38 @@ export default {
     // Protected employer credential provisioning; stored only as authenticated ciphertext.
     if (path === '/api/v25/employer/lever/credential' && method === 'POST') {
       const result = await provisionLeverEmployerCredential({ request, env });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/employer/recruitment/access' && method === 'POST') {
+      const result = await issueEmployerRecruitmentToken({ request, env });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/employer/recruitment/access/revoke' && method === 'POST') {
+      const result = await revokeEmployerRecruitmentToken({ request, env });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/employer/recruitment/applicants' && method === 'GET') {
+      const result = await listEmployerApplicants({ request, env, limit: url.searchParams.get('limit') });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/employer/recruitment/application/status' && method === 'POST') {
+      const result = await updateEmployerApplicationStatus({ request, env });
       return new Response(JSON.stringify(result.body), {
         status: result.status,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
