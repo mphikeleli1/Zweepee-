@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { issueEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, revokeEmployerRecruitmentToken } from '../src/employment/employerRecruitment.js';
+
+test('employer recruitment credentials are issued only to verified employers and stored hashed', async () => {
+  let insertArgs;
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'a-secure-admin-token-that-is-long-enough',
+    DB: { prepare: (sql) => ({ bind: (...args) => ({
+      first: async () => ({ employer_id: 'emp_acme' }),
+      run: async () => { if (sql.includes('INSERT INTO employment_employer_access_tokens')) insertArgs = args; return { meta: { changes: 1 } }; }
+    }) }) }
+  };
+  const response = await issueEmployerRecruitmentToken({ request: new Request('https://mrai.test', {
+    method: 'POST', headers: { authorization: 'Bearer a-secure-admin-token-that-is-long-enough', 'content-type': 'application/json' },
+    body: JSON.stringify({ employerId: 'emp_acme' })
+  }), env });
+  assert.equal(response.status, 201);
+  assert.match(response.body.token, /^mrai_emp_/);
+  assert.notEqual(insertArgs[2], response.body.token);
+  assert.equal(insertArgs[1], 'emp_acme');
+});
+
+test('employer applicant list is scoped to its own employer and excludes unsubmitted applications', async () => {
+  const seen = [];
+  const token = 'mrai_emp_example-token';
+  const digest = async (value) => {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    let binary = ''; for (const byte of new Uint8Array(hash)) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  };
+  const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({
+    first: async () => sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' } : null,
+    all: async () => { seen.push({ sql, args }); return { results: [{ application_id: 'app1', application_ref: 'MR-1', status: 'SUBMITTED', vacancy_id: 'v1', vacancy_title: 'Engineer', candidate_name: 'A Person', candidate_phone: '+27820000000', profile_json: '{"email":"a@example.com"}' }] }; },
+    run: async () => ({ meta: { changes: 1 } })
+  }) }) } };
+  const result = await listEmployerApplicants({ request: new Request('https://mrai.test', { headers: { authorization: 'Bearer ' + token } }), env });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.applicants[0].candidate.email, 'a@example.com');
+  assert.match(seen[0].sql, /v\.employer_id = \?/);
+  assert.match(seen[0].sql, /a\.submitted_at IS NOT NULL/);
+  assert.match(seen[0].sql, /a\.approval_status = 'APPROVED'/);
+});
+
+test('employer status changes enforce employer ownership and legal transitions', async () => {
+  const statements = [];
+  const token = 'mrai_emp_example-token';
+  const env = { DB: {
+    prepare: (sql) => ({ bind: (...args) => ({ first: async () => ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }),
+    batch: async (items) => { statements.push(...items); return []; }
+  } };
+  const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ applicationId: 'app1', status: 'INTERVIEW_INVITED', detail: 'Interview invitation sent' })
+  }), env });
+  assert.equal(response.status, 200);
+  assert.equal(statements.length, 3);
+  assert.match(statements[0].sql, /v\.employer_id = \?/);
+  assert.match(statements[1].sql, /employment_application_events/);
+  assert.match(statements[2].sql, /employment_recruitment_audit/);
+});
