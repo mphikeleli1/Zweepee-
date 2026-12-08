@@ -363,3 +363,10 @@ test('task selection parser supports explicit restart commands', () => {
   assert.equal(parseTaskSelectionCommand('restart task 3'), 3);
   assert.equal(parseTaskSelectionCommand('resume task 2'), 2);
 });
+
+
+test('legal, health and insurance intent categories resolve even when evidence is generic', () => {
+  assert.equal(resolveOrchestrationRoute('LEGAL_HELP', 'I need some legal help').destinationId, 'LEGAL');
+  assert.equal(resolveOrchestrationRoute('HEALTH_REFERRAL', 'I need help with a health services issue').destinationId, 'HEALTH');
+  assert.equal(resolveOrchestrationRoute('INSURANCE', 'I need help with insurance').destinationId, 'FINANCIAL_REFERRALS');
+});
