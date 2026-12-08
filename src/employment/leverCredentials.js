@@ -53,7 +53,7 @@ export async function submitEmployerRegistration({ request, env }) {
   const description = clean(body?.companyDescription);
   if (companyName.length < 2 || companyName.length > 180 ||
       contactName.length < 2 || contactName.length > 120 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       !/^\\+?[0-9]{8,15}$/.test(phone) ||
       registrationNumber.length > 80 || description.length > 1000) {
     return { status: 400, body: { success: false, status: 'INVALID_EMPLOYER_DETAILS' } };
@@ -102,7 +102,7 @@ export async function submitEmployerRegistration({ request, env }) {
 export async function listPendingEmployerRegistrations({ request, env, limit = 50 }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
-  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
   const rows = await env.DB.prepare(`
