@@ -25,12 +25,12 @@ export class RestaurantMenuService {
 
   async getOwnerMenu(ownerPhone) {
     if (!this.db) return null;
-    const row = await this.db.prepare(`SELECT restaurant_name, items_json, status FROM restaurant_menus WHERE owner_phone=? LIMIT 1`)
+    const row = await this.db.prepare(`SELECT restaurant_name, items_json, status, pickup_address FROM restaurant_menus WHERE owner_phone=? LIMIT 1`)
       .bind(String(ownerPhone)).first();
     if (!row) return null;
     let items = [];
     try { items = JSON.parse(row.items_json || '[]'); } catch {}
-    return { restaurantName: row.restaurant_name, items, status: row.status };
+    return { restaurantName: row.restaurant_name, items, status: row.status, pickupAddress: row.pickup_address || null };
   }
 
   async setRestaurantStatus(ownerPhone, status) {
@@ -82,7 +82,7 @@ export class RestaurantMenuService {
     return { updated: true, ambiguous: false, itemName: item.name, priceCents, confirmedAt: now };
   }
 
-  async saveConfirmedMenu({ ownerPhone, restaurantName, items }) {
+  async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
     if (!this.db) throw new Error('Restaurant menu storage is not configured.');
     if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
         !Array.isArray(items) || items.length === 0 ||
@@ -91,17 +91,18 @@ export class RestaurantMenuService {
     }
     const now = Date.now();
     const id = `rest_${String(ownerPhone).replace(/\D/g, '')}`;
-    await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at)
-      VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)
+    await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at, pickup_address)
+      VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
       ON CONFLICT(owner_phone) DO UPDATE SET restaurant_name=excluded.restaurant_name, items_json=excluded.items_json,
+      pickup_address=COALESCE(excluded.pickup_address, restaurant_menus.pickup_address),
       status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at`)
-      .bind(id, String(ownerPhone), restaurantName, JSON.stringify(items), now, now).run();
+      .bind(id, String(ownerPhone), restaurantName, JSON.stringify(items), now, now, pickupAddress).run();
     return { restaurantId: id, confirmedAt: now };
   }
 
   async search(query) {
     if (!this.db) return [];
-    const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at FROM restaurant_menus WHERE status='ACTIVE'`).all();
+    const rows = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE status='ACTIVE'`).all();
     const q = String(query || '').toLowerCase().trim();
     const tokens = searchTokens(q);
     const results = [];
@@ -116,7 +117,7 @@ export class RestaurantMenuService {
         if (item.available === false) continue;
         const hay = String(item.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
         if (tokens.length && tokens.every(token => hay.some(word => word.startsWith(token)))) {
-          results.push({ ...item, id: `${row.restaurant_id}_${item.id}`, storeName: row.restaurant_name, storeId: row.restaurant_id, priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
+          results.push({ ...item, id: `${row.restaurant_id}_${item.id}`, storeName: row.restaurant_name, storeId: row.restaurant_id, pickupAddress: row.pickup_address || null, priceVerifiedAt: row.confirmed_at, priceStatus: 'OWNER_CONFIRMED' });
         }
       }
     }
