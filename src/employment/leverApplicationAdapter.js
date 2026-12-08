@@ -88,7 +88,7 @@ function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
 export class LeverApplicationAdapter {
   constructor(env = {}, fetchImpl = globalThis.fetch) {
     this.apiKey = clean(env.LEVER_API_KEY);
-    this.resumesBucket = env.RESUMES_BUCKET || null;
+    this.resumesStore = env.RESUMES_KV || env.USERS_KV || null;
     this.fetch = fetchImpl;
   }
 
@@ -139,12 +139,12 @@ export class LeverApplicationAdapter {
     );
     const resumeKey = clean(candidate?.profile?.resumeObjectKey);
     if (hasResumeField && resumeKey) {
-      if (!this.resumesBucket?.get) {
+      if (!this.resumesStore?.get) {
         clearTimeout(timeout);
         return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
       }
       let stored;
-      try { stored = await this.resumesBucket.get(resumeKey); } catch {
+      try { stored = await this.resumesStore.get(resumeKey); } catch {
         clearTimeout(timeout);
         return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
       }
@@ -153,10 +153,23 @@ export class LeverApplicationAdapter {
         return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
       }
       try {
-        const bytes = await stored.arrayBuffer();
-        if (!bytes.byteLength || bytes.byteLength > 10 * 1024 * 1024) {
+        if (typeof stored !== 'string' || stored.length > 14 * 1024 * 1024) {
           clearTimeout(timeout);
           return { success: false, status: 'RESUME_FILE_INVALID' };
+        }
+        let binary;
+        try { binary = atob(stored); } catch {
+          clearTimeout(timeout);
+          return { success: false, status: 'RESUME_FILE_INVALID' };
+        }
+        if (!binary.length || binary.length > 10 * 1024 * 1024) {
+          clearTimeout(timeout);
+          return { success: false, status: 'RESUME_FILE_INVALID' };
+        }
+        const bytes = new Uint8Array(binary.length);
+        for (let offset = 0; offset < binary.length; offset += 0x8000) {
+          const end = Math.min(binary.length, offset + 0x8000);
+          for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
         }
         const fileName = clean(candidate.profile.resumeFileName) || 'candidate-cv.pdf';
         const contentType = clean(candidate.profile.resumeContentType) || 'application/pdf';
