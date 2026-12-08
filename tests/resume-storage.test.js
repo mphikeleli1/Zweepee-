@@ -4,7 +4,7 @@ import { saveJobResume } from '../src/employment/resumeStorage.js';
 
 const pdf = new TextEncoder().encode('%PDF-1.7\nvalid test bytes');
 
-test('stores a genuine PDF in private R2 under a non-identifying owner key', async () => {
+test('stores a genuine PDF in private KV under a non-identifying owner key', async () => {
   let saved;
   const env = { USERS_KV: { put: async (key, value, options) => { saved = { key, value, options }; } } };
   const result = await saveJobResume(env, {
@@ -41,7 +41,7 @@ test('rejects unsupported and disguised file formats', async () => {
 });
 
 test('rejects files larger than 10 MB', async () => {
-  const env = { RESUMES_BUCKET: { put: async () => { throw new Error('must not store'); } } };
+  const env = { USERS_KV: { put: async () => { throw new Error('must not store'); } } };
   const result = await saveJobResume(env, {
     url: 'https://api.greenapi.com/cv', fileName: 'cv.pdf'
   }, '27820000000', async () => new Response(new Uint8Array(10 * 1024 * 1024 + 1)));
