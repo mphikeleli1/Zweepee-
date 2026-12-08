@@ -1983,90 +1983,10 @@ export class WhatsAppSessionEngine {
     return null;
   }
 
-  async processConciergePaymentWebhook({ reference, amountCents = 130000, gateway = 'PAYSTACK', isSuccess = true }) {
-    const refParts = reference.split('_');
-    let waId = '27820000000';
-
-    const foundPhone = refParts.find(p => /^27\d{9,}$/.test(p));
-    if (foundPhone) {
-      waId = foundPhone;
-    } else if (refParts[2] && /^27\d{9,}$/.test(refParts[2])) {
-      waId = refParts[2];
-    } else if (refParts[3] && /^27\d{9,}$/.test(refParts[3])) {
-      waId = refParts[3];
-    } else if (refParts[2]) {
-      waId = refParts[2];
-    }
-
-    let session = await this.getSession(waId);
-
-
-    if (!isSuccess) {
-      return this.uiBuilder.renderFlightHoldExpiredScreen();
-    }
-
-    const config = await getPricingConfig(this.db);
-    const feeCents = config.CONCIERGE_FLIGHT_FEE_CENTS || 35000;
-    const flightPriceCents = session.pendingFlight?.priceCents || 95000;
-    const expectedTotalAllInCents = session.flightTotalAllInCents || (flightPriceCents + feeCents);
-
-    if (amountCents !== expectedTotalAllInCents) {
-      return { text: `❌ Payment amount mismatch. Expected R${(expectedTotalAllInCents / 100).toFixed(2)}` };
-    }
-
-    session.conciergePaid = true;
-    session.conciergePaymentRef = reference;
-
-    // Background Split Allocation: Flight Cost -> Aeronology SA, Concierge Fee -> myAI Platform Revenue
-    session.backgroundPaymentSplit = {
-      aeronologyFlightAmountCents: flightPriceCents,
-      platformFeeAmountCents: feeCents,
-      totalCustomerPaidCents: expectedTotalAllInCents
-    };
-
-    // Issue ticket via Aeronology SA Host IATA & Register for 1Checkin Auto Check-In
-    const issueRes = await this.flightIssuer.processAndIssueTicket({
-      offerId: session.aeronologyOfferId || `aero_offer_${Date.now()}`,
-      passengerDetails: { firstName: session.draftName || 'Bongani', lastName: 'Dlamini' },
-      paymentReference: reference,
-      splitAllocation: session.backgroundPaymentSplit
-    });
-
-    if (!issueRes.success) {
-      let refundRes;
-      if (gateway === 'PAYFAST') {
-        refundRes = await this.payfast.processRefund({ reference, amountCents: expectedTotalAllInCents });
-      } else if (gateway === 'PAYSHAP_STITCH') {
-        refundRes = await this.payshap.processRefund({ reference, amountCents: expectedTotalAllInCents });
-      } else {
-        refundRes = await this.paystack.processRefund({ reference, amountCents: expectedTotalAllInCents });
-      }
-
-      session.conciergePaid = false;
-      await this.saveSession(waId, session);
-
-      return this.uiBuilder.renderFlightBookingFailedRefundedScreen({ feeCents: expectedTotalAllInCents });
-    }
-
-    session.flightConfirmed = true;
-    session.pnr = issueRes.pnr;
-    session.aeronologyRef = issueRes.aeronologyRef;
-    session.onecheckinRef = issueRes.onecheckinRef;
-    session.step = 'STATE_LIVE_ORDER';
-
-    // Execute T-24h Auto Check-In via 1Checkin Adapter
-    const checkInRes = await this.tripManager.executeAutoCheckIn({
-      pnr: session.pnr,
-      passengerLastName: session.draftName || 'Passenger'
-    });
-    session.checkInRecord = checkInRes;
-
-    await this.saveSession(waId, session);
-
-    return this.uiBuilder.renderFlightBookedScreen({
-      pnr: issueRes.pnr,
-      eTicketUrl: issueRes.eTicketPdfUrl
-    });
+  async processConciergePaymentWebhook() {
+    // Flight checkout is intentionally unavailable until real airline inventory,
+    // verified Paystack payment, ticket issuance and refund integrations are wired.
+    return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
