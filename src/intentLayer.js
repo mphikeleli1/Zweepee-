@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { resolveDestination } from './lib/destinationRegistry.js';
+import { getDestination, resolveDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -238,7 +238,8 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const matchedDestination = resolveDestination(evidence);
+  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent];
+  const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
   if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
     if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
       return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
