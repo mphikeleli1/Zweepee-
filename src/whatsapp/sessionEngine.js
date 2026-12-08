@@ -2832,6 +2832,17 @@ export class WhatsAppSessionEngine {
 
       if (buttonPayload.startsWith('tap_approve_')) {
         const txId = buttonPayload.replace('tap_approve_', '');
+
+        // Food/catalog carts must never be marked paid, ordered or dispatched
+        // by a button tap. Those transitions require verified gateway, merchant
+        // and courier confirmations, none of which are wired into this flow yet.
+        if (session.cart?.length) {
+          if (txId !== session.transactionId) {
+            return { text: 'That checkout has expired. Please start the order again.' };
+          }
+          return { text: 'No payment was taken and no order was placed. Live payment, restaurant ordering and courier booking are not connected yet. I will not mark this as confirmed until all three are verified.' };
+        }
+
         session.step = 'STATE_LIVE_ORDER';
         await this.saveSession(waId, session);
 
