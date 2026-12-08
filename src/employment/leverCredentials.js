@@ -54,7 +54,7 @@ export async function submitEmployerRegistration({ request, env }) {
   if (companyName.length < 2 || companyName.length > 180 ||
       contactName.length < 2 || contactName.length > 120 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
-      !/^\\+?[0-9]{8,15}$/.test(phone) ||
+      !/^\+?[0-9]{8,15}$/.test(phone) ||
       registrationNumber.length > 80 || description.length > 1000) {
     return { status: 400, body: { success: false, status: 'INVALID_EMPLOYER_DETAILS' } };
   }
