@@ -151,6 +151,72 @@ export class EmploymentJourneyEngine {
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
 
+  async captureEmployerReply(phone, message) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const text = String(message || '').trim();
+    if (!phoneNumber || !text) return { success: false, status: 'INVALID_REPLY' };
+    const outreach = await this.db.prepare(`
+      SELECT o.outreach_id, c.candidate_id, c.full_name, c.phone_number, e.company_name
+      FROM employment_outreach o
+      JOIN employment_candidates c ON c.candidate_id = o.candidate_id
+      JOIN employment_employers e ON e.employer_id = o.employer_id
+      WHERE e.contact_phone = ? AND o.status = 'SENT'
+      ORDER BY o.sent_at DESC LIMIT 1
+    `).bind(phoneNumber).first();
+    if (outreach) {
+      await this.recordEmployerResponse(outreach.outreach_id, text);
+      return {
+        success: true,
+        type: 'EMPLOYER_OUTREACH_REPLY',
+        candidatePhone: outreach.phone_number,
+        candidateName: outreach.full_name,
+        employerName: outreach.company_name,
+        summary: text.slice(0, 500)
+      };
+    }
+    const application = await this.db.prepare(`
+      SELECT a.application_id, c.full_name, c.phone_number, e.company_name, v.title
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      JOIN employment_employers e ON e.employer_id = v.employer_id
+      WHERE e.contact_phone = ? AND a.status = 'SUBMITTED'
+      ORDER BY a.submitted_at DESC LIMIT 1
+    `).bind(phoneNumber).first();
+    if (!application) return { success: false, status: 'NO_ACTIVE_EMPLOYMENT_THREAD' };
+    await this.recordApplicationEvent(application.application_id, 'EMPLOYER_RESPONSE', text);
+    return {
+      success: true,
+      type: 'EMPLOYER_APPLICATION_REPLY',
+      candidatePhone: application.phone_number,
+      candidateName: application.full_name,
+      employerName: application.company_name,
+      vacancyTitle: application.title,
+      summary: text.slice(0, 500)
+    };
+  }
+
+  async getCandidateJourney(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', applications: [], outreach: [] };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', applications: [], outreach: [] };
+    const [applications, outreach] = await Promise.all([
+      this.db.prepare(`
+        SELECT a.application_id, a.status, a.submitted_at, a.outcome, v.title, v.company_name, v.location
+        FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+        WHERE a.candidate_id = ? ORDER BY a.created_at DESC LIMIT 30
+      `).bind(candidate.candidate_id).all(),
+      this.db.prepare(`
+        SELECT o.status, o.sent_at, o.response_summary, e.company_name
+        FROM employment_outreach o JOIN employment_employers e ON e.employer_id = o.employer_id
+        WHERE o.candidate_id = ? ORDER BY o.created_at DESC LIMIT 30
+      `).bind(candidate.candidate_id).all()
+    ]);
+    return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
+  }
+
   async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const timestamp = now();
