@@ -164,3 +164,10 @@ test('WhatsApp task clarification stores the user choice before starting a desti
   assert.equal(task.status, 'PENDING');
   assert.equal(session.pendingDestinationClarification, undefined);
 });
+
+
+test('destination keyword matching respects whole words and avoids substring false positives', () => {
+  assert.equal(resolveDestination('Passed Matric 2021')?.id ?? null, null);
+  assert.equal(resolveDestination('Forward CV: Curriculum Vitae for a cashier')?.id, 'EMPLOYMENT');
+  assert.equal(resolveDestination('ATR compliance report')?.id, 'BUSINESS_REGULATORY');
+});
