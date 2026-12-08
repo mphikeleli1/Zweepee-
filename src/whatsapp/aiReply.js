@@ -14,7 +14,7 @@ const LABELS = {
   COMPLAINT_DISPUTE: 'a complaint or dispute', FOOD_GROCERY_ORDER: 'food or groceries', RETAIL_SHOPPING: 'shopping'
 };
 
-export async function composeReply({ interpretation, name = 'there', searchCatalog }) {
+export async function composeReply({ interpretation, name = 'there', searchCatalog, profile = {} }) {
   const tasks = interpretation?.tasks || [];
   const real = tasks.filter((t) => t.intent !== 'OTHER' && t.intent !== 'SMALL_TALK_GREETING' && t.confidence >= 0.5);
 
@@ -39,8 +39,13 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       continue;
     }
     if (t.intent === 'FOOD_GROCERY_ORDER' && !target) {
-      const preference = entities.preference ? ` I hear you want something ${entities.preference}.` : '';
-      lines.push(`• I can help you choose something to eat.${preference} What kind of food are you in the mood for, and roughly what is your budget?`);
+      const preference = entities.preference ? ` You asked for ${entities.preference}.` : '';
+      const childAge = Number(entities.childAge);
+      const childContext = Number.isInteger(childAge) && childAge > 0 && childAge < 18 ? ` for your ${childAge}-year-old` : '';
+      const saved = profile.foodPreferences || {};
+      const savedContext = [saved.preference, saved.childAge ? `child age ${saved.childAge}` : '', saved.foodType].filter(Boolean).join(', ');
+      const memory = savedContext && !preference && !childContext ? ` I'll keep your usual preferences in mind (${savedContext}).` : '';
+      lines.push(`• I can help you choose something${childContext}.${preference}${memory} What kind of food do they enjoy, and roughly what is your budget? I only recommend child-suitable or spicy options when menu data confirms it.`);
       continue;
     }
     if ((t.intent === 'FOOD_GROCERY_ORDER' || t.intent === 'RETAIL_SHOPPING') && target) {
