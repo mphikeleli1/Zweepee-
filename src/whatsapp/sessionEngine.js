@@ -29,7 +29,7 @@ import { TRADES } from '../lib/tradesRuleBook.js';
 import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
-import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
+import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
@@ -2310,7 +2310,7 @@ export class WhatsAppSessionEngine {
       return { text: reask(prb, pf) };
     }
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
-    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(text) && fastLane(text).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
+    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
@@ -2361,6 +2361,15 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text };
     }
+    // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
+    if (session.offer && !buttonPayload && !this._offering) {
+      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
+      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
+      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
+        this._offering = true;
+        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
+      }
+    }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
       const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice });
@@ -2408,7 +2417,7 @@ export class WhatsAppSessionEngine {
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
     const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
+    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help|ngicela|ngifuna|maak|gee)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     const startBackOffice = async (rb, textIn) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
@@ -2432,14 +2441,15 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(text);
-    const oneMessage = quoteWords && !!fastLane(text).prefill.items;
+    const qtext = fixQuoteWords(text);
+    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
+    const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text))) {
       return await startBackOffice(TRADES, text);
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(text) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
-      return await startBackOffice(!/invoice/i.test(text) && prof0 && prof0.trade ? TRADES : QUOTE, text);
+      return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
@@ -2456,6 +2466,7 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
           await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          session.offer = { command: 'make my cv', at: Date.now() }; await this.saveSession(waId, session);
           return { text: `✅ *Your job profile is saved, ${userProfile.name}.*\n\n` +
             `I'll use it for CVs, applications and job matching.\n` +
             `ℹ️ Live employer matching is not switched on yet, so I have *not* sent your profile to any employer. I'll only do that with your approval.\n\n` +
@@ -2464,13 +2475,16 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
+    if (session.cvAwaiting && !buttonPayload && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
+      return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
+    }
     if (session.cvAwaiting && !buttonPayload) {
       session.cvAwaiting = false;
       await this.saveSession(waId, session);
       if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
         return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
       }
-      if (!isGreeting) {
+      if (!isGreeting && !looksLikeNewRequest(text)) {
         const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
