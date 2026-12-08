@@ -24,7 +24,10 @@ export function classifyLoadVehicle({ items = [], totalWeightKg = 1 }) {
 }
 
 export class TransportAggregator {
-  constructor(providers = []) {
+  constructor(options = {}) {
+    const { providers = [], env = {}, fetchImpl = globalThis.fetch } = options || {};
+    this.env = env;
+    this.fetchImpl = fetchImpl;
     this.providers = providers.length > 0 ? providers : [
       { id: 'picup', name: 'PicUp', supportedVehicles: ['BIKE', 'BAKKIE_1TON', 'TRUCK_2TON', 'TRUCK_4TON', 'TRUCK_8TON'], baseRateCents: 4000, perKmCents: 1000 },
       { id: 'wumdrop', name: 'WumDrop On-Demand', supportedVehicles: ['BIKE', 'BAKKIE_1TON'], baseRateCents: 3000, perKmCents: 700 }, // R7/km
@@ -37,11 +40,76 @@ export class TransportAggregator {
   }
 
   /**
+   * Live quote contract:
+   * POST COURIER_QUOTES_URL with a bearer token. The configured trusted
+   * adapter returns { status: true, quotes: [{ providerId, providerName,
+   * quoteId, amountCents, etaMinutes, expiresAt }] }. Only unexpired,
+   * identified quotes from this authenticated endpoint are considered live.
+   */
+  async getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass }) {
+    const endpoint = String(this.env?.COURIER_QUOTES_URL || '').trim();
+    const token = String(this.env?.COURIER_QUOTES_TOKEN || '').trim();
+    if (!endpoint || !token) return null;
+
+    let url;
+    try { url = new URL(endpoint); } catch { return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_CONFIG_INVALID' }; }
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_CONFIG_INVALID' };
+    }
+    if (typeof this.fetchImpl !== 'function' || !pickupLocation || !dropoffLocation) {
+      return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_ROUTE_REQUIRED' };
+    }
+
+    try {
+      const response = await this.fetchImpl(url.toString(), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass,
+          currency: 'ZAR'
+        })
+      });
+      if (!response.ok) return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
+      const payload = await response.json();
+      if (payload?.status !== true || !Array.isArray(payload.quotes)) {
+        return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_RESPONSE_INVALID' };
+      }
+      const now = Date.now();
+      const quotes = payload.quotes.filter(q => {
+        const expiry = Date.parse(q?.expiresAt);
+        return typeof q?.providerId === 'string' && q.providerId.trim() &&
+          typeof q?.providerName === 'string' && q.providerName.trim() &&
+          typeof q?.quoteId === 'string' && q.quoteId.trim() &&
+          Number.isSafeInteger(q?.amountCents) && q.amountCents > 0 &&
+          Number.isSafeInteger(q?.etaMinutes) && q.etaMinutes > 0 &&
+          Number.isFinite(expiry) && expiry > now && expiry <= now + 2 * 60 * 60 * 1000;
+      }).map(q => ({
+        providerId: q.providerId,
+        providerName: q.providerName,
+        providerQuoteId: q.quoteId,
+        vehicleClass: requiredVehicleClass,
+        rawQuoteCents: q.amountCents,
+        distanceKm: null,
+        etaMinutes: q.etaMinutes,
+        expiresAt: q.expiresAt,
+        isLive: true,
+        quoteSource: 'AUTHENTICATED_COURIER_ADAPTER'
+      }));
+      quotes.sort((a, b) => a.rawQuoteCents - b.rawQuoteCents);
+      return { requiredVehicleClass, cheapestQuote: quotes[0] || null, allQuotes: quotes, errorCode: quotes.length ? null : 'NO_VALID_LIVE_QUOTES' };
+    } catch {
+      return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
+    }
+  }
+
+  /**
    * Section 16 Pipeline: QUERY -> NORMALISE -> FILTER -> SCORE -> SELECT
-   * Failover Policy: RETRY/QUEUE -> FAILOVER -> SENTINEL -> HUMAN EXCEPTION
+   * Failover estimates remain explicitly non-live and must never enter checkout.
    */
   async getQuotes({ pickupLocation, dropoffLocation, distanceKm = 5, items = [], totalWeightKg = 1 }) {
     const requiredVehicleClass = classifyLoadVehicle({ items, totalWeightKg });
+    const liveResult = await this.getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass });
+    if (liveResult) return liveResult;
 
     const quotePromises = this.providers.map(async (provider) => {
       if (!provider.supportedVehicles.includes(requiredVehicleClass)) {
