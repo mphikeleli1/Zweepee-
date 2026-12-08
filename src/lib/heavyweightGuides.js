@@ -101,7 +101,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.ccma.org.za/',
     prompt: 'I can help organise your workplace dispute information and prepare a referral checklist. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
     checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details redacted', 'The outcome you are seeking'],
-    nextStep: 'Check the CCMA website for the current referral form, jurisdiction rules and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral.'
+    nextStep: 'Check the CCMA website for the current referral form, jurisdiction rules and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
   },
   HEALTH: {
     steps: [
