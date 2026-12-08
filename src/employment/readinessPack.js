@@ -47,7 +47,6 @@ export class EmploymentReadinessEngine {
       }
       lines.push('');
     }
-    lines.push('REFERENCES', 'Available on request (only if the applicant confirms this).');
     return {
       cvText: lines.join('\n'),
       pdfDownloadUrl: null,
