@@ -533,7 +533,7 @@ export class EmploymentJourneyEngine {
     return { success: true, applicationId, eventType: String(eventType).toUpperCase() };
   }
 
-  async dispatchQueuedWork({ limit = 20, applicationId = null } = {}) {
+  async dispatchQueuedWork({ limit = 20, applicationId = null, notifyCandidate = false } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const refreshed = await this.refreshAuthorisedCampaigns();
     const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
@@ -566,7 +566,7 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -593,6 +593,18 @@ export class EmploymentJourneyEngine {
         await this.db.prepare('UPDATE employment_applications SET status = ?, submission_channel = ?, provider_reference = ?, submitted_at = ?, updated_at = ? WHERE application_id = ?')
           .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference || null);
+        if (notifyCandidate) {
+          const timestamp = now();
+          await this.db.prepare(`
+            INSERT INTO employment_candidate_notifications
+              (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+            VALUES (?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?)
+          `).bind(
+            id('candidate_notification'), row.application_id, row.candidate_id,
+            `✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference || 'not provided'}. This is not a job offer.`,
+            timestamp, timestamp
+          ).run();
+        }
         result.applicationsSubmitted++;
       } else if (submitted?.uncertain === true) {
         // Provider may have accepted the request but the response was lost.
