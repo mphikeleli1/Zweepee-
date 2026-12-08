@@ -110,3 +110,16 @@ test('Paystack receives one flat split for restaurant and courier with platform 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('Paystack payout onboarding and payment verification fail closed on incomplete input', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  await assert.rejects(() => gateway.createPayoutSubaccount({
+    businessName: 'Example Restaurant',
+    settlementBank: '632005',
+    accountNumber: '12'
+  }), /valid account number/);
+  await assert.rejects(() => gateway.verifyFoodPayment({
+    reference: 'food-order-0004',
+    expectedAmountCents: 0
+  }), /expected amount/);
+});
