@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { issueEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, revokeEmployerRecruitmentToken } from '../src/employment/employerRecruitment.js';
+import { issueEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, revokeEmployerRecruitmentToken, dispatchCandidateEmploymentNotifications } from '../src/employment/employerRecruitment.js';
 
 test('employer recruitment credentials are issued only to verified employers and stored hashed', async () => {
   let insertArgs;
@@ -55,8 +55,31 @@ test('employer status changes enforce employer ownership and legal transitions',
     body: JSON.stringify({ applicationId: 'app1', status: 'INTERVIEW_INVITED', detail: 'Interview invitation sent' })
   }), env });
   assert.equal(response.status, 200);
-  assert.equal(statements.length, 3);
+  assert.equal(statements.length, 4);
   assert.ok(preparedSql.some((sql) => sql.includes('v.employer_id = ?')));
   assert.match(statements[1].sql, /employment_application_events/);
   assert.match(statements[2].sql, /employment_recruitment_audit/);
+  assert.match(statements[3].sql, /employment_candidate_notifications/);
+});
+
+
+test('candidate application updates are delivered from a retryable WhatsApp outbox', async () => {
+  const updates = [];
+  const db = { prepare: (sql) => ({ bind: (...args) => ({
+    all: async () => ({ results: [{ notification_id: 'n1', application_id: 'a1', candidate_id: 'c1', message_text: 'Your application has an update.', attempts: 0, phone_number: '+27820000000' }] }),
+    run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const result = await dispatchCandidateEmploymentNotifications({
+    db,
+    env: { GREEN_API_INSTANCE_ID: 'instance', GREEN_API_TOKEN: 'secret', GREEN_API_URL: 'https://api.green-api.com' },
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.method, 'POST');
+      assert.match(options.body, /Your application has an update/);
+      return new Response(JSON.stringify({ idMessage: 'green-msg-1' }), { status: 200 });
+    }
+  });
+  assert.deepEqual(result, { sent: 1, failed: 0, skipped: 0 });
+  assert.equal(updates.length, 2);
+  assert.match(updates[0].sql, /status = 'SENDING'/);
+  assert.match(updates[1].sql, /status = 'SENT'/);
 });
