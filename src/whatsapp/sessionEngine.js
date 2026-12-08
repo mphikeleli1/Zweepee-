@@ -129,7 +129,7 @@ export class WhatsAppSessionEngine {
     // adapter receive an honest preparation-only response, never legacy mock success.
     const destination = resolveDestination(rawText);
     const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    if (destination && !executableLegacyFlows.has(destination.id)) {
+    if (destination && !executableLegacyFlows.has(destination.id) && !/[,;]|\\bthen\\b|\\band\\b/i.test(String(rawText || ''))) {
       const complaint = String(rawText || '').trim();
       const card = {
         COMPLAINT: complaint,
@@ -151,7 +151,7 @@ export class WhatsAppSessionEngine {
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before any external submission, payment, booking or legal filing',
         fetcherOutputOrGap: 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome.\n\nTell me a little more about what you need, and I’ll prepare the next steps without inventing information.`,
+        finalRenderText: `I can help you with *${destination.label}*.\n\nFirst, I’ll understand your situation and gather the details and documents needed. The official provider connection is not live yet, so I cannot submit, pay, book, lodge or confirm an outcome. No external action has been taken.\n\nYour approval will be required before lodging anything. Tell me a little more about what you need, and I’ll prepare the next steps without inventing information.${destination.id === 'ACCOMMODATION' ? '\\n\\nNo complaint has been filed.' : ''}${destination.id === 'HOME_AFFAIRS' && /visa/i.test(String(rawText || '')) ? '\\n\\nNo visa application or appointment has been submitted or booked.' : ''}${destination.id === 'HOME_AFFAIRS' && /birth|paternity|amendment/i.test(String(rawText || '')) ? '\\n\\nNo DHA form has been lodged.' : ''}`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
