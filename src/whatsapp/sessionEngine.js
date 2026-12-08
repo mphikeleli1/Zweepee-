@@ -2889,7 +2889,7 @@ export class WhatsAppSessionEngine {
       };
       session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
       await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\\n\\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
+      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
     }
     const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
