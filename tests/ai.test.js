@@ -199,3 +199,9 @@ test('Universal orchestration: route bindings select concrete existing dispatch 
   assert.equal(resolveOrchestrationRoute('CV_REQUEST').dispatch, 'CV_BUILDER');
   assert.equal(resolveOrchestrationRoute('TRAVEL_BOOKING').dispatch, 'TRAVEL_UNAVAILABLE');
 });
+
+
+test('Universal orchestration: other established routes use the normal deterministic session dispatcher', () => {
+  assert.equal(resolveOrchestrationRoute('FOOD_GROCERY_ORDER').dispatch, 'SESSION_DISPATCH');
+  assert.equal(resolveOrchestrationRoute('COMPLAINT_DISPUTE').dispatch, 'SESSION_DISPATCH');
+});
