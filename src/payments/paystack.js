@@ -198,56 +198,19 @@ export class PaystackPaymentGateway {
     return this.verifyWebhookSignature(rawBody, signature);
   }
 
-  async createPaymentSession({ transactionId, email, amountCents, splitConfig }) {
-    const paymentUrl = `https://checkout.paystack.com/pay/${transactionId}`;
-
-    return {
-      success: true,
-      transactionId,
-      reference: `ref_${transactionId}`,
-      authorizationUrl: paymentUrl,
-      amountCents,
-      status: 'PENDING'
-    };
+  async createPaymentSession() {
+    throw new Error('Payment session creation is not implemented. Use initializeFoodSplitPayment with a real Paystack account.');
   }
 
-  async createPaymentRequest({ waId, sessionRef, amountCents = 35000, description = 'mrAI Concierge Service - Flight Booking' }) {
-    const reference = `paystack_concierge_${sessionRef}_${Date.now()}`;
-    const paymentUrl = `https://checkout.paystack.com/pay/${reference}`;
-
-    return {
-      success: true,
-      gateway: 'PAYSTACK',
-      reference,
-      waId,
-      amountCents,
-      description,
-      authorizationUrl: paymentUrl,
-      status: 'PENDING'
-    };
+  async createPaymentRequest() {
+    throw new Error('Payment request creation is not implemented. No payment link was created.');
   }
 
-  async processRefund({ reference, amountCents = 35000, reason = 'Airline system error' }) {
-    return {
-      success: true,
-      refundId: `rf_pstk_${Date.now()}`,
-      reference,
-      amountCents,
-      status: 'REFUNDED',
-      reason,
-      refundedAt: new Date().toISOString()
-    };
+  async processRefund() {
+    throw new Error('Refund processing is not implemented. No refund has been submitted or confirmed.');
   }
 
-  async processSplitSettlement({ transactionId, merchantAmountCents, courierAmountCents, platformMarginCents }) {
-    return {
-      success: true,
-      transactionId,
-      transfers: [
-        { recipient: 'MERCHANT', amountCents: merchantAmountCents, status: 'SUCCESS' },
-        { recipient: 'COURIER', amountCents: courierAmountCents, status: 'SUCCESS' },
-        { recipient: 'MYAI_PLATFORM', amountCents: platformMarginCents, status: 'RETAINED' }
-      ]
-    };
+  async processSplitSettlement() {
+    throw new Error('Manual split settlement is not implemented. Paystack must confirm the configured split; no settlement is claimed.');
   }
 }
