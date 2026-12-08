@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDestination, listDestinations, resolveDestination } from '../src/lib/destinationRegistry.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 test('destination registry exposes heavyweight South African service domains', () => {
   const ids = new Set(listDestinations().map((item) => item.id));
@@ -25,4 +26,22 @@ test('destination metadata never implies an unconnected provider is live', () =>
   assert.equal(nsfas.capability, 'EXECUTABLE_RULEBOOK');
   assert.equal(nsfas.providerStatus, 'NO_EXTERNAL_SUBMISSION');
   assert.equal(resolveDestination('   '), null);
+});
+
+test('central heavyweight gate prevents legacy mock execution claims', () => {
+  const engine = new WhatsAppSessionEngine();
+  for (const request of [
+    'I need a Home Affairs passport renewal',
+    'My landlord is withholding my rental deposit',
+    'Help me apply for a SASSA child support grant',
+    'I need a SARS tax clearance certificate',
+    'Find me a government tender'
+  ]) {
+    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
+    assert.ok(result, request);
+    assert.equal(result.sentinelPause, 'Y');
+    assert.match(result.finalRenderText, /not live yet/);
+    assert.match(result.fetcherOutputOrGap, /not connected/);
+    assert.doesNotMatch(result.finalRenderText, /pre-filled|submitted|booked|approved|issued|ready for payment/i);
+  }
 });
