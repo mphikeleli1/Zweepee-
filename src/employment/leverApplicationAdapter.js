@@ -5,6 +5,8 @@
  * explicitly tagged with Lever posting metadata and only after the existing
  * per-application approval/mandate checks have queued the application.
  */
+import { decryptLeverCredential } from './leverCredentials.js';
+
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
 
@@ -111,9 +113,16 @@ export class LeverApplicationAdapter {
     this.fetch = fetchImpl;
   }
 
-  apiKeyForVacancy(vacancy, raw) {
+  async apiKeyForVacancy(vacancy, raw) {
     const employerId = clean(vacancy?.employer_id || raw?.lever?.employerId);
-    if (employerId) return clean(this.employerApiKeys[employerId]);
+    if (employerId) {
+      const encrypted = await this.resumesStore?.get?.('employment/lever-credentials/' + employerId);
+      if (encrypted) {
+        try { return await decryptLeverCredential(encrypted, clean(this.env.LEVER_CREDENTIAL_ENCRYPTION_KEY)); }
+        catch { return ''; }
+      }
+      return clean(this.employerApiKeys[employerId]);
+    }
     return this.legacyApiKey;
   }
 
@@ -123,7 +132,7 @@ export class LeverApplicationAdapter {
     })();
     const postingId = clean(raw?.lever?.postingId);
     const jobUrl = leverJobUrl(raw);
-    const apiKey = this.apiKeyForVacancy(vacancy, raw);
+    const apiKey = await this.apiKeyForVacancy(vacancy, raw);
     if (!apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
       return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
     }
