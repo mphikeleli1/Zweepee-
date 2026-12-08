@@ -2094,6 +2094,34 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // The next reply after a food budget is the requested food type, not a new unrelated intent.
+    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim()) {
+      const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
+      const matches = await this.commerce.searchCatalog(text.trim());
+      const withinBudget = matches.filter((item) =>
+        Number.isFinite(Number(item.priceCents)) &&
+        Number(item.priceCents) > 0 &&
+        (!budgetCents || Number(item.priceCents) <= budgetCents)
+      );
+      if (withinBudget.length) {
+        session.foodRecommendationAwaitingFoodType = false;
+        session.foodRecommendationPending = false;
+        session.cart = [];
+        await this.saveSession(waId, session);
+        const storeNames = [...new Set(withinBudget.map((item) =>
+          String(item.storeName || '').replace(/\\s*\\(via onecart\\)/i, '').trim()
+        ).filter(Boolean))];
+        return this.uiBuilder.renderProductScreen({
+          storeName: storeNames.join(' & ') || 'Available food options',
+          items: withinBudget
+        });
+      }
+      // Do not invent menu items or silently lose the customer's budget.
+      return {
+        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\\n\\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
+      };
+    }
+
     // Each application requires its own explicit WhatsApp approval.
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
