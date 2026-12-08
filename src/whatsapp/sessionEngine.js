@@ -2755,35 +2755,56 @@ export class WhatsAppSessionEngine {
     if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
-      session.activeAddress = text;
-      session.step = 'STATE_AWAITING_APPROVAL';
-      await this.saveSession(waId, session);
+      const deliveryAddress = String(text || '').trim();
+      if (deliveryAddress.length < 8 || deliveryAddress.length > 240) {
+        return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
+      }
 
-      const explicitItem = session.cart[0] || (await this.commerce.searchCatalog('kfc'))[0];
-      if (!explicitItem) {
+      const explicitItem = session.cart?.[0];
+      if (!explicitItem || explicitItem.priceStatus !== 'OWNER_CONFIRMED' ||
+          !Number.isSafeInteger(explicitItem.priceCents) || explicitItem.priceCents <= 0 ||
+          !explicitItem.pickupAddress) {
         session.step = 'STATE_IDLE';
+        session.cart = [];
         await this.saveSession(waId, session);
-        return { text: 'Live restaurant pricing and courier booking are not connected yet. I cannot calculate a safe delivery total without a real menu item and live courier quote. Nothing has been ordered or paid.' };
+        return { text: 'I cannot verify the selected restaurant item or its pickup address. Nothing has been ordered or paid. Please choose an available item from a restaurant with a confirmed menu and address.' };
       }
-      const quotes = await this.transport.getQuotes({ pickupLocation: explicitItem.pickupAddress, dropoffLocation: session.activeAddress || userProfile.address, distanceKm: 5, items: [explicitItem] });
+
+      const quotes = await this.transport.getQuotes({
+        pickupLocation: explicitItem.pickupAddress,
+        dropoffLocation: deliveryAddress,
+        items: [explicitItem]
+      });
       if (!quotes.cheapestQuote?.isLive) {
-        return { text: `I can help you choose, but live restaurant pricing and courier booking are not connected yet. I won't show you a made-up delivery price or take payment. Please try again when live checkout is available.` };
+        session.step = 'STATE_IDLE';
+        session.deliveryQuote = null;
+        session.pricing = null;
+        await this.saveSession(waId, session);
+        return { text: 'A live courier quote is not available for this route. I will not invent a delivery price or take payment. Nothing has been ordered.' };
       }
+
       const pricing = calculateFoodDeliveryPrice({
         foodSubtotalCents: explicitItem.priceCents,
         courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
+      const txId = `food-${Date.now()}-${String(waId).replace(/\\D/g, '').slice(-8)}`;
+      session.activeAddress = deliveryAddress;
+      session.deliveryQuote = quotes.cheapestQuote;
+      session.pricing = pricing;
+      session.transactionId = txId;
+      session.step = 'STATE_AWAITING_APPROVAL';
+      await this.saveSession(waId, session);
 
       return this.uiBuilder.renderOneTapCheckoutScreen({
-        storeName: explicitItem.storeName || 'Partner Store',
+        storeName: explicitItem.storeName,
         itemName: explicitItem.name,
         itemPriceCents: explicitItem.priceCents,
         vehicleClass: quotes.requiredVehicleClass,
         providerName: quotes.cheapestQuote.providerName,
         transportCostCents: quotes.cheapestQuote.rawQuoteCents,
         totalCustomerPaysCents: pricing.customerTotalCents,
-        deliveryAddress: session.activeAddress,
-        transactionId: session.transactionId
+        deliveryAddress: deliveryAddress,
+        transactionId: txId
       });
     }
 
