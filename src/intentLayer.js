@@ -298,14 +298,15 @@ export function buildOrchestrationTasks(interpretation) {
       const matchedDestination = resolveDestination(`${evidence} ${summary}`);
       const route = resolveOrchestrationRoute(task.intent, `${evidence} ${summary}`);
       const destinationId = route?.destinationId || matchedDestination?.id || null;
-      const destination = getDestination(destinationId) || matchedDestination;
+      const destination = getDestination(destinationId) || (matchedDestination?.ambiguous ? null : matchedDestination);
       return {
         id: index + 1,
         intent: task.intent,
         summary,
         evidence,
-        destination: destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination',
+        destination: route?.dispatch === 'DESTINATION_CLARIFICATION' ? 'Needs destination clarification' : (destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination'),
         destinationId,
+        destinationOptions: route?.candidates || [],
         capability: route?.capability || destination?.capability || 'ROUTE_CHECK_REQUIRED',
         providerStatus: getTaskOperationalStatus(route),
         route,
