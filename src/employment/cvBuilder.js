@@ -39,10 +39,14 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (avail.length) lines.push('🗓️ *AVAILABILITY*', ...avail, '');
 
   if (clean(jp.interests)) lines.push('💡 *INTERESTS & ACTIVITIES*', `• ${clean(jp.interests)}`, '');
+  if (clean(jp.workType)) lines.push('💼 *PREFERRED WORK TYPE*', `• ${clean(jp.workType)}`, '');
+  if (clean(jp.availability)) lines.push('🗓️ *AVAILABILITY*', `• ${clean(jp.availability)}`, '');
+  if (clean(jp.salaryExpectation)) lines.push('💰 *PAY EXPECTATION*', `• ${clean(jp.salaryExpectation)}`, '');
   if (clean(jp.story)) lines.push('📝 *ABOUT ME*', `• ${clean(jp.story)}`, '');
   if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
 
   lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  lines.push(clean(extras.experienceAndSkills) ? clean(extras.experienceAndSkills) : '• Not provided yet');
+  const experience = clean(extras.experienceAndSkills) || clean(jp.experienceAndSkills);
+  lines.push(experience || '• Not provided yet');
   return lines.join('\n');
 }
