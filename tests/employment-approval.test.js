@@ -37,7 +37,7 @@ test('application approval is bound to the candidate and rejects stale vacancies
           statements.push({ sql, args });
           return {
             first: async () => {
-              if (sql.includes('SELECT a.application_id, a.status, c.candidate_id')) {
+              if (sql.includes('SELECT a.application_id, a.status') && sql.includes('v.status AS vacancy_status')) {
                 return { application_id: 'app_1', status: 'AWAITING_APPROVAL', candidate_id: 'candidate_27820000002', vacancy_status: 'CLOSED', source_verified: 1, expires_at: null };
               }
               if (sql.includes('SELECT application_id FROM employment_applications')) return { application_id: 'app_1' };
@@ -78,4 +78,33 @@ test('employer replies are not routed when multiple applications share the emplo
   const result = await engine.captureEmployerReply('27840001111', 'Please call me about the role.');
   assert.equal(result.success, false);
   assert.equal(result.status, 'AMBIGUOUS_EMPLOYER_THREAD');
+});
+
+
+test('candidate-reported external application is tracked without claiming provider verification', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
+              ? { application_id: 'app_2', status: 'QUEUED', title: 'Cashier', company_name: 'Example Retail' }
+              : sql.includes('SELECT application_id FROM employment_applications')
+                ? { application_id: 'app_2' } : null,
+            run: async () => ({ meta: { changes: 1 } }),
+            all: async () => ({ results: [] })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedApplication('27820000003', 'MR-TEST-67890');
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
+  assert.equal(result.title, 'Cashier');
+  assert.ok(statements.some((entry) => entry.sql.includes("status='CANDIDATE_REPORTED_SUBMITTED'")));
+  assert.ok(statements.some((entry) => entry.sql.includes('Provider submission was not independently verified.')));
 });
