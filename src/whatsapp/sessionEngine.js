@@ -2314,12 +2314,21 @@ export class WhatsAppSessionEngine {
       };
     }
 
+    // Candidate-reported external applications are tracked without pretending
+    // that mrAI or the employer independently verified submission.
+    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\\s+)?(?:APPLIED|SUBMITTED)\\s+(MR-[A-Z0-9-]+)$/i);
+    if (reportedAppliedMatch) {
+      const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
+      if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
+      return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
+    }
+
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
-      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. This authorises only that one application. Nothing is sent automatically.` };
+      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. ${result.applicationUrl ? `Open this application link: ${result.applicationUrl}\\n\\nAfter you submit it, reply *APPLIED ${result.applicationRef}* and I'll update your tracker.\\n\\n` : 'This vacancy has no direct application link, so I cannot submit it automatically.\\n\\n'}Nothing has been submitted by mrAI.` };
       if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
       return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
     }
