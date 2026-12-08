@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mr-everything",
+  "account_id": "afaaee91a3dc92ff6240c7f3a6643308",
   "main": "src/worker.js",
   "compatibility_date": "2024-01-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -34,12 +35,12 @@
       }
     ]
   },
-  "exports": {
-    "UserPassportDO": {
-      "type": "durable-object",
-      "storage": "sqlite"
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserPassportDO"]
     }
-  },
+  ],
   "queues": {
     "producers": [
       {
@@ -66,9 +67,6 @@
   "observability": {
     "logs": {
       "enabled": true
-    },
-    "issues": {
-      "enabled": false
     }
   },
   "triggers": {

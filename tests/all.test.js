@@ -1183,42 +1183,46 @@ test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', a
   assert.ok(forwardResponse.text.includes('ATS Candidate Match Report'));
 });
 
-test('40. Intent-First & Constraint-First Job Seeker Onboarding (PAUSE/Resume Support)', async () => {
+test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
   const onboarding = new JobSeekerOnboardingEngine();
 
-  // 1. Intent First Question
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
-  assert.ok(q1.text.includes('Driver Profile Setup'));
-  assert.ok(q1.text.includes('license code'));
+  assert.ok(q1.text.toLowerCase().includes('licence code'));
 
-  // 2. PAUSE Command
   const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
-  assert.ok(pauseRes.text.includes('Onboarding Paused'));
+  assert.ok(pauseRes.text.includes('progress is saved'));
 
-  // 3. Resume Command
-  await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
+  const resumeRes = await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
+  assert.ok(resumeRes.text.includes('Code 8'));
 
-  // 4. Continue Question Sequence
-  const q2 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10');
-  assert.ok(q2.text.includes('PDP'));
+  const answers = [
+    'Code 10', 'Yes', 'I drove delivery trucks for three years',
+    'Matric 2004', 'English and isiZulu', 'skip',
+    'Soweto, up to 20km', 'Permanent', 'Immediately', 'R15,000'
+  ];
+  let result;
+  for (const answer of answers) result = await onboarding.handleJobSeekerMessage('27840001111', answer);
+  assert.ok(result.text.includes('separately'));
+  result = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
+  assert.equal(result.completed, true);
+  assert.equal(result.seekerType, 'DRIVER');
+  assert.equal(result.candidateProfile.applicationMandate, true);
+  assert.equal(result.candidateProfile.employerOutreachConsent, false);
 
-  const q3 = await onboarding.handleJobSeekerMessage('27840001111', 'Yes');
-  assert.ok(q3.text.includes('located'));
-
-  const q4 = await onboarding.handleJobSeekerMessage('27840001111', 'Soweto, up to 20km');
-  assert.equal(q4.completed, true);
-  assert.equal(q4.seekerType, 'DRIVER');
-
-  // 5. Conversational "Tell Me About Yourself" Profiling Flow
-  const conv1 = await onboarding.handleJobSeekerMessage('27840002222', 'Tell me about yourself - start profiling');
-  assert.ok(conv1.text.includes('Tell Me A Bit About Yourself'));
-
-  const conv2 = await onboarding.handleJobSeekerMessage('27840002222', 'I am a software engineer with BSc CompSci from Wits and 2.5 yrs experience in Node.js');
-  assert.ok(conv2.text.includes('wonderful background'));
-
-  const conv3 = await onboarding.handleJobSeekerMessage('27840002222', 'R22,000/mo salary in Rosebank');
-  assert.equal(conv3.completed, true);
-  assert.equal(conv3.seekerType, 'PROFESSIONAL_CONVERSATIONAL');
+  const graduate = new JobSeekerOnboardingEngine();
+  const first = await graduate.handleJobSeekerMessage('27840002222', 'I am a software engineer with a BSc CompSci');
+  assert.ok(first.text.includes('qualification'));
+  const gradAnswers = [
+    'BSc Computer Science from Wits, 2024', 'Software Engineer',
+    'Two and a half years building Node.js services', 'English',
+    'me@example.com', 'Rosebank, Gauteng', 'Hybrid',
+    '30 days notice', 'R22,000'
+  ];
+  for (const answer of gradAnswers) result = await graduate.handleJobSeekerMessage('27840002222', answer);
+  result = await graduate.handleJobSeekerMessage('27840002222', 'NO');
+  assert.equal(result.completed, true);
+  assert.equal(result.seekerType, 'GRADUATE');
+  assert.equal(result.candidateProfile.applicationMandate, false);
 });
 
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {

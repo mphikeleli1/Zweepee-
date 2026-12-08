@@ -19,6 +19,7 @@ import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
+import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
@@ -73,6 +74,7 @@ export class WhatsAppSessionEngine {
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
     this.jobOnboardingEngine = new JobSeekerOnboardingEngine(kvUsers);
+    this.employmentJourney = new EmploymentJourneyEngine(db);
     this.contractEngine = new RecruitmentContractEngine(db, kvSessions);
     this.aeronologyAdapter = new AeronologyAdapter();
     this.checkinAdapter = new CheckinAdapter();
@@ -2073,6 +2075,33 @@ export class WhatsAppSessionEngine {
 
     let session = await this.getSession(waId);
 
+    // Each application requires its own explicit WhatsApp approval.
+    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    if (approveMatch) {
+      const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
+      if (result.status === 'APPROVED') return { text: `✅ Approval recorded for *${result.applicationRef}*. This authorises only that one application. Nothing is sent automatically.` };
+      if (result.status === 'VACANCY_STALE') return { text: 'That vacancy is no longer current or verified, so I have blocked the application.' };
+      return { text: result.status === 'DECLARED_GAP' ? 'Application approval is temporarily unavailable because the employment database is not connected.' : 'I could not match that reference to one of your pending applications. Check the reference and try again.' };
+    }
+    if (declineMatch) {
+      const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
+      return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
+    }
+    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+      const journey = await this.employmentJourney.getCandidateJourney(waId);
+      if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
+      const items = (journey.applications || []).map((a, i) => `${i + 1}. *${a.title}* — ${a.company_name} (${a.status})`);
+      return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to look for more opportunities.` };
+    }
+    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+      session.parkedJobOnboarding = false;
+      session.jobOnboardingActive = true;
+      await this.saveSession(waId, session);
+      const resumed = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, 'RESUME');
+      return { text: resumed.text };
+    }
+
     // Flight search retry command
     if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
@@ -2457,6 +2486,22 @@ export class WhatsAppSessionEngine {
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
       const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
+        looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text);
+      if (unrelatedNewTask && !this._parkingJobOnboarding) {
+        jstate.isPaused = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+        this._parkingJobOnboarding = true;
+        let otherTask;
+        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); }
+        finally { this._parkingJobOnboarding = false; }
+        return otherTask && typeof otherTask.text === 'string'
+          ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
+          : otherTask;
+      }
       if (exitWords || (isGreeting && !jstate.isPaused)) {
         session.jobOnboardingActive = false;
         await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
@@ -2467,11 +2512,21 @@ export class WhatsAppSessionEngine {
         if (jres.completed) {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
-          await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          const savedProfile = await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          let campaign = null;
+          try {
+            campaign = await this.employmentJourney.startCandidateCampaign({
+              phone: waId, name: savedProfile.name || userProfile.name, profile: jres.candidateProfile
+            });
+          } catch (_) { campaign = { success: false, status: 'INTEGRATION_PENDING' }; }
+          const pending = campaign?.success ? await this.employmentJourney.getPendingApplications(waId) : { applications: [] };
+          const approvalList = (pending.applications || []).map((a, i) =>
+            `${i + 1}. *${a.title}* — ${a.company_name}, ${a.location}\n   Ref: *${a.application_ref}*\n   Reply *APPLY ${a.application_ref}* to approve this one, or *SKIP ${a.application_ref}* to decline.`
+          );
           session.offer = { command: 'make my cv', at: Date.now() }; await this.saveSession(waId, session);
-          return { text: `✅ *Your job profile is saved, ${userProfile.name}.*\n\n` +
-            `I'll use it for CVs, applications and job matching.\n` +
-            `ℹ️ Live employer matching is not switched on yet, so I have *not* sent your profile to any employer. I'll only do that with your approval.\n\n` +
+          return { text: `✅ *Your job profile is saved, ${savedProfile.name || userProfile.name}.*\n\n` +
+            `I'll build your CV and look for credible, current vacancies. You will approve every individual application before your CV is shared or anything is submitted. Nothing is sent automatically.\n\n` +
+            `${approvalList.length ? '*Your first matching opportunities*\\n\\n' + approvalList.join('\\n\\n') : 'I do not yet have verified matching vacancies in the connected registry. I will not invent job listings.'}\n\n` +
             `Want me to build your CV now? Just say *make my CV*.` };
         }
         return { text: jres.text };
@@ -3165,20 +3220,35 @@ export class WhatsAppSessionEngine {
         : `${cv}\n\nThis CV only contains what you told me. PDF export is not switched on yet, so copy this text into a document.` };
     }
 
-    // Job / Hiring Intent
+    // Job matching uses only current, source-verified vacancies in the employment registry.
     if (intentMode === INTENT_MODES.JOB_MATCHING) {
-      const match = this.matchingEngine.matchMultiDimensional({
-        queryText: maskedText,
-        filters: { vertical: 'JOBS', quantity: 11, maxSalaryCents: 500000, qualification: 'Matric' }
+      const profile = userProfile.jobProfile || {};
+      if (!hasJobProfile(userProfile)) {
+        session.jobOnboardingActive = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        await this.saveSession(waId, session);
+        return { text: `💼 Let's build your professional job-seeker profile first. What kind of work are you looking for?` };
+      }
+      let matches = { success: false, vacancies: [] };
+      try { matches = await this.employmentJourney.findMatchingVacancies(profile, { limit: 10 }); } catch (_) {}
+      if (!matches.success || !matches.vacancies.length) {
+        return { text: `💼 *Your job search is ready.*\n\nI do not currently have a matching, current vacancy from a connected and verified source. I will not invent jobs, employers or salaries. Your profile and CV remain available while we wait for credible listings.` };
+      }
+      let pending = { applications: [] };
+      if (profile.applicationMandate === true) {
+        try {
+          await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
+          pending = await this.employmentJourney.getPendingApplications(waId);
+        } catch (_) {}
+      }
+      const pendingByVacancy = new Map((pending.applications || []).map((a) => [a.title + '|' + a.company_name, a]));
+      const items = matches.vacancies.map((v, i) => {
+        const salary = v.salary_min_cents == null && v.salary_max_cents == null ? 'Salary not supplied' :
+          `R${v.salary_min_cents == null ? '?' : Math.round(v.salary_min_cents / 100)}–R${v.salary_max_cents == null ? '?' : Math.round(v.salary_max_cents / 100)}`;
+        const app = pendingByVacancy.get(v.title + '|' + v.company_name);
+        return `${i + 1}. *${v.title}* — ${v.company_name}, ${v.location}\n   ${salary} | Source: ${v.source_name}${v.application_url ? `\n   ${v.application_url}` : ''}${app ? `\n   Ref: *${app.application_ref}* — reply *APPLY ${app.application_ref}* to approve this one, or *SKIP ${app.application_ref}*.` : ''}`;
       });
-
-      return this.uiBuilder.renderJobsMatchScreen({
-        jobTitle: 'Cashier / Retail Staff (Matric)',
-        location: 'Midrand, Gauteng',
-        quantity: 11,
-        salaryCents: 500000,
-        agentName: 'Midrand Staffing BA'
-      });
+      return { text: `💼 *Verified job opportunities matching your profile*\n\n${items.join('\n\n')}\n\nEvery application requires your separate YES. A match is not an application, and nothing is sent automatically.` };
     }
 
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:

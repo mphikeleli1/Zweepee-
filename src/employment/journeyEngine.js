@@ -1,0 +1,488 @@
+/**
+ * Deterministic employment execution pipeline.
+ *
+ * Candidate onboarding is the source of truth. With the applicant's standing
+ * mandate, this engine queues employer introductions and job applications,
+ * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
+ */
+const now = () => Date.now();
+const id = (prefix) => `${prefix}_${now()}_${Math.random().toString(36).slice(2, 10)}`;
+const parseJson = (value, fallback = {}) => {
+  try { return JSON.parse(value); } catch (_) { return fallback; }
+};
+const normalise = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const words = (value) => normalise(value).split(' ').filter((word) => word.length > 2);
+
+export class EmploymentJourneyEngine {
+  constructor(db, adapters = {}) {
+    this.db = db;
+    this.employerOutreachAdapter = adapters.employerOutreach || null;
+    this.applicationAdapter = adapters.application || null;
+  }
+
+  async upsertCandidate({ phone, name, profile = {} } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', message: 'Employment database is not connected.' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const fullName = String(name || '').trim();
+    const targetRole = String(profile.targetRole || profile.intent || '').trim();
+    const location = String(profile.locationAndTransport || '').split(';')[0].trim();
+    if (!phoneNumber || !fullName || !targetRole || !location) {
+      return { success: false, status: 'INCOMPLETE_PROFILE', missing: ['phone', 'name', 'target role', 'town or suburb'].filter((field) => {
+        if (field === 'phone') return !phoneNumber;
+        if (field === 'name') return !fullName;
+        if (field === 'target role') return !targetRole;
+        return !location;
+      }) };
+    }
+    const candidateId = `candidate_${phoneNumber}`;
+    const authorised = profile.applicationMandate === true;
+    const timestamp = now();
+    await this.db.prepare(`
+      INSERT INTO employment_candidates (
+        candidate_id, phone_number, full_name, target_role, location, profile_json,
+        employer_outreach_consent, application_mandate, consent_version, consent_at,
+        consent_revoked_at, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'ACTIVE', ?, ?)
+      ON CONFLICT(phone_number) DO UPDATE SET
+        full_name=excluded.full_name, target_role=excluded.target_role,
+        location=excluded.location, profile_json=excluded.profile_json,
+        employer_outreach_consent=excluded.employer_outreach_consent,
+        application_mandate=excluded.application_mandate,
+        consent_version=excluded.consent_version,
+        consent_at=CASE WHEN excluded.application_mandate=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
+        consent_revoked_at=CASE WHEN excluded.application_mandate=0 AND employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
+        status='ACTIVE', updated_at=excluded.updated_at
+    `).bind(
+      candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(profile),
+      0, authorised ? 1 : 0, profile.consentVersion || null,
+      authorised ? (Number(profile.consentAt) || timestamp) : null, timestamp, timestamp
+    ).run();
+    const row = await this.db.prepare('SELECT * FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    return { success: true, candidate: row, authorised };
+  }
+
+  // Feed adapters call these methods after validating the originating source.
+  async ingestEmployer(data = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const companyName = String(data.companyName || '').trim();
+    const sourceName = String(data.sourceName || '').trim();
+    if (!companyName || !sourceName) return { success: false, status: 'REJECTED', missing: ['companyName', 'sourceName'].filter((key) => !String(data[key] || '').trim()) };
+    const employerId = String(data.employerId || id('employer'));
+    const contactPhone = String(data.contactPhone || '').replace(/[^0-9]/g, '');
+    const timestamp = now();
+    const verifiedAt = data.verifiedSource === true ? (Number(data.verifiedAt) || timestamp) : null;
+    await this.db.prepare(`
+      INSERT INTO employment_employers (
+        employer_id, company_name, contact_name, contact_email, contact_phone,
+        website_url, source_name, source_reference, verified_at, roles_json,
+        locations_json, active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(employer_id) DO UPDATE SET
+        company_name=excluded.company_name, contact_name=excluded.contact_name,
+        contact_email=excluded.contact_email, contact_phone=excluded.contact_phone,
+        website_url=excluded.website_url, source_name=excluded.source_name,
+        source_reference=excluded.source_reference, verified_at=excluded.verified_at,
+        roles_json=excluded.roles_json, locations_json=excluded.locations_json,
+        active=excluded.active, updated_at=excluded.updated_at
+    `).bind(
+      employerId, companyName, data.contactName || null, data.contactEmail || null,
+      contactPhone || null, data.websiteUrl || null, sourceName,
+      data.sourceReference || null, verifiedAt, JSON.stringify(Array.isArray(data.roles) ? data.roles : []),
+      JSON.stringify(Array.isArray(data.locations) ? data.locations : []),
+      data.active === false ? 0 : 1, timestamp, timestamp
+    ).run();
+    return { success: true, employerId, verified: verifiedAt !== null };
+  }
+
+  async ingestVacancy(data = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const required = ['title', 'companyName', 'location', 'sourceName'];
+    const missing = required.filter((key) => !String(data[key] || '').trim());
+    if (missing.length) return { success: false, status: 'REJECTED', missing };
+    const vacancyId = String(data.vacancyId || id('vacancy'));
+    const timestamp = now();
+    const verified = data.verifiedSource === true;
+    const suppliedUrl = typeof data.applicationUrl === 'string' ? data.applicationUrl.trim() : '';
+    const applicationUrl = suppliedUrl.startsWith('https://') || suppliedUrl.startsWith('http://') ? suppliedUrl : null;
+    await this.db.prepare(`
+      INSERT INTO employment_vacancies (
+        vacancy_id, employer_id, title, company_name, location, description,
+        salary_min_cents, salary_max_cents, application_url, application_method,
+        source_name, source_reference, source_verified, posted_at, expires_at,
+        status, raw_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(vacancy_id) DO UPDATE SET
+        employer_id=excluded.employer_id, title=excluded.title,
+        company_name=excluded.company_name, location=excluded.location,
+        description=excluded.description, salary_min_cents=excluded.salary_min_cents,
+        salary_max_cents=excluded.salary_max_cents, application_url=excluded.application_url,
+        application_method=excluded.application_method, source_name=excluded.source_name,
+        source_reference=excluded.source_reference, source_verified=excluded.source_verified,
+        posted_at=excluded.posted_at, expires_at=excluded.expires_at,
+        status=excluded.status, raw_json=excluded.raw_json, updated_at=excluded.updated_at
+    `).bind(
+      vacancyId, data.employerId || null, String(data.title).trim(),
+      String(data.companyName).trim(), String(data.location).trim(),
+      data.description || null, Number.isFinite(data.salaryMinCents) ? data.salaryMinCents : null,
+      Number.isFinite(data.salaryMaxCents) ? data.salaryMaxCents : null, applicationUrl,
+      data.applicationMethod || null, String(data.sourceName).trim(),
+      data.sourceReference || null, verified ? 1 : 0,
+      Number.isFinite(data.postedAt) ? data.postedAt : timestamp,
+      Number.isFinite(data.expiresAt) ? data.expiresAt : null,
+      data.active === false ? 'CLOSED' : 'ACTIVE', JSON.stringify(data.raw || {}),
+      timestamp, timestamp
+    ).run();
+    return { success: true, vacancyId, verified };
+  }
+
+  async revokeCandidateMandate(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const timestamp = now();
+    await this.db.prepare(`
+      UPDATE employment_candidates SET employer_outreach_consent=0, application_mandate=0,
+        consent_revoked_at=?, updated_at=? WHERE candidate_id=?
+    `).bind(timestamp, timestamp, candidate.candidate_id).run();
+    await this.db.prepare(`UPDATE employment_outreach SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+      .bind(timestamp, candidate.candidate_id).run();
+    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+      .bind(timestamp, candidate.candidate_id).run();
+    return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
+  }
+
+  async captureEmployerReply(phone, message) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const text = String(message || '').trim();
+    if (!phoneNumber || !text) return { success: false, status: 'INVALID_REPLY' };
+    const outreach = await this.db.prepare(`
+      SELECT o.outreach_id, c.candidate_id, c.full_name, c.phone_number, e.company_name
+      FROM employment_outreach o
+      JOIN employment_candidates c ON c.candidate_id = o.candidate_id
+      JOIN employment_employers e ON e.employer_id = o.employer_id
+      WHERE e.contact_phone = ? AND o.status = 'SENT'
+      ORDER BY o.sent_at DESC LIMIT 1
+    `).bind(phoneNumber).first();
+    if (outreach) {
+      await this.recordEmployerResponse(outreach.outreach_id, text);
+      return {
+        success: true,
+        type: 'EMPLOYER_OUTREACH_REPLY',
+        candidatePhone: outreach.phone_number,
+        candidateName: outreach.full_name,
+        employerName: outreach.company_name,
+        summary: text.slice(0, 500)
+      };
+    }
+    const application = await this.db.prepare(`
+      SELECT a.application_id, c.full_name, c.phone_number, e.company_name, v.title
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      JOIN employment_employers e ON e.employer_id = v.employer_id
+      WHERE e.contact_phone = ? AND a.status = 'SUBMITTED'
+      ORDER BY a.submitted_at DESC LIMIT 1
+    `).bind(phoneNumber).first();
+    if (!application) return { success: false, status: 'NO_ACTIVE_EMPLOYMENT_THREAD' };
+    await this.recordApplicationEvent(application.application_id, 'EMPLOYER_RESPONSE', text);
+    return {
+      success: true,
+      type: 'EMPLOYER_APPLICATION_REPLY',
+      candidatePhone: application.phone_number,
+      candidateName: application.full_name,
+      employerName: application.company_name,
+      vacancyTitle: application.title,
+      summary: text.slice(0, 500)
+    };
+  }
+
+  async getCandidateJourney(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', applications: [], outreach: [] };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', applications: [], outreach: [] };
+    const [applications, outreach] = await Promise.all([
+      this.db.prepare(`
+        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.submitted_at, a.outcome, v.title, v.company_name, v.location
+        FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+        WHERE a.candidate_id = ? ORDER BY a.created_at DESC LIMIT 30
+      `).bind(candidate.candidate_id).all(),
+      this.db.prepare(`
+        SELECT o.status, o.sent_at, o.response_summary, e.company_name
+        FROM employment_outreach o JOIN employment_employers e ON e.employer_id = o.employer_id
+        WHERE o.candidate_id = ? ORDER BY o.created_at DESC LIMIT 30
+      `).bind(candidate.candidate_id).all()
+    ]);
+    return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
+  }
+
+  async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const timestamp = now();
+    const result = await this.db.prepare(`
+      UPDATE employment_outreach SET status='RESPONDED', response_at=?,
+        response_summary=?, provider_reference=COALESCE(?, provider_reference), updated_at=?
+      WHERE outreach_id=?
+    `).bind(timestamp, String(responseSummary || '').slice(0, 2000), evidenceReference, timestamp, outreachId).run();
+    return { success: Number(result.meta?.changes || 0) > 0, status: 'RESPONDED' };
+  }
+
+  async refreshAuthorisedCampaigns() {
+    if (!this.db) return { candidates: 0, outreachQueued: 0, applicationsQueued: 0 };
+    const rows = await this.db.prepare(`
+      SELECT candidate_id, profile_json FROM employment_candidates
+      WHERE status='ACTIVE' AND application_mandate=1
+    `).all();
+    let outreachQueued = 0;
+    let applicationsQueued = 0;
+    for (const candidate of rows.results || []) {
+      const profile = parseJson(candidate.profile_json, {});
+      // Candidate CVs are never broadcast automatically. Employer introductions
+      // remain disabled until each destination has its own explicit approval.
+      const applications = await this.queueMatchingApplications(candidate.candidate_id, profile);
+      applicationsQueued += applications.queued || 0;
+    }
+    return { candidates: (rows.results || []).length, outreachQueued, applicationsQueued };
+  }
+
+  async findMatchingVacancies(profile = {}, { limit = 20 } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
+    const result = await this.db.prepare(`
+      SELECT * FROM employment_vacancies
+      WHERE status = 'ACTIVE' AND source_verified = 1
+        AND (employer_id IS NULL OR employer_id IN (SELECT employer_id FROM employment_employers WHERE verified_at IS NOT NULL AND active = 1))
+        AND (expires_at IS NULL OR expires_at > ?)
+        AND posted_at >= ?
+      ORDER BY posted_at DESC
+      LIMIT 250
+    `).bind(now(), now() - (30 * 86400000)).all();
+    const roleTerms = words(profile.targetRole || profile.intent);
+    const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
+    const ranked = (result.results || []).map((vacancy) => {
+      const roleText = normalise(`${vacancy.title} ${vacancy.description || ''}`);
+      const locationMatch = !locationText || normalise(vacancy.location).includes(locationText) ||
+        words(locationText).some((term) => normalise(vacancy.location).includes(term));
+      const roleScore = roleTerms.filter((term) => roleText.includes(term)).length;
+      return { vacancy, roleScore, locationMatch };
+    }).filter((item) => item.roleScore > 0 && item.locationMatch)
+      .sort((a, b) => b.roleScore - a.roleScore)
+      .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+    return { success: true, vacancies: ranked.map((item) => ({ ...item.vacancy, matchScore: item.roleScore })) };
+  }
+
+  async queueEmployerOutreach(candidateId) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', queued: 0 };
+    const candidate = await this.db.prepare('SELECT * FROM employment_candidates WHERE candidate_id = ?').bind(candidateId).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', queued: 0 };
+    if (!candidate.employer_outreach_consent) return { success: false, status: 'CONSENT_REQUIRED', queued: 0 };
+    const employers = await this.db.prepare(`
+      SELECT employer_id, roles_json, locations_json FROM employment_employers
+      WHERE active = 1 AND verified_at IS NOT NULL AND contact_phone IS NOT NULL AND contact_phone != ''
+    `).all();
+    let queued = 0;
+    for (const employer of employers.results || []) {
+      const roles = parseJson(employer.roles_json, []);
+      const locations = parseJson(employer.locations_json, []);
+      const roleMatches = !roles.length || roles.some((role) => words(role).some((term) => normalise(candidate.target_role).includes(term)));
+      const locationMatches = !locations.length || locations.some((place) => normalise(candidate.location).includes(normalise(place)) || normalise(place).includes(normalise(candidate.location)));
+      if (!roleMatches || !locationMatches) continue;
+      const result = await this.db.prepare(`
+        INSERT INTO employment_outreach
+          (outreach_id, candidate_id, employer_id, status, created_at, updated_at)
+        VALUES (?, ?, ?, 'QUEUED', ?, ?)
+        ON CONFLICT(candidate_id, employer_id) DO UPDATE SET
+          status='QUEUED', updated_at=excluded.updated_at
+        WHERE employment_outreach.status='CANCELLED'
+      `).bind(id('outreach'), candidateId, employer.employer_id, now(), now()).run();
+      queued += Number(result.meta?.changes || 0);
+    }
+    return { success: true, status: queued ? 'QUEUED' : 'NO_VERIFIED_EMPLOYER_MATCHES', queued };
+  }
+
+  async queueMatchingApplications(candidateId, profile = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', queued: 0, vacancies: [] };
+    const candidate = await this.db.prepare('SELECT * FROM employment_candidates WHERE candidate_id = ?').bind(candidateId).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', queued: 0, vacancies: [] };
+    if (!candidate.application_mandate) return { success: false, status: 'CONSENT_REQUIRED', queued: 0, vacancies: [] };
+    const matches = await this.findMatchingVacancies(profile, { limit: 20 });
+    let queued = 0;
+    for (const vacancy of matches.vacancies || []) {
+      const result = await this.db.prepare(`
+        INSERT INTO employment_applications
+          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?)
+        ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
+          application_ref=excluded.application_ref,
+          status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
+          updated_at=excluded.updated_at
+        WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, candidateId, vacancy.vacancy_id, now(), now()).run();
+      queued += Number(result.meta?.changes || 0);
+    }
+    return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };
+  }
+
+  async getPendingApplications(phone, { limit = 10 } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', applications: [] };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const result = await this.db.prepare(`
+      SELECT a.application_id, a.application_ref, a.status, v.title, v.company_name,
+             v.location, v.salary_min_cents, v.salary_max_cents, v.source_name,
+             v.application_url, v.expires_at
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL'
+        AND a.approval_status = 'PENDING' AND v.status = 'ACTIVE'
+        AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+      ORDER BY a.created_at DESC LIMIT ?
+    `).bind(phoneNumber, now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
+    return { success: true, applications: result.results || [] };
+  }
+
+  async approveApplication(phone, applicationRef) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const row = await this.db.prepare(`
+      SELECT a.application_id, a.status, c.candidate_id, v.status AS vacancy_status,
+             v.source_verified, v.expires_at
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number = ? AND a.application_ref = ?
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
+    if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
+        (row.expires_at != null && Number(row.expires_at) <= now())) {
+      await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
+        .bind(now(), row.application_id).run();
+      await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
+      return { success: false, status: 'VACANCY_STALE' };
+    }
+    await this.db.prepare(`
+      UPDATE employment_applications
+      SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+    `).bind(now(), now(), row.application_id).run();
+    await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
+    await this.db.prepare(`UPDATE employment_applications SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=? WHERE application_id=?`)
+      .bind(now(), now(), row.application_id).run();
+    return { success: true, status: 'APPROVED', applicationId: row.application_id, applicationRef: ref };
+  }
+
+  async declineApplication(phone, applicationRef) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const row = await this.db.prepare(`
+      SELECT a.application_id FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      WHERE c.phone_number = ? AND a.application_ref = ? AND a.status = 'AWAITING_APPROVAL'
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
+    await this.db.prepare(`
+      UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=?
+      WHERE application_id=?
+    `).bind(now(), row.application_id).run();
+    await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
+    await this.db.prepare(`UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=? WHERE application_id=?`)
+      .bind(now(), row.application_id).run();
+    return { success: true, status: 'DECLINED', applicationRef: ref };
+  }
+
+  async startCandidateCampaign({ phone, name, profile = {} } = {}) {
+    const saved = await this.upsertCandidate({ phone, name, profile });
+    if (!saved.success) return saved;
+    if (!saved.authorised) return { success: true, candidateId: saved.candidate.candidate_id, authorised: false, outreach: { queued: 0 }, applications: { queued: 0 } };
+    // A standing mandate allows mrAI to prepare matches only. It never authorises
+    // sending a CV or submitting an application without a separate YES per vacancy.
+    const applications = await this.queueMatchingApplications(saved.candidate.candidate_id, profile);
+    const outreach = { success: true, status: 'DISABLED_PENDING_PER_TARGET_APPROVAL', queued: 0 };
+    return { success: true, candidateId: saved.candidate.candidate_id, authorised: true, outreach, applications };
+  }
+
+  async recordApplicationEvent(applicationId, eventType, detail = '', evidenceReference = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const application = await this.db.prepare('SELECT application_id FROM employment_applications WHERE application_id = ?').bind(applicationId).first();
+    if (!application) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    const timestamp = now();
+    await this.db.prepare(`
+      INSERT INTO employment_application_events (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 2000), evidenceReference, timestamp).run();
+    await this.db.prepare('UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ? WHERE application_id = ?')
+      .bind(String(eventType).toUpperCase(), timestamp, timestamp, applicationId).run();
+    return { success: true, applicationId, status: String(eventType).toUpperCase() };
+  }
+
+  async dispatchQueuedWork({ limit = 20 } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const refreshed = await this.refreshAuthorisedCampaigns();
+    const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
+    const outreachRows = await this.db.prepare(`
+      SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
+      FROM employment_outreach o
+      JOIN employment_candidates c ON c.candidate_id = o.candidate_id
+      JOIN employment_employers e ON e.employer_id = o.employer_id
+      WHERE 1 = 0
+      ORDER BY o.created_at ASC LIMIT ?
+    `).bind(limit).all();
+    for (const row of outreachRows.results || []) {
+      if (!this.employerOutreachAdapter?.sendCandidateProfile) { result.waitingForOutreachIntegration++; continue; }
+      let sent = null;
+      try {
+        sent = await this.employerOutreachAdapter.sendCandidateProfile({
+          employer: row,
+          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+        });
+      } catch (_) {
+        result.waitingForOutreachIntegration++;
+        continue;
+      }
+      if (sent?.success === true) {
+        await this.db.prepare('UPDATE employment_outreach SET status = ?, channel = ?, provider_reference = ?, sent_at = ?, updated_at = ? WHERE outreach_id = ?')
+          .bind('SENT', sent.channel || null, sent.reference || null, now(), now(), row.outreach_id).run();
+        result.outreachSent++;
+      } else {
+        result.waitingForOutreachIntegration++;
+      }
+    }
+    const applicationRows = await this.db.prepare(`
+      SELECT a.application_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      LEFT JOIN employment_employers e ON e.employer_id = v.employer_id
+      WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
+        AND c.application_mandate = 1 AND v.status = 'ACTIVE'
+        AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+      ORDER BY a.created_at ASC LIMIT ?
+    `).bind(now(), limit).all();
+    for (const row of applicationRows.results || []) {
+      if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
+      let submitted = null;
+      try {
+        submitted = await this.applicationAdapter.submitApplication({
+          vacancy: row,
+          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+        });
+      } catch (_) {
+        result.waitingForApplicationIntegration++;
+        continue;
+      }
+      if (submitted?.success === true && submitted.submitted === true) {
+        await this.db.prepare('UPDATE employment_applications SET status = ?, submission_channel = ?, provider_reference = ?, submitted_at = ?, updated_at = ? WHERE application_id = ?')
+          .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
+        await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference || null);
+        result.applicationsSubmitted++;
+      } else {
+        result.waitingForApplicationIntegration++;
+      }
+    }
+    return { success: true, ...result };
+  }
+}
