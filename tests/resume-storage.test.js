@@ -6,7 +6,7 @@ const pdf = new TextEncoder().encode('%PDF-1.7\nvalid test bytes');
 
 test('stores a genuine PDF in private R2 under a non-identifying owner key', async () => {
   let saved;
-  const env = { RESUMES_BUCKET: { put: async (key, bytes, options) => { saved = { key, bytes, options }; } } };
+  const env = { USERS_KV: { put: async (key, value, options) => { saved = { key, value, options }; } } };
   const result = await saveJobResume(env, {
     url: 'https://api.greenapi.com/media/cv',
     fileName: 'My CV.pdf',
@@ -14,15 +14,14 @@ test('stores a genuine PDF in private R2 under a non-identifying owner key', asy
   }, '+27820000000', async () => new Response(pdf, { status: 200 }));
   assert.equal(result.success, true);
   assert.match(result.key, /^job-resumes\/[a-f0-9]{64}\//);
-  assert.equal(saved.options.httpMetadata.contentType, 'application/pdf');
-  assert.equal(saved.options.customMetadata.originalFileName, 'My CV.pdf');
-  assert.equal(saved.bytes.byteLength, pdf.byteLength);
+  assert.equal(saved.options.expirationTtl, 60 * 60 * 24 * 90);
+  assert.equal(atob(saved.value).length, pdf.byteLength);
   assert.equal(saved.key.includes('27820000000'), false);
 });
 
 test('rejects untrusted download hosts before fetching', async () => {
   let calls = 0;
-  const result = await saveJobResume({ RESUMES_BUCKET: { put: async () => {} } }, {
+  const result = await saveJobResume({ USERS_KV: { put: async () => {} } }, {
     url: 'https://attacker.example/cv.pdf', fileName: 'cv.pdf'
   }, '27820000000', async () => { calls++; throw new Error('must not fetch'); });
   assert.equal(result.status, 'UNTRUSTED_MEDIA_URL');
@@ -30,7 +29,7 @@ test('rejects untrusted download hosts before fetching', async () => {
 });
 
 test('rejects unsupported and disguised file formats', async () => {
-  const env = { RESUMES_BUCKET: { put: async () => { throw new Error('must not store'); } } };
+  const env = { USERS_KV: { put: async () => { throw new Error('must not store'); } } };
   const unsupported = await saveJobResume(env, {
     url: 'https://api.greenapi.com/cv', fileName: 'cv.exe'
   }, '27820000000', async () => new Response(pdf));
