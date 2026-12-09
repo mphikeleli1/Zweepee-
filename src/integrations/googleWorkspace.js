@@ -130,64 +130,86 @@ export class GoogleWorkspaceOAuth {
     code = need(code,'OAuth code');
     if (typeof state !== 'string' || !state.trim()) throw new Error('GOOGLE_OAUTH_STATE_MISSING');
 
-    const suppliedState = state.trim();
-    let savedState;
+    let stage = 'state-lookup';
     try {
+      const suppliedState = state.trim();
       // Consume the state exactly once. D1 stores only the opaque random token
       // and the WhatsApp identity associated with the authorization request.
-      savedState = await this.db.prepare(
+      const savedState = await this.db.prepare(
         'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to, expires_at'
       ).bind(suppliedState,now()).first();
-    } catch (error) {
-      console.error('[google-oauth] state-store-read-failed', String(error?.message || error).slice(0,100));
-      throw new Error('GOOGLE_OAUTH_STATE_STORE_FAILED');
-    }
-    if (!savedState) {
-      console.error('[google-oauth] state-not-found', JSON.stringify({
-        stateLength: suppliedState.length,
-        stateFingerprint: await oauthStateFingerprint(suppliedState)
-      }));
-      throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
-    }
-    const userId = need(savedState.user_id,'OAuth userId');
-    const returnTo = savedState.return_to || 'whatsapp';
-    console.log('[google-oauth] state-verified', JSON.stringify({
-      returnTo: String(returnTo).slice(0,40),
-      expiresAt: savedState.expires_at
-    }));
 
-    const response = await this.fetchImpl(GOOGLE_TOKEN, {
-      method:'POST',
-      headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({
-        code,client_id:this.clientId,client_secret:this.clientSecret,
-        redirect_uri:this.redirectUri,grant_type:'authorization_code'
-      })
-    });
-    const tokens = await response.json().catch(() => ({}));
-    if (!response.ok || !tokens.access_token) { const reason = String(tokens.error || response.status || 'UNKNOWN').toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,48); throw new Error(`GOOGLE_TOKEN_EXCHANGE_FAILED_${reason}`); }
-    const profile = await googleFetch(tokens.access_token,'/oauth2/v2/userinfo',{},this.fetchImpl);
-    const email = need(profile.email,'Google account email').toLowerCase();
-    const existing = await this.db.prepare(
-      'SELECT encrypted_tokens FROM mrai_google_accounts WHERE user_id = ? AND email = ?'
-    ).bind(userId,email).first();
-    const oldTokens = existing?.encrypted_tokens ? await decrypt(existing.encrypted_tokens,this.secret) : {};
-    const stored = {
-      access_token:tokens.access_token,
-      refresh_token:tokens.refresh_token || oldTokens.refresh_token || null,
-      token_type:tokens.token_type || 'Bearer',
-      scope:tokens.scope || SCOPES.join(' '),
-      expiry:now() + Number(tokens.expires_in || 3600),
-      email
-    };
-    if (!stored.refresh_token) throw new Error('GOOGLE_REFRESH_TOKEN_NOT_GRANTED_RECONNECT_REQUIRED');
-    const encrypted = await encrypt(stored,this.secret);
-    await this.db.prepare(`
-      INSERT INTO mrai_google_accounts (user_id,email,encrypted_tokens,updated_at)
-      VALUES (?,?,?,?)
-      ON CONFLICT(user_id,email) DO UPDATE SET encrypted_tokens=excluded.encrypted_tokens,updated_at=excluded.updated_at
-    `).bind(userId,email,encrypted,now()).run();
-    return { userId,email,returnTo,connected:true };
+      if (!savedState) {
+        console.error('[google-oauth] state-not-found', JSON.stringify({
+          stateLength: suppliedState.length,
+          stateFingerprint: await oauthStateFingerprint(suppliedState)
+        }));
+        throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
+      }
+      const userId = need(savedState.user_id,'OAuth userId');
+      const returnTo = savedState.return_to || 'whatsapp';
+      console.log('[google-oauth] state-verified', JSON.stringify({
+        returnTo: String(returnTo).slice(0,40),
+        expiresAt: savedState.expires_at
+      }));
+
+      stage = 'google-token-exchange';
+      const response = await this.fetchImpl(GOOGLE_TOKEN, {
+        method:'POST',
+        headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({
+          code,client_id:this.clientId,client_secret:this.clientSecret,
+          redirect_uri:this.redirectUri,grant_type:'authorization_code'
+        })
+      });
+      const tokens = await response.json().catch(() => ({}));
+      if (!response.ok || !tokens.access_token) {
+        const reason = String(tokens.error || response.status || 'UNKNOWN').toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,48);
+        throw new Error(`GOOGLE_TOKEN_EXCHANGE_FAILED_${reason}`);
+      }
+
+      stage = 'google-user-profile';
+      const profile = await googleFetch(tokens.access_token,'/oauth2/v2/userinfo',{},this.fetchImpl);
+      const email = need(profile.email,'Google account email').toLowerCase();
+
+      stage = 'existing-account-lookup';
+      const existing = await this.db.prepare(
+        'SELECT encrypted_tokens FROM mrai_google_accounts WHERE user_id = ? AND email = ?'
+      ).bind(userId,email).first();
+
+      stage = 'existing-token-decryption';
+      const oldTokens = existing?.encrypted_tokens ? await decrypt(existing.encrypted_tokens,this.secret) : {};
+      const stored = {
+        access_token:tokens.access_token,
+        refresh_token:tokens.refresh_token || oldTokens.refresh_token || null,
+        token_type:tokens.token_type || 'Bearer',
+        scope:tokens.scope || SCOPES.join(' '),
+        expiry:now() + Number(tokens.expires_in || 3600),
+        email
+      };
+      if (!stored.refresh_token) throw new Error('GOOGLE_REFRESH_TOKEN_NOT_GRANTED_RECONNECT_REQUIRED');
+
+      stage = 'token-encryption';
+      const encrypted = await encrypt(stored,this.secret);
+
+      stage = 'account-save';
+      await this.db.prepare(`
+        INSERT INTO mrai_google_accounts (user_id,email,encrypted_tokens,updated_at)
+        VALUES (?,?,?,?)
+        ON CONFLICT(user_id,email) DO UPDATE SET encrypted_tokens=excluded.encrypted_tokens,updated_at=excluded.updated_at
+      `).bind(userId,email,encrypted,now()).run();
+
+      console.log('[google-oauth] callback-completed', JSON.stringify({stage:'account-save',emailDomain:email.split('@')[1] || 'unknown'}));
+      return { userId,email,returnTo,connected:true };
+    } catch (error) {
+      const message = String(error?.message || error || 'unknown').replace(/(access_token|refresh_token|client_secret|authorization code)[^ ]*/gi,'[redacted]').slice(0,180);
+      console.error('[google-oauth] callback-stage-failed', JSON.stringify({
+        stage,
+        errorName: String(error?.name || 'Error').slice(0,40),
+        error: message
+      }));
+      throw error;
+    }
   }
 
   async getAccessToken({ userId, email }) {
