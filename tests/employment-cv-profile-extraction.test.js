@@ -30,3 +30,12 @@ test('does not invent missing CV sections', () => {
   assert.equal(result.fields.education, undefined);
   assert.ok(result.warnings.length >= 2);
 });
+
+test('recovers CV sections when PDF or DOCX extraction flattened paragraph breaks', () => {
+  const result = extractCandidateProfileDraft('AMINA DLAMINI Curriculum Vitae amina@example.com Professional Summary Operations leader with logistics experience Work Experience Operations Manager at ABC Logistics managed warehouse operations Education BCom Supply Chain Management Skills SAP ERP procurement');
+  assert.equal(result.fields.email, 'amina@example.com');
+  assert.match(result.fields.summary, /Operations leader/);
+  assert.match(result.fields.experience, /Operations Manager/);
+  assert.match(result.fields.education, /BCom/);
+  assert.match(result.fields.skills, /SAP ERP/);
+});
