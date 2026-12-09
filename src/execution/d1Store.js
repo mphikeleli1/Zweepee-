@@ -5,12 +5,50 @@ const parse = (value, fallback = null) => {
   if (value == null) return fallback;
   try { return JSON.parse(value); } catch { return fallback; }
 };
+const encode = (bytes) => {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
+};
+const decode = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 
-/** Cloudflare D1 implementation of the execution store contract. */
+async function deriveKey(secret) {
+  if (typeof secret !== 'string' || secret.length < 32) {
+    throw new Error('EXECUTION_DATA_ENCRYPTION_KEY must be at least 32 characters.');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt','decrypt']);
+}
+async function encryptJson(value, secret) {
+  if (value == null) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(secret);
+  const encrypted = await crypto.subtle.encrypt(
+    { name:'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(value))
+  );
+  return 'enc:v1:' + encode(new Uint8Array([...iv, ...new Uint8Array(encrypted)]));
+}
+async function decryptJson(value, secret, fallback = null) {
+  if (value == null) return fallback;
+  // Backward compatibility for any pre-encryption rows; new writes are always encrypted.
+  if (!String(value).startsWith('enc:v1:')) return parse(value, fallback);
+  const bytes = decode(String(value).slice(7));
+  const iv = bytes.slice(0,12);
+  const ciphertext = bytes.slice(12);
+  const key = await deriveKey(secret);
+  const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv }, key, ciphertext);
+  return parse(new TextDecoder().decode(plain), fallback);
+}
+
+/** Cloudflare D1 implementation. All user content and provider payloads are encrypted at rest. */
 export class D1ExecutionStore {
-  constructor(db) {
+  constructor(db, encryptionSecret) {
     if (!db?.prepare) throw new TypeError('Cloudflare D1 binding is required');
+    if (typeof encryptionSecret !== 'string' || encryptionSecret.length < 32) {
+      throw new TypeError('Execution data encryption key is required');
+    }
     this.db = db;
+    this.encryptionSecret = encryptionSecret;
   }
 
   async get(id) {
@@ -18,12 +56,15 @@ export class D1ExecutionStore {
       'SELECT * FROM mrai_executions WHERE id = ?'
     ).bind(id).first();
     if (!row) return null;
+    const secret = this.encryptionSecret;
     return {
       id: row.id, userId: row.user_id, provider: row.provider, domain: row.domain,
       action: row.action, accountId: row.account_id, state: row.state,
-      previewVersion: row.preview_version, preview: parse(row.preview_json, {}),
-      operation: parse(row.operation_json, {}), submission: parse(row.submission_json),
-      evidence: parse(row.evidence_json), errorCode: row.error_code,
+      previewVersion: row.preview_version, preview: await decryptJson(row.preview_json, secret, {}),
+      operation: await decryptJson(row.operation_json, secret, {}),
+      submission: await decryptJson(row.submission_json, secret),
+      evidence: await decryptJson(row.evidence_json, secret),
+      errorCode: row.error_code,
       createdAt: row.created_at, updatedAt: row.updated_at,
       approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at
     };
@@ -38,9 +79,10 @@ export class D1ExecutionStore {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).bind(
       item.id,item.userId,item.provider,item.domain,item.action,item.accountId,item.state,
-      item.previewVersion || 1,JSON.stringify(item.preview),JSON.stringify(item.operation),
-      item.submission ? JSON.stringify(item.submission) : null,
-      item.evidence ? JSON.stringify(item.evidence) : null,item.errorCode,
+      item.previewVersion || 1,await encryptJson(item.preview,this.encryptionSecret),
+      await encryptJson(item.operation,this.encryptionSecret),
+      await encryptJson(item.submission,this.encryptionSecret),
+      await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
       item.createdAt,item.updatedAt
     ).run();
   }
@@ -63,7 +105,7 @@ export class D1ExecutionStore {
     ]) {
       if (Object.hasOwn(patch, key)) {
         sets.push(column + ' = ?');
-        values.push(patch[key] == null ? null : JSON.stringify(patch[key]));
+        values.push(await encryptJson(patch[key],this.encryptionSecret));
       }
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
