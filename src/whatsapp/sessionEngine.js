@@ -212,7 +212,7 @@ export class WhatsAppSessionEngine {
       typeof result.completedAt === 'string' && Number.isFinite(Date.parse(result.completedAt)) &&
       typeof result.evidenceUrl === 'string' && /^https:\/\//i.test(result.evidenceUrl);
     if (!isLegacyScenario || hasVerifiedReceipt) return result;
-    const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not live yet and is not connected. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
+    const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not connected and is not live yet. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
     return {
       ...result,
       status: 'PREPARATION_ONLY',
