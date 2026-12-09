@@ -45,7 +45,13 @@ export async function withWhatsAppSessionLock(db, senderId, work, options = {}) 
   try {
     return await work();
   } finally {
-    await db.prepare('DELETE FROM whatsapp_session_locks WHERE sender_id=? AND lock_token=?')
-      .bind(sender, token).run();
+    try {
+      await db.prepare('DELETE FROM whatsapp_session_locks WHERE sender_id=? AND lock_token=?')
+        .bind(sender, token).run();
+    } catch (error) {
+      // The lease expires automatically; do not turn a completed user action
+      // into a webhook retry merely because cleanup failed.
+      console.error('[whatsapp-session-lock] release failed; lease will expire:', error?.message || 'unknown');
+    }
   }
 }
