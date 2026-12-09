@@ -74,3 +74,37 @@ test('capability registry clearly marks unsupported and conditional actions', ()
   assert.equal(MRAI_SELF_CAPABILITIES.browseExternalPortals.status, 'NOT_UNIVERSAL');
   assert.equal(MRAI_SELF_CAPABILITIES.guaranteeOutcomes.status, 'UNAVAILABLE');
 });
+
+
+test('outcome reflection records verified receipts, failures and uncertainty without candidate content', async () => {
+  const db = fakeDb();
+  const engine = new AgentSelfAwareness(db, { clock: () => 789 });
+  await engine.recordOutcome('27820000000', {
+    action: 'EMPLOYMENT_APPLICATION_SUBMISSION',
+    destination: 'Example Employer',
+    outcome: 'VERIFIED_COMPLETION',
+    providerReference: 'lever-receipt-123',
+    verified: true,
+    status: 'SUBMITTED'
+  });
+  await engine.recordOutcome('27820000000', {
+    action: 'EMPLOYMENT_APPLICATION_SUBMISSION',
+    destination: 'Example Employer',
+    outcome: 'OUTCOME_UNCERTAIN',
+    status: 'SUBMISSION_UNCERTAIN'
+  });
+  await engine.recordOutcome('27820000000', {
+    action: 'EMPLOYMENT_APPLICATION_SUBMISSION',
+    destination: 'Example Employer',
+    outcome: 'DEFINITE_FAILURE',
+    status: 'SUBMISSION_FAILED'
+  });
+  const model = await engine.load('27820000000');
+  assert.deepEqual(model.model.reflections.map((item) => item.outcome), [
+    'VERIFIED_COMPLETION', 'OUTCOME_UNCERTAIN', 'DEFINITE_FAILURE'
+  ]);
+  assert.equal(model.model.reflections[0].evidenceReference, 'lever-receipt-123');
+  assert.equal(model.model.reflections[1].evidenceReference, null);
+  assert.equal(model.model.reflections[2].evidenceReference, null);
+  assert.equal(JSON.stringify(model.model.reflections).includes('candidate@example.com'), false);
+});
