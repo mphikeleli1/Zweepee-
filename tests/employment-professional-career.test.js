@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../src/employment/professionalCareer.js';
+import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer, buildRequiredDocumentChecklist } from '../src/employment/professionalCareer.js';
 
 const profile = {
   fullName: 'Amina Dlamini',
@@ -153,4 +153,38 @@ test('application pack reuses only an exact previously supplied Lever question a
   assert.equal(changed.screeningAnswers[0].answer, null);
   assert.equal(changed.screeningAnswers[0].status, 'CANDIDATE_INPUT_REQUIRED');
   assert.ok(changed.missingCandidateInput.some((item) => item === 'answer: Describe your distribution-centre experience'));
+});
+
+
+test('required document checklist matches only explicitly classified candidate documents', () => {
+  const checklist = buildRequiredDocumentChecklist({
+    pendingDocuments: [
+      { objectKey: 'private/cv.pdf', fileName: 'Amina-CV.pdf', contentType: 'application/pdf', classification: 'CV' },
+      { objectKey: 'private/degree.pdf', fileName: 'degree.pdf', contentType: 'application/pdf', classification: 'QUALIFICATION' },
+      { objectKey: 'private/letter.pdf', fileName: 'reference.pdf', classification: 'REFERENCE' }
+    ]
+  }, ['CV', 'Certified qualification', 'Reference letter', 'Police clearance']);
+  assert.deepEqual(checklist.map((item) => item.status), [
+    'AVAILABLE_CANDIDATE_DOCUMENT',
+    'AVAILABLE_CANDIDATE_DOCUMENT',
+    'AVAILABLE_CANDIDATE_DOCUMENT',
+    'MISSING_CANDIDATE_DOCUMENT'
+  ]);
+  assert.equal(checklist[0].objectKey, 'private/cv.pdf');
+  assert.equal(checklist[3].objectKey, null);
+});
+
+test('application pack blocks review readiness when a required supporting document is missing', () => {
+  const pack = buildApplicationPack({
+    fullName: 'Amina Dlamini', email: 'amina@example.com', phone: '+27 82 000 0000',
+    targetRole: 'Operations Manager', skills: ['logistics'],
+    pendingDocuments: [{ objectKey: 'private/cv.pdf', fileName: 'cv.pdf', classification: 'CV' }]
+  }, {
+    vacancy_id: 'vac-docs', title: 'Operations Manager', company_name: 'Acme',
+    requiredDocuments: ['CV', 'Certified qualification']
+  }, { candidateId: 'candidate-1' });
+  assert.equal(pack.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
+  assert.equal(pack.documentChecklist[1].status, 'MISSING_CANDIDATE_DOCUMENT');
+  assert.ok(pack.missingCandidateInput.includes('document: Certified qualification'));
+  assert.equal(pack.submissionStatus, 'NOT_SUBMITTED');
 });
