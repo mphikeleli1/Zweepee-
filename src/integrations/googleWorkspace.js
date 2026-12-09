@@ -40,6 +40,11 @@ async function decrypt(value, secret) {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+async function oauthStateHash(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function signOAuthState(payload, secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   const key = await crypto.subtle.importKey('raw', digest, {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']);
@@ -104,9 +109,10 @@ export class GoogleWorkspaceOAuth {
     const state = Array.from(crypto.getRandomValues(new Uint8Array(20)), b => b.toString(16).padStart(2, '0')).join('');
     const createdAt = now();
     const expiresAt = createdAt + 600;
+    const stateHash = await oauthStateHash(state);
     await this.db.prepare(
       'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,expires_at,created_at) VALUES (?,?,?,?,?)'
-    ).bind(state,userId,String(returnTo).slice(0,80),expiresAt,createdAt).run();
+    ).bind(stateHash,userId,String(returnTo).slice(0,80),expiresAt,createdAt).run();
 
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
@@ -135,9 +141,10 @@ export class GoogleWorkspaceOAuth {
       const suppliedState = state.trim();
       // Consume the state exactly once. D1 stores only the opaque random token
       // and the WhatsApp identity associated with the authorization request.
+      const stateHash = await oauthStateHash(suppliedState);
       const savedState = await this.db.prepare(
         'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to, expires_at'
-      ).bind(suppliedState,now()).first();
+      ).bind(stateHash,now()).first();
 
       if (!savedState) {
         console.error('[google-oauth] state-not-found', JSON.stringify({
