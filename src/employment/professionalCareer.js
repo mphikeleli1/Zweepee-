@@ -210,6 +210,52 @@ export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
   };
 }
 
+/**
+ * Match employer document requirements only to documents the candidate has
+ * explicitly classified. Similar wording is handled through a small,
+ * deterministic vocabulary; unknown requirements are never guessed.
+ */
+export function buildRequiredDocumentChecklist(profile = {}, requirements = []) {
+  const documents = [
+    ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+    ...(Array.isArray(profile.documents) ? profile.documents : [])
+  ];
+  if (profile.resumeObjectKey) documents.push({
+    objectKey: profile.resumeObjectKey,
+    fileName: profile.resumeFileName || 'CV',
+    contentType: profile.resumeContentType || 'application/pdf',
+    classification: 'CV',
+    classificationConfirmed: true
+  });
+  const normaliseKind = (value) => {
+    const label = clean(value).toLowerCase();
+    if (/\\b(cv|resume|curriculum vitae)\\b/.test(label)) return 'CV';
+    if (/\\b(qualification|certificate|certified copy|degree|diploma|transcript|matric|results)\\b/.test(label)) return 'QUALIFICATION';
+    if (/\\b(reference|recommendation)\\b/.test(label)) return 'REFERENCE';
+    if (/\\b(portfolio|work sample)\\b/.test(label)) return 'PORTFOLIO';
+    if (/\\b(cover letter)\\b/.test(label)) return 'COVER_LETTER';
+    return null;
+  };
+  return (Array.isArray(requirements) ? requirements : []).map((requirement) => {
+    const label = clean(requirement);
+    const kind = normaliseKind(label);
+    const matches = kind ? documents.filter((doc) =>
+      String(doc.classification || doc.suggestedClassification || '').toUpperCase() === kind &&
+      clean(doc.objectKey || doc.key)
+    ) : [];
+    const selected = matches.find((doc) => doc.classificationConfirmed === true || doc.classification);
+    return {
+      requirement: label,
+      kind,
+      status: selected ? 'AVAILABLE_CANDIDATE_DOCUMENT' : 'MISSING_CANDIDATE_DOCUMENT',
+      objectKey: selected ? clean(selected.objectKey || selected.key) : null,
+      fileName: selected ? clean(selected.fileName) : null,
+      contentType: selected ? clean(selected.contentType) : null,
+      candidateConfirmationRequired: Boolean(selected)
+    };
+  });
+}
+
 export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId = '', vacancyId = '', version = '1' } = {}) {
   const facts = profileFacts(profile);
   const fit = analyseVacancyFit(profile, vacancy);
@@ -258,11 +304,15 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
   const requiredDocuments = Array.isArray(vacancy.requiredDocuments)
     ? vacancy.requiredDocuments.map(clean).filter(Boolean)
     : (Array.isArray(raw.requiredDocuments) ? raw.requiredDocuments.map(clean).filter(Boolean) : []);
+  const documentChecklist = buildRequiredDocumentChecklist(profile, requiredDocuments);
   const missing = [];
   if (!facts.name) missing.push('full name');
   if (!facts.email) missing.push('email address');
   if (!facts.phone) missing.push('phone number');
   for (const item of screeningAnswers) if (!item.answer) missing.push('answer: ' + item.question);
+  for (const item of documentChecklist) {
+    if (item.status === 'MISSING_CANDIDATE_DOCUMENT') missing.push('document: ' + item.requirement);
+  }
   const vacancySnapshot = {
     id: clean(vacancyId || vacancy.vacancy_id),
     title: clean(vacancy.title),
@@ -285,6 +335,7 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
     coverLetter,
     screeningAnswers,
     requiredDocuments,
+    documentChecklist,
     missingCandidateInput: [...new Set(missing)],
     readyForCandidateReview: Boolean(vacancySnapshot.id && vacancySnapshot.title && vacancySnapshot.company && facts.name && facts.email),
     approvalRequired: true,
