@@ -27,7 +27,9 @@ export function createUniversalExecutionRuntime(env) {
   }
   return {
     registry,
-    service: new ExecutionService({ registry, store: new D1ExecutionStore(env.DB) }),
+    service: env.EXECUTION_DATA_ENCRYPTION_KEY
+      ? new ExecutionService({ registry, store: new D1ExecutionStore(env.DB, env.EXECUTION_DATA_ENCRYPTION_KEY) })
+      : null,
     googleOAuth
   };
 }
