@@ -3,6 +3,7 @@ export class IdempotencyManager {
     this.db = kvNamespace ? dbOrKv : null;
     this.kv = kvNamespace || dbOrKv;
     this.fallbackStore = new Map();
+    this.claimTokens = new Map();
   }
 
   async checkAndLock(idempotencyKey, ttlSeconds = 86400) {
@@ -19,6 +20,8 @@ export class IdempotencyManager {
         ON CONFLICT(idempotency_key) DO NOTHING`)
         .bind(keyValue, now, ownerToken).run();
       if (Number(inserted?.meta?.changes || 0) === 1) {
+        this.claimTokens.set(keyValue, ownerToken);
+        this.claimTokens.set(keyValue, ownerToken);
         return { isDuplicate: false, record: { status: 'PROCESSING', timestamp: now, ownerToken } };
       }
 
@@ -69,21 +72,23 @@ export class IdempotencyManager {
     return { isDuplicate: false, record: initialRecord };
   }
 
-  async release(idempotencyKey, ownerToken) {
+  async release(idempotencyKey, ownerToken = this.claimTokens.get(String(idempotencyKey))) {
     const keyValue = String(idempotencyKey);
     const key = `idempotency:${keyValue}`;
     if (this.db?.prepare) {
       if (!ownerToken) throw new Error('Idempotency owner token is required to release a D1 claim');
       const result = await this.db.prepare("DELETE FROM idempotency_events WHERE idempotency_key=? AND status='PROCESSING' AND lock_token=?")
         .bind(keyValue, ownerToken).run();
-      return Number(result?.meta?.changes || 0) === 1;
+      const released = Number(result?.meta?.changes || 0) === 1;
+      if (released) this.claimTokens.delete(keyValue);
+      return released;
     }
     if (this.kv) await this.kv.delete(key);
     else this.fallbackStore.delete(key);
     return true;
   }
 
-  async complete(idempotencyKey, responseData, ttlSeconds = 86400, ownerToken) {
+  async complete(idempotencyKey, responseData, ttlSeconds = 86400, ownerToken = this.claimTokens.get(String(idempotencyKey))) {
     const keyValue = String(idempotencyKey);
     const key = `idempotency:${keyValue}`;
     const record = { status: 'COMPLETED', data: responseData, timestamp: Date.now() };
@@ -97,6 +102,7 @@ export class IdempotencyManager {
         error.code = 'IDEMPOTENCY_OWNERSHIP_LOST';
         throw error;
       }
+      this.claimTokens.delete(keyValue);
     } else if (this.kv) {
       await this.kv.put(key, JSON.stringify(record), { expirationTtl: ttlSeconds });
     } else {
