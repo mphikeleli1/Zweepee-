@@ -93,7 +93,7 @@ test('OCRs common Flate-compressed RGB scanned PDF images after converting them 
     USERS_KV: { put: async () => {} },
     AI: { run: async (_model, input) => {
       calls++;
-      assert.match(input.image, /^data:image\\/png;base64,/);
+      assert.match(input.image, /^data:image\/png;base64,/);
       return { response: 'Curriculum Vitae Professional Summary Work Experience Employment History' };
     } }
   }, { url: 'https://api.greenapi.com/scan', fileName: 'scan.pdf' }, '27820000000',
