@@ -203,9 +203,15 @@ export class WhatsAppSessionEngine {
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
     if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
-    const providerState = String(result.fetcherOutputOrGap || '').toLowerCase();
-    const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
-    if (!providerUnavailable) return result;
+    // These legacy scenario objects are demo render-shapes, not provider
+    // executions. Only a complete, independently verified receipt may bypass
+    // this boundary; a provider name or "active" string is not evidence.
+    const isLegacyScenario = result.matchesDeclaredShape === true;
+    const hasVerifiedReceipt = result.verified === true && result.completed === true &&
+      typeof result.providerReference === 'string' && result.providerReference.trim() &&
+      typeof result.completedAt === 'string' && Number.isFinite(Date.parse(result.completedAt)) &&
+      typeof result.evidenceUrl === 'string' && /^https:\/\//i.test(result.evidenceUrl);
+    if (!isLegacyScenario || hasVerifiedReceipt) return result;
     const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not live yet or connected. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
     return {
       ...result,
