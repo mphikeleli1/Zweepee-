@@ -30,6 +30,10 @@ function fieldValue(profile, field, kind) {
   for (const map of maps) {
     if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.name)) return map[field.name];
     if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.id)) return map[field.id];
+    // Safe fallback: use an answer captured against the exact employer question text.
+    // No fuzzy or semantic matching is permitted.
+    const exactLabel = clean(field.text || field.label || field.description);
+    if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
   }
   if (kind === 'personal') {
     const aliases = {
