@@ -48,6 +48,7 @@ const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cann
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep } from '../employment/professionalCareer.js';
+import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../commerce/checkinAdapter.js';
@@ -2163,34 +2164,80 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
       const classification = String(text || '').trim().toUpperCase();
-      const labels = { CV: 'CV', RESUME: 'CV', QUALIFICATION: 'QUALIFICATION', CERTIFICATE: 'QUALIFICATION', REFERENCE: 'REFERENCE', OTHER: 'OTHER' };
-      const kind = labels[classification];
-      if (!kind) return { text: 'Please identify the document: reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.' };
       const profile = await this.onboardingEngine.getUserProfile(waId) || {};
       const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
-      const index = pendingDocuments.findIndex((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classifiedAt: Date.now() };
-      if (kind === 'CV' && profile.jobProfile && Object.keys(profile.jobProfile).length) {
+      const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
+      if (intakeSession.pendingCvProfileDraft && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
+        const extracted = intakeSession.pendingCvProfileDraft.fields || {};
         const jobProfile = {
-          ...profile.jobProfile,
+          ...(profile.jobProfile || {}),
+          ...(extracted.email ? { email: extracted.email } : {}),
+          ...(extracted.experience || extracted.skills ? { experienceAndSkills: [extracted.experience, extracted.skills && 'Skills: ' + extracted.skills].filter(Boolean).join('\n') } : {}),
+          ...(extracted.education ? { highestEducation: extracted.education } : {}),
+          ...(extracted.summary ? { story: extracted.summary } : {}),
           resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName,
           resumeContentType: intakeSession.pendingDocumentIntake.contentType,
-          resumeUploadedAt: Date.now()
+          resumeUploadedAt: Date.now(),
+          cvExtractionConfirmedAt: Date.now()
         };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
+        if (!linked?.success) return { text: 'Your CV remains safely stored. I could not update your career profile yet; nothing was shared. Please try again.' };
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        delete intakeSession.pendingCvProfileDraft;
+        delete intakeSession.pendingDocumentIntake;
+        await this.saveSession(waId, intakeSession);
+        return { text: '✅ I have added the CV details you confirmed to your private career profile and attached the original document. No employer has received it. Say *MY CAREER PROFILE* to review your profile.' };
+      }
+      if (intakeSession.pendingCvProfileDraft && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
+        const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
+          resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
+        const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
+        if (!linked?.success) return { text: 'Your CV is safely stored, but I could not attach it to your career profile yet. Nothing was shared.' };
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        delete intakeSession.pendingCvProfileDraft;
+        delete intakeSession.pendingDocumentIntake;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Your original CV is attached privately without importing any details. No employer has received it.' };
+      }
+      const labels = { CV: 'CV', RESUME: 'CV', QUALIFICATION: 'QUALIFICATION', CERTIFICATE: 'QUALIFICATION', REFERENCE: 'REFERENCE', OTHER: 'OTHER' };
+      const kind = labels[classification];
+      if (!kind) return { text: intakeSession.pendingCvProfileDraft
+        ? 'Please reply *CONFIRM CV DETAILS* to add the extracted information to your profile, or *CV ONLY* to attach the original document without importing details.'
+        : 'Please identify the document: reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.' };
+      const index = pendingDocuments.findIndex((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
+      if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classifiedAt: Date.now() };
+      if (kind === 'CV') {
+        const draft = extractCandidateProfileDraft(document?.extractedText || '');
+        if (Object.keys(draft.fields).length) {
+          intakeSession.pendingCvProfileDraft = draft;
+          await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+          await this.saveSession(waId, intakeSession);
+          const fields = draft.fields;
+          const preview = [
+            fields.email ? 'Email: ' + fields.email : null, fields.phone ? 'Phone: ' + fields.phone : null,
+            fields.summary ? 'Summary: ' + fields.summary.slice(0, 180) : null,
+            fields.experience ? 'Experience section: found' : null, fields.education ? 'Education section: found' : null,
+            fields.skills ? 'Skills section: found' : null, fields.certifications ? 'Certifications section: found' : null,
+            fields.languages ? 'Languages section: found' : null
+          ].filter(Boolean);
+          return { text: '📄 *I read your CV and prepared a profile draft.*\n\n' + preview.join('\n') +
+            (draft.warnings.length ? '\n\nNot detected: ' + draft.warnings.join(' ') : '') +
+            '\n\nPlease check the original CV. Reply *CONFIRM CV DETAILS* to add these extracted details to your private profile, or *CV ONLY* to attach the document without importing details. Nothing has been shared.' };
+        }
+        const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
+          resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
+        const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your document is safely stored, but I could not link it to your job profile yet. Nothing was shared. Please try again shortly.' };
-        if (index >= 0) pendingDocuments.splice(index, 1);
         await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
-        return { text: 'Your CV is now attached to your private job profile. It will only be shared after you approve a specific application. No employer has received it.' };
+        return { text: 'Your CV is attached privately. I could not reliably extract structured details, so I have not guessed or added any. No employer has received it.' };
       }
       await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
       delete intakeSession.pendingDocumentIntake;
       await this.saveSession(waId, intakeSession);
-      if (kind === 'CV') return { text: 'I have safely stored your CV. When you complete your job-seeker profile, I can attach it automatically. You do not need to send it again.' };
-      return { text: `I have safely stored your ${kind.toLowerCase()} document. It remains private and has not been sent anywhere.` };
+      return { text: 'I have safely stored your ' + kind.toLowerCase() + ' document. It remains private and has not been sent anywhere.' };
     }
 
 
