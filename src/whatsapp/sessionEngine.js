@@ -19,6 +19,7 @@ import { AgentMatchingEngine } from '../network/matching.js';
 import { NetworkDiscovery } from '../network/discovery.js';
 import { SAApiStackManager } from '../commerce/saApiStack.js';
 import { AgentExecutionEngine } from '../lib/executionEngine.js';
+import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
 import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
@@ -75,6 +76,7 @@ export class WhatsAppSessionEngine {
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
+    this.universalExecution = createUniversalExecutionRuntime(env);
     this.selfAwareness = new AgentSelfAwareness(db);
     this.commerce = new CommerceAggregator(db, { env });
     this.transport = new TransportAggregator({ env });
