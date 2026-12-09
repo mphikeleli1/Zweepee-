@@ -246,6 +246,29 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
   assert.equal(calls.execute,0);
 });
 
+test('Google Drive retrieval exports native Docs and Sheets as readable text', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push(String(url));
+    if (String(url).includes('/export?')) {
+      return new Response('Exported Workspace content',{status:200,headers:{'Content-Type':'text/plain'}});
+    }
+    const isSheet = String(url).includes('sheet-1');
+    return new Response(JSON.stringify({
+      id:isSheet?'sheet-1':'doc-1',
+      name:isSheet?'Budget':'Proposal',
+      mimeType:isSheet?'application/vnd.google-apps.spreadsheet':'application/vnd.google-apps.document'
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const doc = await adapter.getDriveFile({userId:'27820000000',email:'b@example.com',fileId:'doc-1'});
+  const sheet = await adapter.getDriveFile({userId:'27820000000',email:'b@example.com',fileId:'sheet-1'});
+  assert.equal(doc.content,'Exported Workspace content');
+  assert.equal(sheet.content,'Exported Workspace content');
+  assert.ok(calls.some(url => url.includes('mimeType=text%2Fplain')));
+  assert.ok(calls.some(url => url.includes('mimeType=text%2Fcsv')));
+});
+
 test('Google Drive adapter searches files and retrieves text content without writes', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
