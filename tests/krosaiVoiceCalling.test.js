@@ -5,13 +5,15 @@ import { isE164PhoneNumber, startKrosAiOutboundCall } from '../src/voiceCalling/
 const configured = {
   KROS_API_KEY: 'kros_test_example',
   KROSAI_FROM_NUMBER: '+27110000000',
-  KROSAI_AGENT_ID: 'agent_test_123'
+  KROSAI_AGENT_ID: 'agent_test_123',
+  DB: { prepare() { return { bind() { return { first: async () => ({ calls_count: 1 }) }; } }; } }
 };
 
 test('KrosAI: requires explicit approval before placing any call', async () => {
   let called = false;
   const result = await startKrosAiOutboundCall({
     env: configured,
+    userId: '27820000000',
     toNumber: '+27820000000',
     purpose: 'Restaurant reservation enquiry',
     authorized: false,
@@ -32,7 +34,7 @@ test('KrosAI: validates E.164 numbers and required configuration', async () => {
   assert.equal(noConfig.status, 'KROSAI_NOT_CONFIGURED');
 
   const badNumber = await startKrosAiOutboundCall({
-    env: configured, toNumber: '0820000000', purpose: 'test', authorized: true
+    env: configured, userId: '27820000000', toNumber: '0820000000', purpose: 'test', authorized: true
   });
   assert.equal(badNumber.status, 'INVALID_PHONE_NUMBER');
 });
@@ -41,6 +43,7 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
   let request;
   const result = await startKrosAiOutboundCall({
     env: configured,
+    userId: '27820000000',
     toNumber: '+27820000000',
     purpose: 'Check table availability for two people',
     authorized: true,
@@ -65,15 +68,28 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
 
 test('KrosAI: never reports a rejected or unconfirmed call as successful', async () => {
   const rejected = await startKrosAiOutboundCall({
-    env: configured, toNumber: '+27820000000', purpose: 'test', authorized: true,
+    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', authorized: true,
     fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ error: 'secret' }) })
   });
   assert.equal(rejected.status, 'KROSAI_CALL_REJECTED');
   assert.equal(rejected.success, false);
 
   const unconfirmed = await startKrosAiOutboundCall({
-    env: configured, toNumber: '+27820000000', purpose: 'test', authorized: true,
+    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', authorized: true,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ accepted: true }) })
   });
   assert.equal(unconfirmed.status, 'KROSAI_UNCONFIRMED_RESPONSE');
+});
+
+test('KrosAI: blocks international and premium-rate destinations', async () => {
+  const international = await startKrosAiOutboundCall({
+    env: configured, userId: '27820000000', toNumber: '+447700900123',
+    purpose: 'test', authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
+  });
+  assert.equal(international.status, 'DESTINATION_NOT_ALLOWED');
+  const premium = await startKrosAiOutboundCall({
+    env: configured, userId: '27820000000', toNumber: '+27900123456',
+    purpose: 'test', authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
+  });
+  assert.equal(premium.status, 'DESTINATION_NOT_ALLOWED');
 });
