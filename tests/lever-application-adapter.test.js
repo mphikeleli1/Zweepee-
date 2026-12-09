@@ -16,7 +16,7 @@ const candidate = {
   phone: '+27123456789',
   profile: {
     email: 'person@example.com',
-    leverAnswers: { 'work-history': 'Retail assistant for two years' }
+    leverAnswers: { 'work-history': 'Retail assistant for two years', 'Work history': 'Retail assistant for two years' }
   }
 };
 
