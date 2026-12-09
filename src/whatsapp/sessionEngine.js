@@ -2162,10 +2162,24 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
+    const documentReply = String(text || '').trim().toUpperCase();
+    const documentProfile = await this.onboardingEngine.getUserProfile(waId) || {};
+    const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
+    // The profile is the durable source of truth. Recover an interrupted document
+    // classification after a WhatsApp session expires or is recreated.
+    if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
+        !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
+      const resumable = [...savedDocuments].reverse().find((doc) =>
+        doc.objectKey && !doc.classification && !doc.classificationConfirmed
+      );
+      if (resumable) intakeSession.pendingDocumentIntake = {
+        objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
+      };
+    }
     if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
-      const classification = String(text || '').trim().toUpperCase();
-      const profile = await this.onboardingEngine.getUserProfile(waId) || {};
-      const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
+      const classification = documentReply;
+      const profile = documentProfile;
+      const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
       if (intakeSession.pendingCvProfileDraft && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
         const extracted = intakeSession.pendingCvProfileDraft.fields || {};
@@ -2206,7 +2220,7 @@ export class WhatsAppSessionEngine {
         ? 'Please reply *CONFIRM CV DETAILS* to add the extracted information to your profile, or *CV ONLY* to attach the original document without importing details.'
         : 'Please identify the document: reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.' };
       const index = pendingDocuments.findIndex((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classifiedAt: Date.now() };
+      if (index >= 0) pendingDocuments[index] = { ...pendingDocuments[index], classification: kind, classificationConfirmed: true, classifiedAt: Date.now() };
       if (kind === 'CV') {
         const draft = extractCandidateProfileDraft(document?.extractedText || '');
         if (Object.keys(draft.fields).length) {
