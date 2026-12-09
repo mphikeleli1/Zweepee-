@@ -37,10 +37,10 @@ test('prepare has no side effects; explicit approval executes and verifies', asy
   assert.equal(item.state, EXECUTION_STATES.PREPARED);
   assert.equal(calls.execute, 0);
   await assert.rejects(service.approveAndExecute({
-    executionId: item.id, userId: 'u1', approval: false
+    executionId: item.id, userId: 'u1', approval: false, previewVersion: item.previewVersion
   }), /EXPLICIT_APPROVAL_REQUIRED/);
   const result = await service.approveAndExecute({
-    executionId: item.id, userId: 'u1', approval: true
+    executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion
   });
   assert.equal(result.state, EXECUTION_STATES.SUCCEEDED);
   assert.equal(calls.execute, 1);
@@ -54,8 +54,8 @@ test('repeated approval does not repeat a completed provider action', async () =
     userId: 'u1', provider: 'test-provider', domain: 'email',
     action: 'send', input: { to: 'a@example.com' }
   });
-  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
-  const repeated = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
+  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
+  const repeated = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
   assert.equal(repeated.state, EXECUTION_STATES.SUCCEEDED);
   assert.equal(calls.execute, 1);
 });
@@ -66,7 +66,7 @@ test('unverified action is UNKNOWN, never SUCCESS', async () => {
     userId: 'u1', provider: 'test-provider', domain: 'bookings',
     action: 'book', input: { slot: 'slot-1' }
   });
-  const result = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
+  const result = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
   assert.equal(result.state, EXECUTION_STATES.UNKNOWN);
 });
 
