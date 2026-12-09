@@ -2717,6 +2717,30 @@ export class WhatsAppSessionEngine {
       }
     }
 
+
+    // Open-world food business discovery: independents, home kitchens, food trucks and any chain.
+    if (!buttonPayload) {
+      const anyFoodMatch = menuText.match(/^(?:find|search|order from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
+      if (anyFoodMatch && !/^(?:jobs?|work|restaurants?|food|takeaways?)$/i.test(anyFoodMatch[1].trim())) {
+        const query = anyFoodMatch[1].trim();
+        const area = anyFoodMatch[2].trim();
+        const discovery = await this.commerce.publicClickCollect.discoverAny({ query, area });
+        if (!discovery.available) {
+          const reason = discovery.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
+            ? 'The open-web food discovery and checkout browser is not configured yet.'
+            : 'I could not verify a real food business and its public ordering channel for that search.';
+          return { text: reason + ' I will not invent businesses, menus, prices or ordering links.' };
+        }
+        const items = await this.commerce.publicClickCollect.anyFoodBusiness.fetchCatalog(discovery);
+        if (!items.length) {
+          return { text: 'I verified ' + discovery.businessName + ' in ' + area + ', but could not retrieve a live, priced menu. No order has been placed.' };
+        }
+        return { text: '🍽️ *' + discovery.businessName + ' — ' + (discovery.branch || area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
+          items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') +
+          '\n\nTell me what you want. I will confirm the complete basket with you before submitting anything.' };
+      }
+    }
+
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
     if (!buttonPayload) {
       const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
