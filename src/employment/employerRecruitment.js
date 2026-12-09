@@ -101,7 +101,11 @@ export async function revokeEmployerRecruitmentToken({ request, env }) {
   } };
 }
 
-export async function listEmployerApplicants({ request, env, limit = 50 }) {);
+export async function listEmployerApplicants({ request, env, limit = 50 }) {
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  const employer = await authenticateEmployer(request, env);
+  if (!employer) return { status: 401, body: { success: false, status: 'EMPLOYER_ACCESS_INVALID_OR_EXPIRED' } };
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 50));
   const rows = await env.DB.prepare(`
     SELECT a.application_id, a.application_ref, a.status, a.submitted_at,
       a.updated_at, v.vacancy_id, v.title AS vacancy_title,
