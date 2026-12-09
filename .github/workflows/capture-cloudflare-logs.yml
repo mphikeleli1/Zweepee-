@@ -1,6 +1,9 @@
 name: Capture mrAI Cloudflare Worker logs
 
 on:
+  push:
+    branches:
+      - main
   workflow_run:
     workflows:
       - Deploy mrAI to Cloudflare
@@ -13,7 +16,7 @@ permissions:
 
 jobs:
   tail-worker:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
