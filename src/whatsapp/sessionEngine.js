@@ -9,6 +9,7 @@ import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
+import { erasePersonalAccount } from '../privacy/accountErasure.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -3209,6 +3210,44 @@ export class WhatsAppSessionEngine {
       if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
       if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
+    }
+
+    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(text)) {
+      const erasureSession = await this.getSession(waId);
+      erasureSession.pendingAccountErasure = true;
+      await this.saveSession(waId, erasureSession);
+      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Employer/company records are not deleted.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+    }
+
+    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(text)) {
+      const erasureSession = await this.getSession(waId);
+      if (!erasureSession.pendingAccountErasure) {
+        return { text: 'There is no pending account deletion request. Nothing was deleted.' };
+      }
+      try {
+        const result = await erasePersonalAccount({
+          env: this.env,
+          waId,
+          googleOAuth: this.universalExecution?.googleOAuth || null
+        });
+        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        const googleNote = result.googleRevocationUnconfirmed
+          ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
+          : '';
+        return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+      } catch (error) {
+        console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
+        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+      }
+    }
+
+    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(text)) {
+      const erasureSession = await this.getSession(waId);
+      if (erasureSession.pendingAccountErasure) {
+        delete erasureSession.pendingAccountErasure;
+        await this.saveSession(waId, erasureSession);
+        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
+      }
     }
 
     if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
