@@ -576,7 +576,11 @@ export class GoogleWorkspaceAdapter {
       const updating = operation.kind === 'drive.update';
       const endpoint = updating ? '/upload/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?uploadType=multipart&fields=id,name,mimeType,webViewLink' : '/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink';
       const result = await googleFetch(token,endpoint,{method:updating?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body},this.fetchImpl);
-      return {provider:'drive',action:updating?'update':'create',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
+      return {
+        provider:'drive',action:updating?'update':'create',fileId:result.id,
+        name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink,
+        contentHash:await oauthStateHash(operation.content)
+      };
     }
     if (operation.kind === 'drive.createFolder') {
       const metadata = {name:operation.name,mimeType:'application/vnd.google-apps.folder'};
@@ -631,18 +635,42 @@ export class GoogleWorkspaceAdapter {
       return {verified:result.trashed === true,evidence:{fileId:result.id,trashed:result.trashed}};
     }
     if (operationKind === 'drive') {
-      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : operation.action === 'createFolder' ? 'id,name,mimeType,webViewLink' : 'id,name,webViewLink,parents';
+      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : 'id,name,mimeType,webViewLink,parents';
       const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=${fields}`,{},this.fetchImpl);
-      const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink,mimeType:result.mimeType};
       if (operation.action === 'createFolder') {
-        evidence.mimeType = result.mimeType;
-        return {verified:result.mimeType === 'application/vnd.google-apps.folder',evidence};
+        return {verified:result.mimeType === 'application/vnd.google-apps.folder' && result.name === operation.name,evidence};
       }
       if (operation.action === 'share') {
         const match = (result.permissions || []).find(p => p.emailAddress === operation.emailAddress && p.role === operation.role);
         return {verified:!!match,evidence:{...evidence,permissionId:match?.id,emailAddress:operation.emailAddress,role:operation.role}};
       }
-      if (operation.action === 'move') evidence.parents = result.parents || [];
+      if (operation.action === 'rename') {
+        return {verified:!!result.id && result.name === operation.name,evidence};
+      }
+      if (operation.action === 'move') {
+        evidence.parents = result.parents || [];
+        return {verified:!!result.id && evidence.parents.includes(operation.folderId),evidence};
+      }
+      if (operation.action === 'create' || operation.action === 'update') {
+        const metadataMatches = !!result.id && result.name === operation.name && result.mimeType === operation.mimeType;
+        let contentMatches = false;
+        let contentStatus = 'NOT_VERIFIED';
+        if (metadataMatches && operation.contentHash) {
+          const response = await this.fetchImpl(API+`/drive/v3/files/${encodeURIComponent(operation.fileId)}?alt=media`,{
+            headers:{Authorization:'Bearer '+token}
+          });
+          if (response.ok) {
+            const actualContent = await response.text();
+            contentMatches = await oauthStateHash(actualContent) === operation.contentHash;
+            contentStatus = contentMatches ? 'MATCH' : 'MISMATCH';
+          } else {
+            contentStatus = 'DOWNLOAD_FAILED';
+          }
+        }
+        evidence.contentStatus = contentStatus;
+        return {verified:metadataMatches && contentMatches,evidence};
+      }
       return {verified:!!result.id,evidence};
     }
     return {verified:false};
