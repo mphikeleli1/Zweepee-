@@ -11,17 +11,20 @@ const words = (value) => clean(value).toLowerCase().match(/[a-z0-9+#.]+/g) || []
 const STOP = new Set(['the','and','for','with','from','you','your','are','our','this','that','will','have','has','years','year','work','role','job','required','ability','skills','experience','including','knowledge','good','strong']);
 
 function profileFacts(profile = {}) {
-  const experience = Array.isArray(profile.experience) ? profile.experience : [];
-  const education = Array.isArray(profile.education) ? profile.education : [];
+  const experience = Array.isArray(profile.experience) ? profile.experience :
+    (profile.experienceAndSkills ? [{ title: 'Candidate-provided work history', description: profile.experienceAndSkills }] : []);
+  const education = Array.isArray(profile.education) ? profile.education :
+    (profile.highestEducation || profile.qualification ? [{ qualification: profile.highestEducation || profile.qualification }] : []);
   const certifications = list(profile.certifications || profile.certificates);
-  const skills = list(profile.skills || profile.extractedSkills);
+  const skills = list(profile.skills || profile.extractedSkills || profile.coreSkills);
+
   return {
     name: clean(profile.fullName || profile.name),
     phone: clean(profile.phone),
     email: clean(profile.email),
     location: clean(profile.location || profile.locationAndTransport),
     headline: clean(profile.headline || profile.professionalHeadline),
-    summary: clean(profile.professionalSummary || profile.summary),
+    summary: clean(profile.professionalSummary || profile.summary || profile.story),
     targetRoles: list(profile.targetRoles || profile.targetRole || profile.intent),
     skills,
     experience: experience.map((item) => ({
