@@ -42,9 +42,30 @@ export async function withWhatsAppSessionLock(db, senderId, work, options = {}) 
     throw error;
   }
 
+  let leaseLost = false;
+  const renewal = setInterval(async () => {
+    try {
+      const now = Date.now();
+      const result = await db.prepare(`UPDATE whatsapp_session_locks
+        SET expires_at=?
+        WHERE sender_id=? AND lock_token=? AND expires_at>?`)
+        .bind(now + leaseMs, sender, token, now).run();
+      if (Number(result?.meta?.changes) !== 1) leaseLost = true;
+    } catch (error) {
+      leaseLost = true;
+      console.error('[whatsapp-session-lock] lease renewal failed:', error?.message || 'unknown');
+    }
+  }, Math.max(1000, Math.floor(leaseMs / 3)));
   try {
-    return await work();
+    const result = await work();
+    if (leaseLost) {
+      const error = new Error('WhatsApp session lock was lost while processing this message.');
+      error.code = 'SESSION_LOCK_LOST';
+      throw error;
+    }
+    return result;
   } finally {
+    clearInterval(renewal);
     try {
       await db.prepare('DELETE FROM whatsapp_session_locks WHERE sender_id=? AND lock_token=?')
         .bind(sender, token).run();
