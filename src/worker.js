@@ -98,6 +98,22 @@ export default {
     if (path === '/api/v26/google/callback' && method === 'GET') {
       const oauthError = url.searchParams.get('error');
       const state = url.searchParams.get('state');
+      const callbackFingerprint = typeof state === 'string' && state
+        ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state)).then(bytes =>
+            Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join(''))
+        : 'missing';
+      console.log('[google-oauth] callback-arrived', JSON.stringify({
+        fingerprint: callbackFingerprint, statePresent: !!state,
+        stateLength: typeof state === 'string' ? state.length : 0,
+        codePresent: !!url.searchParams.get('code'),
+        oauthError: oauthError ? String(oauthError).slice(0, 80) : null,
+        host: url.host, path, method, colo: request.cf?.colo || null,
+        timestamp: Math.floor(Date.now() / 1000),
+        dbBindingPresent: !!env?.DB?.prepare,
+        clientIdPresent: !!env?.GOOGLE_CLIENT_ID,
+        clientSecretPresent: !!env?.GOOGLE_CLIENT_SECRET,
+        redirectUriPresent: !!env?.GOOGLE_OAUTH_REDIRECT_URI
+      }));
       if (oauthError) {
         return new Response('Google account connection was cancelled. You can close this page and try again in WhatsApp.', {
           status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
@@ -498,6 +514,13 @@ export default {
             if (!oauth) {
               await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
             } else {
+              console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
+                userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
+                  Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')),
+                providerType, dbBindingPresent: !!env?.DB?.prepare,
+                runtimeOAuthPresent: !!oauth,
+                timestamp: Math.floor(Date.now() / 1000)
+              }));
               const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
               await transportAdapter.sendMessage(sender, {
                 text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
