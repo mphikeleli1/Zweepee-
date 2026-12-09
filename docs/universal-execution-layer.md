@@ -1,0 +1,59 @@
+# mrAI Universal Execution Layer
+
+## Purpose
+One deterministic lifecycle for approved actions across connected services. mrAI remains WhatsApp-native: natural-language intent is classified, then deterministic workflows locate, prepare, execute and track the action.
+
+## Capability domains
+- Email: search/read threads, draft, reply, send, label and archive.
+- Calendar: availability, create/update events, RSVP and cancellation.
+- Documents: read, extract, create, edit, export and share files.
+- Bookings: appointments, restaurants, accommodation, transport and reservations.
+- Applications: jobs, tenders, education, grants and other applications.
+- Forms: validate, fill and submit.
+- Commerce: product discovery, carts, checkout and order tracking.
+- Travel: flights, accommodation, ground transport, ticketing and check-in where provider APIs support it.
+
+These are capability domains, not a claim that every provider is already connected.
+
+## Required lifecycle
+1. Understand the user's intent.
+2. Locate the authoritative account, provider, record, slot or application.
+3. Prepare and validate the provider-specific operation without side effects.
+4. Preview material facts: destination, content, dates, answers, price, terms and consequences.
+5. Capture explicit approval tied to that exact preview/version.
+6. Execute with a stable idempotency key.
+7. Verify using authoritative provider confirmation.
+8. Track state, evidence, failures and next steps.
+
+## Non-negotiable invariants
+- Prepare never sends, books, purchases, cancels, submits or shares.
+- Approval is bound to one user, account, action and immutable preview. Any material change invalidates it.
+- Never retry blindly after a timeout. Reconcile with provider state first.
+- A click, HTTP 200, queued request or local record is not proof of success.
+- SUCCEEDED requires authoritative verification. UNKNOWN is separate from FAILED because the provider may have acted.
+- Persist ownership, consent scope, provider, timestamps, idempotency key, transitions and evidence.
+- Encrypt OAuth tokens at rest, use least-privilege scopes, isolate accounts and support revocation.
+- Payments, purchases, applications, cancellations, legal declarations and sensitive sharing require exact preview and explicit approval.
+- Never fabricate submission, booking, delivery, message or check-in outcomes.
+
+## Adapter contract
+Each provider adapter implements:
+- prepare(input, context) -> preview + operation, with no external side effects.
+- execute(operation, context) -> provider submission, passing idempotencyKey.
+- verify(submission, context) -> verified flag + evidence from provider state.
+- Recommended: lookupByIdempotencyKey(key, context) to reconcile uncertain outcomes before retrying.
+
+The shared service owns lifecycle and policy. Provider adapters own API details. AI intent discovery cannot invent execution parameters.
+
+## Persistence
+The production store must provide durable, atomic compare-and-set transitions. The in-memory store shipped with this first implementation is for tests/local development only. Implement the production store with Cloudflare D1 transactions or Durable Objects. Store OAuth secrets in an encrypted token store, not execution rows.
+
+## Provider rollout
+1. Gmail: OAuth, thread search/read, draft, approved send, sent-message verification.
+2. Google Calendar: availability, create/update/RSVP/cancel and event verification.
+3. Documents: Drive/Docs or another user-authorised file provider with scoped read/write/share permissions.
+4. Bookings, job applications and forms: official APIs first; controlled browser automation only where provider terms and user permissions allow it.
+5. Travel and commerce: live quote/availability, preview, approval, booking/payment confirmation, tracking and servicing.
+
+## Production gates
+The shared lifecycle is not itself a live provider integration. Each provider still requires credentials, OAuth scope review, rate-limit handling, reconciliation/webhooks, durable Cloudflare storage, audit retention, sandbox tests and end-to-end WhatsApp tests. Do not advertise a provider as connected until those gates pass.
