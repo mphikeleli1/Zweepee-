@@ -2256,6 +2256,25 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+      const draft = earlyDriveSession.driveBrowseDraft;
+      const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
+      if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
+      try {
+        const result = await this.universalExecution.googleOAuth.listDriveFiles({
+          userId: waId, email: draft.accountEmail, folderId: folder.id, maxResults: 10
+        });
+        earlyDriveSession.driveFileResults = { email: draft.accountEmail, files: result.files || [] };
+        delete earlyDriveSession.driveBrowseDraft;
+        await this.saveSession(waId, earlyDriveSession);
+        if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or contains no files visible to this account.` };
+        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Reading is read-only.` };
+      } catch (_) {
+        delete earlyDriveSession.driveBrowseDraft;
+        await this.saveSession(waId, earlyDriveSession);
+        return { text: 'I could not list that folder. No Drive files were changed.' };
+      }
+    }
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -2374,6 +2393,26 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
+
+    if (intakeSession.driveBrowseDraft?.step === 'query') {
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.driveBrowseDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Drive folder browsing cancelled. Nothing was changed.' };
+      }
+      try {
+        const result = await this.universalExecution.googleOAuth.listDriveFolders({
+          userId: waId, email: intakeSession.driveBrowseDraft.accountEmail, query: normalisedMessage, maxResults: 10
+        });
+        intakeSession.driveBrowseDraft.folders = result.folders || [];
+        if (!result.folders?.length) return { text: 'No matching Drive folders found. Send another folder name or CANCEL.' };
+        intakeSession.driveBrowseDraft.step = 'folderSelect';
+        await this.saveSession(waId, intakeSession);
+        return { text: `Choose the folder to open:\\n\\n${result.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+      } catch (_) {
+        return { text: 'I could not search Drive folders. Nothing was changed.' };
+      }
+    }
 
     if (intakeSession.driveFolderDraft) {
       const draft = intakeSession.driveFolderDraft;
@@ -2591,6 +2630,18 @@ export class WhatsAppSessionEngine {
       intakeSession.driveManagementDraft = { step: 'query', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+    }
+
+    if (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^browse drive folder[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
+      intakeSession.driveBrowseDraft = { step: 'query', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
     if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
