@@ -48,7 +48,7 @@ test('employer status changes enforce employer ownership and legal transitions',
   const token = 'mrai_emp_example-token';
   const env = { DB: {
     prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
-    batch: async (items) => { statements.push(...items); return []; }
+    batch: async (items) => { statements.push(...items); return [{ meta: { changes: 1 } }]; }
   } };
   const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -57,9 +57,9 @@ test('employer status changes enforce employer ownership and legal transitions',
   assert.equal(response.status, 200);
   assert.equal(statements.length, 4);
   assert.ok(preparedSql.some((sql) => sql.includes('v.employer_id = ?')));
-  assert.match(statements[1].sql, /employment_application_events/);
-  assert.match(statements[2].sql, /employment_recruitment_audit/);
-  assert.match(statements[3].sql, /employment_candidate_notifications/);
+  assert.match(statements[1].sql, /employment_application_events/);\n  assert.match(statements[1].sql, /WHERE EXISTS/);
+  assert.match(statements[2].sql, /employment_recruitment_audit/);\n  assert.match(statements[2].sql, /WHERE EXISTS/);
+  assert.match(statements[3].sql, /employment_candidate_notifications/);\n  assert.match(statements[3].sql, /a.updated_at = \?/);
 });
 
 
