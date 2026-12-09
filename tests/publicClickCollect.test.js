@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLICK_COLLECT_BRANDS, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
 
-test('all six South African restaurant brands are registered without restaurant API credentials', () => {
-  assert.deepEqual(Object.keys(CLICK_COLLECT_BRANDS), [
-    'kfc', 'burger_king', 'hungry_lion', 'steers', 'nandos', 'mcdonalds'
-  ]);
+test('broad South African restaurant categories are registered without restaurant API credentials', () => {
+  assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
+  assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Pizza'));
+  assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Seafood'));
+  assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Desserts'));
   const network = new PublicClickCollectNetwork();
   assert.equal(network.get('burger_king').isConfigured(), false);
 });
@@ -107,6 +108,6 @@ test('order submission never reports success for unverified or rejected response
 test('network discovery attempts all supported chains independently', async () => {
   const network = new PublicClickCollectNetwork();
   const results = await network.discoverAll({ area: 'Johannesburg' });
-  assert.equal(results.length, 6);
+  assert.equal(results.length, Object.keys(CLICK_COLLECT_BRANDS).length);
   assert.ok(results.every(result => result.available === false));
 });
