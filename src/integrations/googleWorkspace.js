@@ -599,7 +599,7 @@ export class GoogleWorkspaceAdapter {
       const params = new URLSearchParams({addParents:operation.folderId,fields:'id,name,parents,webViewLink'});
       if (current.parents?.length) params.set('removeParents',current.parents.join(','));
       const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?'+params.toString(),{method:'PATCH',body:json({})},this.fetchImpl);
-      return {provider:'drive',action:'move',fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      return {provider:'drive',action:'move',fileId:result.id,name:result.name,folderId:operation.folderId,webViewLink:result.webViewLink};
     }
     if (operation.kind === 'drive.share') {
       const params = new URLSearchParams({sendNotificationEmail:'true',fields:'id,type,role,emailAddress'});
