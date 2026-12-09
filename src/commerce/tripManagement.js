@@ -73,18 +73,16 @@ export class TripManagementEngine {
     };
   }
 
-  // 3. GROUND & LOGISTICS INTEGRATION (Mozio / GetTransfer / Uber Vouchers)
-  async arrangeGroundTransfer({ airport = 'JNB', dropoffAddress, transferType = 'PRIVATE_SHUTTLE' }) {
-    const voucherCode = `MYAI-TRNS-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+  // 3. Ground transport is not an mrAI-operated service. Keep this legacy
+  // method fail-closed so stale callers cannot fabricate vouchers or dispatches.
+  async arrangeGroundTransfer() {
     return {
-      success: true,
-      provider: transferType === 'UBER_VOUCHER' ? 'Uber for Business SA' : 'Mozio Airport Shuttles',
-      voucherCode,
-      pickupPoint: `${airport} Arrivals Terminal - Driver Meeting Point`,
-      dropoffAddress,
-      estimatedCostCents: 35000,
-      driverStatus: 'DRIVER_DISPATCHED_MEET_AND_GREET',
-      voucherLink: `https://myai.co.za/transfers/${voucherCode}`
+      success: false,
+      status: 'SERVICE_RETIRED',
+      provider: null,
+      voucherCode: null,
+      driverStatus: 'NOT_BOOKED',
+      message: 'mrAI does not operate an e-hailing fleet or arrange ground transport. No driver was booked.'
     };
   }
 
