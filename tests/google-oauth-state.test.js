@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceOAuth, GOOGLE_WORKSPACE_SCOPES } from '../src/integrations/googleWorkspace.js';
 
 const secret = 'test-google-token-encryption-secret-long-enough-32-chars';
 
@@ -76,6 +76,9 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   assert.equal(state.length, 40);
   assert.equal(state.includes('27820000000'), false);
   assert.equal(parsed.searchParams.get('response_type'), 'code');
+  const requestedScopes = new Set(parsed.searchParams.get('scope').split(' '));
+  for (const scope of GOOGLE_WORKSPACE_SCOPES) assert.ok(requestedScopes.has(scope), 'authorization URL must request ' + scope);
+  assert.equal(parsed.searchParams.get('include_granted_scopes'), 'true', 'Google upgrades must preserve previously granted scopes');
   const stateHash = createHash('sha256').update(state).digest('hex');
   assert.equal(db.states.has(state), false, 'raw OAuth state must not be stored in D1');
   assert.equal(db.states.get(stateHash).user_id, '27820000000');
