@@ -118,15 +118,27 @@ export class ExecutionService {
           updatedAt: this.clock()
         });
       }
-    } catch {
+    } catch (error) {
       const current = await this.store.get(executionId);
+      // Keep provider submission and a safe, machine-readable failure code.
+      // Never persist raw Google error text, tokens, or request details.
+      const providerCode = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
+        ? error.code : null;
       if (current?.state === EXECUTION_STATES.APPROVED) {
         await this.store.compareAndSet(executionId, EXECUTION_STATES.APPROVED, {
-          state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_OUTCOME_UNCERTAIN', updatedAt: this.clock()
+          state: EXECUTION_STATES.UNKNOWN,
+          errorCode: providerCode || 'PROVIDER_EXECUTION_FAILED',
+          updatedAt: this.clock()
         });
       } else if (current?.state === EXECUTION_STATES.SUBMITTED) {
         await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
-          state: EXECUTION_STATES.UNKNOWN, errorCode: 'VERIFICATION_UNAVAILABLE', updatedAt: this.clock()
+          state: EXECUTION_STATES.UNKNOWN,
+          errorCode: providerCode || 'PROVIDER_VERIFICATION_FAILED',
+          evidence: {
+            submission: current.submission || null,
+            verificationFailed: true
+          },
+          updatedAt: this.clock()
         });
       }
     }
