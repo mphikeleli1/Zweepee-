@@ -249,23 +249,23 @@ export class AnyPublicBusinessAdapter {
         !String(result.businessName || '').trim()) {
       return { available: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
+    if (result.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
+    }
     return {
       available: true,
       businessId: String(result.businessId || ''),
       businessName: String(result.businessName).trim(),
       branch: String(result.branch || '').trim() || null,
-      category: String(result.category || 'Food'),
+      category: String(result.category || 'General Retail'),
       area: String(area).trim(),
       channelUrl,
       verifiedHost: String(result.verifiedHost).toLowerCase(),
       channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType)
         ? result.channelType : 'WEB',
       identityEvidenceId: String(result.identityEvidenceId),
-      fulfilment: result.fulfilment === 'CLICK_AND_COLLECT' ? 'CLICK_AND_COLLECT' : null
+      fulfilment: 'CLICK_AND_COLLECT'
     };
-    if (result.fulfilment !== 'CLICK_AND_COLLECT') {
-      return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
-    }
   }
 
   async fetchCatalog(discovery) {
