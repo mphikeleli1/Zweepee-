@@ -251,6 +251,14 @@ export class GoogleWorkspaceOAuth {
     return updated.access_token;
   }
 
+  async listGmailMessages(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listGmailMessages(args);
+  }
+
+  async getGmailMessage(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).getGmailMessage(args);
+  }
+
   async listAccounts(userId) {
     const result = await this.db.prepare(
       'SELECT email, updated_at FROM mrai_google_accounts WHERE user_id = ? ORDER BY updated_at DESC'
