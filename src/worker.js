@@ -454,7 +454,9 @@ export default {
           const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
           pendingDocuments.push({
             objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
-            size: stored.size, receivedAt: Date.now(), classification: null
+            size: stored.size, receivedAt: Date.now(), extractedText: stored.extractedText || '',
+            suggestedClassification: stored.classification || null, classificationConfidence: stored.confidence || 'none',
+            classificationReason: stored.reason || ''
           });
           await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
           const intakeSession = await sessionEngine.getSession(sender);
@@ -464,9 +466,12 @@ export default {
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
             : null;
+          const suggestionText = stored.classification
+            ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+            : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = onboardingReply?.text
-            ? `I received *${stored.fileName}* and saved it privately. I have not assumed what it contains or shared it with anyone.\n\n${onboardingReply.text}`
-            : `I received *${stored.fileName}* and saved it privately. I have not assumed what it contains or shared it with anyone.\n\nWhat type of document is it? Reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+            ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? 'I could read text from it.' : 'I could not extract readable text; it may be scanned or image-only.'}\n\n${onboardingReply.text}`
+            : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? 'I extracted its text for matching.' : 'I could not extract readable text; it may be scanned or image-only.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
           return new Response(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
