@@ -181,3 +181,78 @@ export function buildInterviewPrep(profile = {}, vacancy = {}) {
     instruction: 'Use real examples only. If you have not done something, say so and explain how you would learn it.'
   };
 }
+
+
+/**
+ * Build a vacancy-specific application pack from verified vacancy data and
+ * candidate-supplied facts. Screening answers are suggested only when the
+ * profile contains direct evidence; unsupported questions remain unanswered.
+ */
+export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId = '', vacancyId = '', version = '1' } = {}) {
+  const facts = profileFacts(profile);
+  const fit = analyseVacancyFit(profile, vacancy);
+  const cv = generateProfessionalCv(profile, { vacancy, version: 'application-' + version });
+  const coverLetter = generateCoverLetter(profile, vacancy);
+  const raw = vacancy.raw_json && typeof vacancy.raw_json === 'string'
+    ? (() => { try { return JSON.parse(vacancy.raw_json); } catch { return {}; } })()
+    : (vacancy.raw || {});
+  const questions = Array.isArray(vacancy.applicationQuestions)
+    ? vacancy.applicationQuestions
+    : (Array.isArray(raw.applicationQuestions) ? raw.applicationQuestions : []);
+  const evidenceText = [
+    facts.summary, ...facts.skills,
+    ...facts.experience.flatMap((item) => [item.title, item.description, ...item.achievements]),
+    ...facts.education.map((item) => item.qualification + ' ' + item.field),
+    ...facts.certifications
+  ].join(' ');
+  const screeningAnswers = questions.map((question, index) => {
+    const prompt = clean(typeof question === 'string' ? question : question.prompt || question.text || question.label);
+    const key = words(prompt).join(' ');
+    // Only offer a direct verbatim evidence excerpt for factual prompts.
+    const evidence = key && words(evidenceText).length
+      ? (facts.experience.find((item) => item.description && key.split(' ').some((word) => words(item.description).includes(word)))?.description || '')
+      : '';
+    return {
+      index,
+      question: prompt,
+      answer: evidence || null,
+      status: evidence ? 'DRAFT_FROM_PROFILE_EVIDENCE' : 'CANDIDATE_INPUT_REQUIRED'
+    };
+  });
+  const requiredDocuments = Array.isArray(vacancy.requiredDocuments)
+    ? vacancy.requiredDocuments.map(clean).filter(Boolean)
+    : (Array.isArray(raw.requiredDocuments) ? raw.requiredDocuments.map(clean).filter(Boolean) : []);
+  const missing = [];
+  if (!facts.name) missing.push('full name');
+  if (!facts.email) missing.push('email address');
+  if (!facts.phone) missing.push('phone number');
+  for (const item of screeningAnswers) if (!item.answer) missing.push('answer: ' + item.question);
+  const vacancySnapshot = {
+    id: clean(vacancyId || vacancy.vacancy_id),
+    title: clean(vacancy.title),
+    company: clean(vacancy.companyName || vacancy.company_name),
+    location: clean(vacancy.location),
+    source: clean(vacancy.sourceName || vacancy.source_name),
+    sourceReference: clean(vacancy.sourceReference || vacancy.source_reference),
+    applicationUrl: clean(vacancy.applicationUrl || vacancy.application_url),
+    description: clean(vacancy.description),
+    requirements: clean(vacancy.requirements || vacancy.qualifications)
+  };
+  return {
+    packVersion: clean(version) || '1',
+    candidateId: clean(candidateId),
+    vacancyId: vacancySnapshot.id,
+    createdAt: new Date().toISOString(),
+    vacancySnapshot,
+    fit,
+    cv,
+    coverLetter,
+    screeningAnswers,
+    requiredDocuments,
+    missingCandidateInput: [...new Set(missing)],
+    readyForCandidateReview: Boolean(vacancySnapshot.id && vacancySnapshot.title && vacancySnapshot.company && facts.name && facts.email),
+    approvalRequired: true,
+    submissionStatus: 'NOT_SUBMITTED',
+    accuracyRule: 'Candidate review and explicit approval are required. No unsupported answer is supplied and pack creation does not submit an application.'
+  };
+}
