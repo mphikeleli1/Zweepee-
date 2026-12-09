@@ -121,12 +121,21 @@ test('only a signed, fresh provider callback upgrades a user report to verified 
   input.signature = [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const db = fakeDb({
     actor_id: 'user_5', status: 'USER_REPORTED_SUBMISSION',
-    user_reported_reference: 'SARS-REF-900'
+    user_reported_reference: 'SARS-REF-900', destination: 'SARS', action: 'FILE_RETURN'
   });
-  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:30.000Z' });
+  const reflections = [];
+  const engine = new AgentExecutionEngine(db, {
+    clock: () => '2026-12-08T12:00:30.000Z',
+    selfAwareness: { recordOutcome: async (actorId, event) => reflections.push({ actorId, ...event }) }
+  });
   const result = await engine.confirmProviderEvidence(input, secret);
   assert.equal(result.status, 'COMPLETED');
   assert.equal(result.evidence.verification, 'SIGNED_PROVIDER_CALLBACK');
+  assert.equal(reflections.length, 1);
+  assert.equal(reflections[0].actorId, 'user_5');
+  assert.equal(reflections[0].outcome, 'VERIFIED_COMPLETION');
+  assert.equal(reflections[0].providerReference, 'SARS-REF-900');
+  assert.equal(reflections[0].verified, true);
   assert.ok(db.calls[0].sql.includes("proof_status='PROVIDER_VERIFIED'"));
   const replay = await engine.confirmProviderEvidence({ ...input, signature: '0'.repeat(64) }, secret);
   assert.equal(replay.status, 'INVALID_CALLBACK_SIGNATURE');
