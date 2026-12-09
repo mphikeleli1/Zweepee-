@@ -383,9 +383,20 @@ export class GoogleWorkspaceAdapter {
       {},this.fetchImpl);
     let content = null;
     let contentNote = '';
+    const exportTypes = {
+      'application/vnd.google-apps.document':'text/plain',
+      'application/vnd.google-apps.spreadsheet':'text/csv'
+    };
+    const exportMime = exportTypes[file.mimeType];
     const nativeGoogleType = String(file.mimeType || '').startsWith('application/vnd.google-apps.');
-    if (nativeGoogleType) {
-      contentNote = 'This is a Google Workspace file. Its metadata and open link are available; content export is not included in this retrieval.';
+    if (exportMime) {
+      const response = await this.fetchImpl(API+`/drive/v3/files/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(exportMime)}`,{
+        headers:{Authorization:'Bearer '+token}
+      });
+      if (!response.ok) throw new Error('GOOGLE_DRIVE_EXPORT_FAILED');
+      content = (await response.text()).slice(0,20000);
+    } else if (nativeGoogleType) {
+      contentNote = 'This Google Workspace file is available by its Drive link. Inline text extraction is not supported for this file type yet.';
     } else {
       const response = await this.fetchImpl(API+`/drive/v3/files/${encodeURIComponent(id)}?alt=media`,{
         headers:{Authorization:'Bearer '+token}
