@@ -113,7 +113,7 @@ export default {
         if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
           const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
           await transport.sendMessage(linked.userId, {
-            text: `✅ Google account connected: *${linked.email}*\\n\\nGmail, Calendar, Drive and Docs are now linked. I will still show you each action and ask your approval before sending, booking, editing or sharing anything.`
+            text: `✅ Google account connected: *${linked.email}*\n\nGmail, Calendar, Drive and Docs are now linked. I will still show you each action and ask your approval before sending, booking, editing or sharing anything.`
           });
         }
         return new Response('Google account connected successfully. You can return to WhatsApp.', {
@@ -479,7 +479,7 @@ export default {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
                 text: accounts.length
-                  ? '🔗 *Your connected Google account(s)*\\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\\n') + '\\n\\nYou control access and can revoke it from your Google Account security settings.'
+                  ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
                   : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
               });
             }
@@ -500,7 +500,7 @@ export default {
             } else {
               const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
               await transportAdapter.sendMessage(sender, {
-                text: `🔐 *Connect your Google account*\\n\\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\\n${authorizationUrl}\\n\\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
               });
             }
           } catch (error) {
