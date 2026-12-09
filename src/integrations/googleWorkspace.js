@@ -84,6 +84,9 @@ async function googleFetch(accessToken, path, options = {}, fetchImpl = fetch) {
   if (!response.ok) {
     const error = new Error(payload.error?.message || 'Google API request failed.');
     error.status = response.status;
+    const reason = payload.error?.errors?.[0]?.reason;
+    error.code = 'GOOGLE_API_' + String(reason || response.status)
+      .toUpperCase().replace(/[^A-Z0-9_]/g, '_').slice(0, 48);
     throw error;
   }
   return payload;
