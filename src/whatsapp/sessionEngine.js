@@ -3246,12 +3246,8 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // 3. Early Buyer Escrow Release or Face-to-Face 6-Digit Escrow PIN Verification Handler
-    if (/^\d{6}$/.test(text.trim())) {
-      const txId = session.transactionId || 'tx_p2p_recent';
-      const pinResult = this.p2pEngine.verifySelfCollectEscrowPin(txId, waId, text.trim());
-      return { text: pinResult.message };
-    }
+    // Self-collection and face-to-face escrow PIN release are retired.
+    // mrAI supports courier-fulfilled Pay & Collect only; six-digit messages are ordinary user text.
 
     if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
       const txId = session.transactionId || 'tx_p2p_recent';
@@ -3716,14 +3712,7 @@ export class WhatsAppSessionEngine {
     // 5. Interactive Button Tap Handlers
     if (buttonPayload) {
       if (buttonPayload.startsWith('request_ground_transfer_')) {
-        const pnr = buttonPayload.replace('request_ground_transfer_', '');
-        const transfer = await this.tripManager.arrangeGroundTransfer({
-          airport: 'DUR',
-          dropoffAddress: session.activeAddress || 'Umhlanga, Durban',
-          transferType: 'UBER_VOUCHER'
-        });
-
-        return this.uiBuilder.renderGroundTransferScreen({ transfer });
+        return { text: 'Airport transfers are not operated or dispatched by mrAI. No driver has been booked. Please arrange transport directly with a transport provider.' };
       }
 
       if (!this.flightsLive && /^(request_tax_invoice_|flight_free_|flight_concierge_)/.test(buttonPayload)) return { text: FLIGHTS_NOT_LIVE_TEXT };
