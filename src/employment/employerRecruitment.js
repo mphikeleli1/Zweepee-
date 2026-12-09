@@ -61,7 +61,7 @@ export async function issueEmployerRecruitmentToken({ request, env }) {
 }
 
 async function authenticateEmployer(request, env) {
-  const token = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  const token = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
   const ipRate = await consumeApiRateLimit(env?.DB, request, 'employer-recruitment-ip', { limit: 120, windowMs: 60 * 1000 });
   if (!ipRate.allowed) return null;
   const tokenRate = await consumeApiRateLimit(env?.DB, request, 'employer-recruitment-token', { limit: 120, windowMs: 60 * 1000, identity: token });
