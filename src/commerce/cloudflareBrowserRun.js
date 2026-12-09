@@ -39,7 +39,7 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
       await page.goto(target.toString(), { waitUntil: 'domcontentloaded', timeout: 18000 });
       const pageText = (await page.locator('body').innerText({ timeout: 8000 }).catch(() => '')).slice(0, 18000);
       const title = await page.title().catch(() => '');
-      const collectionMatch = /click\\s*(?:&|and)\\s*collect|collect\\s+in\\s+store|store\\s+pickup|pick\\s*up\\s+in\\s*store/i.test(pageText);
+      const collectionMatch = /click\s*(?:&|and)\s*collect|collect\s+in\s+store|store\s+pickup|pick\s*up\s+in\s*store/i.test(pageText);
       const entities = await page.locator('script[type="application/ld+json"]').evaluateAll(nodes => {
         const found = [];
         const accepted = new Set(['Store', 'LocalBusiness', 'Pharmacy', 'Florist', 'PetStore', 'GroceryStore', 'ClothingStore', 'ElectronicsStore', 'HardwareStore', 'DepartmentStore']);
@@ -65,7 +65,7 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
         return found;
       });
       const business = entities.find(entity => entity.address && entity.address.toLowerCase().includes(area.toLowerCase()));
-      const queryTokens = query.toLowerCase().split(/\\s+/).filter(token => token.length > 2);
+      const queryTokens = query.toLowerCase().split(/\s+/).filter(token => token.length > 2);
       const typeAliases = { pharmacy: ['pharmacy'], florist: ['flower', 'flowers', 'florist'], pet: ['pet'], grocery: ['grocery', 'groceries', 'supermarket'], hardware: ['hardware'], clothing: ['clothing', 'fashion'], electronics: ['electronics'] };
       const typeText = (business?.types || []).join(' ').toLowerCase();
       const identityMatch = Boolean(business && business.name && (queryTokens.some(token => business.name.toLowerCase().includes(token)) || queryTokens.some(token => (typeAliases[token] || [token]).some(alias => typeText.includes(alias)))));
