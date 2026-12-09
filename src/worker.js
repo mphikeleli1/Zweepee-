@@ -734,6 +734,13 @@ export default {
     }
 
     if (path === '/api/v25/webhook/paystack' && method === 'POST') {
+      // Payment-event deduplication must be atomic and durable across Worker isolates.
+      // KV/in-memory fallbacks cannot safely arbitrate concurrent provider retries.
+      if (!env?.DB?.prepare) {
+        return new Response(JSON.stringify({ status: 'temporarily_unavailable', paymentRecorded: false, message: 'Durable payment processing is unavailable. Paystack should retry this event.' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+        });
+      }
       const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
       const rawBody = await request.text();
       const sig = request.headers.get('x-paystack-signature');
