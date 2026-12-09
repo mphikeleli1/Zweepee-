@@ -4366,7 +4366,15 @@ export class WhatsAppSessionEngine {
       }
       session.pendingApplicationPack = result.pack;
       await this.saveSession(waId, session);
-      return { text: 'Saved as *your answer*, not independently verified.\n\n' +
+      // Persist against the exact question text. ATS submission can use this only
+      // when the employer's live field label matches exactly.
+      const answeredQuestion = result.pack.screeningAnswers[Number(screeningAnswerMatch[1]) - 1];
+      const answerLink = await this.employmentJourney.saveCandidateApplicationAnswer(
+        waId, { kind: 'custom', fieldId: answeredQuestion.question }, screeningAnswerMatch[2]
+      );
+      return { text: 'Saved as *your answer*, not independently verified.\\n' +
+        (answerLink.success ? 'It is also available for an exact-label match to the employer form.\\n\\n' :
+          'It remains in your application-pack draft but could not be linked to the candidate application record.\\n\\n') +\n\n' +
         (result.remainingQuestions ? result.remainingQuestions + ' screening question(s) still need your answers. Send *SHOW APPLICATION QUESTIONS* to review them.' :
           'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
         '\nNothing has been sent to the employer.' };
