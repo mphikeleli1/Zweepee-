@@ -81,7 +81,7 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   const trustedHost = host === 'greenapi.com' || host.endsWith('.greenapi.com') ||
     host === 'green-api.com' || host.endsWith('.green-api.com') ||
     host === 'greenapi.net' || host.endsWith('.greenapi.net') ||
-    host === 'yandexcloud.net' || host.endsWith('.yandexcloud.net');
+    false;
   if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
   try {
     const response = await fetchImpl(url.toString(), { redirect: 'error' });
