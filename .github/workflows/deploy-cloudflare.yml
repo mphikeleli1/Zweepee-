@@ -46,3 +46,28 @@ jobs:
         run: npx --yes wrangler@4.171.1 deploy --config wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Sync Google connector secrets to Cloudflare
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
+          GOOGLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.GOOGLE_TOKEN_ENCRYPTION_KEY }}
+          EXECUTION_DATA_ENCRYPTION_KEY: ${{ secrets.EXECUTION_DATA_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_OAUTH_REDIRECT_URI GOOGLE_TOKEN_ENCRYPTION_KEY EXECUTION_DATA_ENCRYPTION_KEY)
+          missing=()
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::warning::Google secrets not synced. Add these GitHub Actions secrets: ${missing[*]}"
+            exit 0
+          fi
+          for name in "${required[@]}"; do
+            printf '%s' "${!name}" | npx --yes wrangler@4.171.1 secret put "$name" --config wrangler.json
+          done
