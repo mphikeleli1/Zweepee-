@@ -486,6 +486,28 @@ export class GoogleWorkspaceAdapter {
       const preview = {service:'Google Drive',action:'Create file',name,mimeType,characterCount:content.length};
       return {preview,operation:{kind:'drive.create',email:need(input.email,'Connected Google address'),name,mimeType,content}};
     }
+    if (action === 'drive.update') {
+      const fileId = need(input.fileId,'Drive file ID'), name = need(input.name,'File name');
+      const mimeType = need(input.mimeType,'File MIME type'), content = typeof input.content === 'string' ? input.content : '';
+      return {preview:{service:'Google Drive',action:'Replace file contents',fileId,name,characterCount:content.length},operation:{kind:'drive.update',email:need(input.email,'Connected Google address'),fileId,name,mimeType,content}};
+    }
+    if (action === 'drive.rename') {
+      const fileId = need(input.fileId,'Drive file ID'), name = need(input.name,'New file name');
+      return {preview:{service:'Google Drive',action:'Rename file',fileId,newName:name},operation:{kind:'drive.rename',email:need(input.email,'Connected Google address'),fileId,name}};
+    }
+    if (action === 'drive.move') {
+      const fileId = need(input.fileId,'Drive file ID'), folderId = need(input.folderId,'Destination folder ID');
+      return {preview:{service:'Google Drive',action:'Move file',fileId,destinationFolderId:folderId},operation:{kind:'drive.move',email:need(input.email,'Connected Google address'),fileId,folderId}};
+    }
+    if (action === 'drive.share') {
+      const fileId = need(input.fileId,'Drive file ID'), emailAddress = need(input.emailAddress,'Share recipient email');
+      const role = ['reader','commenter','writer'].includes(input.role) ? input.role : 'reader';
+      return {preview:{service:'Google Drive',action:'Share file',fileId,recipient:emailAddress,permission:role},operation:{kind:'drive.share',email:need(input.email,'Connected Google address'),fileId,emailAddress,role}};
+    }
+    if (action === 'drive.delete') {
+      const fileId = need(input.fileId,'Drive file ID'), name = need(input.name,'File name');
+      return {preview:{service:'Google Drive',action:'Move file to trash',fileId,name,warning:'The file will be moved to Google Drive trash.'},operation:{kind:'drive.delete',email:need(input.email,'Connected Google address'),fileId,name}};
+    }
     throw new Error('GOOGLE_ACTION_NOT_SUPPORTED');
   }
 
@@ -513,15 +535,35 @@ export class GoogleWorkspaceAdapter {
       },this.fetchImpl);
       return {provider:'docs',documentId:doc.documentId,title:doc.title};
     }
-    if (operation.kind === 'drive.create') {
+    if (operation.kind === 'drive.create' || operation.kind === 'drive.update') {
       const boundary = 'mrai-' + crypto.randomUUID();
-      const body = '--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+
-        json({name:operation.name,mimeType:operation.mimeType})+'\r\n--'+boundary+
-        '\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n'+operation.content+'\r\n--'+boundary+'--';
-      const result = await googleFetch(token,'/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink',{
-        method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body
-      },this.fetchImpl);
-      return {provider:'drive',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
+      const metadata = {name:operation.name,mimeType:operation.mimeType};
+      const body = '--'+boundary+'\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n'+
+        json(metadata)+'\\r\\n--'+boundary+'\\r\\nContent-Type: '+operation.mimeType+'\\r\\n\\r\\n'+operation.content+'\\r\\n--'+boundary+'--';
+      const updating = operation.kind === 'drive.update';
+      const endpoint = updating ? '/upload/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?uploadType=multipart&fields=id,name,mimeType,webViewLink' : '/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink';
+      const result = await googleFetch(token,endpoint,{method:updating?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body},this.fetchImpl);
+      return {provider:'drive',action:updating?'update':'create',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
+    }
+    if (operation.kind === 'drive.rename') {
+      const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?fields=id,name,webViewLink',{method:'PATCH',body:json({name:operation.name})},this.fetchImpl);
+      return {provider:'drive',action:'rename',fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+    }
+    if (operation.kind === 'drive.move') {
+      const current = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?fields=id,parents',{},this.fetchImpl);
+      const params = new URLSearchParams({addParents:operation.folderId,fields:'id,name,parents,webViewLink'});
+      if (current.parents?.length) params.set('removeParents',current.parents.join(','));
+      const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?'+params.toString(),{method:'PATCH',body:json({})},this.fetchImpl);
+      return {provider:'drive',action:'move',fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+    }
+    if (operation.kind === 'drive.share') {
+      const params = new URLSearchParams({sendNotificationEmail:'true',fields:'id,type,role,emailAddress'});
+      const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'/permissions?'+params.toString(),{method:'POST',body:json({type:'user',role:operation.role,emailAddress:operation.emailAddress})},this.fetchImpl);
+      return {provider:'drive',action:'share',fileId:operation.fileId,permissionId:result.id,emailAddress:result.emailAddress,role:result.role};
+    }
+    if (operation.kind === 'drive.delete') {
+      await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId),{method:'PATCH',body:json({trashed:true})},this.fetchImpl);
+      return {provider:'drive',action:'delete',fileId:operation.fileId,name:operation.name};
     }
     throw new Error('GOOGLE_ACTION_NOT_SUPPORTED');
   }
@@ -543,9 +585,20 @@ export class GoogleWorkspaceAdapter {
       const result = await googleFetch(token,`/docs/v1/documents/${encodeURIComponent(operation.documentId)}`,{},this.fetchImpl);
       return {verified:!!result.documentId,evidence:{documentId:result.documentId,title:result.title}};
     }
+    if (operationKind === 'drive' && operation.action === 'delete') {
+      const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=id,trashed`,{},this.fetchImpl);
+      return {verified:result.trashed === true,evidence:{fileId:result.id,trashed:result.trashed}};
+    }
     if (operationKind === 'drive') {
-      const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=id,name,webViewLink`,{},this.fetchImpl);
-      return {verified:!!result.id,evidence:{fileId:result.id,name:result.name,webViewLink:result.webViewLink}};
+      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : 'id,name,webViewLink,parents';
+      const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=${fields}`,{},this.fetchImpl);
+      const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      if (operation.action === 'share') {
+        const match = (result.permissions || []).find(p => p.emailAddress === operation.emailAddress && p.role === operation.role);
+        return {verified:!!match,evidence:{...evidence,permissionId:match?.id,emailAddress:operation.emailAddress,role:operation.role}};
+      }
+      if (operation.action === 'move') evidence.parents = result.parents || [];
+      return {verified:!!result.id,evidence};
     }
     return {verified:false};
   }
