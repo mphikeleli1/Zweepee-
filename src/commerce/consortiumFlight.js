@@ -1,27 +1,17 @@
 import { AeronologyAdapter } from './aeronologyAdapter.js';
 
+/** Compatibility facade over the configured Aeronology provider adapter. */
 export class ConsortiumFlightEngine {
   constructor(options = {}) {
     this.aeronology = new AeronologyAdapter(options);
   }
-
-  async searchFlights(params) {
-    return this.aeronology.searchFlights(params);
+  async searchFlights(params) { return this.aeronology.searchFlights(params); }
+  async issueTicket(params) { return this.aeronology.issueTicket(params); }
+  async retrieveOrder(params) { return this.aeronology.getBookingStatus(params); }
+  async changeBooking() {
+    return { success: false, executed: false, code: 'OUT_OF_SCOPE', error: 'Booking changes must be handled directly by the airline or booking provider.' };
   }
-
-  async issueTicket(params) {
-    return this.aeronology.issueTicket(params);
-  }
-
-  async retrieveOrder(params) {
-    return { success: true, pnr: params.pnr, status: 'CONFIRMED' };
-  }
-
-  async changeBooking(params) {
-    return this.aeronology.rebookFlight(params);
-  }
-
-  async executeNDCCheckIn(params) {
-    return { success: true, pnr: params.pnr, status: 'CHECKED_IN' };
+  async executeNDCCheckIn() {
+    return { success: false, executed: false, code: 'CHECKIN_NOT_CONFIGURED', error: 'A live check-in provider is not configured.' };
   }
 }
