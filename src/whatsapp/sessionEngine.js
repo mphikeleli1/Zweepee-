@@ -2406,11 +2406,18 @@ export class WhatsAppSessionEngine {
       if (draft.step === 'title') {
         const title = normalisedMessage.trim();
         if (!title || title.length > 180) return { text: 'Send a document title between 1 and 180 characters, or CANCEL.' };
+        draft.title = title;
+        draft.step = 'body';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'What should the document contain? Send its text, or reply SKIP for a blank document.' };
+      }
+      if (draft.step === 'body') {
+        const content = /^SKIP$/i.test(normalisedMessage) ? '' : normalisedMessage;
         try {
           const prepared = await this.universalExecution.service.prepare({
             userId: waId, provider: 'google-workspace', domain: 'documents',
             action: 'docs.create', accountId: draft.accountEmail,
-            input: { email: draft.accountEmail, title }
+            input: { email: draft.accountEmail, title: draft.title, text: content }
           });
           intakeSession.pendingUniversalExecution = {
             id: prepared.id, previewVersion: prepared.previewVersion,
@@ -2418,7 +2425,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.googleDocDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📄 *Google Docs creation preview — not created*\\n\\nDocument: ${title}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this document, or NO to cancel.` };
+          return { text: `📄 *Document preview — not created*\\n\\nDocument: ${draft.title}\\nContent: ${content ? 'Text included' : 'Blank document'}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this document, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare the Google Doc. Nothing has been created.' };
         }
