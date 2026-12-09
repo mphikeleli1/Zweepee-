@@ -571,8 +571,8 @@ export class GoogleWorkspaceAdapter {
     if (operation.kind === 'drive.create' || operation.kind === 'drive.update') {
       const boundary = 'mrai-' + crypto.randomUUID();
       const metadata = {name:operation.name,mimeType:operation.mimeType};
-      const body = '--'+boundary+'\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n'+
-        json(metadata)+'\\r\\n--'+boundary+'\\r\\nContent-Type: '+operation.mimeType+'\\r\\n\\r\\n'+operation.content+'\\r\\n--'+boundary+'--';
+      const body = '--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+
+        json(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+operation.mimeType+'\r\n\r\n'+operation.content+'\r\n--'+boundary+'--';
       const updating = operation.kind === 'drive.update';
       const endpoint = updating ? '/upload/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?uploadType=multipart&fields=id,name,mimeType,webViewLink' : '/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink';
       const result = await googleFetch(token,endpoint,{method:updating?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body},this.fetchImpl);
