@@ -1,5 +1,5 @@
 -- mrAI universal execution and Google Workspace account storage.
--- Apply with: wrangler d1 execute myai-v25-db --remote --file=./migrations/0007_universal_execution_google.sql
+-- Apply with: wrangler d1 migrations apply myai-v25-db --remote --config wrangler.json
 
 CREATE TABLE IF NOT EXISTS mrai_executions (
   id TEXT PRIMARY KEY,
