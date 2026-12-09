@@ -95,8 +95,17 @@ export class AgentExecutionEngine {
         idempotencyKey: executionId
       });
     } catch (_) {
-      await this.#setStatus(executionId, 'PROVIDER_ERROR');
-      return { success: false, status: 'PROVIDER_ERROR', executed: false, executionId };
+      // A timeout/exception can happen after the provider accepted the request.
+      // Never tell the caller it definitely did not execute, and never auto-retry.
+      await this.#setStatus(executionId, 'EXECUTION_UNCERTAIN');
+      return {
+        success: false,
+        status: 'EXECUTION_UNCERTAIN',
+        executed: 'UNKNOWN',
+        retryAllowed: false,
+        executionId,
+        message: 'The provider did not return a definitive response. Reconcile the provider record before any retry.'
+      };
     }
 
     const evidence = result?.evidence;
