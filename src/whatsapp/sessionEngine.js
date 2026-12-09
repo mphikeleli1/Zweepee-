@@ -351,6 +351,12 @@ export class WhatsAppSessionEngine {
 
     const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
     if (r2Result) {
+      const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
+      const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
+      if (providerUnavailable) {
+        const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
+        return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
+      }
       return r2Result;
     }
 
