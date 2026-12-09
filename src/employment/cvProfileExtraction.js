@@ -25,7 +25,7 @@ export function extractCandidateProfileDraft(rawText = '') {
     'language skills', 'languages', 'references', 'referees'
   ];
   const headingPattern = new RegExp('\\b(' + headings.join('|') + ')\\b\\s*:?', 'gi');
-  text = text.replace(headingPattern, '\\n$1\\n');
+  text = text.replace(headingPattern, '\n$1\n');
   if (!text) return { fields: {}, confidence: 'none', warnings: ['No readable CV text was extracted.'] };
   const lines = text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const fields = {};
