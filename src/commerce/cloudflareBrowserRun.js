@@ -34,8 +34,9 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
       const title = await page.title().catch(() => '');
       const collectionMatch = /click\\s*(?:&|and)\\s*collect|collect\\s+in\\s+store|store\\s+pickup|pick\\s*up\\s+in\\s*store/i.test(pageText);
       const areaMatch = pageText.toLowerCase().includes(area.toLowerCase());
+      const branchMatch = title.toLowerCase().includes(area.toLowerCase());
       const identityMatch = (title + ' ' + pageText.slice(0, 2500)).toLowerCase().includes(query.split(/\\s+/)[0].toLowerCase());
-      checked.push({ url: page.url(), title, host: new URL(page.url()).hostname, collectionMatch, areaMatch, identityMatch, excerpt: pageText.slice(0, 1200) });
+      checked.push({ url: page.url(), title, host: new URL(page.url()).hostname, collectionMatch, areaMatch, branchMatch, identityMatch, excerpt: pageText.slice(0, 1200) });
       if (collectionMatch && areaMatch && identityMatch) break;
     } catch (error) {
       checked.push({ url: item.url, error: String(error).slice(0, 160) });
@@ -101,14 +102,14 @@ export class CloudflareBrowserRunBridge {
     const result = await this.run(DISCOVER_SCRIPT, { query, area });
     if (!result.ok) return result;
     const candidates = result.result?.candidates || [];
-    const verified = candidates.find(item => item.collectionMatch && item.areaMatch && item.identityMatch && isPublicHttps(item.url));
+    const verified = candidates.find(item => item.collectionMatch && item.areaMatch && item.branchMatch && item.identityMatch && isPublicHttps(item.url));
     if (!verified) return { ok: true, needsHumanSelection: true, candidates: candidates.filter(item => isPublicHttps(item.url)).slice(0, 5) };
     return {
       ok: true, businessVerified: true, businessName: String(verified.title || query).slice(0, 120),
-      category: 'General Retail', branch: null, channelUrl: verified.url,
+      category: 'General Retail', branch: verified.title, channelUrl: verified.url,
       verifiedHost: verified.host, identityEvidenceId: 'browser-run:' + verified.host + ':' + result.result.checkedAt,
       fulfilment: 'CLICK_AND_COLLECT', channelType: 'WEB',
-      branchNeedsConfirmation: true, checkedAt: result.result.checkedAt
+      branchNeedsConfirmation: false, checkedAt: result.result.checkedAt
     };
   }
 
