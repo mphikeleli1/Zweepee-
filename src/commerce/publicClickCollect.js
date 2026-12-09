@@ -182,13 +182,168 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 }
 
+
+const verifiedPublicChannel = (value, verifiedHost) => {
+  try {
+    const url = new URL(String(value || ''));
+    const host = String(verifiedHost || '').toLowerCase();
+    return url.protocol === 'https:' && host &&
+      (url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host))
+      ? url.toString() : null;
+  } catch { return null; }
+};
+
+/**
+ * Open-world adapter for independent restaurants, food trucks, home kitchens,
+ * market stalls and any food business with a verifiable public customer channel.
+ * The browser worker must verify business identity and the channel/domain before
+ * returning a successful discovery result.
+ */
+export class AnyPublicFoodBusinessAdapter {
+  constructor({ env = {}, fetchImpl = globalThis.fetch } = {}) {
+    this.env = env;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async call(operation, payload = {}) {
+    if (!this.env.CLICK_COLLECT_AUTOMATION_URL || !this.env.CLICK_COLLECT_AUTOMATION_TOKEN) {
+      return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
+    }
+    let endpoint;
+    try { endpoint = new URL(this.env.CLICK_COLLECT_AUTOMATION_URL); }
+    catch { return { ok: false, code: 'AUTOMATION_ENDPOINT_INVALID' }; }
+    if (endpoint.protocol !== 'https:') return { ok: false, code: 'AUTOMATION_ENDPOINT_INSECURE' };
+    const response = await this.fetchImpl(endpoint.toString(), {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + this.env.CLICK_COLLECT_AUTOMATION_TOKEN,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        contract: 'mrai.public-click-collect.v1',
+        operation,
+        discoveryMode: 'OPEN_WORLD',
+        businessType: 'FOOD',
+        ...payload
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    return response.ok && result?.ok === true
+      ? result
+      : { ok: false, code: result?.code || 'PUBLIC_CHECKOUT_AUTOMATION_FAILED' };
+  }
+
+  async discover({ query, area, fulfilment = 'CLICK_AND_COLLECT' } = {}) {
+    if (!String(area || '').trim()) return { available: false, code: 'AREA_REQUIRED' };
+    const result = await this.call('discover_any', {
+      query: String(query || '').trim(),
+      area: String(area).trim(),
+      fulfilment,
+      include: ['independent_restaurants', 'takeaways', 'home_kitchens', 'food_trucks', 'market_stalls', 'popups', 'chains']
+    });
+    if (!result.ok) return { available: false, code: result.code };
+    const channelUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
+    if (!channelUrl || result.businessVerified !== true ||
+        !String(result.identityEvidenceId || '').trim() ||
+        !String(result.businessName || '').trim()) {
+      return { available: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
+    }
+    return {
+      available: true,
+      businessId: String(result.businessId || ''),
+      businessName: String(result.businessName).trim(),
+      branch: String(result.branch || '').trim() || null,
+      category: String(result.category || 'Food'),
+      area: String(area).trim(),
+      channelUrl,
+      verifiedHost: String(result.verifiedHost).toLowerCase(),
+      channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType)
+        ? result.channelType : 'WEB',
+      identityEvidenceId: String(result.identityEvidenceId),
+      fulfilment: result.fulfilment === 'DELIVERY' ? 'DELIVERY' : 'CLICK_AND_COLLECT'
+    };
+  }
+
+  async fetchCatalog(discovery) {
+    const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
+    if (!channelUrl || !discovery?.identityEvidenceId) return [];
+    const result = await this.call('catalog', {
+      businessId: discovery.businessId,
+      businessName: discovery.businessName,
+      area: discovery.area,
+      channelUrl,
+      verifiedHost: discovery.verifiedHost,
+      identityEvidenceId: discovery.identityEvidenceId
+    });
+    if (!result.ok || !Array.isArray(result.items)) return [];
+    return result.items.filter(item =>
+      item && String(item.id || '').trim() && String(item.name || '').trim() &&
+      validMoney(item.priceCents) && Number(item.priceCents) <= 10000000 &&
+      item.available === true
+    ).map(item => ({
+      id: String(item.id),
+      name: String(item.name).trim(),
+      priceCents: Number(item.priceCents),
+      category: String(item.category || discovery.category || 'Food'),
+      storeId: String(discovery.businessId || discovery.verifiedHost),
+      storeName: discovery.businessName,
+      available: true,
+      source: 'LIVE_PUBLIC_CHANNEL',
+      checkedAt: Number(result.checkedAt) || Date.now()
+    }));
+  }
+
+  async placeOrder(discovery, orderData = {}) {
+    const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
+    if (!channelUrl || !discovery?.identityEvidenceId) {
+      return { success: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
+    }
+    if (!String(orderData.customerApprovalId || '').trim() ||
+        !Array.isArray(orderData.items) || !orderData.items.length ||
+        orderData.items.some(item => !String(item.id || '').trim() ||
+          !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1)) {
+      return { success: false, code: 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED' };
+    }
+    const result = await this.call('place_order', {
+      businessId: discovery.businessId,
+      channelUrl,
+      verifiedHost: discovery.verifiedHost,
+      identityEvidenceId: discovery.identityEvidenceId,
+      items: orderData.items,
+      customerApprovalId: orderData.customerApprovalId,
+      customer: orderData.customer || {},
+      fulfilment: discovery.fulfilment,
+      idempotencyKey: String(orderData.idempotencyKey || '')
+    });
+    if (!result.ok) return { success: false, code: result.code };
+    if (!String(result.orderReference || '').trim() ||
+        !['SUBMITTED', 'ACCEPTED', 'READY_FOR_COLLECTION'].includes(result.status) ||
+        !String(result.evidenceId || '').trim()) {
+      return { success: false, code: 'ORDER_CONFIRMATION_NOT_VERIFIED' };
+    }
+    return {
+      success: true,
+      businessName: discovery.businessName,
+      orderReference: String(result.orderReference),
+      status: result.status,
+      collectionCode: result.collectionCode ? String(result.collectionCode) : null,
+      evidenceId: String(result.evidenceId),
+      confirmedAt: Number(result.confirmedAt) || Date.now()
+    };
+  }
+}
+
+
 export class PublicClickCollectNetwork {
   constructor(options = {}) {
+    this.anyFoodBusiness = new AnyPublicFoodBusinessAdapter(options);
     this.adapters = new Map(Object.keys(CLICK_COLLECT_BRANDS)
       .map(id => [id, new PublicClickCollectAdapter(id, options)]));
   }
 
   get(brandId) { return this.adapters.get(String(brandId)); }
+
+  async discoverAny(params = {}) { return this.anyFoodBusiness.discover(params); }
 
   async discoverAll({ area, branchQuery } = {}) {
     return Promise.all([...this.adapters.values()].map(async adapter => ({
