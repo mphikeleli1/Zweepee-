@@ -45,26 +45,6 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   let candidateProfile = {};
   try { candidateProfile = candidate?.profile_json ? JSON.parse(candidate.profile_json) : {}; } catch { candidateProfile = {}; }
 
-  // Remove every CV object under this account's hashed storage prefix. Scan both
-  // the dedicated resume namespace and the legacy user namespace if present.
-  const resumePrefix = 'job-resumes/' + await sha256Hex(phone) + '/';
-  let resumeObjectsDeleted = 0;
-  for (const store of [env.RESUMES_KV, env.USERS_KV]) {
-    resumeObjectsDeleted += await deletePrefix(store, resumePrefix);
-  }
-  const explicitResumeKeys = new Set([
-    profile?.jobProfile?.resumeObjectKey,
-    candidateProfile?.resumeObjectKey,
-    ...(Array.isArray(profile?.pendingDocuments) ? profile.pendingDocuments.map(x => x?.objectKey) : []),
-    ...(Array.isArray(candidateProfile?.pendingDocuments) ? candidateProfile.pendingDocuments.map(x => x?.objectKey) : []),
-    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : [])
-  ].filter(key => typeof key === 'string' && key.length > 0));
-  for (const key of explicitResumeKeys) {
-    for (const store of [env.RESUMES_KV, env.USERS_KV]) {
-      if (store?.delete) await store.delete(key);
-    }
-  }
-
   let googleAccountsRevoked = 0;
   let googleRevocationUnconfirmed = 0;
   if (googleOAuth) {
@@ -99,6 +79,26 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE customer_phone = ?").bind(Date.now(), phone)
   ];
   await env.DB.batch(statements);
+
+  // Remove every CV object under this account's hashed storage prefix. Scan both
+  // the dedicated resume namespace and the legacy user namespace if present.
+  const resumePrefix = 'job-resumes/' + await sha256Hex(phone) + '/';
+  let resumeObjectsDeleted = 0;
+  for (const store of [env.RESUMES_KV, env.USERS_KV]) {
+    resumeObjectsDeleted += await deletePrefix(store, resumePrefix);
+  }
+  const explicitResumeKeys = new Set([
+    profile?.jobProfile?.resumeObjectKey,
+    candidateProfile?.resumeObjectKey,
+    ...(Array.isArray(profile?.pendingDocuments) ? profile.pendingDocuments.map(x => x?.objectKey) : []),
+    ...(Array.isArray(candidateProfile?.pendingDocuments) ? candidateProfile.pendingDocuments.map(x => x?.objectKey) : []),
+    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : [])
+  ].filter(key => typeof key === 'string' && key.length > 0));
+  for (const key of explicitResumeKeys) {
+    for (const store of [env.RESUMES_KV, env.USERS_KV]) {
+      if (store?.delete) await store.delete(key);
+    }
+  }
 
   for (const key of [profileKey, 'bizprofile:' + phone, 'ledger:' + phone]) {
     await env.USERS_KV?.delete?.(key);
