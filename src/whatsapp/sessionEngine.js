@@ -2331,7 +2331,7 @@ export class WhatsAppSessionEngine {
     }
 
     if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
-        /^send an email to\\s+/i.test(normalisedMessage)) {
+        /^send an email to\s+/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
         return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
@@ -2341,7 +2341,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = normalisedMessage.match(/^send an email to\\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      const inlineRecipient = normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
@@ -2805,8 +2805,8 @@ export class WhatsAppSessionEngine {
       const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
         .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
         .sort((a, b) => b.alias.length - a.alias.length);
-      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\\s+(' + brandPattern + ')(?:\\s+(?:in|near)\\s+(.+))?$', 'i'));
+      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\s+')).join('|');
+      const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\s+(' + brandPattern + ')(?:\s+(?:in|near)\s+(.+))?$', 'i'));
       if (publicOrderMatch) {
         const matchedAlias = brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase());
         const brandId = matchedAlias?.id;
@@ -3215,7 +3215,7 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -3226,7 +3226,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -3239,7 +3239,7 @@ export class WhatsAppSessionEngine {
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
