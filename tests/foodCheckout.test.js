@@ -119,6 +119,20 @@ test('customer food checkout displays one all-inclusive price only', () => {
   assert.doesNotMatch(screen.text, /courier|delivery cost|markup|R150|R40|R8/i);
 });
 
+
+test('delivery option shows the customer only the marked-up delivery price', () => {
+  const screen = new WhatsAppUIBuilder().renderDeliveryScreen({
+    vehicleClass: 'BIKE',
+    customerDeliveryPriceCents: 12000,
+    etaMinutes: 35
+  });
+  assert.match(screen.text, /R120\\.00/);
+  assert.doesNotMatch(screen.text, /courier cost|provider name|markup|R100/i);
+  assert.throws(() => new WhatsAppUIBuilder().renderDeliveryScreen({
+    vehicleClass: 'BIKE', customerDeliveryPriceCents: 0, etaMinutes: 35
+  }));
+});
+
 test('food split payment refuses mock keys and missing payout subaccounts', async () => {
   const gateway = new PaystackPaymentGateway('sk_test_mock_paystack_key');
   await assert.rejects(() => gateway.initializeFoodSplitPayment({
