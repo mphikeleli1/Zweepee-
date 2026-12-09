@@ -49,6 +49,63 @@ function fieldValue(profile, field, kind) {
   return undefined;
 }
 
+
+function documentKind(value) {
+  const label = clean(value).toLowerCase();
+  if (/\\b(cv|resume|curriculum vitae)\\b/.test(label)) return 'CV';
+  if (/\\b(qualification|certificate|certified copy|degree|diploma|transcript|matric|results)\\b/.test(label)) return 'QUALIFICATION';
+  if (/\\b(reference|recommendation)\\b/.test(label)) return 'REFERENCE';
+  if (/\\b(portfolio|work sample)\\b/.test(label)) return 'PORTFOLIO';
+  if (/\\b(cover letter)\\b/.test(label)) return 'COVER_LETTER';
+  return null;
+}
+
+async function uploadStoredCandidateDocument(store, document, headers, fetchImpl, signal) {
+  const key = clean(document?.objectKey || document?.key);
+  if (!key || !store?.get) return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
+  let stored;
+  try { stored = await store.get(key); } catch {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
+  }
+  if (typeof stored !== 'string' || stored.length > 14 * 1024 * 1024) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+  }
+  let binary;
+  try { binary = atob(stored); } catch {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+  }
+  if (!binary.length || binary.length > 10 * 1024 * 1024) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let offset = 0; offset < binary.length; offset += 0x8000) {
+    const end = Math.min(binary.length, offset + 0x8000);
+    for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
+  }
+  const fileName = clean(document.fileName) || 'candidate-document.pdf';
+  const contentType = clean(document.contentType) || 'application/pdf';
+  const uploadForm = new FormData();
+  uploadForm.append('file', new Blob([bytes], { type: contentType }), fileName);
+  let response;
+  try {
+    response = await fetchImpl('https://api.lever.co/v1/uploads', {
+      method: 'POST', headers, body: uploadForm, redirect: 'error', signal
+    });
+  } catch {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_UNCERTAIN', uncertain: true };
+  }
+  if (!response.ok) return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_FAILED', httpStatus: response.status };
+  let result;
+  try { result = await response.json(); } catch {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID' };
+  }
+  const uri = clean(result?.data?.uri);
+  if (!uri || !uri.startsWith('https://api.lever.co/v1/uploads/')) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID' };
+  }
+  return { success: true, uri };
+}
+
 function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
   const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
@@ -182,70 +239,54 @@ export class LeverApplicationAdapter {
       };
     }
 
-    let uploadedResumeUri = null;
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
-    const hasResumeField = formFields.some((field) =>
-      String(field.type || '').toLowerCase() === 'file-upload' &&
-      /\b(resume|cv)\b/i.test(String(field.text || field.description || ''))
-    );
-    const resumeKey = clean(candidate?.profile?.resumeObjectKey);
-    if (hasResumeField && resumeKey) {
-      if (!this.resumesStore?.get) {
-        clearTimeout(timeout);
-        return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
-      }
-      let stored;
-      try { stored = await this.resumesStore.get(resumeKey); } catch {
-        clearTimeout(timeout);
-        return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
-      }
-      if (!stored) {
-        clearTimeout(timeout);
-        return { success: false, status: 'RESUME_FILE_UNAVAILABLE' };
-      }
-      try {
-        if (typeof stored !== 'string' || stored.length > 14 * 1024 * 1024) {
-          clearTimeout(timeout);
-          return { success: false, status: 'RESUME_FILE_INVALID' };
-        }
-        let binary;
-        try { binary = atob(stored); } catch {
-          clearTimeout(timeout);
-          return { success: false, status: 'RESUME_FILE_INVALID' };
-        }
-        if (!binary.length || binary.length > 10 * 1024 * 1024) {
-          clearTimeout(timeout);
-          return { success: false, status: 'RESUME_FILE_INVALID' };
-        }
-        const bytes = new Uint8Array(binary.length);
-        for (let offset = 0; offset < binary.length; offset += 0x8000) {
-          const end = Math.min(binary.length, offset + 0x8000);
-          for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
-        }
-        const fileName = clean(candidate.profile.resumeFileName) || 'candidate-cv.pdf';
-        const contentType = clean(candidate.profile.resumeContentType) || 'application/pdf';
-        const uploadForm = new FormData();
-        uploadForm.append('file', new Blob([bytes], { type: contentType }), fileName);
-        const uploadResponse = await this.fetch('https://api.lever.co/v1/uploads', {
-          method: 'POST', headers, body: uploadForm, redirect: 'error', signal: controller.signal
-        });
-        if (!uploadResponse.ok) {
-          clearTimeout(timeout);
-          return { success: false, status: 'LEVER_RESUME_UPLOAD_FAILED', httpStatus: uploadResponse.status };
-        }
-        const uploadResult = await uploadResponse.json();
-        uploadedResumeUri = clean(uploadResult?.data?.uri);
-        if (!uploadedResumeUri || !uploadedResumeUri.startsWith('https://api.lever.co/v1/uploads/')) {
-          clearTimeout(timeout);
-          return { success: false, status: 'LEVER_RESUME_UPLOAD_RECEIPT_INVALID' };
-        }
-      } catch {
-        clearTimeout(timeout);
-        return { success: false, status: 'LEVER_RESUME_UPLOAD_UNCERTAIN', uncertain: true };
-      }
+    const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
+    const candidateDocuments = [
+      ...(Array.isArray(candidate?.profile?.pendingDocuments) ? candidate.profile.pendingDocuments : []),
+      ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
+    ];
+    if (candidate?.profile?.resumeObjectKey && !candidateDocuments.some((doc) =>
+      clean(doc.objectKey || doc.key) === clean(candidate.profile.resumeObjectKey))) {
+      candidateDocuments.push({
+        objectKey: candidate.profile.resumeObjectKey,
+        fileName: candidate.profile.resumeFileName || 'candidate-cv.pdf',
+        contentType: candidate.profile.resumeContentType || 'application/pdf',
+        classification: 'CV'
+      });
     }
-
-    const payload = buildApplicationPayload(form?.data || {}, candidate || {}, uploadedResumeUri);
+    const uploadedByKey = new Map();
+    const leverFiles = { ...(candidate?.profile?.leverFiles || {}) };
+    for (const field of fileFields) {
+      const label = clean(field.text || field.description || field.label || field.name);
+      const kind = documentKind(label);
+      const exactDoc = candidateDocuments.find((doc) =>
+        (clean(doc.leverFieldId) && clean(doc.leverFieldId) === clean(field.id)) ||
+        (clean(doc.leverFieldLabel) && clean(doc.leverFieldLabel) === label)
+      );
+      const matchingDoc = exactDoc || (kind
+        ? candidateDocuments.find((doc) => String(doc.classification || '').toUpperCase() === kind)
+        : null);
+      if (!matchingDoc) continue;
+      const key = clean(matchingDoc.objectKey || matchingDoc.key);
+      if (!key) continue;
+      let uploaded = uploadedByKey.get(key);
+      if (!uploaded) {
+        uploaded = await uploadStoredCandidateDocument(this.resumesStore, matchingDoc, headers, this.fetch, controller.signal);
+        if (!uploaded.success) {
+          clearTimeout(timeout);
+          return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain };
+        }
+        uploadedByKey.set(key, uploaded);
+      }
+      if (field.id) leverFiles[field.id] = uploaded.uri;
+      if (field.name) leverFiles[field.name] = uploaded.uri;
+      if (label) leverFiles[label] = uploaded.uri;
+    }
+    const candidateForSubmission = {
+      ...candidate,
+      profile: { ...(candidate?.profile || {}), leverFiles }
+    };
+    const payload = buildApplicationPayload(form?.data || {}, candidateForSubmission || {});
     if (payload.missing) {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING', missing: payload.missing, missingFields: payload.missingFields };
