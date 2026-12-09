@@ -7,6 +7,28 @@
  */
 
 const KROSAI_API_URL = 'https://api.krosai.com/v1/calls';
+const MAX_CALL_ATTEMPTS_PER_USER_PER_DAY = 5;
+
+async function consumeDailyCallQuota(db, userId) {
+  if (!db?.prepare || !/^\\d{7,20}$/.test(String(userId || ''))) {
+    return { allowed: false, status: 'CALL_LIMITER_UNAVAILABLE' };
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(userId))));
+  const userKey = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  const day = new Date().toISOString().slice(0, 10);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const row = await db.prepare(`
+    INSERT INTO outbound_call_daily_limits (user_key, day_key, calls_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(user_key, day_key) DO UPDATE SET
+      calls_count = calls_count + 1,
+      updated_at = excluded.updated_at
+    WHERE calls_count < ${MAX_CALL_ATTEMPTS_PER_USER_PER_DAY}
+    RETURNING calls_count
+  `).bind(userKey, day, timestamp).first();
+  return row ? { allowed: true, remaining: MAX_CALL_ATTEMPTS_PER_USER_PER_DAY - row.calls_count } :
+    { allowed: false, status: 'DAILY_CALL_LIMIT_REACHED' };
+}
 
 export function isE164PhoneNumber(value) {
   return /^\+[1-9]\d{7,14}$/.test(String(value || '').trim());
@@ -37,6 +59,9 @@ export async function startKrosAiOutboundCall({
   if (!String(purpose || '').trim()) {
     return { success: false, status: 'CALL_PURPOSE_REQUIRED' };
   }
+
+  const quota = await consumeDailyCallQuota(env?.DB, userId);
+  if (!quota.allowed) return { success: false, status: quota.status };
 
   const safeMetadata = {
     source: 'mrai',
