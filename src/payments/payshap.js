@@ -9,7 +9,7 @@ export class PayShapPaymentGateway {
     this.payfastFallback = new PayFastPaymentGateway();
   }
 
-  async sendPayShapRequest({ waId, userBank = 'Capitec', sessionRef, amountCents = 35000, description = 'mrAI Concierge Service - Flight Booking' }) {
+  async sendPayShapRequest({ waId, userBank = 'Capitec', sessionRef, amountCents = 0, description = 'mrAI Concierge Service - Flight Booking' }) {
     const supportedShapBanks = ['Capitec', 'FNB', 'Absa', 'Standard Bank', 'Nedbank', 'Discovery Bank', 'TymeBank'];
     const isBankSupported = supportedShapBanks.some(b => b.toLowerCase() === (userBank || '').toLowerCase());
 
