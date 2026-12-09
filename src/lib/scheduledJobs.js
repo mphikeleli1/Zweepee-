@@ -6,7 +6,11 @@
 export async function runScheduledTask({ db, runId, taskName, scheduledAt, work }) {
   const runKey = `${runId}:${taskName}`;
   const startedAt = Date.now();
-  if (db) {
+  if (!db?.prepare) {
+    console.error(`[scheduled:${taskName}] D1 unavailable; task not run.`);
+    return { success: false, error: 'DURABLE_CLAIM_UNAVAILABLE' };
+  }
+  {
     try {
       const claim = await db.prepare(`INSERT OR IGNORE INTO scheduled_job_runs
         (run_key, task_name, scheduled_at, status, started_at)
