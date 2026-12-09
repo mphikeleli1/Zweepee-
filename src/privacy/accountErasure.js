@@ -51,20 +51,21 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
 
   let googleAccountsRevoked = 0;
   let googleRevocationUnconfirmed = 0;
-  if (googleOAuth) {
-    const accountMap = new Map();
-    for (const identity of identities) {
-      for (const account of await googleOAuth.listAccounts(identity)) accountMap.set(identity + ':' + account.email, { ...account, userId: identity });
+  const googleRows = await env.DB.prepare(
+    'SELECT user_id, email FROM mrai_google_accounts WHERE user_id IN (?, ?)'
+  ).bind(rawId, phone).all();
+  for (const account of googleRows.results || []) {
+    if (!googleOAuth) {
+      googleRevocationUnconfirmed += 1;
+      continue;
     }
-    for (const account of accountMap.values()) {
-      try {
-        await googleOAuth.revoke({ userId: account.userId, email: account.email });
-        googleAccountsRevoked += 1;
-      } catch {
-        // Local credentials are still erased below. The user must also remove
-        // mrAI access in their Google Account if Google's revoke endpoint failed.
-        googleRevocationUnconfirmed += 1;
-      }
+    try {
+      await googleOAuth.revoke({ userId: account.user_id, email: account.email });
+      googleAccountsRevoked += 1;
+    } catch {
+      // Local credentials are still erased below. The user must also remove
+      // mrAI access in their Google Account if Google's revoke endpoint failed.
+      googleRevocationUnconfirmed += 1;
     }
   }
 
