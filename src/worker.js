@@ -28,6 +28,7 @@ import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
@@ -91,6 +92,40 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // Google OAuth callback: state is single-use, short-lived and tied to the
+    // WhatsApp identity that initiated the connection.
+    if (path === '/api/v26/google/callback' && method === 'GET') {
+      const oauthError = url.searchParams.get('error');
+      const state = url.searchParams.get('state');
+      if (oauthError) {
+        return new Response('Google account connection was cancelled. You can close this page and try again in WhatsApp.', {
+          status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const runtime = createUniversalExecutionRuntime(env);
+        if (!runtime.googleOAuth) throw new Error('GOOGLE_OAUTH_NOT_CONFIGURED');
+        const linked = await runtime.googleOAuth.completeAuthorization({
+          code: url.searchParams.get('code'),
+          state
+        });
+        if (linked.returnTo === 'GREEN_API' || linked.returnTo === 'META_WEBHOOK') {
+          const transport = new WhatsAppTransportAdapter(linked.returnTo, env);
+          await transport.sendMessage(linked.userId, {
+            text: `✅ Google account connected: *${linked.email}*\\n\\nGmail, Calendar, Drive and Docs are now linked. I will still show you each action and ask your approval before sending, booking, editing or sharing anything.`
+          });
+        }
+        return new Response('Google account connected successfully. You can return to WhatsApp.', {
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+        });
+      } catch (error) {
+        console.error('[google-oauth] callback failed:', error?.message || 'unknown');
+        return new Response('Google could not be connected. Return to WhatsApp and try again. No action has been performed.', {
+          status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+        });
+      }
+    }
 
     if (path === '/' || path === '/health') {
       return new Response(JSON.stringify({ status: 'ok', service: 'myAI v25 Network Node' }), {
@@ -434,6 +469,25 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        // A user can link their own Google account directly from WhatsApp.
+        // OAuth consent happens at Google; no password or token is requested in chat.
+        if (!buttonPayload && /^(connect|link)\\s+(my\\s+)?(google|gmail|google\\s+account|google\\s+workspace)(\\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
+            } else {
+              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
+              await transportAdapter.sendMessage(sender, {
+                text: `🔐 *Connect your Google account*\\n\\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\\n${authorizationUrl}\\n\\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
+          }
+          return new Response(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
