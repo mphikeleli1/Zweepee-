@@ -202,6 +202,10 @@ function whatsappEmailHarness() {
       async getGmailMessage(args) {
         calls.readArgs = args;
         return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+      },
+      async listCalendarEvents(args) {
+        calls.calendarArgs = args;
+        return {events:[{id:'event-1',summary:'Supplier meeting',start:'2026-12-15T09:00:00+02:00',end:'2026-12-15T10:00:00+02:00',location:'Johannesburg'}]};
       }
     },
     service: {
@@ -220,6 +224,35 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const result = await engine.handleIncomingMessage('27820000000','check my calendar');
+  assert.match(result.text,/Upcoming Google Calendar events/);
+  assert.match(result.text,/Supplier meeting/);
+  assert.match(result.text,/Johannesburg/);
+  assert.equal(calls.calendarArgs.email,'b@example.com');
+  assert.equal(calls.execute,0);
+});
+
+test('Google Calendar adapter lists upcoming events read-only', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),method:options.method || 'GET'});
+    return new Response(JSON.stringify({items:[{
+      id:'event-1',summary:'Supplier meeting',
+      start:{dateTime:'2026-12-15T09:00:00+02:00'},
+      end:{dateTime:'2026-12-15T10:00:00+02:00'},
+      location:'Johannesburg',status:'confirmed'
+    }]}),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const result = await adapter.listCalendarEvents({userId:'27820000000',email:'b@example.com',maxResults:5});
+  assert.equal(result.events[0].summary,'Supplier meeting');
+  assert.equal(result.events[0].location,'Johannesburg');
+  assert.match(calls[0].url,/orderBy=startTime/);
+  assert.ok(calls.every(call => call.method === 'GET'));
+});
 
 test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
