@@ -230,3 +230,97 @@ test('vacancy matching recognises common South African job-title equivalents and
   assert.ok(result.vacancies[0].matchScore > 0);
   assert.equal(result.vacancies[0].matchEvidence.relevantSkillTerms > 0, true);
 });
+
+
+test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
+  let status = 'QUEUED';
+  let adapterCalls = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            all: async () => {
+              if (sql.includes('FROM employment_applications a') && sql.includes("a.status = 'QUEUED'")) {
+                return { results: status === 'QUEUED' ? [{
+                  application_id: 'app_race', candidate_id: 'candidate_1',
+                  full_name: 'Candidate', phone_number: '27820000006',
+                  profile_json: '{}', title: 'Cashier', company_name: 'Example',
+                  application_mandate: 1
+                }] : [] };
+              }
+              return { results: [] };
+            },
+            first: async () => sql.includes('SELECT application_id FROM employment_applications')
+              ? { application_id: 'app_race' } : null,
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
+              if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) status = 'SUBMISSION_UNCERTAIN';
+              if (sql.includes("SET status='SUBMISSION_FAILED'")) status = 'SUBMISSION_FAILED';
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: {
+      submitApplication: async () => {
+        adapterCalls++;
+        return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
+      }
+    }
+  });
+  await Promise.all([
+    engine.dispatchQueuedWork({ limit: 1 }),
+    engine.dispatchQueuedWork({ limit: 1 })
+  ]);
+  assert.equal(adapterCalls, 1);
+  assert.equal(status, 'SUBMITTED');
+});
+
+test('an unexpected adapter exception is marked uncertain and is never left queued for retry', async () => {
+  let status = 'QUEUED';
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => {
+              if (sql.includes('FROM employment_applications a') && sql.includes("a.status = 'QUEUED'")) {
+                return { results: status === 'QUEUED' ? [{
+                  application_id: 'app_unknown', candidate_id: 'candidate_2',
+                  full_name: 'Candidate', phone_number: '27820000007',
+                  profile_json: '{}', title: 'Driver', company_name: 'Example'
+                }] : [] };
+              }
+              return { results: [] };
+            },
+            first: async () => sql.includes('SELECT application_id FROM employment_applications')
+              ? { application_id: 'app_unknown' } : null,
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+              }
+              if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) status = 'SUBMISSION_UNCERTAIN';
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => { throw new Error('network reset'); } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(result.submissionUncertain, 1);
+  assert.equal(status, 'SUBMISSION_UNCERTAIN');
+});
