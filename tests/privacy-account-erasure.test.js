@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { erasePersonalAccount } from '../src/privacy/accountErasure.js';
+
+function kv(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    values,
+    async get(key) { return values.has(key) ? values.get(key) : null; },
+    async put(key, value) { values.set(key, value); },
+    async delete(key) { values.delete(key); },
+    async list({ prefix = '', cursor, limit = 1000 } = {}) {
+      const keys = [...values.keys()].filter(key => key.startsWith(prefix)).sort();
+      const start = cursor ? Number(cursor) : 0;
+      const page = keys.slice(start, start + limit);
+      const next = start + page.length;
+      return { keys: page.map(name => ({ name })), list_complete: next >= keys.length, cursor: next < keys.length ? String(next) : undefined };
+    }
+  };
+}
+
+function database() {
+  const calls = [];
+  const db = {
+    calls,
+    prepare(sql) {
+      return { sql, args: [], bind(...args) { this.args = args; return this; },
+        async first() {
+          if (this.sql.includes('SELECT candidate_id, profile_json')) {
+            return { candidate_id: 'candidate_27820000000', profile_json: JSON.stringify({ resumeObjectKey: 'legacy-cv-key' }) };
+          }
+          return null;
+        },
+        async run() { calls.push({ sql: this.sql, args: this.args }); return { success: true }; }
+      };
+    },
+    async batch(statements) { calls.push(...statements.map(s => ({ sql: s.sql, args: s.args }))); return []; }
+  };
+  return db;
+}
+
+test('account erasure removes profile/session/business keys, CV objects, employment and execution data', async () => {
+  const users = kv({
+    'users:27820000000': JSON.stringify({ name: 'Test', jobProfile: { resumeObjectKey: 'legacy-cv-key' } }),
+    'bizprofile:27820000000': '{}',
+    'ledger:27820000000': '{}',
+    'job-resumes/abc/old.pdf': 'old'
+  });
+  const sessions = kv({ 'session:27820000000': '{}', 'interpretations:27820000000': '[]' });
+  const resumes = kv({ 'job-resumes/hash/one.pdf': 'one', 'job-resumes/hash-two/two.pdf': 'two' });
+  const db = database();
+  const revoked = [];
+  const result = await erasePersonalAccount({
+    env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes },
+    waId: '+27 82 000 0000',
+    googleOAuth: {
+      async listAccounts() { return [{ email: 'person@example.com' }]; },
+      async revoke(input) { revoked.push(input.email); }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.googleAccountsRevoked, 1);
+  assert.deepEqual(revoked, ['person@example.com']);
+  assert.equal(users.values.has('users:27820000000'), false);
+  assert.equal(users.values.has('bizprofile:27820000000'), false);
+  assert.equal(users.values.has('ledger:27820000000'), false);
+  assert.equal(sessions.values.size, 0);
+  assert.equal(resumes.values.size, 1);
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidates')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
+});
+
+test('account erasure reports unconfirmed Google revocation while deleting local credentials', async () => {
+  const db = database();
+  const result = await erasePersonalAccount({
+    env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
+    waId: '27820000000',
+    googleOAuth: {
+      async listAccounts() { return [{ email: 'person@example.com' }]; },
+      async revoke() { throw new Error('Google unavailable'); }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'ERASED_GOOGLE_REVOCATION_UNCONFIRMED');
+  assert.equal(result.googleRevocationUnconfirmed, 1);
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
+});
