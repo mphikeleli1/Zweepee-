@@ -80,3 +80,27 @@ test('users cannot inspect another user execution', async () => {
   });
   await assert.rejects(service.get({ executionId: item.id, userId: 'u2' }), /EXECUTION_NOT_FOUND/);
 });
+
+test('verification exceptions retain submission and a safe provider error code', async () => {
+  const { service } = setup({
+    async verify() {
+      const error = new Error('sensitive provider response must not be stored');
+      error.code = 'GOOGLE_API_FILE_NOT_FOUND';
+      throw error;
+    }
+  });
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'documents',
+    action: 'create', input: { title: 'Client contracts' }
+  });
+  const result = await service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion
+  });
+  assert.equal(result.state, EXECUTION_STATES.UNKNOWN);
+  assert.equal(result.errorCode, 'GOOGLE_API_FILE_NOT_FOUND');
+  assert.deepEqual(result.evidence, {
+    submission: { providerOperationId: 'provider-123' },
+    verificationFailed: true
+  });
+  assert.equal(JSON.stringify(result).includes('sensitive provider response'), false);
+});
