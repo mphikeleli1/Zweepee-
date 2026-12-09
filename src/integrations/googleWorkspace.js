@@ -1,6 +1,6 @@
 import { buildGmailRawMessage } from './gmail.js';
 
-const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com';
 const SCOPES = [
