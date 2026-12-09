@@ -59,9 +59,7 @@ export async function withWhatsAppSessionLock(db, senderId, work, options = {}) 
   try {
     const result = await work();
     if (leaseLost) {
-      const error = new Error('WhatsApp session lock was lost while processing this message.');
-      error.code = 'SESSION_LOCK_LOST';
-      throw error;
+      console.error('[whatsapp-session-lock] lease ownership could not be continuously confirmed for sender:', sender);
     }
     return result;
   } finally {
