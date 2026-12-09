@@ -33,10 +33,35 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
       const pageText = (await page.locator('body').innerText({ timeout: 8000 }).catch(() => '')).slice(0, 18000);
       const title = await page.title().catch(() => '');
       const collectionMatch = /click\\s*(?:&|and)\\s*collect|collect\\s+in\\s+store|store\\s+pickup|pick\\s*up\\s+in\\s*store/i.test(pageText);
-      const areaMatch = pageText.toLowerCase().includes(area.toLowerCase());
-      const branchMatch = title.toLowerCase().includes(area.toLowerCase());
-      const identityMatch = (title + ' ' + pageText.slice(0, 2500)).toLowerCase().includes(query.split(/\\s+/)[0].toLowerCase());
-      checked.push({ url: page.url(), title, host: new URL(page.url()).hostname, collectionMatch, areaMatch, branchMatch, identityMatch, excerpt: pageText.slice(0, 1200) });
+      const entities = await page.locator('script[type="application/ld+json"]').evaluateAll(nodes => {
+        const found = [];
+        const accepted = new Set(['Store', 'LocalBusiness', 'Pharmacy', 'Florist', 'PetStore', 'GroceryStore', 'ClothingStore', 'ElectronicsStore', 'HardwareStore', 'DepartmentStore']);
+        const addressText = value => {
+          if (!value) return '';
+          if (typeof value === 'string') return value;
+          if (typeof value !== 'object') return '';
+          return [value.streetAddress, value.addressLocality, value.addressRegion, value.postalCode, value.addressCountry].filter(Boolean).join(', ');
+        };
+        const visit = value => {
+          if (!value) return;
+          if (Array.isArray(value)) return value.forEach(visit);
+          if (typeof value !== 'object') return;
+          const types = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
+          if (types.some(type => accepted.has(type)) && value.name) {
+            found.push({ name: String(value.name), address: addressText(value.address) });
+          }
+          if (value['@graph']) visit(value['@graph']);
+          if (value.mainEntity) visit(value.mainEntity);
+          if (value.department) visit(value.department);
+        };
+        for (const node of nodes) { try { visit(JSON.parse(node.textContent)); } catch {} }
+        return found;
+      });
+      const business = entities.find(entity => entity.address && entity.address.toLowerCase().includes(area.toLowerCase()));
+      const identityMatch = Boolean(business && business.name && (query.toLowerCase().split(/\\s+/).some(token => token.length > 2 && business.name.toLowerCase().includes(token))));
+      const areaMatch = Boolean(business);
+      const branchMatch = Boolean(business?.address);
+      checked.push({ url: page.url(), title, host: new URL(page.url()).hostname, collectionMatch, areaMatch, branchMatch, identityMatch, businessName: business?.name || null, branchAddress: business?.address || null, excerpt: pageText.slice(0, 1200) });
       if (collectionMatch && areaMatch && identityMatch) break;
     } catch (error) {
       checked.push({ url: item.url, error: String(error).slice(0, 160) });
@@ -105,8 +130,8 @@ export class CloudflareBrowserRunBridge {
     const verified = candidates.find(item => item.collectionMatch && item.areaMatch && item.branchMatch && item.identityMatch && isPublicHttps(item.url));
     if (!verified) return { ok: true, needsHumanSelection: true, candidates: candidates.filter(item => isPublicHttps(item.url)).slice(0, 5) };
     return {
-      ok: true, businessVerified: true, businessName: String(verified.title || query).slice(0, 120),
-      category: 'General Retail', branch: verified.title, channelUrl: verified.url,
+      ok: true, businessVerified: true, businessName: String(verified.businessName || query).slice(0, 120),
+      category: 'General Retail', branch: verified.branchAddress, channelUrl: verified.url,
       verifiedHost: verified.host, identityEvidenceId: 'browser-run:' + verified.host + ':' + result.result.checkedAt,
       fulfilment: 'CLICK_AND_COLLECT', channelType: 'WEB',
       branchNeedsConfirmation: false, checkedAt: result.result.checkedAt
