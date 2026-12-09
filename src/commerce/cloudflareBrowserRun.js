@@ -22,8 +22,8 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
   await page.route('**/*', async route => {
     const requestUrl = new URL(route.request().url());
     const host = requestUrl.hostname.toLowerCase();
-    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local');
-    if (!['https:', 'http:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
+    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local') || (host.includes(':') && /^(?:\\[)?(?:fc|fd|fe80|::1)/i.test(host));
+    if (!['https:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
     return route.continue();
   });
   await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
