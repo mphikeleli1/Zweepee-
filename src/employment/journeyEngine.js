@@ -159,9 +159,15 @@ export class EmploymentJourneyEngine {
     ).bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', answers: {} };
     const profile = parseJson(candidate.profile_json, {});
-    const answers = profile.leverAnswers && typeof profile.leverAnswers === 'object' && !Array.isArray(profile.leverAnswers)
-      ? profile.leverAnswers : {};
-    return { success: true, status: 'ANSWERS_LOADED', answers };
+    const objectMap = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const answers = objectMap(profile.leverAnswers);
+    return {
+      success: true,
+      status: 'ANSWERS_LOADED',
+      answers,
+      personalInformation: objectMap(profile.leverPersonalInformation),
+      urls: objectMap(profile.leverUrls)
+    };
   }
 
   async saveCandidateApplicationAnswer(phone, question, answer) {
@@ -177,7 +183,13 @@ export class EmploymentJourneyEngine {
     const profile = parseJson(candidate.profile_json, {});
     const target = question.kind === 'personal' ? 'leverPersonalInformation'
       : question.kind === 'url' ? 'leverUrls' : 'leverAnswers';
-    profile[target] = { ...(profile[target] || {}), [key]: value };
+    const aliases = [...new Set([
+      key,
+      String(question.fieldName || '').trim(),
+      String(question.label || question.text || '').trim()
+    ].filter(Boolean))];
+    profile[target] = { ...(profile[target] || {}) };
+    for (const alias of aliases) profile[target][alias] = value;
     await this.db.prepare(
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
     ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
