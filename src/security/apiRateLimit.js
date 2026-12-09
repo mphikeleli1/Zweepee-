@@ -9,10 +9,10 @@ async function sha256(value) {
  * Atomic, cross-isolate fixed-window rate limit stored in D1.
  * Keys are hashed before persistence; raw IPs/tokens are never stored.
  */
-export async function consumeApiRateLimit(db, request, route, { limit, windowMs }) {
+export async function consumeApiRateLimit(db, request, route, { limit, windowMs, identity = '' }) {
   if (!db?.prepare) return { allowed: false, reason: 'DATABASE_UNAVAILABLE' };
   const ip = request?.headers?.get('CF-Connecting-IP') || 'unknown';
-  const bucketKey = await sha256(`${route}:${ip}`);
+  const bucketKey = await sha256(`${route}:${ip}:${String(identity || '')}`);
   const now = Date.now();
   const row = await db.prepare(`INSERT INTO api_rate_limit_buckets
     (bucket_key, window_started_at, hit_count, expires_at)
