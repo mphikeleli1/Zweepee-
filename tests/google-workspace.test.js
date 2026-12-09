@@ -190,6 +190,7 @@ function whatsappEmailHarness() {
   engine.session = {};
   engine.onboardingEngine = { async getUserProfile() { return {}; } };
   engine.antiAbuse = { screenInboundMessage() { return { isBlocked:false }; } };
+  engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
   const calls = { prepare:0, execute:0, preparedInput:null };
@@ -285,7 +286,7 @@ test('Google Drive adapter searches files and retrieves text content without wri
   const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
   const listing = await adapter.listDriveFiles({userId:'27820000000',email:'b@example.com',query:'project proposal'});
   assert.equal(listing.files[0].name,'Project proposal.txt');
-  assert.match(calls[0].url,/name\\+contains/);
+  assert.match(calls[0].url,/name\+contains/);
   const file = await adapter.getDriveFile({userId:'27820000000',email:'b@example.com',fileId:'drive-1'});
   assert.equal(file.content,'Quarterly project proposal body');
   assert.ok(calls.every(call => call.method === 'GET'));
