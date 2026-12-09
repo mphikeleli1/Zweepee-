@@ -17,3 +17,10 @@ CREATE TABLE IF NOT EXISTS abuse_daily_listings (
   listing_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, day_key)
 );
+
+CREATE TABLE IF NOT EXISTS idempotency_events (
+  idempotency_key TEXT PRIMARY KEY,
+  status TEXT NOT NULL CHECK (status IN ('PROCESSING', 'COMPLETED')),
+  updated_at INTEGER NOT NULL,
+  data_json TEXT
+);
