@@ -2260,8 +2260,25 @@ export class WhatsAppSessionEngine {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'select') {
-        earlyDriveSession.driveManagementDraft.file = selected;
-        earlyDriveSession.driveManagementDraft.step = 'newName';
+        const draft = earlyDriveSession.driveManagementDraft;
+        draft.file = selected;
+        if (draft.mode === 'edit') {
+          try {
+            const file = await this.universalExecution.googleOAuth.getDriveFile({
+              userId: waId, email: draft.accountEmail, fileId: selected.id
+            });
+            if (!file.content || !String(file.mimeType || '').startsWith('text/')) {
+              return { text: `I can only replace content safely in readable text files at the moment. *${selected.name}* is ${file.mimeType || 'not a supported text type'}. Nothing was changed.` };
+            }
+            draft.file = { ...selected, mimeType: file.mimeType, content: file.content };
+            draft.step = 'replacement';
+            await this.saveSession(waId, earlyDriveSession);
+            return { text: `Opened *${file.name}*. Current content is ${String(file.content).length} characters. Send the complete replacement text. This replaces the whole file; I will show a preview and wait for YES before saving.` };
+          } catch (_) {
+            return { text: 'I could not read that file, so I cannot safely edit it. Nothing was changed.' };
+          }
+        }
+        draft.step = 'newName';
         await this.saveSession(waId, earlyDriveSession);
         return { text: `Selected *${selected.name}*. What should the new file name be?` };
       }
@@ -2335,6 +2352,28 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not search Drive. Nothing was changed; try another search.' };
         }
       }
+      if (draft.step === 'replacement') {
+        const selected = draft.file;
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.update', accountId: draft.accountEmail,
+            input: {
+              email: draft.accountEmail, fileId: selected.id, name: selected.name,
+              mimeType: selected.mimeType, content: normalisedMessage
+            }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'replace file contents'
+          };
+          delete intakeSession.driveManagementDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📁 *Google Drive edit preview — not saved*\\n\\nFile: ${selected.name}\\nCurrent characters: ${String(selected.content).length}\\nReplacement characters: ${normalisedMessage.length}\\n\\nNew content:\\n${normalisedMessage.slice(0,3000)}${normalisedMessage.length > 3000 ? '…' : ''}\\n\\nThis replaces the entire existing file. Reply *YES* to save, or *NO* to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare that edit. The original Drive file has not been changed.' };
+        }
+      }
       if (draft.step === 'newName') {
         const selected = draft.file;
         try {
@@ -2402,6 +2441,19 @@ export class WhatsAppSessionEngine {
       intakeSession.driveWriteDraft = { step: 'name', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
+    }
+
+    if (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^edit drive file[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
+      intakeSession.driveManagementDraft = { step: 'query', mode: 'edit', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
     if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
