@@ -765,7 +765,7 @@ export default {
         return new Response('Missing Paystack event id', { status: 400 });
       }
 
-      const idempotency = new IdempotencyManager(env?.SESSIONS_KV);
+      const idempotency = new IdempotencyManager(env?.DB, env?.SESSIONS_KV);
       const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
       if (lock.isDuplicate) {
         return new Response('Duplicate event ignored', { status: 200 });
