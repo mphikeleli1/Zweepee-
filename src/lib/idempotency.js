@@ -14,7 +14,11 @@ export class IdempotencyManager {
     if (this.kv) {
       const existing = await this.kv.get(key);
       if (existing) {
-        return { isDuplicate: true, record: JSON.parse(existing) };
+        let record;
+        try { record = JSON.parse(existing); } catch (_) { record = null; }
+        if (record?.status === "COMPLETED") return { isDuplicate: true, record };
+        if (record?.status === "PROCESSING" && Date.now() - Number(record.timestamp || 0) < 120000) return { isDuplicate: true, record };
+        await this.kv.delete(key);
       }
       const initialRecord = { status: "PROCESSING", timestamp: Date.now() };
       await this.kv.put(key, JSON.stringify(initialRecord), { expirationTtl: ttlSeconds });
@@ -27,6 +31,12 @@ export class IdempotencyManager {
       this.fallbackStore.set(key, initialRecord);
       return { isDuplicate: false, record: initialRecord };
     }
+  }
+
+  async release(idempotencyKey) {
+    const key = `idempotency:${idempotencyKey}`;
+    if (this.kv) await this.kv.delete(key);
+    else this.fallbackStore.delete(key);
   }
 
   async complete(idempotencyKey, responseData, ttlSeconds = 86400) {
