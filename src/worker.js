@@ -1015,40 +1015,61 @@ export default {
     tasks.push(employment_dispatchTask);
 
     const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
-      // Retry courier booking for orders whose Paystack payment was verified
-          // but whose courier provider was temporarily unavailable.
-          if (env?.DB) {
-            const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-              restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
-              FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-                AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
-            const menuService = new RestaurantMenuService(env.DB);
-            const courier = new TransportAggregator({ env });
-            for (const order of pendingCourierOrders.results || []) {
-              const booking = await courier.bookLiveDelivery({
-                orderId: order.order_id, providerId: order.courier_provider,
-                providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
-                dropoffLocation: order.delivery_address,
-                items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
-              });
-              if (!booking?.success) continue;
-              const saved = await menuService.recordCourierBooking({
-                orderId: order.order_id, bookingId: booking.bookingId,
-                trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-              });
-              if (!saved.updated) continue;
-              try {
-                const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-                const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
-                await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
-                const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-                  .bind(order.restaurant_id).first();
-                if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
-              } catch (error) {
-                console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
-              }
-            }
+      // Paid orders with a live quote are retried using the order ID as the
+      // provider idempotency key. Expired quotes are escalated once; never
+      // silently dropped or retried using an invalid quote.
+      if (!env?.DB) throw new Error('D1_UNAVAILABLE');
+      const now = Date.now();
+      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
+        item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at
+        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND courier_booking_id IS NULL
+          AND (quote_expires_at>? OR courier_attention_notified_at IS NULL)
+        ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+      const menuService = new RestaurantMenuService(env.DB);
+      const courier = new TransportAggregator({ env });
+      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+      for (const order of pendingCourierOrders.results || []) {
+        if (Number(order.quote_expires_at) <= now) {
+          const claimed = await env.DB.prepare(`UPDATE restaurant_orders
+            SET courier_attention_notified_at=?, updated_at=?
+            WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+              AND courier_booking_id IS NULL AND courier_attention_notified_at IS NULL
+              AND quote_expires_at<=?`)
+            .bind(now, now, order.order_id, now).run();
+          if (Number(claimed?.meta?.changes || 0) !== 1) continue;
+          try {
+            const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+              .bind(order.restaurant_id).first();
+            await whatsapp.sendMessage(order.customer_phone, { text: `⚠️ *Delivery needs attention — payment received*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. Please contact support before expecting delivery.` });
+            if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.` });
+          } catch (error) {
+            console.error('[food-order-courier-expiry] escalation notification failed:', error?.message || 'unknown');
           }
+          continue;
+        }
+        const booking = await courier.bookLiveDelivery({
+          orderId: order.order_id, providerId: order.courier_provider,
+          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
+          dropoffLocation: order.delivery_address,
+          items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+        });
+        if (!booking?.success) continue;
+        const saved = await menuService.recordCourierBooking({
+          orderId: order.order_id, bookingId: booking.bookingId,
+          trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+        });
+        if (!saved.updated) continue;
+        try {
+          const tracking = booking.trackingUrl ? `\\nTrack: ${booking.trackingUrl}` : '';
+          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\\n\\nOrder: *${order.order_id}*\\nETA: ${booking.etaMinutes} minutes.${tracking}` });
+          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+            .bind(order.restaurant_id).first();
+          if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
+        } catch (error) {
+          console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
+        }
+      }
     } });
     tasks.push(courier_retryTask);
 
