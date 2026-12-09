@@ -3,8 +3,8 @@ import { PayFastPaymentGateway } from './payfast.js';
 
 export class PayShapPaymentGateway {
   constructor(stitchClientId, stitchClientSecret) {
-    this.clientId = stitchClientId || 'stitch_test_mock_client_id';
-    this.clientSecret = stitchClientSecret || 'stitch_test_mock_secret';
+    this.clientId = stitchClientId || '';
+    this.clientSecret = stitchClientSecret || '';
     this.paystackFallback = new PaystackPaymentGateway();
     this.payfastFallback = new PayFastPaymentGateway();
   }
@@ -29,6 +29,10 @@ export class PayShapPaymentGateway {
     }
 
     const reference = `payshap_concierge_${sessionRef}_${Date.now()}`;
+
+    if (!this.clientId || !this.clientSecret) {
+      return { success: false, gateway: 'PAYSHAP_STITCH', status: 'PAYSHAP_NOT_CONFIGURED', reference, waId, amountCents, message: 'No payment request was sent. Stitch credentials are not configured.' };
+    }
 
     if (this.clientId === 'stitch_test_mock_client_id') {
       return {
@@ -86,15 +90,8 @@ export class PayShapPaymentGateway {
     }
   }
 
-  async processRefund({ reference, amountCents = 35000, reason = 'Airline system error' }) {
-    return {
-      success: true,
-      refundId: `rf_shap_${Date.now()}`,
-      reference,
-      amountCents,
-      status: 'REFUNDED',
-      reason,
-      refundedAt: new Date().toISOString()
-    };
+  async processRefund({ reference, amountCents = 0, reason = 'Refund requested' }) {
+    return { success: false, status: 'REFUND_NOT_IMPLEMENTED', reference, amountCents, reason, message: 'No refund was issued. A verified payment-provider refund integration is required.' };
+
   }
 }
