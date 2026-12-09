@@ -485,7 +485,7 @@ test('WhatsApp Drive rename requires file selection, exact preview and explicit 
   const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
   assert.match(start.text,/Which Drive file should I rename/);
   const results = await engine.handleIncomingMessage('27820000000','Project proposal');
-  assert.match(results.text,/Which file should I edit/);
+  assert.match(results.text,/Which file should I rename/);
   assert.match(results.text,/Project proposal/);
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/What should the new file name be/);
