@@ -145,6 +145,7 @@ export class WhatsAppSessionEngine {
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'universalEmailDraft',
+      'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
       'flow'
@@ -177,6 +178,7 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'parkedJobOnboarding',
       'universalEmailDraft',
+      'workspaceDraft',
       'pendingUniversalExecution'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
