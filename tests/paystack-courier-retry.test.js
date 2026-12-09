@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isSameVerifiedRestaurantPayment } from '../src/worker.js';
+
+test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
+  const order = {
+    customer_total_cents: 12500,
+    payment_status: 'PAID',
+    payment_event_id: 'evt-123',
+    status: 'PAID',
+    courier_booking_id: null
+  };
+  assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-123'), true);
+});
+
+test('a different payment event cannot reuse an already-paid restaurant order', () => {
+  const order = {
+    customer_total_cents: 12500,
+    payment_status: 'PAID',
+    payment_event_id: 'evt-123',
+    status: 'PAID',
+    courier_booking_id: null
+  };
+  assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-456'), false);
+  assert.equal(isSameVerifiedRestaurantPayment(order, 12501, 'evt-123'), false);
+});
+
+test('same payment event remains recognised after courier booking is recorded', () => {
+  const order = {
+    customer_total_cents: 12500,
+    payment_status: 'PAID',
+    payment_event_id: 'evt-123',
+    status: 'COURIER_BOOKED',
+    courier_booking_id: 'booking-1'
+  };
+  assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-123'), true);
+});
