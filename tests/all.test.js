@@ -186,8 +186,9 @@ test('6. Transport Vehicle Selection & Capabilities', async () => {
   });
 
   assert.equal(quotes.requiredVehicleClass, 'BAKKIE_1TON');
-  assert.equal(quotes.cheapestQuote.vehicleClass, 'BAKKIE_1TON');
-  assert.ok(quotes.cheapestQuote.rawQuoteCents > 0);
+  assert.equal(quotes.cheapestQuote, null);
+  assert.deepEqual(quotes.allQuotes, []);
+  assert.equal(quotes.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
 test('7. Multi-Stop Route Optimization', () => {
@@ -512,16 +513,21 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
   assert.equal(restoBa.ownerUserId, pa.userId);
 
   const emptyAggregator = new TransportAggregator([]);
-  emptyAggregator.providers = [];
-
-  const failoverQuotes = await emptyAggregator.getQuotes({ distanceKm: 5, totalWeightKg: 1 });
-  assert.equal(failoverQuotes.cheapestQuote.providerId, 'local_network_failover');
-  assert.ok(failoverQuotes.failoverNotice.includes('Sentinel auto-escalation'));
+  const unavailableQuotes = await emptyAggregator.getQuotes({ distanceKm: 5, totalWeightKg: 1 });
+  assert.equal(unavailableQuotes.cheapestQuote, null);
+  assert.equal(unavailableQuotes.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
 test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
+    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
+    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
+    languages: ['English', 'isiZulu'], experienceYears: 3,
+    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
+  });
 
   const jobsMatch = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
@@ -955,11 +961,9 @@ test('35. Additional SA providers remain unavailable until verified adapters are
   // Separate courier aggregation has its own supplier quote contract.
   const transport = new TransportAggregator();
   const quotes = await transport.getQuotes({ distanceKm: 10, items: [{ category: 'Food' }] });
-  assert.equal(quotes.allQuotes.length, 4);
-  assert.ok(quotes.allQuotes.some((q) => q.providerId === 'wumdrop'));
-  assert.ok(quotes.allQuotes.some((q) => q.providerId === 'pargo'));
-  assert.ok(quotes.allQuotes.some((q) => q.providerId === 'picup'));
-  assert.equal(quotes.cheapestQuote.providerId, 'pargo');
+  assert.equal(quotes.allQuotes.length, 0);
+  assert.equal(quotes.cheapestQuote, null);
+  assert.equal(quotes.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
 test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.00)', async () => {
