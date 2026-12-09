@@ -91,17 +91,18 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-function findZipEntry(bytes, targetName) {
+function zipEntries(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
     if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) return null;
+  if (eocd < 0) return [];
   const entries = view.getUint16(eocd + 10, true);
   let cursor = view.getUint32(eocd + 16, true);
+  const found = [];
   for (let i = 0; i < entries && cursor + 46 <= bytes.length; i++) {
-    if (view.getUint32(cursor, true) !== 0x02014b50) return null;
+    if (view.getUint32(cursor, true) !== 0x02014b50) break;
     const method = view.getUint16(cursor + 10, true);
     const compressedSize = view.getUint32(cursor + 20, true);
     const nameLength = view.getUint16(cursor + 28, true);
@@ -109,55 +110,130 @@ function findZipEntry(bytes, targetName) {
     const commentLength = view.getUint16(cursor + 32, true);
     const localOffset = view.getUint32(cursor + 42, true);
     const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
-    if (name === targetName) {
-      const localNameLength = view.getUint16(localOffset + 26, true);
-      const localExtraLength = view.getUint16(localOffset + 28, true);
-      const dataStart = localOffset + 30 + localNameLength + localExtraLength;
-      const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
-      return { method, compressed };
-    }
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    found.push({ name, method, compressed: bytes.subarray(dataStart, dataStart + compressedSize) });
     cursor += 46 + nameLength + extraLength + commentLength;
   }
-  return null;
+  return found;
+}
+
+async function inflateZipEntry(entry) {
+  if (entry.method === 0) return entry.compressed;
+  if (entry.method !== 8) return null;
+  try {
+    return new Uint8Array(await new Response(new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  } catch { return null; }
+}
+
+function decodeXmlText(xml) {
+  return xml.replace(/<w:tab\b[^>]*\/>/g, '\t').replace(/<w:br\b[^>]*\/>/g, '\n')
+    .replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }
 
 export async function extractDocxText(bytes) {
-  const entry = findZipEntry(bytes, 'word/document.xml');
-  if (!entry) return '';
-  let xmlBytes = entry.compressed;
-  if (entry.method === 8) {
-    try {
-      xmlBytes = new Uint8Array(await new Response(new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-    } catch { return ''; }
-  } else if (entry.method !== 0) return '';
-  const xml = new TextDecoder().decode(xmlBytes);
-  return xml
-    .replace(/<\/w:p>/g, '\n')
-    .replace(/<w:tab\b[^>]*\/>/g, '\t')
-    .replace(/<w:br\b[^>]*\/>/g, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'").replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ').trim().slice(0, 50000);
+  const entries = zipEntries(bytes).filter((entry) =>
+    /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(entry.name)
+  );
+  const texts = [];
+  for (const entry of entries) {
+    const data = await inflateZipEntry(entry);
+    if (data) {
+      const text = decodeXmlText(new TextDecoder().decode(data));
+      if (text) texts.push(text);
+    }
+  }
+  return texts.join('\n').slice(0, 50000);
 }
 
-export function extractLegacyDocText(bytes) {
-  const chunks = [];
-  let ascii = '';
-  let wide = '';
-  const flush = () => {
-    if (ascii.length >= 4) chunks.push(ascii);
-    if (wide.length >= 4) chunks.push(wide);
-    ascii = ''; wide = '';
-  };
-  for (let i = 0; i < bytes.length; i++) {
-    const value = bytes[i];
-    if (value >= 32 && value <= 126) ascii += String.fromCharCode(value); else { if (ascii.length >= 4) chunks.push(ascii); ascii = ''; }
-    if (i + 1 < bytes.length && value >= 32 && value <= 126 && bytes[i + 1] === 0) wide += String.fromCharCode(value);
-    else if (wide.length) { if (wide.length >= 4) chunks.push(wide); wide = ''; }
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
   }
-  flush();
-  return [...new Set(chunks)].join(' ').replace(/\s+/g, ' ').slice(0, 50000);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const name = new TextEncoder().encode(type);
+  const chunk = new Uint8Array(12 + data.length);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.length); chunk.set(name, 4); chunk.set(data, 8);
+  view.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)));
+  return chunk;
+}
+
+async function pdfFlateImageToPng(raw, dictionary) {
+  const width = Number(dictionary.match(/\/Width\s+(\d+)/)?.[1] || 0);
+  const height = Number(dictionary.match(/\/Height\s+(\d+)/)?.[1] || 0);
+  const bits = Number(dictionary.match(/\/BitsPerComponent\s+(\d+)/)?.[1] || 0);
+  const color = dictionary.match(/\/ColorSpace\s*\/(DeviceRGB|DeviceGray)\b/);
+  const colors = color?.[1] === 'DeviceRGB' ? 3 : color?.[1] === 'DeviceGray' ? 1 : 0;
+  if (!width || !height || width * height > 12000000 || bits !== 8 || !colors) return null;
+  let decoded;
+  try { decoded = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
+  catch { return null; }
+  const rowBytes = width * colors;
+  const parms = dictionary.match(/\/DecodeParms\s*<<([\s\S]*?)>>/);
+  const params = parms?.[1] || '';
+  const predictor = Number(params.match(/\/Predictor\s+(\d+)/)?.[1] || 1);
+  const columns = Number(params.match(/\/Columns\s+(\d+)/)?.[1] || width);
+  const bpp = colors;
+  const pixels = new Uint8Array(rowBytes * height);
+  if (predictor === 1) {
+    if (decoded.length < pixels.length) return null;
+    pixels.set(decoded.subarray(0, pixels.length));
+  } else if (predictor === 2) {
+    if (columns !== width || decoded.length < pixels.length) return null;
+    pixels.set(decoded.subarray(0, pixels.length));
+    for (let y = 0; y < height; y++) for (let x = bpp; x < rowBytes; x++) {
+      const i = y * rowBytes + x; pixels[i] = (pixels[i] + pixels[i - bpp]) & 255;
+    }
+  } else if (predictor >= 10 && predictor <= 15) {
+    if (decoded.length < height * (rowBytes + 1)) return null;
+    for (let y = 0; y < height; y++) {
+      const src = y * (rowBytes + 1), filter = decoded[src], dst = y * rowBytes;
+      for (let x = 0; x < rowBytes; x++) {
+        const value = decoded[src + 1 + x], left = x >= bpp ? pixels[dst + x - bpp] : 0;
+        const up = y ? pixels[dst - rowBytes + x] : 0;
+        const upperLeft = y && x >= bpp ? pixels[dst - rowBytes + x - bpp] : 0;
+        let add = 0;
+        if (filter === 1) add = left;
+        else if (filter === 2) add = up;
+        else if (filter === 3) add = Math.floor((left + up) / 2);
+        else if (filter === 4) {
+          const p = left + up - upperLeft, pa = Math.abs(p - left), pb = Math.abs(p - up), pc = Math.abs(p - upperLeft);
+          add = pa <= pb && pa <= pc ? left : pb <= pc ? up : upperLeft;
+        } else if (filter !== 0) return null;
+        pixels[dst + x] = (value + add) & 255;
+      }
+    }
+  } else return null;
+  const scanlines = new Uint8Array(height * (rowBytes + 1));
+  for (let y = 0; y < height; y++) scanlines.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), y * (rowBytes + 1) + 1);
+  const compressed = new Uint8Array(await new Response(new Blob([scanlines]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const header = new Uint8Array(13), hv = new DataView(header.buffer);
+  hv.setUint32(0, width); hv.setUint32(4, height); header[8] = 8; header[9] = colors === 3 ? 2 : 0;
+  const signature = new Uint8Array([137,80,78,71,13,10,26,10]);
+  const chunks = [pngChunk('IHDR', header), pngChunk('IDAT', compressed), pngChunk('IEND', new Uint8Array())];
+  const output = new Uint8Array(signature.length + chunks.reduce((n, item) => n + item.length, 0));
+  let offset = 0; output.set(signature, offset); offset += signature.length;
+  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.length; }
+  return output;
+}
+
+async function runDocumentOcr(ai, imageBytes, mime, prompt, maxTokens) {
+  const result = await ai.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+    prompt, image: 'data:' + mime + ';base64,' + bytesToBase64(imageBytes),
+    max_tokens: maxTokens, temperature: 0
+  });
+  return String(result?.response || result?.result || '').trim();
 }
 
 async function extractPdfImageOcr(bytes, ai) {
@@ -166,25 +242,39 @@ async function extractPdfImageOcr(bytes, ai) {
   const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   const results = [];
   let match;
-  while ((match = streamPattern.exec(source)) && results.length < 4) {
-    const dictionary = source.slice(Math.max(0, match.index - 1200), match.index);
-    if (!/\/Subtype\s*\/Image/.test(dictionary) || !/\/DCTDecode/.test(dictionary)) continue;
-    const raw = match[1];
-    const start = match.index + match[0].indexOf(raw);
-    const imageBytes = bytes.subarray(start, start + raw.length);
-    if (imageBytes.length < 100 || imageBytes.length > 5 * 1024 * 1024) continue;
+  while ((match = streamPattern.exec(source)) && results.length < 8) {
+    const dictionary = source.slice(Math.max(0, match.index - 1600), match.index);
+    if (!/\/Subtype\s*\/Image/.test(dictionary)) continue;
+    const raw = match[1], start = match.index + match[0].indexOf(raw);
+    const rawBytes = bytes.subarray(start, start + raw.length);
+    if (rawBytes.length < 100 || rawBytes.length > 5 * 1024 * 1024) continue;
+    let imageBytes = null, mime = '';
+    if (/\/DCTDecode/.test(dictionary) && rawBytes[0] === 0xff && rawBytes[1] === 0xd8) { imageBytes = rawBytes; mime = 'image/jpeg'; }
+    else if (/\/FlateDecode/.test(dictionary)) { imageBytes = await pdfFlateImageToPng(rawBytes, dictionary); if (imageBytes) mime = 'image/png'; }
+    if (!imageBytes) continue;
     try {
-      const result = await ai.run('@cf/meta/llama-3.2-11b-vision-instruct', {
-        prompt: 'Transcribe all readable text in this document page faithfully. Preserve names, dates, headings and wording. Do not infer missing text. Return only the transcription.',
-        image: bytesToBase64(imageBytes),
-        max_tokens: 1800,
-        temperature: 0
-      });
-      const text = String(result?.response || result?.result || '').trim();
+      const text = await runDocumentOcr(ai, imageBytes, mime, 'Transcribe all readable text in this document page faithfully. Preserve names, dates and headings. Do not infer missing text. Return only the transcription.', 2400);
       if (text) results.push(text);
-    } catch { /* Continue with other embedded page images. */ }
+    } catch { /* Continue through other page images. */ }
   }
   return results.join('\n').slice(0, 50000);
+}
+
+async function extractDocxImageOcr(bytes, ai) {
+  if (!ai?.run) return '';
+  const entries = zipEntries(bytes).filter((entry) => /^word\/media\/[^/]+\.(jpe?g|png|webp)$/i.test(entry.name)).slice(0, 8);
+  const results = [];
+  for (const entry of entries) {
+    const imageBytes = await inflateZipEntry(entry);
+    if (!imageBytes || imageBytes.length < 100 || imageBytes.length > 5 * 1024 * 1024) continue;
+    const ext = entry.name.toLowerCase().split('.').pop();
+    const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    try {
+      const text = await runDocumentOcr(ai, imageBytes, mime, 'Transcribe all readable text in this document image faithfully. Preserve names, dates and headings. Do not infer missing text. Return only the transcription.', 1800);
+      if (text) results.push(text);
+    } catch { /* Continue through remaining images. */ }
+  }
+  return results.join('\n').slice(0, 30000);
 }
 
 export function classifyDocumentText(text, fileName = '') {
@@ -279,6 +369,13 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     } else if (extension === 'docx') {
       extractedText = await extractDocxText(bytes);
       extractionMethod = extractedText ? 'docx-xml' : 'none';
+      if (extractedText.length < 80) {
+        const imageText = await extractDocxImageOcr(bytes, env?.AI);
+        if (imageText) {
+          extractedText = [extractedText, imageText].filter(Boolean).join(' ').slice(0, 50000);
+          extractionMethod = 'docx-image-ocr';
+        }
+      }
     } else if (extension === 'doc') {
       extractedText = extractLegacyDocText(bytes);
       extractionMethod = extractedText ? 'doc-text-scan' : 'none';
