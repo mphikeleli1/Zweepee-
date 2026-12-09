@@ -2256,6 +2256,50 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
+    // Gmail inbox reading is read-only; selecting/opening a message never changes
+    // mailbox state and never enters the send/approval execution queue.
+    const gmailInboxSelection = intakeSession.gmailInboxResults;
+    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+      const selectedIndex = Number(normalisedMessage) - 1;
+      const selected = gmailInboxSelection.messages?.[selectedIndex];
+      if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
+      try {
+        const message = await this.universalExecution.googleOAuth.getGmailMessage({
+          userId:waId,email:gmailInboxSelection.email,messageId:selected.id
+        });
+        const attachmentText = message.attachments?.length
+          ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
+          : '';
+        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+      } catch (_) {
+        return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
+      }
+    }
+
+    if (/^(check|show|read) (my )?(gmail|inbox|emails?)\\b/i.test(normalisedMessage) ||
+        /^search (my )?(gmail|email|inbox)\\b/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
+      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\s*(.*)$/i);
+      const query = queryMatch?.[1]?.trim() || '';
+      try {
+        const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
+        intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
+        await this.saveSession(waId,intakeSession);
+        if (!result.messages?.length) return { text: query ? 'No Gmail messages matched that search.' : 'Your inbox has no messages to show.' };
+        const lines = result.messages.map((item,index) =>
+          `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
+        );
+        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+      } catch (_) {
+        return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
+      }
+    }
+
+
     // Universal email action: collect details, prepare an immutable preview,
     // and send only after the user explicitly approves that exact preview.
     if (intakeSession.pendingUniversalExecution) {
@@ -2336,49 +2380,6 @@ export class WhatsAppSessionEngine {
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
         }
-      }
-    }
-
-    // Gmail inbox reading is read-only; selecting/opening a message never changes
-    // mailbox state and never enters the send/approval execution queue.
-    const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
-      const selectedIndex = Number(normalisedMessage) - 1;
-      const selected = gmailInboxSelection.messages?.[selectedIndex];
-      if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
-      try {
-        const message = await this.universalExecution.googleOAuth.getGmailMessage({
-          userId:waId,email:gmailInboxSelection.email,messageId:selected.id
-        });
-        const attachmentText = message.attachments?.length
-          ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
-          : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
-      } catch (_) {
-        return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
-      }
-    }
-
-    if (/^(check|show|read) (my )?(gmail|inbox|emails?)\\b/i.test(normalisedMessage) ||
-        /^search (my )?(gmail|email|inbox)\\b/i.test(normalisedMessage)) {
-      const oauth = this.universalExecution?.googleOAuth;
-      if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
-      let accounts = [];
-      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
-      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\s*(.*)$/i);
-      const query = queryMatch?.[1]?.trim() || '';
-      try {
-        const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
-        intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
-        await this.saveSession(waId,intakeSession);
-        if (!result.messages?.length) return { text: query ? 'No Gmail messages matched that search.' : 'Your inbox has no messages to show.' };
-        const lines = result.messages.map((item,index) =>
-          `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
-        );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
-      } catch (_) {
-        return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
       }
     }
 
