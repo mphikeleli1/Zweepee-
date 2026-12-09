@@ -2713,7 +2713,7 @@ export class WhatsAppSessionEngine {
         }
         const items = await adapter.fetchCatalog({ area, channelUrl: branch.channelUrl });
         if (!items.length) return { text: 'I found a public collection channel for ' + branch.brandName + ' in ' + area + ', but could not retrieve a verified live menu. No order has been placed.\\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\\nLive menu checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.' };
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\\nLive product catalogue checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.' };
       }
     }
 
