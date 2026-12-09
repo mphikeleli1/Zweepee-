@@ -3700,12 +3700,12 @@ export class WhatsAppSessionEngine {
       });
 
       return {
-        text: `🏷️ *Listing Created & Published on myAI Open Network!*\n` +
+        text: `🏷️ *Listing Draft Prepared*\n` +
           `───────────────\n\n` +
           `🛍️ *Item:* ${itemName}\n` +
           `💵 *Asking Price:* R${(priceCents / 100).toFixed(2)}\n` +
-          `🛡️ *Safety Protection:* ${protection.escrowHoldNotice}\n\n` +
-          `Your Personal Agent is now matching your listing with active buyer agents across South Africa!`
+          `🛡️ *Safety check:* ${protection.escrowHoldNotice}\n\n` +
+          `This is a draft only. It has not been published to a live marketplace and no buyer agents have been matched or contacted.`
       };
     }
 
@@ -3783,21 +3783,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'connect_job_agent') {
-        const contractRes = await this.contractEngine.acceptContract({
-          employerId: waId,
-          companyName: userProfile.name || 'Employer Company',
-          candidateId: 'cand_sipho_101'
-        });
-
-        const unlockRes = this.matchingEngine.jobEngine.unlockCandidateForEmployer({
-          candidateId: 'cand_sipho_101',
-          employerId: waId,
-          salaryCents: 500000
-        });
-
-        return {
-          text: `${contractRes.confirmationText}\n\n${unlockRes.employerNotice}`
-        };
+        return { text: 'I can help prepare a recruitment request, but no verified candidate match has been selected. No candidate has been contacted, unlocked or contracted. A real candidate must match and explicitly consent before any introduction.' };
       }
 
       if (buttonPayload === 'connect_prop_agent') {
@@ -3823,17 +3809,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload.startsWith('accept_counter_')) {
-        const txId = buttonPayload.replace('accept_counter_', '');
-        session.step = 'STATE_LIVE_ORDER';
-        await this.saveSession(waId, session);
-
-        return this.uiBuilder.renderLiveOrderScreen({
-          orderId: `ord_${txId.substring(0, 6)}`,
-          status: 'A2A DEAL ACCEPTED - COURIER DISPATCHED',
-          courierName: 'PicUp Courier',
-          driverName: 'Sipho',
-          etaMinutes: 20
-        });
+        return { text: 'Your counter-offer acceptance has been recorded in this chat only. No provider has confirmed payment, courier collection or delivery, so no order or dispatch is marked active. The next step is to confirm both parties’ approval and obtain a real courier booking.' };
       }
 
       if (buttonPayload.startsWith('decline_counter_')) {
