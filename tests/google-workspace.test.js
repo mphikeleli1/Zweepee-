@@ -251,6 +251,23 @@ test('WhatsApp Drive search lists professional files and retrieves a selected fi
   assert.equal(calls.execute,0);
 });
 
+test('WhatsApp Drive file creation requires an exact preview and explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const start = await engine.handleIncomingMessage('27820000000','create file in my Google Drive');
+  assert.match(start.text,/What should the file be called/);
+  const named = await engine.handleIncomingMessage('27820000000','Quarterly plan.txt');
+  assert.match(named.text,/Send the exact text/);
+  const preview = await engine.handleIncomingMessage('27820000000','Targets: 10 new clients by March.');
+  assert.match(preview.text,/not created/);
+  assert.match(preview.text,/Quarterly plan.txt/);
+  assert.equal(calls.preparedInput.action,'drive.create');
+  assert.equal(calls.preparedInput.input.content,'Targets: 10 new clients by March.');
+  assert.equal(calls.execute,0);
+  const approved = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/Google Drive confirms/);
+  assert.equal(calls.execute,1);
+});
+
 test('Google Drive retrieval exports native Docs and Sheets as readable text', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
