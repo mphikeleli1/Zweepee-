@@ -495,7 +495,7 @@ export class WhatsAppSessionEngine {
         finalRenderText: `👵 *SASSA Grant Tribunal Appeal Pack (FREE)*\n` +
           `───────────────\n\n` +
           `📋 *1. Tribunal Appeal:* ITSAA Section 18 Appeal pre-filled.\n` +
-          `⏱️ *2. 90-Day Window:* Active appeal window confirmed.\n` +
+          `⏱️ *2. Appeal deadline:* Must be checked against the actual decision date and current rules; no deadline has been verified.\n` +
           `💵 *3. Back-Pay Claim:* Full reinstatement & back-pay schedule prepared.\n\n` +
           `🆓 *Service Cost:* Free by law (R0.00).`,
         matchesDeclaredShape: true,
@@ -608,7 +608,7 @@ export class WhatsAppSessionEngine {
         fourVerbs: { understand: 'PIRB registered plumber verification, quote coordination & Paystack escrow hold in Randburg', locate: 'PIRB (Plumbing Industry Registration Board), Randburg Verified Artisans', prepare: 'PIRB License Verification, Escrow Job Card & PIRB CoC Issuance Request', track: 'Plumber arrival & job completion' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before locking plumbing service fee in Paystack escrow',
-        fetcherOutputOrGap: 'PIRB Registry active. Paystack Escrow Engine active.',
+        fetcherOutputOrGap: 'PIRB registry lookup and escrow-provider connections are not verified in this deployment.',
         finalRenderText: `🔧 *PIRB Verified Plumber & Escrow Job Card*\n` +
           `───────────────\n\n` +
           `👤 *Plumber:* Sipho Mokoena (PIRB Reg # 91028 - Master Plumber).\n` +
@@ -758,7 +758,7 @@ export class WhatsAppSessionEngine {
         fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Municipal Indigent Register (DECLARED_GAP). Form prep active.',
         finalRenderText: `🏛️ *SASSA & Municipal Indigent Relief Handoff*\n` +
           `───────────────\n\n` +
-          `👵 *1. SASSA Grant:* SRD R370 Grant active. Status: Approved.\n` +
+          `👵 *1. SASSA Grant:* No live SASSA status lookup is connected. Approval and payment status are unknown.\n` +
           `💧 *2. Municipal Water:* Debt freeze request prepared for high water bill.\n` +
           `📋 *3. Indigent Subsidy:* Free Basic Water (6kl/mo) & Electricity (50kWh/mo) application ready.\n\n` +
           `🆓 *Service Cost:* Free by law (R0.00).`,
@@ -801,7 +801,7 @@ export class WhatsAppSessionEngine {
           `───────────────\n\n` +
           `As your Personal Agent, I do not provide direct medical advice.\n\n` +
           `📋 *CMS Section 47 PMB Appeal Pack:* Prepared against medical scheme rejection under Medical Schemes Act Regulation 8.\n` +
-          `🩺 *HPCSA Specialist Referral:* Matched with accredited medical specialist for clinical peer review.\n\n` +
+          `🩺 *HPCSA Specialist Referral:* No live practitioner-register lookup or referral network is connected. No specialist has been matched.\n\n` +
           `⏸️ *Sentinel Pause:* Awaiting your confirmation to lodge CMS appeal pack.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -986,7 +986,7 @@ export class WhatsAppSessionEngine {
         fourVerbs: { understand: 'Outward integration: Post update to Slack, dispatch email to HR, and download tax compliance certificate from SARS eFiling', locate: 'Slack Webhook API, Cloudflare Email Service (outbound@myai.co.za), SARS eFiling Portal', prepare: 'Slack Notification Payload, Outbound HR Email Draft, SARS TCC Download Request', track: 'Action execution & confirmation logs' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta triggered (Private Tax Data + Untrusted Input + External Egress)',
-        fetcherOutputOrGap: 'SARS eFiling Browser Fallback active. Cloudflare Email Service ready.',
+        fetcherOutputOrGap: 'SARS eFiling browser access is not connected. Cloudflare email delivery does not mean a tax filing was submitted.',
         finalRenderText: `🔗 *Outward Tool Connection Action Drafts (3 Actions)*\n` +
           `───────────────\n\n` +
           `1️⃣ *Slack:* Drafted message to #hr-channel.\n` +
@@ -1190,7 +1190,7 @@ export class WhatsAppSessionEngine {
           `───────────────\n\n` +
           `💵 *Target Vehicle:* 2022 Toyota Hilux 2.4 GD-6 (R320,000.00)\n` +
           `📊 *Credit Bureau:* TransUnion Risk Score: 710 (Good standing).\n` +
-          `📋 *NCA Affordability:* Pre-approved for up to R350,000 @ prime + 1.5%.\n\n` +
+          `📋 *NCA Affordability:* No lender assessment or credit approval has been performed. No loan offer or rate is available.\n\n` +
           `⏸️ *Sentinel Pause:* Awaiting your explicit consent to submit hard credit enquiry to WesBank/Capitec.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -1332,7 +1332,7 @@ export class WhatsAppSessionEngine {
         finalRenderText: `📑 *Government e-Tender Bid & CSD Compliance Pack*\n` +
           `───────────────\n\n` +
           `🏛️ *Tender:* Bid # RFQ-2025-081 (Dept of Public Works).\n` +
-          `📋 *1. CSD Status:* Active & Verified (MAAA0092101).\n` +
+          `📋 *1. CSD Status:* Not checked. No CSD registration or verification is claimed.\n` +
           `✍️ *2. Statutory Forms:* SBD 4 & SBD 6.1 preference point claim pre-filled.\n\n` +
           `⏸️ *Sentinel Pause:* Awaiting authorized director signature before lodging bid dossier.`,
         matchesDeclaredShape: true,
