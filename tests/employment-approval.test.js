@@ -503,3 +503,56 @@ test('candidate profile refresh does not erase durable Lever answers', async () 
   assert.equal(insert.args[8], 'v1');
   assert.equal(insert.args[9], 12345);
 });
+
+
+test('universal destination journey state survives a fresh engine and explicit clearing', async () => {
+  let stored = null;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => sql.includes('SELECT state_json FROM mrai_journey_state')
+              ? (stored ? { state_json: stored.state_json, updated_at: stored.updated_at } : null)
+              : null,
+            run: async () => {
+              if (sql.includes('INSERT INTO mrai_journey_state')) {
+                stored = { phone_number: args[0], state_json: args[1], updated_at: args[2] };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const firstEngine = new EmploymentJourneyEngine(db);
+  const journey = {
+    destinationId: 'HOME_AFFAIRS',
+    stepIndex: 2,
+    answers: { service: 'Passport', province: 'Gauteng' },
+    startedAt: '2026-12-09T08:00:00.000Z'
+  };
+  await firstEngine.saveUniversalJourneyState('27820000001', {
+    heavyweightJourney: journey,
+    pendingOrchestration: { activeTaskId: 7, tasks: [{ id: 7, status: 'ACTIVE' }] },
+    activeOrchestrationTaskId: 7
+  });
+
+  const freshEngine = new EmploymentJourneyEngine(db);
+  const restored = await freshEngine.getUniversalJourneyState('27820000001');
+  assert.equal(restored.status, 'RESTORED');
+  assert.deepEqual(restored.state.heavyweightJourney, journey);
+  assert.equal(restored.state.pendingOrchestration.tasks[0].status, 'ACTIVE');
+  assert.equal(restored.state.activeOrchestrationTaskId, 7);
+
+  await freshEngine.saveUniversalJourneyState('27820000001', {
+    heavyweightJourney: null,
+    pendingOrchestration: null,
+    activeOrchestrationTaskId: null
+  });
+  const cleared = await firstEngine.getUniversalJourneyState('27820000001');
+  assert.equal(cleared.state.heavyweightJourney, null);
+  assert.equal(cleared.state.pendingOrchestration, null);
+  assert.equal(cleared.state.activeOrchestrationTaskId, null);
+});
