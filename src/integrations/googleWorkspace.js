@@ -403,7 +403,7 @@ export class GoogleWorkspaceAdapter {
       });
       if (!response.ok) throw new Error('GOOGLE_DRIVE_DOWNLOAD_FAILED');
       const mime = response.headers.get('content-type') || file.mimeType || '';
-      if (/^text\\//i.test(mime) || /json|xml|csv/i.test(mime)) {
+      if (/^text\//i.test(mime) || /json|xml|csv/i.test(mime)) {
         content = (await response.text()).slice(0,20000);
       } else {
         contentNote = 'File is available in Drive but is not plain text. Open the Drive link to view or download it.';
