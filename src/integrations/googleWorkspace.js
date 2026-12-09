@@ -505,6 +505,11 @@ export class GoogleWorkspaceAdapter {
       const preview = {service:'Google Drive',action:'Create file',name,mimeType,characterCount:content.length};
       return {preview,operation:{kind:'drive.create',email:need(input.email,'Connected Google address'),name,mimeType,content}};
     }
+    if (action === 'drive.createFolder') {
+      const name = need(input.name,'Folder name');
+      const parentId = input.parentId ? need(input.parentId,'Parent folder ID') : null;
+      return {preview:{service:'Google Drive',action:'Create folder',name,parentFolderId:parentId},operation:{kind:'drive.createFolder',email:need(input.email,'Connected Google address'),name,parentId}};
+    }
     if (action === 'drive.update') {
       const fileId = need(input.fileId,'Drive file ID'), name = need(input.name,'File name');
       const mimeType = need(input.mimeType,'File MIME type'), content = typeof input.content === 'string' ? input.content : '';
@@ -564,6 +569,14 @@ export class GoogleWorkspaceAdapter {
       const result = await googleFetch(token,endpoint,{method:updating?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body},this.fetchImpl);
       return {provider:'drive',action:updating?'update':'create',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
     }
+    if (operation.kind === 'drive.createFolder') {
+      const metadata = {name:operation.name,mimeType:'application/vnd.google-apps.folder'};
+      if (operation.parentId) metadata.parents = [operation.parentId];
+      const result = await googleFetch(token,'/drive/v3/files?fields=id,name,mimeType,webViewLink',{
+        method:'POST',body:json(metadata)
+      },this.fetchImpl);
+      return {provider:'drive',action:'createFolder',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
+    }
     if (operation.kind === 'drive.rename') {
       const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?fields=id,name,webViewLink',{method:'PATCH',body:json({name:operation.name})},this.fetchImpl);
       return {provider:'drive',action:'rename',fileId:result.id,name:result.name,webViewLink:result.webViewLink};
@@ -612,6 +625,7 @@ export class GoogleWorkspaceAdapter {
       const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : 'id,name,webViewLink,parents';
       const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=${fields}`,{},this.fetchImpl);
       const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      if (operation.action === 'createFolder') evidence.mimeType = result.mimeType;
       if (operation.action === 'share') {
         const match = (result.permissions || []).find(p => p.emailAddress === operation.emailAddress && p.role === operation.role);
         return {verified:!!match,evidence:{...evidence,permissionId:match?.id,emailAddress:operation.emailAddress,role:operation.role}};
