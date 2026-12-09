@@ -852,8 +852,8 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   });
   const elecRes = await disputeEngine.autoResolveVerticalDispute(elecDispute.disputeId);
   assert.equal(elecRes.success, true);
-  assert.equal(elecRes.record.resolutionAction, 'FLASH_API_REQUERY_AND_RESEND');
-  assert.ok(elecRes.customerMessage.includes('Prepaid Electricity Token Refresh'));
+  assert.equal(elecRes.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(elecRes.customerMessage.includes('No provider has been contacted'));
 
   // 2. Travel & Hotel Check-in Dispute
   const hotelDispute = await disputeEngine.fileMultiVerticalDispute({
@@ -865,8 +865,8 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   });
   const hotelRes = await disputeEngine.autoResolveVerticalDispute(hotelDispute.disputeId);
   assert.equal(hotelRes.success, true);
-  assert.equal(hotelRes.record.resolutionAction, 'AMADEUS_ROOM_UPGRADE_OR_RELOCATION');
-  assert.ok(hotelRes.customerMessage.includes('Free Executive Suite Upgrade'));
+  assert.equal(hotelRes.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(hotelRes.customerMessage.includes('no refund, replacement, payment reversal, booking change'));
 
   // 3. Car Rental Deposit Hold Dispute
   const rentalDispute = await disputeEngine.fileMultiVerticalDispute({
@@ -878,8 +878,8 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   });
   const rentalRes = await disputeEngine.autoResolveVerticalDispute(rentalDispute.disputeId);
   assert.equal(rentalRes.success, true);
-  assert.equal(rentalRes.record.resolutionAction, 'DEPOSIT_HOLD_RELEASE_ESCALATION');
-  assert.ok(rentalRes.customerMessage.includes('RELEASED'));
+  assert.equal(rentalRes.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(rentalRes.customerMessage.includes('no refund, replacement, payment reversal'));
 
   // 4. PUDO Smart Locker PIN Expired Dispute
   const lockerDispute = await disputeEngine.fileMultiVerticalDispute({
@@ -891,8 +891,8 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   });
   const lockerRes = await disputeEngine.autoResolveVerticalDispute(lockerDispute.disputeId);
   assert.equal(lockerRes.success, true);
-  assert.equal(lockerRes.record.resolutionAction, 'PUDO_PIN_OVERRIDE_TRIGGER');
-  assert.ok(lockerRes.customerMessage.includes('881-209'));
+  assert.equal(lockerRes.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(lockerRes.customerMessage.includes('No provider has been contacted'));
 
   // 5. Instant EFT Duplicate Bank Debit Dispute
   const eftDispute = await disputeEngine.fileMultiVerticalDispute({
@@ -904,8 +904,8 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
   });
   const eftRes = await disputeEngine.autoResolveVerticalDispute(eftDispute.disputeId);
   assert.equal(eftRes.success, true);
-  assert.equal(eftRes.record.resolutionAction, 'STITCH_DUPLICATE_DEBIT_REVERSAL');
-  assert.ok(eftRes.customerMessage.includes('100% full refund of R350.00'));
+  assert.equal(eftRes.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(eftRes.customerMessage.includes('no refund, replacement, payment reversal'));
 
   // 6. Test Session Engine Dispute Intercept
   const sessionEngine = new WhatsAppSessionEngine();
@@ -915,7 +915,7 @@ test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
 
   const disputeResponse = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
   assert.equal(disputeResponse.type, 'DISPUTE_RESOLUTION_SCREEN');
-  assert.ok(disputeResponse.text.includes('Prepaid Electricity Token Refresh'));
+  assert.ok(disputeResponse.text.includes('not connected') || disputeResponse.text.includes('No provider'));
 });
 
 test('34. Multilingual Language Detection & Localized UI Templates', () => {
