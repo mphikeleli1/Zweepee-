@@ -277,6 +277,74 @@ export class GoogleWorkspaceOAuth {
 export class GoogleWorkspaceAdapter {
   constructor({ oauth, fetchImpl = fetch }) { this.oauth = oauth; this.fetchImpl = fetchImpl.bind(globalThis); }
 
+  // Read-only Gmail operations. These do not enter the approval queue because
+  // they do not modify the user's mailbox or send anything.
+  async listGmailMessages({ userId, email, query = '', maxResults = 10 }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
+    const params = new URLSearchParams({ maxResults:String(limit) });
+    if (typeof query === 'string' && query.trim()) params.set('q', query.trim().slice(0,500));
+    const page = await googleFetch(token, `/gmail/v1/users/me/messages?${params.toString()}`, {}, this.fetchImpl);
+    const messages = await Promise.all((page.messages || []).map(async (item) => {
+      const message = await googleFetch(token,
+        `/gmail/v1/users/me/messages/${encodeURIComponent(item.id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date`,
+        {}, this.fetchImpl);
+      const headers = Object.fromEntries((message.payload?.headers || []).map(h => [String(h.name || '').toLowerCase(), h.value || '']));
+      return {
+        id: message.id,
+        threadId: message.threadId,
+        snippet: message.snippet || '',
+        from: headers.from || '',
+        to: headers.to || '',
+        subject: headers.subject || '(no subject)',
+        date: headers.date || '',
+        unread: (message.labelIds || []).includes('UNREAD')
+      };
+    }));
+    return { messages, nextPageToken: page.nextPageToken || null, resultSizeEstimate: page.resultSizeEstimate || 0 };
+  }
+
+  async getGmailMessage({ userId, email, messageId }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const id = need(messageId, 'Gmail message ID');
+    const message = await googleFetch(token,
+      `/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`, {}, this.fetchImpl);
+    const headers = Object.fromEntries((message.payload?.headers || []).map(h => [String(h.name || '').toLowerCase(), h.value || '']));
+    const decodePart = (data) => {
+      if (!data) return '';
+      const normalised = data.replace(/-/g, '+').replace(/_/g, '/');
+      const binary = atob(normalised.padEnd(Math.ceil(normalised.length / 4) * 4, '='));
+      const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    };
+    const bodies = [];
+    const visit = (part) => {
+      if (!part) return;
+      if (part.body?.data && (part.mimeType === 'text/plain' || part.mimeType === 'text/html')) {
+        bodies.push({ mimeType:part.mimeType, text:decodePart(part.body.data) });
+      }
+      for (const child of part.parts || []) visit(child);
+    };
+    visit(message.payload);
+    const plain = bodies.find(part => part.mimeType === 'text/plain');
+    const html = bodies.find(part => part.mimeType === 'text/html');
+    return {
+      id:message.id, threadId:message.threadId, snippet:message.snippet || '',
+      from:headers.from || '', to:headers.to || '', cc:headers.cc || '',
+      subject:headers.subject || '(no subject)', date:headers.date || '',
+      body:plain?.text || html?.text || message.snippet || '',
+      attachments:(() => {
+        const found = [];
+        const collect = (part) => {
+          if (part?.filename) found.push({ filename:part.filename, mimeType:part.mimeType || 'application/octet-stream', attachmentId:part.body?.attachmentId || null });
+          for (const child of part?.parts || []) collect(child);
+        };
+        collect(message.payload);
+        return found;
+      })()
+    };
+  }
+
   async prepare(input, context) {
     const action = context.action;
     if (action === 'gmail.send') {
