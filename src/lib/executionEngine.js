@@ -137,7 +137,7 @@ export class AgentExecutionEngine {
       const failureStatus = String(result?.status || 'PROVIDER_RESPONSE_UNVERIFIED').slice(0, 80);
       await this.#setStatus(executionId, definiteFailure ? 'FAILED' : 'UNVERIFIED_RESPONSE');
       await this.reflectOutcome(row, definiteFailure ? 'DEFINITE_FAILURE' : 'OUTCOME_UNCERTAIN', { status: failureStatus });
-      return { success: false, status: 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, executionId };
+      return { success: false, status: definiteFailure ? 'DEFINITE_PROVIDER_FAILURE' : 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, executionId };
     }
 
     const completedAt = this.clock();
