@@ -45,6 +45,49 @@ test('Google email preparation is side-effect free and shows the actual recipien
   assert.ok(prepared.operation.raw);
 });
 
+test('Google Gmail inbox search and message reading use read-only API calls', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),method:options.method || 'GET'});
+    let payload;
+    if (String(url).includes('/messages?')) {
+      payload = { messages:[{id:'inbox-1',threadId:'thread-1'}], resultSizeEstimate:1 };
+    } else if (String(url).includes('/messages/inbox-1?format=metadata')) {
+      payload = { id:'inbox-1',threadId:'thread-1',snippet:'Invoice attached',labelIds:['INBOX','UNREAD'],
+        payload:{headers:[
+          {name:'From',value:'accounts@example.com'},
+          {name:'To',value:'b@example.com'},
+          {name:'Subject',value:'December invoice'},
+          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'}
+        ]}};
+    } else if (String(url).includes('/messages/inbox-1?format=full')) {
+      payload = { id:'inbox-1',threadId:'thread-1',snippet:'Invoice attached',
+        payload:{headers:[
+          {name:'From',value:'accounts@example.com'},
+          {name:'To',value:'b@example.com'},
+          {name:'Subject',value:'December invoice'},
+          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'}
+        ],mimeType:'multipart/alternative',parts:[
+          {mimeType:'text/plain',body:{data:btoa('Please see the invoice attached.')}},
+          {mimeType:'application/pdf',filename:'invoice.pdf',body:{attachmentId:'att-1'}}
+        ]}};
+    } else {
+      return new Response(JSON.stringify({error:{message:'Unexpected mocked Google request: '+url}}),{status:500});
+    }
+    return new Response(JSON.stringify(payload),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const inbox = await adapter.listGmailMessages({userId:'27820000000',email:'b@example.com',query:'from:accounts@example.com',maxResults:5});
+  assert.equal(inbox.messages.length,1);
+  assert.equal(inbox.messages[0].subject,'December invoice');
+  assert.equal(inbox.messages[0].unread,true);
+  assert.match(calls[0].url,/q=from%3Aaccounts%40example.com/);
+  const message = await adapter.getGmailMessage({userId:'27820000000',email:'b@example.com',messageId:'inbox-1'});
+  assert.equal(message.body,'Please see the invoice attached.');
+  assert.equal(message.attachments[0].filename,'invoice.pdf');
+  assert.ok(calls.every(call => call.method === 'GET'));
+});
+
 test('Google Gmail send is verified by reading the resulting message', async () => {
   const { fetchImpl, calls } = mockGoogleFetch();
   const adapter = new GoogleWorkspaceAdapter({ oauth:mockOAuth(), fetchImpl });
