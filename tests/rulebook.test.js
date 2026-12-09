@@ -259,3 +259,20 @@ test('CV tidies the qualification and never copies the complaint sentence', () =
   const cv = buildCv({ name: 'Busani', jobProfile: { qualification: 'I said I hav a BCom degree', noticePeriod: 'Immediately' } });
   assert.ok(cv.includes('Qualification:* BCom degree') && !cv.includes('I said'));
 });
+
+
+test('phone-call approval: preview names the destination and purpose; typed YES is single-use', async () => {
+  const preview = await requestApproval(null, 'call-user', {
+    action: 'PLACE_PHONE_CALL',
+    ref: 'CALL-test',
+    to: '+27821234567',
+    text: 'Confirm the appointment'
+  });
+  assert.match(preview, /place a phone call/i);
+  assert.match(preview, /\+27821234567/);
+  assert.match(preview, /Confirm the appointment/);
+  const approved = await decide(null, 'call-user', 'YES');
+  assert.equal(approved.approved, true);
+  assert.equal(approved.payload.action, 'PLACE_PHONE_CALL');
+  assert.equal(await decide(null, 'call-user', 'YES'), null);
+});
