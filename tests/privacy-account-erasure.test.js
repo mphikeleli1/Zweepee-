@@ -47,7 +47,9 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     'job-resumes/abc/old.pdf': 'old'
   });
   const sessions = kv({ 'session:27820000000': '{}', 'interpretations:27820000000': '[]' });
-  const resumes = kv({ 'job-resumes/hash/one.pdf': 'one', 'job-resumes/hash-two/two.pdf': 'two' });
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('27820000000'));
+  const ownerHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const resumes = kv({ ['job-resumes/' + ownerHash + '/one.pdf']: 'one', 'job-resumes/hash-two/two.pdf': 'two' });
   const db = database();
   const revoked = [];
   const result = await erasePersonalAccount({
