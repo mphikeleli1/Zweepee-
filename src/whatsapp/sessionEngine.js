@@ -3141,6 +3141,12 @@ export class WhatsAppSessionEngine {
       }
 
       await this.saveSession(waId, session);
+      if (session.onboardingStep === 'ONBOARDING_COMPLETED' && session.pendingDocumentIntake) {
+        return {
+          ...onboardingResult.screen,
+          text: `${onboardingResult.screen?.text || ''}\\n\\nI also saved your document privately. What type is it? Reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`
+        };
+      }
       return onboardingResult.screen;
     }
     // Composite retail + travel requests are gated before any legacy or AI route.
