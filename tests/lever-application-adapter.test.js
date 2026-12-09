@@ -158,7 +158,7 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
       profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
     }
   });
-  assert.equal(result.success, true);
+  assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-cv');
   assert.equal(calls.length, 3);
   assert.match(calls[1].url, /\/uploads$/);
@@ -334,7 +334,7 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
       }
     }
   });
-  assert.equal(result.success, true);
+  assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-qualification');
   assert.equal(calls.length, 3);
 });
