@@ -412,14 +412,12 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
 
   assert.equal(escrowHold.status, 'ESCROW_HELD');
   assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.ok(escrowHold.escrowPin.length === 6, 'Escrow hold must generate a secret 6-digit PIN');
+  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
 
-  const invalidPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '000000');
-  assert.equal(invalidPinResult.success, false);
-
-  const validPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', escrowHold.escrowPin);
-  assert.equal(validPinResult.success, true);
-  assert.equal(validPinResult.status, 'ESCROW_RELEASED_VIA_PIN');
+  const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
+  assert.equal(retiredPinResult.success, false);
+  assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
+  assert.equal(escrowHold.status, 'ESCROW_HELD');
 
   for (let i = 0; i < 5; i++) {
     p2pEngine.recordCompletedDeal('seller_trusted_1');
@@ -1342,10 +1340,12 @@ test('47. Comprehensive R350 Trip Management Suite Execution Verification', asyn
   assert.ok(checkIn.status.includes('CHECKED_IN'));
   assert.equal(checkIn.allocatedSeat, '12A (Window)');
 
-  // 3. Ground Transport Vouchers
+  // 3. Ground transport is retired: no fake voucher or driver dispatch.
   const ground = await tripManager.arrangeGroundTransfer({ airport: 'DUR', dropoffAddress: 'Umhlanga', transferType: 'UBER_VOUCHER' });
-  assert.equal(ground.provider, 'Uber for Business SA');
-  assert.ok(ground.voucherCode.startsWith('MYAI-TRNS-'));
+  assert.equal(ground.success, false);
+  assert.equal(ground.status, 'SERVICE_RETIRED');
+  assert.equal(ground.driverStatus, 'NOT_BOOKED');
+  assert.equal(ground.voucherCode, null);
 
   // 4. Disruption Monitoring & Auto-Rebooking
   const disruption = await tripManager.checkDisruptionAndAutoRebook({ pnr: 'PNR-TEST99', airline: 'FlySafair', flightNumber: 'FA201' });
