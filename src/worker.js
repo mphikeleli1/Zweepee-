@@ -1036,7 +1036,7 @@ export default {
             .bind(order.restaurant_id).first();
           if (!order.courier_customer_alerted_at) {
             try {
-              await whatsapp.sendMessage(order.customer_phone, { text: `⚠️ *Delivery needs attention — payment received*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. Please do not assume delivery is underway; a new delivery arrangement is required.` });
+              await whatsapp.sendMessage(order.customer_phone, { text: `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. Please do not assume delivery is underway; a new delivery arrangement is required.` });
               await env.DB.prepare(`UPDATE restaurant_orders SET courier_customer_alerted_at=?, updated_at=?
                 WHERE order_id=? AND courier_customer_alerted_at IS NULL`)
                 .bind(Date.now(), Date.now(), order.order_id).run();
@@ -1073,8 +1073,8 @@ export default {
         });
         if (!saved.updated) continue;
         try {
-          const tracking = booking.trackingUrl ? `\\nTrack: ${booking.trackingUrl}` : '';
-          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\\n\\nOrder: *${order.order_id}*\\nETA: ${booking.etaMinutes} minutes.${tracking}` });
+          const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
+          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
           const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
             .bind(order.restaurant_id).first();
           if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
