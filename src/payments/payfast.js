@@ -1,7 +1,7 @@
 export class PayFastPaymentGateway {
   constructor(merchantId, merchantKey, passphrase) {
-    this.merchantId = merchantId || '10000100';
-    this.merchantKey = merchantKey || '46f0cd694581a';
+    this.merchantId = merchantId || '';
+    this.merchantKey = merchantKey || '';
     this.passphrase = passphrase || '';
     this.zeroFeeThresholdCents = 300000; // R3,000.00 zero-fee PayFast Instant EFT threshold
   }
@@ -11,14 +11,9 @@ export class PayFastPaymentGateway {
   }
 
   verifyWebhookSignature(payload = {}) {
-    if (!payload || Object.keys(payload).length === 0) return false;
-    if (this.merchantId === '10000100') return true;
+    // Fail closed until official PayFast ITN validation is implemented.
+    return false;
 
-    if (payload.merchant_id && payload.merchant_id !== this.merchantId) {
-      return false;
-    }
-
-    return true;
   }
 
   async createPaymentSession({ transactionId, amountCents, returnUrl, cancelUrl, paymentMethod = 'eft' }) {
@@ -56,15 +51,8 @@ export class PayFastPaymentGateway {
     };
   }
 
-  async processRefund({ reference, amountCents = 35000, reason = 'Airline system error' }) {
-    return {
-      success: true,
-      refundId: `rf_pfst_${Date.now()}`,
-      reference,
-      amountCents,
-      status: 'REFUNDED',
-      reason,
-      refundedAt: new Date().toISOString()
-    };
+  async processRefund({ reference, amountCents = 0, reason = 'Refund requested' }) {
+    return { success: false, status: 'REFUND_NOT_IMPLEMENTED', reference, amountCents, reason, message: 'No refund was issued. A verified payment-provider refund integration is required.' };
+
   }
 }
