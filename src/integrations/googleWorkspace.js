@@ -94,7 +94,7 @@ export class GoogleWorkspaceOAuth {
     this.db = db; this.clientId = need(clientId,'Google OAuth client ID');
     this.clientSecret = need(clientSecret,'Google OAuth client secret');
     this.redirectUri = need(redirectUri,'Google OAuth redirect URI');
-    this.secret = secret; this.fetchImpl = fetchImpl;
+    this.secret = secret; this.fetchImpl = fetchImpl.bind(globalThis);
   }
 
   async createAuthorizationUrl({ userId, returnTo = 'whatsapp' }) {
@@ -260,7 +260,7 @@ export class GoogleWorkspaceOAuth {
 
 /** Provider adapter for approved Google Workspace actions. */
 export class GoogleWorkspaceAdapter {
-  constructor({ oauth, fetchImpl = fetch }) { this.oauth = oauth; this.fetchImpl = fetchImpl; }
+  constructor({ oauth, fetchImpl = fetch }) { this.oauth = oauth; this.fetchImpl = fetchImpl.bind(globalThis); }
 
   async prepare(input, context) {
     const action = context.action;
