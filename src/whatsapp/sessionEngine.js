@@ -2252,6 +2252,37 @@ export class WhatsAppSessionEngine {
   }
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+    // Route explicit Drive commands before any conversational/AI intent handling.
+    // This is deterministic and must never fall through to the generic assistant.
+    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
+        explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
+        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
+      const session = await this.getSession(waId);
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
+      const query = explicitDriveCommand.startsWith('search drive ')
+        ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
+        : explicitDriveCommand.startsWith('find file ')
+          ? explicitDriveCommand.slice('find file '.length).trim()
+          : explicitDriveCommand.startsWith('find document ')
+            ? explicitDriveCommand.slice('find document '.length).trim() : '';
+      try {
+        const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
+        session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
+        await this.saveSession(waId, session);
+        if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
+        const lines = result.files.map((file, index) =>
+          `${index + 1}. *${file.name}*\n   ${file.mimeType}\n   Modified: ${file.modifiedTime || 'Not available'}`
+        );
+        return { text: `📁 *Google Drive — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
+      } catch (_) {
+        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
+      }
+    }
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
