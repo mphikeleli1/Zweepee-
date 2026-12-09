@@ -125,21 +125,8 @@ export class MCPServerAdapter {
 
       if (name === 'post_supply_offer') {
         return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  status: 'OFFER_REGISTERED',
-                  offerId: `off_${Date.now()}`,
-                  agentId: args?.agentId,
-                  message: 'Offer is now live in the myAI open inter-agent network.'
-                })
-              }
-            ]
-          }
+          jsonrpc: '2.0', id,
+          error: { code: -32004, message: 'OFFER_REGISTRATION_NOT_IMPLEMENTED: no persistent offer store is configured; no offer was created.' }
         };
       }
 
