@@ -47,7 +47,7 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
-import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack } from '../employment/professionalCareer.js';
+import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -4355,6 +4355,33 @@ export class WhatsAppSessionEngine {
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
     };
 
+    const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
+    if (screeningAnswerMatch) {
+      if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
+      const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
+      if (!result.success) {
+        const reason = result.reason === 'QUESTION_NOT_FOUND' ? 'I cannot find that question number in this application pack.' :
+          result.reason === 'ANSWER_TOO_LONG' ? 'Please keep each answer under 2,000 characters.' : 'Please provide an answer after the colon.';
+        return { text: reason };
+      }
+      session.pendingApplicationPack = result.pack;
+      await this.saveSession(waId, session);
+      return { text: 'Saved as *your answer*, not independently verified.\n\n' +
+        (result.remainingQuestions ? result.remainingQuestions + ' screening question(s) still need your answers. Send *SHOW APPLICATION QUESTIONS* to review them.' :
+          'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
+        '\nNothing has been sent to the employer.' };
+    }
+    if (/^SHOW APPLICATION QUESTIONS$/i.test(careerCommand)) {
+      const pack = session.pendingApplicationPack;
+      if (!pack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
+      const questions = pack.screeningAnswers || [];
+      return { text: questions.length ? '*EMPLOYER SCREENING QUESTIONS*\n\n' + questions.map((item) =>
+        (item.index + 1) + '. ' + item.question + '\n' +
+        (item.answer ? 'Your answer: ' + item.answer + ' [' + item.status + ']' : 'Answer needed: send *ANSWER APPLICATION QUESTION ' + (item.index + 1) + ': your answer*')
+      ).join('\n\n') + '\n\nYour answers are drafts for your review. Nothing has been submitted.' :
+        'This vacancy supplied no screening questions.' };
+    }
+
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
     const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\s+(\d+)$/i);
@@ -4373,6 +4400,7 @@ export class WhatsAppSessionEngine {
         '\nMatch evidence score: ' + pack.fit.score + '% (keyword screening aid only)' +
         '\n\n*CV preview*\n' + pack.cv.text.slice(0, 2600) +
         '\n\n*Cover letter*\n' + pack.coverLetter +
+        (pack.screeningAnswers.length ? '\n\n*Employer screening questions*\n' + pack.screeningAnswers.map((item) => (item.index + 1) + '. ' + item.question + (item.answer ? '\nYour answer: ' + item.answer + ' [' + item.status + ']' : '\nAnswer needed: ANSWER APPLICATION QUESTION ' + (item.index + 1) + ': your answer')).join('\n\n') : '') +
         (pack.requiredDocuments.length ? '\n\n*Employer requests*\n' + pack.requiredDocuments.join(', ') : '') +
         (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
         '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
