@@ -216,6 +216,10 @@ function whatsappEmailHarness() {
         calls.driveSearchArgs = args;
         return {files:[{id:'drive-1',name:'Project proposal.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',modifiedTime:'2026-12-08T10:00:00Z',webViewLink:'https://drive.google.com/file/d/drive-1/view'}]};
       },
+      async listDriveFolders(args) {
+        calls.driveFolderSearchArgs = args;
+        return {folders:[{id:'folder-1',name:'Client Contracts'}]};
+      },
       async getDriveFile(args) {
         calls.driveReadArgs = args;
         return {id:'drive-1',name:'Project proposal.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',modifiedTime:'2026-12-08T10:00:00Z',webViewLink:'https://drive.google.com/file/d/drive-1/view',content:null,contentNote:'Open in Drive.'};
@@ -251,6 +255,20 @@ test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const approved = await engine.handleIncomingMessage('27820000000','YES');
   assert.match(approved.text,/Google Drive confirms/);
   assert.equal(calls.execute,1);
+});
+
+test('WhatsApp can browse files inside a selected Drive folder read-only', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const start = await engine.handleIncomingMessage('27820000000','show files in a folder in my Google Drive');
+  assert.match(start.text,/Which Drive folder should I open/);
+  const matches = await engine.handleIncomingMessage('27820000000','Client Contracts');
+  assert.match(matches.text,/Choose the folder to open/);
+  const files = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(files.text,/Files in Client Contracts/);
+  assert.match(files.text,/Project proposal/);
+  assert.equal(calls.driveFolderSearchArgs.query,'Client Contracts');
+  assert.equal(calls.driveSearchArgs.folderId,'folder-1');
+  assert.equal(calls.execute,0);
 });
 
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
