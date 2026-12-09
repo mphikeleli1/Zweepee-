@@ -104,7 +104,7 @@ export class GoogleWorkspaceOAuth {
       })
     });
     const tokens = await response.json().catch(() => ({}));
-    if (!response.ok || !tokens.access_token) throw new Error('GOOGLE_TOKEN_EXCHANGE_FAILED');
+    if (!response.ok || !tokens.access_token) { const reason = String(tokens.error || response.status || 'UNKNOWN').toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,48); throw new Error(`GOOGLE_TOKEN_EXCHANGE_FAILED_${reason}`); }
     const profile = await googleFetch(tokens.access_token,'/oauth2/v2/userinfo',{},this.fetchImpl);
     const email = need(profile.email,'Google account email').toLowerCase();
     const existing = await this.db.prepare(
