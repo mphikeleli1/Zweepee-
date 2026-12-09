@@ -4,7 +4,7 @@
 
 mrAI uses a restaurant's existing public customer ordering channel as a customer. Restaurant-specific API credentials, commercial integrations and partnerships are not part of this design. A chain or branch is usable only when its public customer-facing collection channel can be verified.
 
-Supported discovery targets are KFC, Burger King, Hungry Lion, Steers, Nando's and McDonald's South Africa. This list is a target registry, not a claim that every branch supports online collection.
+The discovery registry spans chicken, burgers, pizza, seafood, grills, Asian food, cafés and desserts. Initial candidates include KFC, Burger King, Hungry Lion, Steers, Nando's, McDonald's, Debonairs Pizza, Roman's Pizza, Pizza Hut, Panarottis, Col'Cacchio, Fishaways, Ocean Basket, Spur, RocoMamas, Wimpy, Chicken Licken, Galito's, Pedros, Mochachos, Barcelos, Simply Asia, Kauai, Mugg & Bean, vida e caffè, tashas, Krispy Kreme, Milky Lane and Cappuccinos. These are discovery candidates only: the live browser must verify each brand's actual public customer ordering domain and branch-level collection capability. A registry entry is not a claim that every branch supports online collection.
 
 ## Runtime boundary
 
@@ -42,4 +42,4 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 
 ## Current implementation status
 
-The adapter registry, strict brand-domain validation, request contract, response validation and unit tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live menus and ordering correctly fail closed. This is not live ordering yet.
+The broad category/brand candidate registry, alias-based WhatsApp command matching, strict brand-domain validation, request contract, response validation and unit tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live menus and ordering correctly fail closed. This is not live ordering yet.
