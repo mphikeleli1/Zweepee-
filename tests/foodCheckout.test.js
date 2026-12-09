@@ -34,13 +34,14 @@ test('food pricing rejects unverified or invalid price inputs', () => {
   assert.throws(() => calculateFoodDeliveryPrice({ foodSubtotalCents: 15000, courierQuoteCents: 40.5 }));
 });
 
-test('simulated transport quotes are never labelled live', async () => {
+test('courier quote search returns no fabricated rate when no provider is connected', async () => {
   const result = await new TransportAggregator().getQuotes({
     distanceKm: 5,
     items: [{ category: 'Food' }]
   });
-  assert.equal(result.cheapestQuote.isLive, false);
-  assert.equal(result.cheapestQuote.quoteSource, 'SIMULATED_ESTIMATE');
+  assert.equal(result.cheapestQuote, null);
+  assert.deepEqual(result.allQuotes, []);
+  assert.equal(result.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
 
