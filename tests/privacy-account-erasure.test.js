@@ -31,6 +31,7 @@ function database() {
           }
           return null;
         },
+        async all() { return { results: [{ user_id: '27820000000', email: 'person@example.com' }] }; },
         async run() { calls.push({ sql: this.sql, args: this.args }); return { success: true }; }
       };
     },
@@ -56,7 +57,6 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes },
     waId: '+27 82 000 0000',
     googleOAuth: {
-      async listAccounts(userId) { return userId === '27820000000' ? [{ email: 'person@example.com' }] : []; },
       async revoke(input) { revoked.push(input.email); }
     }
   });
@@ -84,7 +84,6 @@ test('account erasure reports unconfirmed Google revocation while deleting local
     env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
     waId: '27820000000',
     googleOAuth: {
-      async listAccounts() { return [{ email: 'person@example.com' }]; },
       async revoke() { throw new Error('Google unavailable'); }
     }
   });
