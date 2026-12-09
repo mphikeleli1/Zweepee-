@@ -56,3 +56,18 @@ test('job matching rejects vacancies outside the candidate location when no area
   });
   assert.deepEqual(result.vacancies, []);
 });
+
+test('professional matching considers structured skills, qualifications and project evidence', async () => {
+  const engine = engineWithVacancies([
+    { vacancy_id: 'ops-1', title: 'Operations Manager', location: 'Johannesburg, Gauteng', description: 'SAP ERP, procurement and logistics transformation', posted_at: 30 }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Operations Manager',
+    locationAndTransport: 'Johannesburg, Gauteng',
+    skills: ['SAP ERP', 'procurement'],
+    education: [{ qualification: 'BCom Supply Chain Management' }],
+    projects: [{ name: 'Warehouse optimisation', description: 'Logistics transformation project' }]
+  });
+  assert.equal(result.vacancies.length, 1);
+  assert.ok(result.vacancies[0].matchEvidence.relevantSkillTerms >= 4);
+});
