@@ -114,6 +114,7 @@ export class ExecutionService {
       } else {
         await this.store.compareAndSet(executionId, EXECUTION_STATES.SUBMITTED, {
           state: EXECUTION_STATES.UNKNOWN, errorCode: 'PROVIDER_CONFIRMATION_NOT_VERIFIED',
+          evidence: verification.evidence || null, verificationResult: { verified: false },
           updatedAt: this.clock()
         });
       }
