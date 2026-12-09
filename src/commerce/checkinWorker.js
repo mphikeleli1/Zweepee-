@@ -7,37 +7,30 @@ export class CheckinWorker {
   }
 
   async runScheduledCheckinBatch() {
-    const activePnrs = Array.from(this.flightIssuer.storedPnrs.values());
-    const checkedInCount = [];
+    const records = Array.from(this.flightIssuer.storedPnrs.values())
+      .filter(record => record.onecheckinRef && record.checkinStatus === 'REGISTERED_FOR_CHECKIN');
+    const results = [];
 
-    for (const record of activePnrs) {
-      if (record.checkinStatus.includes('REGISTERED') || record.checkinStatus === 'PENDING_T_MINUS_24H') {
-        const checkinRes = await this.checkinAdapter.getCheckinStatus({
-          pnr: record.pnr,
-          onecheckinRef: record.onecheckinRef
-        });
-
-        if (checkinRes.success) {
-          record.checkinStatus = checkinRes.checkinStatus;
-          record.allocatedSeat = checkinRes.allocatedSeat;
-          record.boardingPassUrl = checkinRes.boardingPassPdfUrl;
-
-          checkedInCount.push({
-            pnr: record.pnr,
-            onecheckinRef: record.onecheckinRef,
-            passengerName: `${record.passengerFirstName} ${record.passengerLastName}`,
-            allocatedSeat: checkinRes.allocatedSeat,
-            boardingPassPdfUrl: checkinRes.boardingPassPdfUrl,
-            whatsAppNotificationText: `🛎️ *Auto Check-In Complete via 1Checkin!*\n\nYour flight *${record.pnr}* is checked in.\nSeat: *${checkinRes.allocatedSeat}*\n\n📄 Download Boarding Pass: ${checkinRes.boardingPassPdfUrl}`
-          });
-        }
+    for (const record of records) {
+      const result = await this.checkinAdapter.getCheckinStatus({
+        pnr: record.pnr,
+        onecheckinRef: record.onecheckinRef
+      });
+      if (result?.success && result.checkinStatus === 'CHECKED_IN' && result.boardingPassPdfUrl) {
+        record.checkinStatus = 'CHECKED_IN';
+        record.allocatedSeat = result.allocatedSeat || null;
+        record.boardingPassUrl = result.boardingPassPdfUrl;
+        results.push({ pnr: record.pnr, checkedIn: true, allocatedSeat: record.allocatedSeat, boardingPassPdfUrl: record.boardingPassUrl });
+      } else {
+        results.push({ pnr: record.pnr, checkedIn: false, error: result?.error || 'Check-in not confirmed.' });
       }
     }
 
     return {
       success: true,
-      processedBatchSize: activePnrs.length,
-      autoCheckedInList: checkedInCount,
+      processedBatchSize: records.length,
+      checkedInCount: results.filter(item => item.checkedIn).length,
+      results,
       timestamp: new Date().toISOString()
     };
   }
