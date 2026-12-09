@@ -2160,7 +2160,7 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
-    if (intakeSession.pendingDocumentIntake && !buttonPayload) {
+    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
       const classification = String(text || '').trim().toUpperCase();
       const labels = { CV: 'CV', RESUME: 'CV', QUALIFICATION: 'QUALIFICATION', CERTIFICATE: 'QUALIFICATION', REFERENCE: 'REFERENCE', OTHER: 'OTHER' };
       const kind = labels[classification];
@@ -2179,8 +2179,8 @@ export class WhatsAppSessionEngine {
         };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your document is safely stored, but I could not link it to your job profile yet. Nothing was shared. Please try again shortly.' };
-        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         if (index >= 0) pendingDocuments.splice(index, 1);
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
         return { text: 'Your CV is now attached to your private job profile. It will only be shared after you approve a specific application. No employer has received it.' };
@@ -3393,6 +3393,24 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
           await this.saveSession(waId, session);
           const savedProfile = await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jres.candidateProfile, seekerType: jres.seekerType });
+          const pendingCv = (savedProfile.pendingDocuments || []).find((doc) => doc.classification === 'CV');
+          if (pendingCv?.objectKey) {
+            const jobProfileWithCv = {
+              ...jres.candidateProfile,
+              resumeObjectKey: pendingCv.objectKey,
+              resumeFileName: pendingCv.fileName,
+              resumeContentType: pendingCv.contentType,
+              resumeUploadedAt: pendingCv.receivedAt || Date.now()
+            };
+            const linked = await this.employmentJourney.upsertCandidate({
+              phone: waId, name: savedProfile.name || userProfile.name, profile: jobProfileWithCv
+            });
+            if (linked?.success) {
+              const remainingDocuments = savedProfile.pendingDocuments.filter((doc) => doc.objectKey !== pendingCv.objectKey);
+              await this.onboardingEngine.saveUserProfile(waId, { jobProfile: jobProfileWithCv, pendingDocuments: remainingDocuments });
+              jres.candidateProfile = jobProfileWithCv;
+            }
+          }
           let campaign = null;
           try {
             campaign = await this.employmentJourney.startCandidateCampaign({
