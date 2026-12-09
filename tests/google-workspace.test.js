@@ -521,7 +521,7 @@ test('WhatsApp Drive text editing reads the original and requires approval befor
   const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
   assert.match(start.text,/Which Drive text file should I edit/);
   const results = await engine.handleIncomingMessage('27820000000','Notes');
-  assert.match(results.text,/Which file should I rename/);
+  assert.match(results.text,/Which file should I edit/);
   const selected = await engine.handleIncomingMessage('27820000000','1');
   assert.match(selected.text,/Send the complete replacement text/);
   const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
