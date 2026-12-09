@@ -110,14 +110,13 @@ export class WhatsAppSessionEngine {
 
   async getSession(waId) {
     const key = `session:${waId}`;
+    let session = null;
     if (this.kvSessions) {
       const data = await this.kvSessions.get(key);
-      if (data) return JSON.parse(data);
+      if (data) session = JSON.parse(data);
     }
-    if (this.inMemorySessions.has(key)) {
-      return this.inMemorySessions.get(key);
-    }
-    return {
+    if (!session && this.inMemorySessions.has(key)) session = this.inMemorySessions.get(key);
+    if (!session) session = {
       waId,
       step: 'STATE_IDLE',
       cart: [],
@@ -125,6 +124,24 @@ export class WhatsAppSessionEngine {
       deliveryQuote: null,
       transaction: null
     };
+
+    // D1 is authoritative for resumable destination work; KV remains a fast,
+    // short-lived cache for ordinary conversational/UI state.
+    const durable = await this.employmentJourney.getUniversalJourneyState(waId);
+    if (durable.success && durable.state) {
+      for (const field of [
+        'heavyweightJourney',
+        'pendingOrchestration',
+        'pendingDestinationClarification',
+        'activeOrchestrationTaskId',
+        'lastCompletedHeavyweightJourney'
+      ]) {
+        if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
+          session[field] = durable.state[field];
+        }
+      }
+    }
+    return session;
   }
 
   async saveSession(waId, session) {
@@ -133,6 +150,19 @@ export class WhatsAppSessionEngine {
       await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
     } else {
       this.inMemorySessions.set(key, session);
+    }
+    const durableFields = [
+      'heavyweightJourney',
+      'pendingOrchestration',
+      'pendingDestinationClarification',
+      'activeOrchestrationTaskId',
+      'lastCompletedHeavyweightJourney'
+    ];
+    if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field))) {
+      const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
+      if (!persisted.success) {
+        throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
+      }
     }
   }
 
