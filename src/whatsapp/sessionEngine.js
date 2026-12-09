@@ -150,11 +150,6 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
-    if (this.kvSessions) {
-      await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
-    } else {
-      this.inMemorySessions.set(key, session);
-    }
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
@@ -166,15 +161,18 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'parkedJobOnboarding'
     ];
-    if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field))) {
-      // In unit/offline configurations without D1, retain the KV/in-memory
-      // session behaviour. In production, a configured D1 write must succeed.
-      if (this.db) {
-        const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
-        if (!persisted.success) {
-          throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
-        }
+    if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
+      // Commit the durable checkpoint first. If D1 is unavailable, do not
+      // advance the short-lived session cache beyond the last safe checkpoint.
+      const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
+      if (!persisted.success) {
+        throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
       }
+    }
+    if (this.kvSessions) {
+      await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
+    } else {
+      this.inMemorySessions.set(key, session);
     }
   }
 
