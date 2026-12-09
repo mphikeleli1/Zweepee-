@@ -6,20 +6,21 @@ on:
       - Deploy mrAI to Cloudflare
     types:
       - completed
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   tail-worker:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - name: Check out deployed revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Capture live Worker logs for 10 minutes
         env:
@@ -27,10 +28,21 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout 600s npx --yes wrangler@4.171.1 tail mr-everything --format json
-          status=$?
+          set -o pipefail
+          timeout 600s npx --yes wrangler@4.171.1 tail mr-everything --format json 2>&1 | tee worker-tail.jsonl
+          status=${PIPESTATUS[0]}
+          echo "Wrangler tail exit status: $status"
           if [ "$status" -eq 124 ]; then
             echo "Live log capture window ended normally."
             exit 0
           fi
           exit "$status"
+
+      - name: Preserve captured log output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrai-worker-tail-${{ github.run_id }}
+          path: worker-tail.jsonl
+          if-no-files-found: warn
+          retention-days: 2
