@@ -90,53 +90,47 @@ export class UserOnboardingEngine {
     if (!onboardingStep || onboardingStep === 'ONBOARDING_START') {
       const welcomeHeader = translate('welcome', detectedLang);
       return {
-        nextStep: 'ONBOARDING_AWAITING_LOCATION',
+        nextStep: 'ONBOARDING_AWAITING_NAME',
         draftProfile: { preferredLanguage: detectedLang },
         screen: {
-          text: `${welcomeHeader}\n\n` +
-            `I am your 24/7 personal helper. I can assist you with almost *anything* in South Africa:\n` +
-            `• 🍔 Order food & groceries (KFC, Woolies, Pick n Pay, Makro, Dis-Chem, Specsavers) at exact store prices\n` +
-            `• 🏷️ Buy or sell used items safely with delivery to your door\n` +
-            `• 🚚 Book moving bakkies & trucks\n` +
-            `• 💼 Find jobs, hire staff, or discover rental flats & travel deals\n\n` +
-            `To get started, where are you located? (Reply with your suburb e.g. *Sandton, Johannesburg* or tap 📎 to send a 📍 Location Pin)`
-        }
-      };
-    }
-
-    if (onboardingStep === 'ONBOARDING_AWAITING_LOCATION') {
-      const address = text.trim();
-      if (address.length < 3 || looksLikeNonAnswer(address)) {
-        return {
-          nextStep: 'ONBOARDING_AWAITING_LOCATION',
-          screen: { text: `I need your area so I can find stores and services near you. 📍\n\nReply with your suburb and city (e.g. *Sandton, Johannesburg*) or send a 📍 Location Pin.` }
-        };
-      }
-      return {
-        nextStep: 'ONBOARDING_AWAITING_NAME',
-        draftProfile: { address },
-        screen: {
-          text: `📍 *Location Saved:* ${address}\n\n` +
-            `Awesome! What is your *name* so I can create and activate your personal assistant?`
+          text: `*mrAI*\n\n${welcomeHeader}\n\n` +
+            `Your personal assistant, ready when you are. I can help you find jobs, make bookings, shop, handle paperwork and much more.\n\n` +
+            `First, what should I call you?`
         }
       };
     }
 
     if (onboardingStep === 'ONBOARDING_AWAITING_NAME') {
       const name = cleanName(text);
-      if (name.length < 2 || name.length > 40 || looksLikeNonAnswer(name) || /\d{3,}/.test(name)) {
+      if (name.length < 2 || name.length > 40 || looksLikeNonAnswer(name) || /\\d{3,}/.test(name)) {
         return {
           nextStep: 'ONBOARDING_AWAITING_NAME',
-          screen: { text: `What should I call you? Just your first name is fine. 😊` }
+          screen: { text: `What name should I use? Your first name is perfect.` }
+        };
+      }
+      return {
+        nextStep: 'ONBOARDING_AWAITING_LOCATION',
+        draftProfile: { name },
+        screen: {
+          text: `Thanks, *${name}*.\\n\\nWhat suburb and city are you in? For example, *Sandton, Johannesburg*. You can also share a WhatsApp location pin.`
+        }
+      };
+    }
+
+    if (onboardingStep === 'ONBOARDING_AWAITING_LOCATION') {
+      const address = String(text || '').trim();
+      if (address.length < 3 || looksLikeNonAnswer(address)) {
+        return {
+          nextStep: 'ONBOARDING_AWAITING_LOCATION',
+          screen: { text: `Please send your suburb and city, or share a WhatsApp location pin.` }
         };
       }
       return {
         nextStep: 'ONBOARDING_COMPLETED',
-        completedProfile: { name },
+        draftProfile: { address },
+        completedProfile: { address },
         screen: {
-          text: `🎉 *Your Personal Helper is Active, ${name}!*\n\n` +
-            `🔒 *Your Privacy Guarantee:* Your details are private and safe under South African privacy laws. I never ask for bank PINs.\n\n` +
-            `Just tell me what you need, in your own words. For example: *order KFC*, *help me find a job*, *NSFAS appeal*, or *I need a plumber*. You can also send a voice note or a 📍 pin.`
+          text: `*You're all set.*\\n\\nYour mrAI personal assistant is ready. What would you like help with today? You can simply type or send a voice note.`
         }
       };
     }
@@ -146,53 +140,27 @@ export class UserOnboardingEngine {
         return {
           nextStep: 'ONBOARDING_AWAITING_PREF_TEXT',
           screen: {
-            text: `💬 *Tell Us About Yourself*\n\n` +
-              `Feel free to share anything that helps me serve you better—for example:\n` +
-              `• 💼 *Your Work / Business:* (helps match relevant job or business opportunities)\n` +
-              `• 🎓 *Education / Studies:* (helps match training or study queries)\n` +
-              `• 🥗 *Food / Favorite Stores:* (e.g. Halal food, Woolworths shopper)\n\n` +
-              `Reply with whatever you'd like to share, or tap *Do This Later* anytime!`,
-            buttons: [
-              { type: 'reply', reply: { id: 'skip_prefs', title: '⏱️ Do This Later' } }
-            ]
+            text: `*A little about you*\\n\\nShare anything that could help me assist you better, such as your work, studies or preferences. This is optional.`,
+            buttons: [{ type: 'reply', reply: { id: 'skip_prefs', title: 'Skip for now' } }]
           }
         };
       }
-
-      const prefs = text.trim();
+      const prefs = String(text || '').trim();
       const isSkip = prefs.toLowerCase().includes('skip') || prefs.toLowerCase().includes('later') || text === 'skip_prefs';
-
       return {
         nextStep: 'ONBOARDING_COMPLETED',
         completedProfile: isSkip ? {} : { preferences: prefs },
-        screen: {
-          text: `🎉 *You're All Set!*\n\n` +
-            `I am ready to help you anytime. What would you like to do today?`,
-          buttons: [
-            { type: 'reply', reply: { id: 'action_food', title: '🍔 Order Food / Groceries' } },
-            { type: 'reply', reply: { id: 'action_sell', title: '🏷️ Buy or Sell Item' } },
-            { type: 'reply', reply: { id: 'action_moving', title: '🚚 Moving & Trucks' } }
-          ]
-        }
+        screen: { text: `You're all set. What would you like help with today?` }
       };
     }
 
     if (onboardingStep === 'ONBOARDING_AWAITING_PREF_TEXT') {
-      const prefs = text.trim();
+      const prefs = String(text || '').trim();
       const isSkip = prefs.toLowerCase().includes('skip') || prefs.toLowerCase().includes('later') || text === 'skip_prefs';
-
       return {
         nextStep: 'ONBOARDING_COMPLETED',
         completedProfile: isSkip ? {} : { preferences: prefs },
-        screen: {
-          text: `🎉 *Thanks for sharing! You're All Set!*\n\n` +
-            `I am ready to help you anytime. What would you like to do today?`,
-          buttons: [
-            { type: 'reply', reply: { id: 'action_food', title: '🍔 Order Food / Groceries' } },
-            { type: 'reply', reply: { id: 'action_sell', title: '🏷️ Buy or Sell Item' } },
-            { type: 'reply', reply: { id: 'action_moving', title: '🚚 Moving & Trucks' } }
-          ]
-        }
+        screen: { text: `Thanks. Your mrAI assistant is ready. What would you like help with today?` }
       };
     }
 
