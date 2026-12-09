@@ -623,10 +623,13 @@ export class GoogleWorkspaceAdapter {
       return {verified:result.trashed === true,evidence:{fileId:result.id,trashed:result.trashed}};
     }
     if (operationKind === 'drive') {
-      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : 'id,name,webViewLink,parents';
+      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : operation.action === 'createFolder' ? 'id,name,mimeType,webViewLink' : 'id,name,webViewLink,parents';
       const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=${fields}`,{},this.fetchImpl);
       const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink};
-      if (operation.action === 'createFolder') evidence.mimeType = result.mimeType;
+      if (operation.action === 'createFolder') {
+        evidence.mimeType = result.mimeType;
+        return {verified:result.mimeType === 'application/vnd.google-apps.folder',evidence};
+      }
       if (operation.action === 'share') {
         const match = (result.permissions || []).find(p => p.emailAddress === operation.emailAddress && p.role === operation.role);
         return {verified:!!match,evidence:{...evidence,permissionId:match?.id,emailAddress:operation.emailAddress,role:operation.role}};
