@@ -967,7 +967,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 
   // 1. ATS CV Generation
   const cv = empEngine.generateATSCV({
-    fullName: 'Sipho Dlamini',
+    fullName: 'Test Candidate One',
     phone: '0821234567',
     email: 'sipho@gmail.com',
     address: 'Soweto, Johannesburg',
@@ -1063,6 +1063,21 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
 
 test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
   const matchingEngine = new AgentMatchingEngine();
+  // Explicit synthetic fixtures belong in tests only, never in a live candidate pool.
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
+    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
+    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
+    languages: ['English', 'isiZulu', 'Sotho'], experienceYears: 3,
+    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
+  });
+  matchingEngine.jobEngine.registerCandidate({
+    candidateId: 'test_engineer_2', fullName: 'Test Candidate Two', phone: '27823334444',
+    role: 'Junior Software Engineer / Data Analyst', suburb: 'Rosebank, Johannesburg',
+    location: { lat: -26.145, lng: 28.043 }, qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
+    languages: ['English', 'isiXhosa', 'Afrikaans'], experienceYears: 2,
+    hasPoliceClearance: true, referenceRatingStars: 5.0, salaryCents: 1800000
+  });
 
   // 1. Match Cashiers (< 5km Proximity Priority)
   const cashierMatches = matchingEngine.matchMultiDimensional({
@@ -1083,7 +1098,7 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
 
   // 2. Unlock Candidate Contact Details for Employer
   const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'cand_sipho_101',
+    candidateId: 'test_cashier_1',
     employerId: 'emp_picknpay_sandton',
     salaryCents: 500000
   });
