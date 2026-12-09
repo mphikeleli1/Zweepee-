@@ -160,7 +160,11 @@ export class WhatsAppSessionEngine {
       'pendingOrchestration',
       'pendingDestinationClarification',
       'activeOrchestrationTaskId',
-      'lastCompletedHeavyweightJourney'
+      'lastCompletedHeavyweightJourney',
+      'flow',
+      'parkedFlow',
+      'jobOnboardingActive',
+      'parkedJobOnboarding'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field))) {
       // In unit/offline configurations without D1, retain the KV/in-memory
