@@ -104,7 +104,7 @@ export class EmploymentJourneyEngine {
         candidate_id, phone_number, full_name, target_role, location, profile_json,
         employer_outreach_consent, application_mandate, consent_version, consent_at,
         consent_revoked_at, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'ACTIVE', ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
       ON CONFLICT(phone_number) DO UPDATE SET
         full_name=excluded.full_name, target_role=excluded.target_role,
         location=excluded.location, profile_json=excluded.profile_json,
