@@ -4,8 +4,8 @@ const RETRY_MS = 100;
 
 /**
  * Serialize a sender's message handling across Worker isolates using an
- * atomic D1 lease. The lease expires after five minutes if an isolate dies;
- * ownership-token checks prevent an old holder from releasing a newer lease.
+ * atomic D1 lease. A handler may report success only while its ownership
+ * token is still current; an expired or replaced lease is a hard failure.
  */
 export async function withWhatsAppSessionLock(db, senderId, work, options = {}) {
   if (!db?.prepare) throw new Error('Durable WhatsApp session locking is unavailable.');
@@ -43,33 +43,46 @@ export async function withWhatsAppSessionLock(db, senderId, work, options = {}) 
   }
 
   let leaseLost = false;
-  const renewal = setInterval(async () => {
-    try {
-      const now = Date.now();
-      const result = await db.prepare(`UPDATE whatsapp_session_locks
-        SET expires_at=?
-        WHERE sender_id=? AND lock_token=? AND expires_at>?`)
-        .bind(now + leaseMs, sender, token, now).run();
-      if (Number(result?.meta?.changes) !== 1) leaseLost = true;
-    } catch (error) {
-      leaseLost = true;
-      console.error('[whatsapp-session-lock] lease renewal failed:', error?.message || 'unknown');
-    }
+  let renewalInFlight = Promise.resolve();
+  const renewal = setInterval(() => {
+    if (leaseLost) return;
+    renewalInFlight = renewalInFlight.then(async () => {
+      if (leaseLost) return;
+      try {
+        const now = Date.now();
+        const result = await db.prepare(`UPDATE whatsapp_session_locks
+          SET expires_at=?
+          WHERE sender_id=? AND lock_token=? AND expires_at>?`)
+          .bind(now + leaseMs, sender, token, now).run();
+        if (Number(result?.meta?.changes) !== 1) leaseLost = true;
+      } catch (error) {
+        leaseLost = true;
+        console.error('[whatsapp-session-lock] lease renewal failed:', error?.message || 'unknown');
+      }
+    });
   }, Math.max(1000, Math.floor(leaseMs / 3)));
+
   try {
     const result = await work();
-    if (leaseLost) {
-      console.error('[whatsapp-session-lock] lease ownership could not be continuously confirmed for sender:', sender);
+    clearInterval(renewal);
+    await renewalInFlight;
+    const current = await db.prepare(`SELECT lock_token, expires_at
+      FROM whatsapp_session_locks WHERE sender_id=?`).bind(sender).first();
+    if (leaseLost || current?.lock_token !== token || Number(current?.expires_at) <= Date.now()) {
+      const error = new Error('WhatsApp session lock ownership was lost before the handler completed.');
+      error.code = 'SESSION_LOCK_LOST';
+      throw error;
     }
     return result;
   } finally {
     clearInterval(renewal);
     try {
+      await renewalInFlight;
       await db.prepare('DELETE FROM whatsapp_session_locks WHERE sender_id=? AND lock_token=?')
         .bind(sender, token).run();
     } catch (error) {
-      // The lease expires automatically; do not turn a completed user action
-      // into a webhook retry merely because cleanup failed.
+      // The lease expires automatically; ownership-token checks prevent
+      // cleanup from deleting a newer holder's lock.
       console.error('[whatsapp-session-lock] release failed; lease will expire:', error?.message || 'unknown');
     }
   }
