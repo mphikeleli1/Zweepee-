@@ -11,7 +11,7 @@ export function createUniversalExecutionRuntime(env) {
   const registry = new ConnectorRegistry();
   let googleOAuth = null;
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
-      env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+      env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY && env.EXECUTION_DATA_ENCRYPTION_KEY) {
     googleOAuth = new GoogleWorkspaceOAuth({
       db: env.DB,
       clientId: env.GOOGLE_CLIENT_ID,
