@@ -4450,7 +4450,9 @@ export class WhatsAppSessionEngine {
       if (!matches.success || !matches.vacancies.length) {
         return { text: `💼 *Your job search is ready.*\n\nI do not currently have a matching, current vacancy from a connected and verified source. I will not invent jobs, employers or salaries. Your profile and CV remain available while we wait for credible listings.` };
       }
-      session.jobSearchVacancies = matches.vacancies;\n      await this.saveSession(waId, session);\n      let pending = { applications: [] };
+      session.jobSearchVacancies = matches.vacancies;
+      await this.saveSession(waId, session);
+      let pending = { applications: [] };
       if (profile.applicationMandate === true) {
         try {
           await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
