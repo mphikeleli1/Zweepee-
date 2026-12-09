@@ -82,9 +82,9 @@ test('extracts Word headers and footers as part of DOCX text', async () => {
 });
 
 test('OCRs common Flate-compressed RGB scanned PDF images after converting them to PNG', async () => {
-  const pixels = new Uint8Array(10 * 10 * 3).fill(127);
+  const pixels = Uint8Array.from({ length: 40 * 40 * 3 }, (_, i) => (i * 73 + Math.floor(i / 7) * 19) & 255);
   const compressed = new Uint8Array(deflateSync(pixels));
-  const prefix = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<< /Type /XObject /Subtype /Image /Filter /FlateDecode /Width 10 /Height 10 /ColorSpace /DeviceRGB /BitsPerComponent 8 /DecodeParms << /Predictor 1 >> /Length ' + compressed.length + ' >>\nstream\n');
+  const prefix = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<< /Type /XObject /Subtype /Image /Filter /FlateDecode /Width 40 /Height 40 /ColorSpace /DeviceRGB /BitsPerComponent 8 /DecodeParms << /Predictor 1 >> /Length ' + compressed.length + ' >>\nstream\n');
   const suffix = new TextEncoder().encode('\nendstream\nendobj\n%%EOF');
   const pdf = new Uint8Array(prefix.length + compressed.length + suffix.length);
   pdf.set(prefix); pdf.set(compressed, prefix.length); pdf.set(suffix, prefix.length + compressed.length);
