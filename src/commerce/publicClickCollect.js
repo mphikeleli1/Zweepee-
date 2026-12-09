@@ -1,12 +1,36 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
-  kfc: { name: 'KFC', hosts: ['kfc.co.za'], category: 'Food' },
-  burger_king: { name: 'Burger King', hosts: ['burgerking.co.za'], category: 'Food' },
-  hungry_lion: { name: 'Hungry Lion', hosts: ['hungrylion.co.za'], category: 'Food' },
-  steers: { name: 'Steers', hosts: ['steers.co.za'], category: 'Food' },
-  nandos: { name: "Nando's", hosts: ['nandos.co.za'], category: 'Food' },
-  mcdonalds: { name: "McDonald's", hosts: ['mcdonalds.co.za'], category: 'Food' }
+  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
+  burger_king: { name: 'Burger King', aliases: ['Burger King'], hosts: ['burgerking.co.za'], category: 'Burgers' },
+  hungry_lion: { name: 'Hungry Lion', aliases: ['Hungry Lion'], hosts: ['hungrylion.co.za'], category: 'Chicken' },
+  steers: { name: 'Steers', aliases: ['Steers'], hosts: ['steers.co.za'], category: 'Burgers' },
+  nandos: { name: "Nando's", aliases: ["Nando's", 'Nandos'], hosts: ['nandos.co.za'], category: 'Chicken' },
+  mcdonalds: { name: "McDonald's", aliases: ["McDonald's", 'McDonalds'], hosts: ['mcdonalds.co.za'], category: 'Burgers' },
+  debonairs: { name: "Debonairs Pizza", aliases: ['Debonairs', 'Debonairs Pizza'], hosts: ['debonairspizza.co.za'], category: 'Pizza' },
+  romans: { name: "Roman's Pizza", aliases: ["Roman's Pizza", 'Romans Pizza', 'Romans'], hosts: ['romanspizza.co.za'], category: 'Pizza' },
+  pizzahut: { name: 'Pizza Hut', aliases: ['Pizza Hut'], hosts: ['pizzahut.co.za'], category: 'Pizza' },
+  panarottis: { name: 'Panarottis', aliases: ['Panarottis'], hosts: ['panarottis.com'], category: 'Pizza' },
+  colcacchio: { name: "Col'Cacchio", aliases: ["Col'Cacchio", 'Col Cacchio'], hosts: ['colcacchio.co.za'], category: 'Pizza' },
+  fishaways: { name: 'Fishaways', aliases: ['Fishaways'], hosts: ['fishaways.co.za'], category: 'Seafood' },
+  oceanbasket: { name: 'Ocean Basket', aliases: ['Ocean Basket'], hosts: ['oceanbasket.com'], category: 'Seafood' },
+  spur: { name: 'Spur', aliases: ['Spur'], hosts: ['spursteakranches.com'], category: 'Grills' },
+  rocomamas: { name: 'RocoMamas', aliases: ['RocoMamas', 'Roco Mamas'], hosts: ['rocomamas.com'], category: 'Burgers' },
+  wimpy: { name: 'Wimpy', aliases: ['Wimpy'], hosts: ['wimpy.co.za'], category: 'Burgers' },
+  chickenlicken: { name: 'Chicken Licken', aliases: ['Chicken Licken'], hosts: ['chickenlicken.co.za'], category: 'Chicken' },
+  galitos: { name: "Galito's", aliases: ["Galito's", 'Galitos'], hosts: ['galitos.co.za'], category: 'Chicken' },
+  pedros: { name: "Pedros", aliases: ['Pedros', "Pedro's"], hosts: ['pedroschicken.co.za'], category: 'Chicken' },
+  mochachos: { name: 'Mochachos', aliases: ['Mochachos'], hosts: ['mochachos.com'], category: 'Chicken' },
+  barcelos: { name: "Barcelos", aliases: ['Barcelos'], hosts: ['barcelos.co.za'], category: 'Chicken' },
+  simplyasia: { name: 'Simply Asia', aliases: ['Simply Asia'], hosts: ['simplyasia.co.za'], category: 'Asian' },
+  kauai: { name: 'Kauai', aliases: ['Kauai'], hosts: ['kauai.co.za'], category: 'Healthy' },
+  muggandbean: { name: 'Mugg & Bean', aliases: ['Mugg and Bean', 'Mugg & Bean'], hosts: ['muggandbean.co.za'], category: 'Cafe' },
+  vida: { name: 'vida e caffè', aliases: ['Vida', 'vida e caffe', 'vida e caffè'], hosts: ['vidaecaffe.com'], category: 'Cafe' },
+  tashas: { name: "tashas", aliases: ['Tashas', "tashas"], hosts: ['tashascafe.com'], category: 'Cafe' },
+  krispykreme: { name: 'Krispy Kreme', aliases: ['Krispy Kreme'], hosts: ['krispykreme.co.za'], category: 'Desserts' },
+  spurwing: { name: 'Milky Lane', aliases: ['Milky Lane'], hosts: ['milkylane.co.za'], category: 'Desserts' },
+  cappuccinos: { name: 'Cappuccinos', aliases: ['Cappuccinos'], hosts: ['cappuccinos.co.za'], category: 'Cafe' },
+  vida: { name: 'vida e caffè', aliases: ['Vida', 'vida e caffe', 'vida e caffè'], hosts: ['vidaecaffe.com'], category: 'Cafe' }
 });
 
 const safeHttpsUrl = (value, allowedHosts) => {
