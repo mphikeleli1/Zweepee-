@@ -72,7 +72,7 @@ export class ExecutionService {
     if (!prepared.operation || typeof prepared.operation !== 'object') throw new Error('CONNECTOR_PREPARE_MISSING_OPERATION');
     const now = this.clock();
     const item = {
-      id: this.idFactory(), userId, provider, domain, action, accountId: accountId || null,
+      id: this.idFactory(), userId, provider, domain, action, accountId: accountId || prepared.accountId || input.email || null,
       state: EXECUTION_STATES.PREPARED, previewVersion: 1, preview, operation: prepared.operation,
       createdAt: now, updatedAt: now, submission: null, evidence: null, errorCode: null
     };
