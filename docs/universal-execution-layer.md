@@ -57,3 +57,20 @@ The production store must provide durable, atomic compare-and-set transitions. T
 
 ## Production gates
 The shared lifecycle is not itself a live provider integration. Each provider still requires credentials, OAuth scope review, rate-limit handling, reconciliation/webhooks, durable Cloudflare storage, audit retention, sandbox tests and end-to-end WhatsApp tests. Do not advertise a provider as connected until those gates pass.
+
+
+## Implemented foundation (December 2026)
+
+- Shared execution state machine and connector registry.
+- Durable Cloudflare D1 execution store with atomic state compare-and-set.
+- Google Workspace OAuth linking initiated from WhatsApp using `CONNECT GOOGLE` or `CONNECT MY PERSONAL GMAIL`.
+- Google account status available through `GOOGLE STATUS` or `MY CONNECTED ACCOUNTS`.
+- OAuth state is single-use, expires after ten minutes, and is tied to the WhatsApp sender identity.
+- Google refresh/access tokens are AES-GCM encrypted in D1.
+- Google Workspace adapter supports approved Gmail send, Calendar event creation, Google Docs creation and Drive file creation, each with provider-side verification.
+- WhatsApp execution runtime registers the Google adapter only when all required Google OAuth secrets exist.
+
+The production deployment workflow applies D1 migrations before deploying. Migration
+`0013_universal_execution_google.sql` creates the execution, OAuth-state and account
+tables. Google OAuth still requires the four Worker secrets documented in
+`google-workspace-connector.md` and a matching Google Cloud OAuth redirect URI.
