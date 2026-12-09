@@ -600,3 +600,19 @@ test('Google Drive folder creation verification requests and checks the folder M
   assert.equal(verified.evidence.mimeType,'application/vnd.google-apps.folder');
   assert.match(calls[1].url,/fields=id,name,mimeType,webViewLink/);
 });
+
+test('Google Drive rejects unsafe folder IDs before constructing a Drive query', async () => {
+  const calls = [];
+  const adapter = new GoogleWorkspaceAdapter({
+    oauth: mockOAuth(),
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({files:[]}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+  });
+  await assert.rejects(
+    adapter.listDriveFiles({userId:'27820000000',email:'b@example.com',folderId:"abc' or '1'='1"}),
+    /Invalid Google Drive folder ID/
+  );
+  assert.equal(calls.length,0);
+});
