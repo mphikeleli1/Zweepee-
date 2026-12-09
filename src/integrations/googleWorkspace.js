@@ -79,51 +79,17 @@ export class GoogleWorkspaceOAuth {
 
   async createAuthorizationUrl({ userId, returnTo = 'whatsapp' }) {
     userId = need(userId,'userId');
-    const state = b64(crypto.getRandomValues(new Uint8Array(32)));
-    const expires = now() + 600;
-    const fingerprint = await oauthStateFingerprint(state);
-    const createdAt = now();
-    console.log('[google-oauth] create-start', JSON.stringify({
-      fingerprint, userFingerprint: await oauthStateFingerprint(userId),
-      returnTo: String(returnTo).slice(0, 40), expiresAt: expires,
-      createdAt, dbAvailable: !!this.db?.prepare
-    }));
-    let insertResult;
-    try {
-      insertResult = await this.db.prepare(
-        'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,expires_at,created_at) VALUES (?,?,?,?,?)'
-      ).bind(state,userId,String(returnTo).slice(0,80),expires,createdAt).run();
-      console.log('[google-oauth] create-insert-ok', JSON.stringify({
-        fingerprint, changes: Number(insertResult?.meta?.changes ?? -1),
-        lastRowId: Number(insertResult?.meta?.last_row_id ?? -1)
-      }));
-    } catch (error) {
-      console.error('[google-oauth] create-insert-error', JSON.stringify({
-        fingerprint, name: error?.name || 'Error',
-        message: String(error?.message || 'unknown').slice(0, 180)
-      }));
-      throw error;
-    }
-    let verifiedState;
-    try {
-      verifiedState = await this.db.prepare(
-        'SELECT state,user_id,return_to,expires_at,created_at FROM mrai_google_oauth_states WHERE state = ?'
-      ).bind(state).first();
-      console.log('[google-oauth] create-readback', JSON.stringify({
-        fingerprint, readable: !!verifiedState,
-        userMatches: verifiedState?.user_id === userId,
-        returnToMatches: verifiedState?.return_to === String(returnTo).slice(0,80),
-        expiresAt: Number(verifiedState?.expires_at ?? -1),
-        createdAt: Number(verifiedState?.created_at ?? -1)
-      }));
-    } catch (error) {
-      console.error('[google-oauth] create-readback-error', JSON.stringify({
-        fingerprint, name: error?.name || 'Error',
-        message: String(error?.message || 'unknown').slice(0, 180)
-      }));
-      throw error;
-    }
-    if (!verifiedState) throw new Error('GOOGLE_OAUTH_STATE_INSERT_NOT_READABLE');
+    const payload = {
+      version: 1,
+      userId,
+      returnTo: String(returnTo).slice(0,80),
+      expiresAt: now() + 600,
+      nonce: b64(crypto.getRandomValues(new Uint8Array(24)))
+    };
+    // Authenticated, encrypted state travels through Google's redirect.
+    // This removes the separate D1 write/read dependency that caused the
+    // callback to lose otherwise-valid state.
+    const state = await encrypt(payload, this.secret);
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
     url.searchParams.set('redirect_uri',this.redirectUri);
@@ -133,63 +99,39 @@ export class GoogleWorkspaceOAuth {
     url.searchParams.set('prompt','consent');
     url.searchParams.set('include_granted_scopes','true');
     url.searchParams.set('state',state);
+    console.log('[google-oauth] authorization-url-created', JSON.stringify({
+      stateLength: state.length,
+      returnTo: payload.returnTo,
+      expiresAt: payload.expiresAt
+    }));
     return url.toString();
   }
 
   async completeAuthorization({ code, state }) {
     code = need(code,'OAuth code');
     if (typeof state !== 'string' || !state.trim()) throw new Error('GOOGLE_OAUTH_STATE_MISSING');
-    state = state.trim();
-    const savedState = await this.db.prepare(
-      'SELECT user_id, return_to, expires_at FROM mrai_google_oauth_states WHERE state = ?'
-    ).bind(state).first();
-    const fingerprint = await oauthStateFingerprint(state);
-    if (!savedState) {
-      let stateCount = null;
-      let recentRows = [];
-      try {
-        stateCount = await this.db.prepare('SELECT COUNT(*) AS count FROM mrai_google_oauth_states').first();
-        recentRows = await this.db.prepare(
-          'SELECT state,user_id,return_to,expires_at,created_at FROM mrai_google_oauth_states ORDER BY created_at DESC LIMIT 25'
-        ).all();
-      } catch (error) {
-        console.error('[google-oauth] state-diagnostics-query-error', JSON.stringify({
-          fingerprint, name: error?.name || 'Error',
-          message: String(error?.message || 'unknown').slice(0, 180)
-        }));
-      }
-      const recent = [];
-      for (const row of (recentRows?.results || [])) {
-        recent.push({
-          fingerprint: await oauthStateFingerprint(row.state),
-          userFingerprint: await oauthStateFingerprint(row.user_id),
-          returnTo: String(row.return_to || '').slice(0, 40),
-          expiresAt: Number(row.expires_at || -1),
-          createdAt: Number(row.created_at || -1),
-          expired: Number(row.expires_at || 0) <= now()
-        });
-      }
-      console.error('[google-oauth] state-not-found', JSON.stringify({
-        fingerprint, callbackAt: now(),
-        totalPendingStates: Number(stateCount?.count ?? -1),
-        recentPendingStates: recent
-      }));
-      throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
+
+    let savedState;
+    try {
+      savedState = await decrypt(state.trim(), this.secret);
+    } catch {
+      throw new Error('GOOGLE_OAUTH_STATE_INVALID');
     }
-    console.log('[google-oauth] state-found', JSON.stringify({
-      fingerprint, userFingerprint: await oauthStateFingerprint(savedState.user_id),
-      returnTo: String(savedState.return_to || '').slice(0, 40),
-      expiresAt: Number(savedState.expires_at || -1),
-      expired: Number(savedState.expires_at || 0) <= now()
+    if (!savedState || savedState.version !== 1 ||
+        typeof savedState.userId !== 'string' || !savedState.userId ||
+        typeof savedState.expiresAt !== 'number' ||
+        typeof savedState.nonce !== 'string' || !savedState.nonce) {
+      throw new Error('GOOGLE_OAUTH_STATE_INVALID');
+    }
+    if (savedState.expiresAt <= now()) throw new Error('GOOGLE_OAUTH_STATE_EXPIRED');
+
+    const userId = savedState.userId;
+    const returnTo = savedState.returnTo || 'whatsapp';
+    console.log('[google-oauth] signed-state-verified', JSON.stringify({
+      returnTo: String(returnTo).slice(0, 40),
+      expiresAt: savedState.expiresAt
     }));
-    if (Number(savedState.expires_at) <= now()) {
-      await this.db.prepare('DELETE FROM mrai_google_oauth_states WHERE state = ?').bind(state).run();
-      throw new Error('GOOGLE_OAUTH_STATE_EXPIRED');
-    }
-    const consumed = await this.db.prepare(
-      'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to'
-    ).bind(state,now()).first();
-    if (!consumed) throw new Error('GOOGLE_OAUTH_STATE_ALREADY_USED');
+
     const response = await this.fetchImpl(GOOGLE_TOKEN, {
       method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -204,7 +146,7 @@ export class GoogleWorkspaceOAuth {
     const email = need(profile.email,'Google account email').toLowerCase();
     const existing = await this.db.prepare(
       'SELECT encrypted_tokens FROM mrai_google_accounts WHERE user_id = ? AND email = ?'
-    ).bind(consumed.user_id,email).first();
+    ).bind(userId,email).first();
     const oldTokens = existing?.encrypted_tokens ? await decrypt(existing.encrypted_tokens,this.secret) : {};
     const stored = {
       access_token:tokens.access_token,
@@ -220,8 +162,8 @@ export class GoogleWorkspaceOAuth {
       INSERT INTO mrai_google_accounts (user_id,email,encrypted_tokens,updated_at)
       VALUES (?,?,?,?)
       ON CONFLICT(user_id,email) DO UPDATE SET encrypted_tokens=excluded.encrypted_tokens,updated_at=excluded.updated_at
-    `).bind(consumed.user_id,email,encrypted,now()).run();
-    return { userId:consumed.user_id,email,returnTo:consumed.return_to,connected:true };
+    `).bind(userId,email,encrypted,now()).run();
+    return { userId,email,returnTo,connected:true };
   }
 
   async getAccessToken({ userId, email }) {
