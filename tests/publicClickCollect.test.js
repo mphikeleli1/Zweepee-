@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLICK_COLLECT_BRANDS, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
+import { CLICK_COLLECT_BRANDS, AnyPublicBusinessAdapter, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
 
 test('broad South African restaurant categories are registered without restaurant API credentials', () => {
   assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
@@ -115,7 +115,7 @@ test('network discovery attempts all supported chains independently', async () =
 
 test('open-world discovery verifies independent business identity and public channel before listing it', async () => {
   let request;
-  const adapter = new AnyPublicFoodBusinessAdapter({
+  const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async (url, options) => {
       request = JSON.parse(options.body);
@@ -124,7 +124,7 @@ test('open-world discovery verifies independent business identity and public cha
         businessVerified: true,
         businessId: 'independent-42',
         businessName: 'Mama Zanele Seafood',
-        category: 'Seafood',
+        category: 'Flowers',
         branch: 'Berea',
         channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
         verifiedHost: 'mamazaneseafood.co.za',
@@ -138,7 +138,9 @@ test('open-world discovery verifies independent business identity and public cha
   assert.equal(result.available, true);
   assert.equal(result.businessName, 'Mama Zanele Seafood');
   assert.equal(request.discoveryMode, 'OPEN_WORLD');
-  assert.ok(request.include.includes('home_kitchens'));
+  assert.ok(request.include.includes('independent_retailers'));
+  assert.equal(request.businessType, 'ANY');
+  assert.ok(request.supportedCategories.includes('PHARMACY'));
 });
 
 test('open-world discovery rejects unverified identities and unrelated channel hosts', async () => {
@@ -162,7 +164,7 @@ test('open-world catalog exposes only live available items with verified prices'
     fetchImpl: async () => new Response(JSON.stringify({
       ok: true, checkedAt: 123,
       items: [
-        { id: '1', name: 'Grilled hake', priceCents: 12500, available: true },
+        { id: '1', name: 'Bouquet of roses', priceCents: 12500, available: true },
         { id: '2', name: 'Unknown price', available: true },
         { id: '3', name: 'Sold out prawns', priceCents: 20000, available: false }
       ]
@@ -175,7 +177,7 @@ test('open-world catalog exposes only live available items with verified prices'
     category: 'Seafood'
   });
   assert.equal(items.length, 1);
-  assert.equal(items[0].name, 'Grilled hake');
+  assert.equal(items[0].name, 'Bouquet of roses');
   assert.equal(items[0].storeName, 'Mama Zanele Seafood');
 });
 
@@ -200,4 +202,40 @@ test('open-world order requires explicit customer approval and durable real orde
   });
   assert.equal(placed.success, true);
   assert.equal(placed.orderReference, 'MZ-1042');
+});
+
+
+test('universal discovery supports pharmacy, flowers and pet retail with collection only', async () => {
+  let request;
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessId: 'retailer-1', businessName: 'Example Pharmacy',
+        category: 'Pharmacy', branch: 'Sandton City', channelUrl: 'https://orders.example-pharmacy.co.za/collect',
+        verifiedHost: 'example-pharmacy.co.za', identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
+      }));
+    }
+  });
+  const found = await adapter.discover({ query: 'pharmacy', area: 'Sandton', fulfilment: 'CLICK_AND_COLLECT' });
+  assert.equal(found.available, true);
+  assert.equal(found.fulfilment, 'CLICK_AND_COLLECT');
+  assert.ok(request.supportedCategories.includes('FLOWERS'));
+  assert.ok(request.supportedCategories.includes('PET_SUPPLIES'));
+  assert.equal(request.businessType, 'ANY');
+});
+
+test('universal discovery rejects businesses that cannot verify branch collection', async () => {
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, businessVerified: true, businessName: 'Delivery Only Store',
+      channelUrl: 'https://delivery.example-store.co.za', verifiedHost: 'example-store.co.za',
+      identityEvidenceId: 'identity-2', fulfilment: 'DELIVERY'
+    }))
+  });
+  const result = await adapter.discover({ query: 'pet food', area: 'Rosebank' });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'CLICK_AND_COLLECT_NOT_VERIFIED');
 });
