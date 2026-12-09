@@ -1068,17 +1068,12 @@ export function processRound2RuleBookRequest(waId, rawText, session, userProfile
       loopOutput: loop,
       sentinelPause: 'Y',
       sentinelPauseLocation: 'Before issuing international flight tickets and hotel vouchers',
-      fetcherOutputOrGap: 'Aeronology SA Host IATA (DECLARED_GAP). Amadeus (DECLARED_GAP). Bryte Insurance (DECLARED_GAP).',
+      fetcherOutputOrGap: 'Aeronology, Amadeus and Bryte are declared gaps; no live travel inventory or booking is connected.',
       feeModeDeclared: 'REFERRAL_AFFILIATE (5% Commission R925.00 on R18,500 Package = R19,425.00 Total)',
-      finalRenderText: `✈️🏨 *Dubai Travel Bundle (Flight + Marina Hotel + Insurance)*\n` +
+      finalRenderText: `✈️🏨 *Dubai travel request*\n` +
         `───────────────\n\n` +
-        `✈️ *Flight:* Emirates Return JNB ➔ DXB (R11,500.00)\n` +
-        `🏨 *Hotel:* Dubai Marina 4-Star Hotel 5 Nights (R6,200.00)\n` +
-        `🛡️ *Insurance:* Bryte Comprehensive Travel Insurance (R800.00)\n` +
-        `🎟️ *Auto Check-In:* 1Checkin active on WhatsApp.\n` +
-        `🛡️ *Booking Fee (5% Affiliate):* R925.00\n\n` +
-        `💳 *ONE TOTAL YOU PAY:* *R19,425.00*\n` +
-        `⏸️ *Sentinel Pause:* Awaiting your confirmation to issue Dubai travel bundle.`,
+        `I can prepare your travel requirements, but live airline, hotel and insurance search is not connected. Provider names and sample prices are not live offers.\n\n` +
+        `No flight, hotel, insurance or check-in has been booked. No price or total is being quoted. I will only present verified availability and a provider-backed total once a live connection is available.`,
       matchesDeclaredShape: true,
       defaultCartFallback: 'N'
     };
