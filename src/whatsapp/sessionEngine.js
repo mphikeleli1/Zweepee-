@@ -179,9 +179,13 @@ export class WhatsAppSessionEngine {
       }
     }
     if (this.db) {
-      const selfCheckpoint = await this.selfAwareness.checkpoint(waId, session);
-      if (!selfCheckpoint.success) {
-        throw new Error('Could not persist mrAI self-awareness checkpoint.');
+      try {
+        const selfCheckpoint = await this.selfAwareness.checkpoint(waId, session);
+        session.selfAwarenessCheckpointStatus = selfCheckpoint.success ? 'SAVED' : 'DEGRADED';
+      } catch (_) {
+        // Self-model telemetry must never block a user's actual journey.
+        // Core journey persistence above remains fail-closed.
+        session.selfAwarenessCheckpointStatus = 'DEGRADED';
       }
     }
     if (this.kvSessions) {
