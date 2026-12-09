@@ -66,6 +66,13 @@ async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
   return diff === 0;
 }
 
+export function isSameVerifiedRestaurantPayment(order, amountCents, eventId) {
+  return !!order &&
+    Number(order.customer_total_cents) === Number(amountCents) &&
+    order.payment_status === 'PAID' &&
+    String(order.payment_event_id || '') === String(eventId);
+}
+
 export function isValidPaystackSuccessEvent(payload) {
   return payload?.event === 'charge.success' &&
     typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
@@ -797,8 +804,9 @@ export default {
       const restaurantOrders = new RestaurantMenuService(env?.DB);
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
+        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
-            foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING') {
+            (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
             (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
             VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
@@ -821,7 +829,10 @@ export default {
         }
         const order = paid.order || foodOrder;
         let booking = null;
-        if (paid.updated) {
+        // If payment was committed but courier booking failed transiently,
+        // Paystack's retry for the same verified event must resume delivery.
+        // The courier adapter uses orderId as its provider idempotency key.
+        if (paid.updated || (paid.duplicate && !order.courier_booking_id)) {
           const courier = new TransportAggregator({ env });
           booking = Number(order.quote_expires_at) > Date.now()
             ? await courier.bookLiveDelivery({
