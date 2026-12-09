@@ -491,7 +491,7 @@ export default {
 
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
-        if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
+        if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
