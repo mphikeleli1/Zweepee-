@@ -2718,24 +2718,24 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Open-world food business discovery: independents, home kitchens, food trucks and any chain.
+    // Universal open-world business discovery: national chains, independents and specialist retailers.
     if (!buttonPayload) {
-      const anyFoodMatch = menuText.match(/^(?:find|search|order from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
-      if (anyFoodMatch && !/^(?:jobs?|work|restaurants?|food|takeaways?)$/i.test(anyFoodMatch[1].trim())) {
-        const query = anyFoodMatch[1].trim();
-        const area = anyFoodMatch[2].trim();
-        const discovery = await this.commerce.publicClickCollect.discoverAny({ query, area });
+      const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
+      if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
+        const query = anyBusinessMatch[1].trim();
+        const area = anyBusinessMatch[2].trim();
+        const discovery = await this.commerce.publicClickCollect.discoverAnyBusiness({ query, area, fulfilment: 'CLICK_AND_COLLECT' });
         if (!discovery.available) {
           const reason = discovery.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The open-web food discovery and checkout browser is not configured yet.'
-            : 'I could not verify a real food business and its public ordering channel for that search.';
-          return { text: reason + ' I will not invent businesses, menus, prices or ordering links.' };
+            ? 'The universal public-business discovery and checkout browser is not configured yet.'
+            : 'I could not verify a real business, its branch, and a public click-and-collect channel for that search.';
+          return { text: reason + ' I will not invent businesses, products, stock, prices or ordering links.' };
         }
-        const items = await this.commerce.publicClickCollect.anyFoodBusiness.fetchCatalog(discovery);
+        const items = await this.commerce.publicClickCollect.anyPublicBusiness.fetchCatalog(discovery);
         if (!items.length) {
-          return { text: 'I verified ' + discovery.businessName + ' in ' + area + ', but could not retrieve a live, priced menu. No order has been placed.' };
+          return { text: 'I verified ' + discovery.businessName + ' in ' + area + ', but could not retrieve a live, priced product catalogue. No order has been placed.' };
         }
-        return { text: '🍽️ *' + discovery.businessName + ' — ' + (discovery.branch || area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
+        return { text: '🛍️ *' + discovery.businessName + ' — ' + (discovery.branch || area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
           items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') +
           '\n\nTell me what you want. I will confirm the complete basket with you before submitting anything.' };
       }
