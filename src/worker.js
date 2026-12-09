@@ -26,6 +26,7 @@ import { P2PCommerceEngine } from './trust/p2pFeatures.js';
 import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
+import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
@@ -626,6 +627,28 @@ export default {
           screenResponse = { text: `Sorry, I couldn't work out how to answer that yet. Please try saying it another way, or tell me what you need in a few words.` };
         }
         if (voiceHeard) screenResponse = { ...screenResponse, text: `🎙️ I heard: “${voiceHeard.slice(0, 300)}”\n\n${screenResponse.text}` };
+        // KrosAI is called only for a phoneCall object emitted after Sentinel
+        // consumed a fresh, typed YES for this exact call request.
+        if (screenResponse.phoneCall) {
+          const callRequest = screenResponse.phoneCall;
+          const callResult = await startKrosAiOutboundCall({
+            env,
+            toNumber: callRequest.toNumber,
+            purpose: callRequest.purpose,
+            authorized: callRequest.authorized === true,
+            metadata: { source: 'whatsapp' }
+          });
+          const callMessages = {
+            KROSAI_NOT_CONFIGURED: 'Your approval is recorded, but phone calling is not configured yet. No call was placed.',
+            INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
+            KROSAI_NETWORK_ERROR: 'KrosAI could not be reached. No call was confirmed; please check before trying again.',
+            KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
+            KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
+          };
+          screenResponse = callResult.success
+            ? { text: `📞 KrosAI accepted the call request for +${callRequest.toNumber}. Reference: ${callResult.callId}. This confirms acceptance only, not that the person answered or the conversation took place.` }
+            : { text: callMessages[callResult.status] || 'The call could not be confirmed. No success is being reported.' };
+        }
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
         // Messages released by the Sentinel gate (only ever after the owner typed YES)
         if (Array.isArray(screenResponse.outbound)) {
