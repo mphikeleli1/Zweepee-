@@ -1344,110 +1344,61 @@ test('46. Flight concierge remains unavailable until real integrations are conne
   assert.match(response.text, /not switched on yet/i);
 });
 
-test('47. Comprehensive R350 Trip Management Suite Execution Verification', async () => {
+test('47. Travel prototype fails closed without verified provider connections', async () => {
   const aeronology = new AeronologyAdapter();
-  const saStack = new SAApiStackManager();
-  const tripManager = new TripManagementEngine(aeronology, saStack);
-
-  // 1. Multi-Airline Regional Safari Route Search (Airlink dominance on Skukuza SZK)
-  const multiSearch = await tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'SZK' });
-  assert.equal(multiSearch.airline, 'Airlink');
-  assert.equal(multiSearch.flightNumber, '4Z821');
-  assert.equal(multiSearch.crossAirlineComparison.length, 3);
-
-  // 2. Auto Check-In Engine Execution
-  const checkIn = await tripManager.executeAutoCheckIn({ pnr: 'PNR-TEST99', passengerLastName: 'Mokoena', seatPreference: 'WINDOW' });
-  assert.ok(checkIn.status.includes('CHECKED_IN'));
-  assert.equal(checkIn.allocatedSeat, '12A (Window)');
-
-  // 3. Ground transport is retired: no fake voucher or driver dispatch.
-  const ground = await tripManager.arrangeGroundTransfer({ airport: 'DUR', dropoffAddress: 'Umhlanga', transferType: 'UBER_VOUCHER' });
-  assert.equal(ground.success, false);
+  const checkin = new CheckinAdapter();
+  const tripManager = new TripManagementEngine(aeronology, new SAApiStackManager());
+  const search = await tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
+  assert.equal(search.success, false);
+  assert.equal(search.code, 'AERONOLOGY_NOT_CONFIGURED');
+  assert.equal(search.executed, false);
+  const checkIn = await tripManager.executeAutoCheckIn({ pnr: 'PNR-REAL', passengerLastName: 'Mokoena' });
+  assert.equal(checkIn.success, false);
+  assert.equal(checkIn.code, 'CHECKIN_NOT_CONFIGURED');
+  const ground = await tripManager.arrangeGroundTransfer();
   assert.equal(ground.status, 'SERVICE_RETIRED');
-  assert.equal(ground.driverStatus, 'NOT_BOOKED');
-  assert.equal(ground.voucherCode, null);
-
-  // 4. Disruption Monitoring & Auto-Rebooking
-  const disruption = await tripManager.checkDisruptionAndAutoRebook({ pnr: 'PNR-TEST99', airline: 'FlySafair', flightNumber: 'FA201' });
-  assert.equal(disruption.autoRebooked, true);
-  assert.equal(disruption.alternativeFlight.newAirline, 'Airlink');
-
-  // 5. Passport & Visa Compliance Rules (using dynamic future expiry date)
-  const futureExpiry = new Date(Date.now() + 180 * 86400 * 1000).toISOString().split('T')[0];
-  const passportValid = tripManager.validatePassportAndVisaRules({ nationality: 'ZA', passportExpiryDate: futureExpiry, blankPagesCount: 4 });
-  assert.equal(passportValid.isValid, true);
-
-  const passportExpired = tripManager.validatePassportAndVisaRules({ nationality: 'ZA', passportExpiryDate: '2020-01-01', blankPagesCount: 1 });
-  assert.equal(passportExpired.isValid, false);
-  assert.ok(passportExpired.errors.length >= 1);
-
-  // 6. Consumer Protection Act Refund Calculations
-  const cpaRefund = tripManager.calculateFareRefundRules({ originalFareCents: 100000, hoursBeforeDeparture: 72, isAirlineCancellation: false });
-  assert.equal(cpaRefund.refundAmountCents, 85000); // 85% refund > 48h
-
-  // 7. SA VAT Compliant Tax Invoice
-  const invoice = tripManager.generateTaxInvoice({
-    invoiceNumber: 'INV-2025-001',
-    customerName: 'Bongani Dlamini',
-    customerVatNumber: '4990192837',
-    totalPaidCents: 130000,
-    flightPriceCents: 95000,
-    conciergeFeeCents: 35000
-  });
-  assert.equal(invoice.success, true);
-  assert.ok(invoice.invoiceText.includes('OFFICIAL TAX INVOICE'));
-  assert.ok(invoice.invoiceText.includes('R1,300.00'));
+  const hotel = await tripManager.executeHotelReconfirmation({ hotelName: 'Example', bookingRef: 'X' });
+  assert.equal(hotel.success, false);
+  const refund = tripManager.calculateFareRefundRules({ originalFareCents: 100000 });
+  assert.equal(refund.code, 'OUT_OF_SCOPE');
+  const invoice = tripManager.generateTaxInvoice({ invoiceNumber: 'INV-1' });
+  assert.equal(invoice.success, false);
+  assert.equal(invoice.code, 'NOT_CONFIGURED');
+  const disruption = await tripManager.checkDisruptionAndAutoRebook({ pnr: 'PNR-REAL' });
+  assert.equal(disruption.success, false);
+  assert.equal(disruption.autoRebooked, false);
+  const passport = tripManager.validatePassportAndVisaRules({ nationality: 'ZA' });
+  assert.equal(passport.isValid, null);
+  assert.equal(passport.verified, false);
 });
 
-test('48. Turnkey Aeronology SA & 1Checkin Model (Search, Book, Ticket, T-24h Auto Check-In)', async () => {
+test('48. Flight booking and check-in require real provider receipts', async () => {
   const aeronology = new AeronologyAdapter();
   const checkin = new CheckinAdapter();
   const issuer = new FlightIssuer(aeronology, checkin);
   const worker = new CheckinWorker(issuer, checkin);
   const changer = new FlightChangeHandler(issuer, aeronology);
   const monitor = new FlightDisruptionMonitor(issuer, aeronology);
-
-  // 1. Search Flights & Tier 1 Travelstart Link Generation
-  const search = await aeronology.searchFlights({ origin: 'JNB', destination: 'CPT' });
-  assert.equal(search.success, true);
-  assert.equal(search.fullPnrOwnershipGranted, true);
-  assert.ok(search.tier1TravelstartUrl.includes('travelstart.co.za'));
-
-  // 2. Issue Ticket & Store PNR in mrAI System via Aeronology SA Host IATA
-  const issue = await issuer.processAndIssueTicket({
-    offerId: search.offerId,
-    passengerDetails: { firstName: 'Bongani', lastName: 'Dlamini' },
-    paymentReference: 'paystack_concierge_test_101',
-    splitAllocation: { flightCostCents: 95000, conciergeFeeCents: 35000 }
-  });
-
-  assert.equal(issue.success, true);
-  assert.ok(issue.pnr.startsWith('PNR-'));
-  assert.ok(issue.aeronologyRef.startsWith('AERO-REF-'));
-  assert.ok(issue.onecheckinRef.startsWith('1CHK-'));
-
-  // 3. T-24h Automated Check-In via 1Checkin Adapter Batch
-  const checkinBatch = await worker.runScheduledCheckinBatch();
-  assert.equal(checkinBatch.success, true);
-  assert.equal(checkinBatch.processedBatchSize, 1);
-  assert.equal(checkinBatch.autoCheckedInList[0].allocatedSeat, '12A (Window)');
-
-  // 4. Servicing Date/Route Change via Aeronology SA
-  const changeRes = await changer.processFlightChangeRequest({
-    pnr: issue.pnr,
-    newDepartureDate: '2025-10-20',
-    newFlightNumber: '4Z830'
-  });
-  assert.equal(changeRes.success, true);
-  assert.equal(changeRes.newFlightNumber, '4Z830');
-
-  // 5. Disruption Auto-Rebooking
-  const disrupRes = await monitor.checkFlightDisruptionAndAutoRebook(issue.pnr);
-  assert.equal(disrupRes.success, true);
-  assert.equal(disrupRes.autoRebooked, true);
-  assert.equal(disrupRes.newAirline, 'Airlink');
+  const noApproval = await issuer.processAndIssueTicket({ offerId: 'offer-1', passengerDetails: { firstName: 'Test', lastName: 'Passenger' } });
+  assert.equal(noApproval.success, false);
+  assert.equal(noApproval.code, 'APPROVAL_OR_PAYMENT_MISSING');
+  const noProvider = await issuer.processAndIssueTicket({ offerId: 'offer-1', passengerDetails: { firstName: 'Test', lastName: 'Passenger' }, paymentReference: 'verified-payment-ref', approved: true });
+  assert.equal(noProvider.success, false);
+  assert.equal(noProvider.code, 'AERONOLOGY_NOT_CONFIGURED');
+  assert.equal(issuer.storedPnrs.size, 0);
+  const batch = await worker.runScheduledCheckinBatch();
+  assert.equal(batch.processedBatchSize, 0);
+  assert.equal(batch.checkedInCount, 0);
+  const webhook = await checkin.receiveBoardingPassWebhook({ pnr: 'PNR-FAKE' });
+  assert.equal(webhook.success, false);
+  assert.equal(webhook.code, 'WEBHOOK_VERIFICATION_NOT_CONFIGURED');
+  const change = await changer.processFlightChangeRequest({ pnr: 'PNR-FAKE', newDepartureDate: '2027-01-01' });
+  assert.equal(change.success, false);
+  assert.equal(change.code, 'PNR_NOT_FOUND');
+  const disruption = await monitor.checkFlightDisruptionAndAutoRebook('PNR-FAKE');
+  assert.equal(disruption.success, false);
+  assert.equal(disruption.autoRebooked, false);
 });
-
 test('49. Verification of the 15 Heavyweight Request Render Shapes', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
   const waId = '27829990000';
