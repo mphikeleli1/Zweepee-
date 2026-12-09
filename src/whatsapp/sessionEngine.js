@@ -2276,6 +2276,26 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    const calendarCommand = normalisedMessage.toLowerCase();
+    if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
+        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your calendar.' };
+      try {
+        const result = await oauth.listCalendarEvents({userId:waId,email:accounts[0].email,maxResults:10});
+        if (!result.events?.length) return { text: '📅 Your Google Calendar has no upcoming events to show.' };
+        const lines = result.events.map((event,index) =>
+          `${index+1}. *${event.summary}*\\n   ${event.start}${event.end ? ' – '+event.end : ''}${event.location ? '\\n   '+event.location : ''}`
+        );
+        return { text: `📅 *Upcoming Google Calendar events*\\n${lines.join('\\n\\n')}\\n\\nRead-only: no events were changed.` };
+      } catch (_) {
+        return { text: 'I could not retrieve Google Calendar. No events were changed.' };
+      }
+    }
+
     const gmailCommand = normalisedMessage.toLowerCase();
     if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
         gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
