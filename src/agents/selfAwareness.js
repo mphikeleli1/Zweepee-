@@ -121,6 +121,23 @@ export class AgentSelfAwareness {
     return saved.success ? { ...saved, snapshot } : saved;
   }
 
+  async recordOutcome(actorId, { action, destination, outcome, providerReference = null, verified = false, status = null } = {}) {
+    const reviewed = this.reflect({
+      outcome: outcome === 'VERIFIED_COMPLETION' ? 'COMPLETED' : outcome,
+      evidence: { verified: verified === true, providerReference }
+    });
+    const safeReflection = {
+      action: String(action || 'APPLICATION_SUBMISSION').slice(0, 80),
+      destination: String(destination || 'EMPLOYMENT').slice(0, 80),
+      status: String(status || outcome || 'UNKNOWN').slice(0, 80),
+      outcome: reviewed.outcome,
+      evidenceReference: reviewed.evidenceReference,
+      learning: reviewed.learning,
+      reviewedAt: reviewed.reviewedAt
+    };
+    return this.recordReflection(actorId, safeReflection);
+  }
+
   async recordReflection(actorId, reflection) {
     const prior = await this.load(actorId);
     if (!prior.success) return prior;
