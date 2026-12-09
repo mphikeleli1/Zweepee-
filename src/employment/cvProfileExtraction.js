@@ -13,7 +13,20 @@ const SECTION_NAMES = {
 };
 
 export function extractCandidateProfileDraft(rawText = '') {
-  const text = normalise(rawText).slice(0, 50000);
+  let text = normalise(rawText).slice(0, 50000);
+  // PDF and DOCX extractors can flatten paragraph boundaries. Reintroduce
+  // boundaries around recognisable CV headings before section parsing.
+  const headings = [
+    'professional summary', 'personal profile', 'career summary', 'career objective',
+    'work experience', 'professional experience', 'employment history', 'career history',
+    'education and training', 'academic background', 'education', 'qualifications',
+    'core competencies', 'key skills', 'technical skills', 'areas of expertise', 'skills',
+    'professional memberships', 'certifications', 'certificates', 'licences', 'licenses',
+    'language skills', 'languages', 'references', 'referees'
+  ];
+  const headingPattern = new RegExp('\\\\b(' + headings.sort((a, b) => b.length - a.length).map((value) => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  const text = normalise(rawText).slice(0, 50000);
+  if (!text)')).join('|') + ')\\\\b\\\\s*:?', 'gi');
+  text = text.replace(headingPattern, '\\n$1\\n');
   if (!text) return { fields: {}, confidence: 'none', warnings: ['No readable CV text was extracted.'] };
   const lines = text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const fields = {};
