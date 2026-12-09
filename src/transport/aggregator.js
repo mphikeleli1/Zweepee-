@@ -28,15 +28,9 @@ export class TransportAggregator {
     const { providers = (Array.isArray(options) ? options : []), env = {}, fetchImpl = globalThis.fetch } = options || {};
     this.env = env;
     this.fetchImpl = fetchImpl;
-    this.providers = providers.length > 0 ? providers : [
-      { id: 'picup', name: 'PicUp', supportedVehicles: ['BIKE', 'BAKKIE_1TON', 'TRUCK_2TON', 'TRUCK_4TON', 'TRUCK_8TON'], baseRateCents: 4000, perKmCents: 1000 },
-      { id: 'wumdrop', name: 'WumDrop On-Demand', supportedVehicles: ['BIKE', 'BAKKIE_1TON'], baseRateCents: 3000, perKmCents: 700 }, // R7/km
-      { id: 'pargo', name: 'Pargo Smart Pickup', supportedVehicles: ['BIKE'], baseRateCents: 2500, perKmCents: 500 }, // 4,000+ pickup points
-      { id: 'droppa', name: 'Droppa Bakkies & Trucks', supportedVehicles: ['BAKKIE_1TON', 'TRUCK_2TON', 'TRUCK_4TON'], baseRateCents: 7500, perKmCents: 1400 },
-      { id: 'pingo', name: 'Pingo Express', supportedVehicles: ['BIKE', 'BAKKIE_1TON'], baseRateCents: 3500, perKmCents: 900 },
-      { id: 'truckin', name: 'TruckIn Heavy', supportedVehicles: ['TRUCK_2TON', 'TRUCK_4TON', 'TRUCK_8TON'], baseRateCents: 15000, perKmCents: 2500 },
-      { id: 'muvr', name: 'Muvr Furniture', supportedVehicles: ['BAKKIE_1TON', 'TRUCK_2TON'], baseRateCents: 8000, perKmCents: 1500 }
-    ];
+    // Provider names and sample rates are not live integrations. No synthetic
+    // courier catalogue or rate card is loaded into production.
+    this.providers = providers;
   }
 
   /**
@@ -182,73 +176,21 @@ export class TransportAggregator {
   }
 
   /**
-   * Section 16 Pipeline: QUERY -> NORMALISE -> FILTER -> SCORE -> SELECT
-   * Failover estimates remain explicitly non-live and must never enter checkout.
+   * Return only authenticated, unexpired quotes from a configured courier
+   * endpoint. No local fleet, sample rate card, or synthetic failover quote
+   * may be presented as a bookable delivery option.
    */
-  async getQuotes({ pickupLocation, dropoffLocation, distanceKm = 5, items = [], totalWeightKg = 1 }) {
+  async getQuotes({ pickupLocation, dropoffLocation, items = [], totalWeightKg = 1 }) {
     const requiredVehicleClass = classifyLoadVehicle({ items, totalWeightKg });
-    const liveResult = await this.getLiveQuotes({ pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass });
-    if (liveResult) return liveResult;
-
-    const quotePromises = this.providers.map(async (provider) => {
-      if (!provider.supportedVehicles.includes(requiredVehicleClass)) {
-        throw new Error(`Provider ${provider.name} does not support vehicle class ${requiredVehicleClass}`);
-      }
-
-      const dist = Math.max(1, distanceKm);
-      const rawQuoteCents = provider.baseRateCents + (dist * provider.perKmCents);
-
-      return {
-        providerId: provider.id,
-        providerName: provider.name,
-        vehicleClass: requiredVehicleClass,
-        rawQuoteCents,
-        distanceKm: dist,
-        etaMinutes: 15 + Math.round(dist * 3),
-        isLive: false,
-        quoteSource: 'SIMULATED_ESTIMATE'
-      };
+    const liveResult = await this.getLiveQuotes({
+      pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass
     });
-
-    const results = await Promise.allSettled(quotePromises);
-
-    const validQuotes = [];
-    for (const res of results) {
-      if (res.status === 'fulfilled') {
-        validQuotes.push(res.value);
-      }
-    }
-
-    // SECTION 16 FAILOVER PIPELINE EXECUTION
-    if (validQuotes.length === 0) {
-      // 1. RETRY/QUEUE & FAILOVER TO LOCAL NETWORK
-      const failoverQuote = {
-        providerId: 'local_network_failover',
-        providerName: 'myAI Local Transport Network (Failover)',
-        vehicleClass: requiredVehicleClass,
-        rawQuoteCents: 5000 + (distanceKm * 1000),
-        distanceKm,
-        etaMinutes: 25,
-        isSentinelFailover: true,
-        isLive: false,
-        quoteSource: 'SIMULATED_ESTIMATE'
-      };
-
-      return {
-        requiredVehicleClass,
-        cheapestQuote: failoverQuote,
-        allQuotes: [failoverQuote],
-        failoverNotice: 'Sentinel auto-escalation: Primary carriers unavailable, switched to Local Network Failover.'
-      };
-    }
-
-    // Score & select cheapest suitable provider
-    validQuotes.sort((a, b) => a.rawQuoteCents - b.rawQuoteCents);
-
+    if (liveResult) return liveResult;
     return {
       requiredVehicleClass,
-      cheapestQuote: validQuotes[0],
-      allQuotes: validQuotes
+      cheapestQuote: null,
+      allQuotes: [],
+      errorCode: 'COURIER_QUOTES_NOT_CONFIGURED'
     };
   }
-}
+}}
