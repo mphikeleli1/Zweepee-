@@ -194,7 +194,7 @@ test('universal destinations feed verified, definite-failure and uncertain outco
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
     adapters: { NSFAS: { execute: async () => ({ definiteFailure: true, status: 'APPLICATION_REJECTED' }) } }
   });
-  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'UNVERIFIED_PROVIDER_RESPONSE');
+  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'DEFINITE_PROVIDER_FAILURE');
 
   const uncertain = new AgentExecutionEngine(fakeDb(baseRow('CCMA', 'user_ccma')), {
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
