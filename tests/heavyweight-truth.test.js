@@ -252,3 +252,21 @@ test('flight, hotel and car-hire scenario does not invent availability or prices
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a flight, hotel, car hire and check-in', {}, {});
   assert.equal(result, null, 'unconfigured travel must not fall through to a fabricated legacy scenario');
 });
+
+test('legacy scenario outputs with provider gaps are universally forced to preparation-only', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const cases = [
+    ['e-hailing Bolt permit', /R5,000,000|Suzuki Swift|fleet license/i],
+    ['cross-border Mukuru remittance', /Tendai Mokoena|R2,050|exchange rate/i],
+    ['spaza bulk FMCG consortium', /R5,186|bakkie fleet active|R4,850/i],
+    ['KFC and Shoprite in one delivery', /R214|Streetwise 2|PicUp Courier/i]
+  ];
+  for (const [input, inventedClaim] of cases) {
+    const result = engine.processHeavyweightRuleBookRequest('27820000000', input, {}, {});
+    assert.equal(result.status, 'PREPARATION_ONLY', input);
+    assert.equal(result.executed, false, input);
+    assert.match(result.finalRenderText, /provider is not connected/i, input);
+    assert.match(result.finalRenderText, /No .* has been completed/i, input);
+    assert.doesNotMatch(result.finalRenderText, inventedClaim, input);
+  }
+});
