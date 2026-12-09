@@ -14,7 +14,6 @@ export class SuperiorJobMatchingEngine {
   constructor() {
     this.candidatePool = new Map();
     this.jobAggregator = new SAJobAggregator();
-    this.seedSampleCandidates();
   }
 
   seedSampleCandidates() {
