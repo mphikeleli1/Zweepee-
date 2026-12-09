@@ -6,8 +6,9 @@ const secret = 'test-google-token-encryption-secret-long-enough-32-chars';
 
 function memoryDb() {
   const accounts = new Map();
+  const states = new Map();
   return {
-    accounts,
+    accounts, states,
     prepare(sql) {
       return {
         bind(...args) {
@@ -16,9 +17,20 @@ function memoryDb() {
               if (sql.includes('SELECT encrypted_tokens FROM mrai_google_accounts')) {
                 return accounts.get(args[0] + ':' + args[1]) || null;
               }
+              if (sql.includes('DELETE FROM mrai_google_oauth_states')) {
+                const saved = states.get(args[0]);
+                if (!saved || saved.expires_at <= args[1]) return null;
+                states.delete(args[0]);
+                return { user_id: saved.user_id, return_to: saved.return_to, expires_at: saved.expires_at };
+              }
               return null;
             },
             async run() {
+              if (sql.includes('INSERT INTO mrai_google_oauth_states')) {
+                states.set(args[0], {
+                  user_id: args[1], return_to: args[2], expires_at: args[3], created_at: args[4]
+                });
+              }
               if (sql.includes('INSERT INTO mrai_google_accounts')) {
                 accounts.set(args[0] + ':' + args[1], { encrypted_tokens: args[2] });
               }
@@ -31,17 +43,13 @@ function memoryDb() {
   };
 }
 
-test('Google OAuth state is encrypted and completes without a D1 state round-trip', async () => {
-  const db = memoryDb();
-  const calls = [];
-  const fetchImpl = async (url, options = {}) => {
+function mockGoogleFetch(calls) {
+  return async (url) => {
     calls.push(String(url));
     if (String(url) === 'https://oauth2.googleapis.com/token') {
       return new Response(JSON.stringify({
-        access_token: 'access-token',
-        refresh_token: 'refresh-token',
-        expires_in: 3600,
-        scope: 'openid email'
+        access_token: 'access-token', refresh_token: 'refresh-token',
+        expires_in: 3600, scope: 'openid email'
       }), { status: 200 });
     }
     if (String(url).includes('/oauth2/v2/userinfo')) {
@@ -49,20 +57,25 @@ test('Google OAuth state is encrypted and completes without a D1 state round-tri
     }
     throw new Error('Unexpected request: ' + url);
   };
+}
+
+test('Google OAuth uses a short opaque D1 state and completes the matching authorization', async () => {
+  const db = memoryDb();
+  const calls = [];
   const oauth = new GoogleWorkspaceOAuth({
     db, clientId: 'client-id', clientSecret: 'client-secret',
     redirectUri: 'https://example.com/api/v26/google/callback',
-    encryptionKey: secret, fetchImpl
+    encryptionKey: secret, fetchImpl: mockGoogleFetch(calls)
   });
-
   const authorizationUrl = await oauth.createAuthorizationUrl({
     userId: '27820000000', returnTo: 'GREEN_API'
   });
   const parsed = new URL(authorizationUrl);
   const state = parsed.searchParams.get('state');
-  assert.ok(state);
+  assert.equal(state.length, 40);
   assert.equal(state.includes('27820000000'), false);
   assert.equal(parsed.searchParams.get('response_type'), 'code');
+  assert.equal(db.states.get(state).user_id, '27820000000');
 
   const linked = await oauth.completeAuthorization({ code: 'google-one-time-code', state });
   assert.deepEqual(linked, {
@@ -70,6 +83,7 @@ test('Google OAuth state is encrypted and completes without a D1 state round-tri
     returnTo: 'GREEN_API', connected: true
   });
   assert.ok(db.accounts.has('27820000000:person@example.com'));
+  assert.equal(db.states.has(state), false);
   assert.deepEqual(calls, [
     'https://oauth2.googleapis.com/token',
     'https://www.googleapis.com/oauth2/v2/userinfo'
@@ -90,7 +104,7 @@ test('Google OAuth rejects altered or missing state before contacting Google', a
   const altered = state.slice(0, -1) + (state.endsWith('A') ? 'B' : 'A');
   await assert.rejects(
     oauth.completeAuthorization({ code: 'code', state: altered }),
-    /GOOGLE_OAUTH_STATE_INVALID/
+    /GOOGLE_OAUTH_STATE_NOT_FOUND/
   );
   await assert.rejects(
     oauth.completeAuthorization({ code: 'code', state: '' }),
