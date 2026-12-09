@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep } from '../src/employment/professionalCareer.js';
+
+const profile = {
+  fullName: 'Amina Dlamini',
+  phone: '+27 82 000 0000',
+  email: 'amina@example.com',
+  targetRole: 'Senior Operations Manager',
+  professionalSummary: 'Operations leader with experience in logistics and process improvement.',
+  skills: ['operations management', 'logistics', 'process improvement', 'budgeting'],
+  experience: [{ title: 'Operations Manager', employer: 'Example Logistics', from: '2020', to: '2025', description: 'Managed warehouse and distribution operations.', achievements: ['Reduced dispatch delays by 18%'] }],
+  education: [{ qualification: 'BCom', institution: 'Example University', year: '2019' }],
+  certifications: ['Project Management Certificate'],
+  languages: ['English', 'isiZulu']
+};
+
+test('professional profile completeness reports missing facts without filling them in', () => {
+  const result = buildProfessionalProfile({ fullName: 'Amina' });
+  assert.equal(result.readyForTailoring, false);
+  assert.ok(result.missing.includes('target role'));
+  assert.ok(result.missing.includes('education or qualification history'));
+});
+
+test('vacancy fit exposes evidence and gaps without presenting a hiring probability', () => {
+  const fit = analyseVacancyFit(profile, { title: 'Senior Operations Manager', description: 'Logistics operations, budgeting, procurement and team leadership' });
+  assert.ok(fit.score > 0);
+  assert.ok(fit.matchedKeywords.includes('logistics'));
+  assert.ok(fit.gaps.includes('procurement') || fit.gaps.includes('team'));
+  assert.match(fit.caveat, /not a hiring probability/);
+});
+
+test('tailored CV uses candidate facts and does not invent missing achievements or education', () => {
+  const cv = generateProfessionalCv(profile, { vacancy: { title: 'Operations Lead', description: 'Logistics operations' }, version: 'operations' });
+  assert.match(cv.text, /Amina Dlamini/);
+  assert.match(cv.text, /Reduced dispatch delays by 18%/);
+  assert.doesNotMatch(cv.text, /candidate@myai|Gauteng, South Africa|National Senior Certificate/);
+  assert.equal(cv.version, 'operations');
+});
+
+test('cover letter does not claim unsupported experience', () => {
+  const letter = generateCoverLetter({ fullName: 'Amina Dlamini', skills: ['logistics'] }, { title: 'Planner', companyName: 'Acme' });
+  assert.match(letter, /Planner at Acme/);
+  assert.match(letter, /logistics/);
+  assert.doesNotMatch(letter, /ten years|expert|award-winning/i);
+});
+
+test('interview preparation is grounded in actual profile evidence', () => {
+  const prep = buildInterviewPrep(profile, { title: 'Operations Manager' });
+  assert.equal(prep.role, 'Operations Manager');
+  assert.ok(prep.questions[1].preparation.includes('Reduced dispatch delays by 18%'));
+  assert.match(prep.instruction, /real examples only/);
+});
