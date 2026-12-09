@@ -190,6 +190,7 @@ function whatsappEmailHarness() {
   engine.session = {};
   engine.onboardingEngine = { async getUserProfile() { return {}; } };
   engine.antiAbuse = { screenInboundMessage() { return { isBlocked:false }; } };
+  engine.scamEngine = { maskOffPlatformContacts(value) { return value; } };
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
