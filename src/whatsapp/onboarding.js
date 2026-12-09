@@ -88,7 +88,7 @@ export class UserOnboardingEngine {
     const detectedLang = detectLanguage(text);
 
     if (!onboardingStep || onboardingStep === 'ONBOARDING_START') {
-      const welcomeHeader = translate('welcome', detectedLang);
+      const welcomeHeader = 'Welcome to mrAI';
       return {
         nextStep: 'ONBOARDING_AWAITING_NAME',
         draftProfile: { preferredLanguage: detectedLang },
@@ -102,7 +102,7 @@ export class UserOnboardingEngine {
 
     if (onboardingStep === 'ONBOARDING_AWAITING_NAME') {
       const name = cleanName(text);
-      if (name.length < 2 || name.length > 40 || looksLikeNonAnswer(name) || /\\d{3,}/.test(name)) {
+      if (name.length < 2 || name.length > 40 || looksLikeNonAnswer(name) || /\d{3,}/.test(name)) {
         return {
           nextStep: 'ONBOARDING_AWAITING_NAME',
           screen: { text: `What name should I use? Your first name is perfect.` }
@@ -112,7 +112,7 @@ export class UserOnboardingEngine {
         nextStep: 'ONBOARDING_AWAITING_LOCATION',
         draftProfile: { name },
         screen: {
-          text: `Thanks, *${name}*.\\n\\nWhat suburb and city are you in? For example, *Sandton, Johannesburg*. You can also share a WhatsApp location pin.`
+          text: `Thanks, *${name}*.\n\nWhat suburb and city are you in? For example, *Sandton, Johannesburg*. You can also share a WhatsApp location pin.`
         }
       };
     }
@@ -130,7 +130,7 @@ export class UserOnboardingEngine {
         draftProfile: { address },
         completedProfile: { address },
         screen: {
-          text: `*You're all set.*\\n\\nYour mrAI personal assistant is ready. What would you like help with today? You can simply type or send a voice note.`
+          text: `*You're all set.*\n\nYour mrAI personal assistant is ready. What would you like help with today? You can simply type or send a voice note.`
         }
       };
     }
@@ -140,7 +140,7 @@ export class UserOnboardingEngine {
         return {
           nextStep: 'ONBOARDING_AWAITING_PREF_TEXT',
           screen: {
-            text: `*A little about you*\\n\\nShare anything that could help me assist you better, such as your work, studies or preferences. This is optional.`,
+            text: `*A little about you*\n\nShare anything that could help me assist you better, such as your work, studies or preferences. This is optional.`,
             buttons: [{ type: 'reply', reply: { id: 'skip_prefs', title: 'Skip for now' } }]
           }
         };
