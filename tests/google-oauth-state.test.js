@@ -112,3 +112,35 @@ test('Google OAuth rejects altered or missing state before contacting Google', a
   );
   assert.equal(requests, 0);
 });
+
+
+test('Google OAuth invokes an injected fetch implementation with the Worker global receiver', async () => {
+  const db = memoryDb();
+  const calls = [];
+  async function receiverSensitiveFetch(url) {
+    assert.equal(this, globalThis, 'fetch must be called with the global receiver');
+    calls.push(String(url));
+    if (String(url) === 'https://oauth2.googleapis.com/token') {
+      return new Response(JSON.stringify({
+        access_token: 'access-token', refresh_token: 'refresh-token', expires_in: 3600
+      }), { status: 200 });
+    }
+    if (String(url).includes('/oauth2/v2/userinfo')) {
+      return new Response(JSON.stringify({ email: 'person@example.com' }), { status: 200 });
+    }
+    throw new Error('Unexpected request');
+  }
+  const oauth = new GoogleWorkspaceOAuth({
+    db, clientId: 'client-id', clientSecret: 'client-secret',
+    redirectUri: 'https://example.com/api/v26/google/callback',
+    encryptionKey: secret, fetchImpl: receiverSensitiveFetch
+  });
+  const authorizationUrl = await oauth.createAuthorizationUrl({ userId: 'test-user' });
+  const state = new URL(authorizationUrl).searchParams.get('state');
+  const result = await oauth.completeAuthorization({ code: 'test-code', state });
+  assert.equal(result.connected, true);
+  assert.deepEqual(calls, [
+    'https://oauth2.googleapis.com/token',
+    'https://www.googleapis.com/oauth2/v2/userinfo'
+  ]);
+});
