@@ -291,6 +291,7 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
   const db = {
     prepare(sql) {
       return {
+        all: async () => ({ results: [] }),
         bind() {
           return {
             all: async () => {
