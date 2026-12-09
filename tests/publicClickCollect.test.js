@@ -239,3 +239,34 @@ test('universal discovery rejects businesses that cannot verify branch collectio
   assert.equal(result.available, false);
   assert.equal(result.code, 'CLICK_AND_COLLECT_NOT_VERIFIED');
 });
+
+
+test('Cloudflare Browser Run binding is used without an external browser token', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let invoked = false;
+  let closed = false;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: {
+      script: async (code, options) => {
+        invoked = code.includes('google.com/search') && options.library === 'playwright';
+        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 123 } }), {
+          headers: { 'cf-browser-session-id': 'browser-session-test' }
+        });
+      },
+      closeSession: async id => { closed = id === 'browser-session-test'; }
+    }
+  });
+  const result = await bridge.discover({ query: 'pet shop', area: 'Sandton' });
+  assert.equal(invoked, true);
+  assert.equal(closed, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.needsHumanSelection, true);
+});
+
+test('Cloudflare Browser Run refuses unverified automatic checkout', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  const bridge = new CloudflareBrowserRunBridge({ BROWSER: { script: async () => new Response('{}') } });
+  const result = await bridge.placeOrder({});
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
+});
