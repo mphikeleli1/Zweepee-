@@ -30,22 +30,10 @@ export class AgentMatchingEngine {
   matchMultiDimensional({ queryText, maxBudgetCents, userLocation, requiredVehicleClass, category, filters = {} }) {
     const q = (queryText || '').toLowerCase().trim();
 
-    // 1. Multi-Service Travel, Insurance & Holiday Bundles
+    // Legacy travel bundles are not a connected agent-network inventory.
+    // Never manufacture properties, hotels, cars, insurance or ticket offers.
     if (filters.vertical === 'BUNDLE' || q.includes('hotel') || q.includes('flight') || (q.includes('loan') && q.includes('car'))) {
-      const bundleComponents = [
-        { vertical: 'HOTEL', name: 'CPT Beachfront Hotel (4 Nights)', priceCents: 350000, agent: 'Cape Hospitality Agent' },
-        { vertical: 'CAR_HIRE', name: 'CPT Car Rental (Compact SUV)', priceCents: 120000, agent: 'CPT Drive Agent' },
-        { vertical: 'INSURANCE', name: 'Comprehensive Travel & Medical Cover', priceCents: 25000, agent: 'SafeGuard Insurance Agent' }
-      ];
-
-      const totalBundleCents = bundleComponents.reduce((acc, c) => acc + c.priceCents, 0);
-
-      return {
-        vertical: 'BUNDLE',
-        components: bundleComponents,
-        totalBundleCents,
-        matched: [{ title: 'Cape Town Beachfront Holiday & Car Hire & Insurance Bundle', totalBundleCents }]
-      };
+      return { vertical: 'BUNDLE', matched: [], status: 'NO_VERIFIED_MATCHES' };
     }
 
     // 2. Jobs / Hiring Intents
@@ -74,51 +62,14 @@ export class AgentMatchingEngine {
       };
     }
 
-    // 3. Property / Rentals Intents
+    // Property matching requires a real, current, verified property directory.
     if (filters.vertical === 'PROPERTY' || q.includes('bed') || q.includes('flat') || q.includes('apartment')) {
-      const properties = [
-        {
-          agentId: 'agent_prop_jhb',
-          agentName: 'JHB CBD Property Agent',
-          title: '2 Bedroom Flat (Kid Friendly)',
-          location: 'Johannesburg CBD',
-          rentCents: 450000,
-          bedrooms: 2,
-          isKidFriendly: true,
-          availableFrom: 'End Sep',
-          reputationScore: 0.95
-        }
-      ];
-
-      return {
-        vertical: 'PROPERTY',
-        matched: properties.filter(p => {
-          if (filters.bedrooms && p.bedrooms !== filters.bedrooms) return false;
-          if (filters.kidFriendly && !p.isKidFriendly) return false;
-          if (maxBudgetCents && p.rentCents > maxBudgetCents) return false;
-          return true;
-        })
-      };
+      return { vertical: 'PROPERTY', matched: [], status: 'NO_VERIFIED_MATCHES' };
     }
 
-    // 4. Travel & Bus/Flight Tickets
+    // Travel inventory must come from a connected, live provider feed.
     if (filters.vertical === 'TRAVEL' || q.includes('bus ticket') || q.includes('bus') || q.includes('train')) {
-      const tickets = [
-        {
-          agentId: 'agent_intercity_bus',
-          agentName: 'Intercity Bus Express Agent',
-          title: 'Pretoria to Cape Town Bus Ticket',
-          origin: 'Pretoria',
-          destination: 'Cape Town',
-          priceCents: 38000,
-          reputationScore: 0.99
-        }
-      ];
-
-      return {
-        vertical: 'TRAVEL',
-        matched: tickets
-      };
+      return { vertical: 'TRAVEL', matched: [], status: 'NO_VERIFIED_MATCHES' };
     }
 
     // 5. Default Commerce & Product Matching
