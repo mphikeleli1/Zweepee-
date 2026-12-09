@@ -42,6 +42,7 @@ mrAI does **not** operate its own transport fleet, e-hailing marketplace, courie
 - Removed the fabricated courier name, driver name and ETA from accepted A2A counter-offers; acceptance no longer claims a dispatch.
 - Changed marketplace listing feedback from 'published and matched' to a draft-only acknowledgement because no live marketplace publication/matching proof exists.
 - Removed the runtime's seeded sample job candidates; candidate matching now starts empty and requires actual candidate records.
+- Removed hard-coded sample property, travel-ticket and holiday-bundle offers from AgentMatchingEngine; those searches now return no verified matches until a real directory/feed is connected.
 - Removed default PicUp/WumDrop/Pargo/Droppa/Pingo/TruckIn/Muvr sample rate cards and the fabricated 'local network failover' quote. Courier quoting now requires an authenticated configured provider endpoint and returns no quote otherwise.
 
 ## Audit boundaries and remaining work
