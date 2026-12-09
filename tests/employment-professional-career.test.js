@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep } from '../src/employment/professionalCareer.js';
+import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack } from '../src/employment/professionalCareer.js';
 
 const profile = {
   fullName: 'Amina Dlamini',
@@ -64,4 +64,37 @@ test('professional tools understand existing mrAI job-seeker onboarding fields',
   assert.match(result.text, /National Diploma in Logistics/);
   assert.match(result.text, /warehouse team leader/);
   assert.match(result.text, /Experienced logistics worker/);
+});
+
+
+test('application pack binds outputs to the exact vacancy and leaves unsupported screening answers blank', () => {
+  const pack = buildApplicationPack({
+    fullName: 'Amina Dlamini',
+    phone: '+27 82 000 0000',
+    email: 'amina@example.com',
+    targetRole: 'Operations Manager',
+    skills: ['logistics'],
+    experience: [{ title: 'Operations Manager', description: 'Managed warehouse and distribution operations.' }]
+  }, {
+    vacancy_id: 'vac-123',
+    title: 'Operations Manager',
+    company_name: 'Acme Logistics',
+    location: 'Johannesburg',
+    source_name: 'Verified employer board',
+    description: 'Manage logistics operations',
+    applicationQuestions: [
+      'Describe your warehouse operations experience',
+      'Do you hold a valid forklift licence?'
+    ],
+    requiredDocuments: ['CV', 'Certified qualification']
+  }, { candidateId: 'candidate-1', version: '3' });
+  assert.equal(pack.candidateId, 'candidate-1');
+  assert.equal(pack.vacancyId, 'vac-123');
+  assert.equal(pack.vacancySnapshot.company, 'Acme Logistics');
+  assert.equal(pack.screeningAnswers[0].status, 'DRAFT_FROM_PROFILE_EVIDENCE');
+  assert.equal(pack.screeningAnswers[1].status, 'CANDIDATE_INPUT_REQUIRED');
+  assert.ok(pack.missingCandidateInput.includes('answer: Do you hold a valid forklift licence?'));
+  assert.deepEqual(pack.requiredDocuments, ['CV', 'Certified qualification']);
+  assert.equal(pack.approvalRequired, true);
+  assert.equal(pack.submissionStatus, 'NOT_SUBMITTED');
 });
