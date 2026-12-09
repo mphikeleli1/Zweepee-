@@ -17,6 +17,7 @@ export class PayFastPaymentGateway {
   }
 
   async createPaymentSession({ transactionId, amountCents, returnUrl, cancelUrl, paymentMethod = 'eft' }) {
+    if (!this.merchantId) return { success: false, status: 'PAYFAST_NOT_CONFIGURED', message: 'No PayFast payment session was created.' };
     const rands = (amountCents / 100).toFixed(2);
     const isZeroFeeEligible = this.isInstantZeroFeePayFastEligible(amountCents);
 
@@ -37,6 +38,7 @@ export class PayFastPaymentGateway {
   }
 
   async createConciergePaymentUrl({ sessionRef, amountCents = 0, paymentMethod = 'eft', notifyUrl = 'https://myai.co.za/api/v25/webhook/payfast' }) {
+    if (!this.merchantId) return { success: false, status: 'PAYFAST_NOT_CONFIGURED', message: 'No PayFast payment URL was created.' };
     const rands = (amountCents / 100).toFixed(2);
     const mPaymentId = `payfast_concierge_${sessionRef}_${Date.now()}`;
     const paymentUrl = `https://www.payfast.co.za/eng/process?cmd=_paynow&receiver=${this.merchantId}&item_name=mrAI_Concierge_Service_Flight_Booking&amount=${rands}&m_payment_id=${mPaymentId}&notify_url=${encodeURIComponent(notifyUrl)}&payment_method=${paymentMethod}`;
