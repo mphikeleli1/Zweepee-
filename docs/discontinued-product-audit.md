@@ -44,6 +44,9 @@ mrAI does **not** operate its own transport fleet, e-hailing marketplace, courie
 - Removed the runtime's seeded sample job candidates; candidate matching now starts empty and requires actual candidate records.
 - Removed hard-coded sample property, travel-ticket and holiday-bundle offers from AgentMatchingEngine; those searches now return no verified matches until a real directory/feed is connected.
 - Deleted three unreferenced duplicate source snapshots (`sessionEngine (1).js`, `sessionEngine (2).js`, `worker (1).js`) so retired prototype paths cannot be mistaken for active entry points. The deployed entry point remains `src/worker.js`.
+- Removed fabricated remittance recipient, amount, exchange-rate and fee details; remittance now only offers authorised-provider preparation and no money movement.
+- Replaced the fake e-hailing vehicle/insurance/permit pack with personal permit-preparation guidance, explicitly stating mrAI does not run a passenger fleet.
+- Replaced the fictional spaza bakkie-fleet, wholesaler prices and order total with a preparation-only stock enquiry; no local fleet or supplier quote is claimed.
 - Removed default PicUp/WumDrop/Pargo/Droppa/Pingo/TruckIn/Muvr sample rate cards and the fabricated 'local network failover' quote. Courier quoting now requires an authenticated configured provider endpoint and returns no quote otherwise.
 
 ## Audit boundaries and remaining work
