@@ -3,14 +3,22 @@ import { buildGmailRawMessage } from './gmail.js';
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com';
-const SCOPES = [
+// Incremental Google Workspace authorisation. Existing stored tokens remain valid;
+// these additional grants are requested only when the user explicitly connects or
+// upgrades Google access. Never revoke an existing token as part of this flow.
+export const GOOGLE_WORKSPACE_SCOPES = Object.freeze([
   'openid','email','profile',
   'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/documents'
-];
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/calendar',
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/presentations',
+  'https://www.googleapis.com/auth/contacts',
+  'https://www.googleapis.com/auth/tasks'
+]);
+const SCOPES = GOOGLE_WORKSPACE_SCOPES;
 const json = (value) => JSON.stringify(value);
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (bytes) => {
