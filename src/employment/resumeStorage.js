@@ -341,7 +341,11 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     const bytes = new Uint8Array(totalBytes);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    if (!validFileSignature(bytes, extension)) return { success: false, status: 'RESUME_FILE_INVALID' };
+    if (!validFileSignature(bytes, extension)) {
+      const oleSignature = [0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1].every((v, i) => bytes[i] === v);
+      if (extension === 'docx' && oleSignature) return { success: false, status: 'RESUME_PASSWORD_PROTECTED' };
+      return { success: false, status: 'RESUME_FILE_INVALID' };
+    }
 
     const ownerHash = await digestHex(String(waId || ''));
     const key = `job-resumes/${ownerHash}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
@@ -369,12 +373,10 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     } else if (extension === 'docx') {
       extractedText = await extractDocxText(bytes);
       extractionMethod = extractedText ? 'docx-xml' : 'none';
-      if (extractedText.length < 80) {
-        const imageText = await extractDocxImageOcr(bytes, env?.AI);
-        if (imageText) {
-          extractedText = [extractedText, imageText].filter(Boolean).join(' ').slice(0, 50000);
-          extractionMethod = 'docx-image-ocr';
-        }
+      const imageText = await extractDocxImageOcr(bytes, env?.AI);
+      if (imageText) {
+        extractedText = [extractedText, imageText].filter(Boolean).join(' ').slice(0, 50000);
+        extractionMethod = extractedText.length > imageText.length ? 'docx-xml+image-ocr' : 'docx-image-ocr';
       }
     } else if (extension === 'doc') {
       extractedText = extractLegacyDocText(bytes);
