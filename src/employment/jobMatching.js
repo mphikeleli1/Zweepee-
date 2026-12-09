@@ -16,38 +16,6 @@ export class SuperiorJobMatchingEngine {
     this.jobAggregator = new SAJobAggregator();
   }
 
-  seedSampleCandidates() {
-    this.registerCandidate({
-      candidateId: 'cand_sipho_101',
-      fullName: 'Sipho Dlamini',
-      phone: '27821112222',
-      role: 'Cashier / Retail Staff',
-      suburb: 'Midrand, Gauteng',
-      location: { lat: -25.998, lng: 28.126 },
-      qualifications: ['Matric', 'Code 8 Drivers License'],
-      languages: ['English', 'isiZulu', 'Sotho'],
-      experienceYears: 3,
-      hasPoliceClearance: true,
-      referenceRatingStars: 4.9,
-      salaryCents: 500000 // R5,000/mo
-    });
-
-    this.registerCandidate({
-      candidateId: 'cand_lindiwe_202',
-      fullName: 'Lindiwe Khumalo (BSc Postgraduate)',
-      phone: '27823334444',
-      role: 'Junior Software Engineer / Data Analyst',
-      suburb: 'Rosebank, Johannesburg',
-      location: { lat: -26.145, lng: 28.043 },
-      qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
-      languages: ['English', 'isiXhosa', 'Afrikaans'],
-      experienceYears: 2,
-      hasPoliceClearance: true,
-      referenceRatingStars: 5.0,
-      salaryCents: 1800000 // R18,000/mo
-    });
-  }
-
   registerCandidate(candidateData) {
     const candidateId = candidateData.candidateId || `cand_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const record = {
