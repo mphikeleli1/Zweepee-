@@ -326,9 +326,19 @@ export class EmploymentJourneyEngine {
         family.forEach((phrase) => rolePhrases.add(normalise(phrase)));
       }
     }
+    const experienceEvidence = Array.isArray(profile.experience)
+      ? profile.experience.flatMap((item) => [item.title, item.role, item.description, ...(Array.isArray(item.achievements) ? item.achievements : [])])
+      : [];
+    const educationEvidence = Array.isArray(profile.education)
+      ? profile.education.flatMap((item) => [item.qualification, item.field, item.institution])
+      : [];
+    const projectEvidence = Array.isArray(profile.projects)
+      ? profile.projects.flatMap((item) => [item.name, item.title, item.description])
+      : [];
     const skillTerms = words([
-      profile.experienceAndSkills, profile.highestEducation,
-      profile.qualification, profile.interests
+      profile.experienceAndSkills, profile.highestEducation, profile.qualification,
+      profile.interests, profile.skills, profile.coreSkills, profile.certifications,
+      profile.certificates, profile.languages, ...experienceEvidence, ...educationEvidence, ...projectEvidence
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
     const locationTerms = words(locationText);
