@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GoogleWorkspaceAdapter } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
@@ -43,6 +43,27 @@ test('Google email preparation is side-effect free and shows the actual recipien
   assert.equal(prepared.preview.to,'sales@example.com');
   assert.equal(prepared.preview.subject,'mrAI enquiry');
   assert.ok(prepared.operation.raw);
+});
+
+test('Google OAuth exposes Gmail read operations to the WhatsApp runtime', async () => {
+  const { fetchImpl } = mockGoogleFetch();
+  const oauth = {
+    fetchImpl,
+    async getAccessToken({userId,email}) {
+      assert.equal(userId,'27820000000');
+      assert.equal(email,'b@example.com');
+      return 'mock-access-token';
+    }
+  };
+  // Exercise the real OAuth prototype methods without touching D1 or stored tokens.
+  const inbox = await GoogleWorkspaceOAuth.prototype.listGmailMessages.call(oauth,{
+    userId:'27820000000',email:'b@example.com'
+  });
+  assert.ok(Array.isArray(inbox.messages));
+  const message = await GoogleWorkspaceOAuth.prototype.getGmailMessage.call(oauth,{
+    userId:'27820000000',email:'b@example.com',messageId:'gmail-message-1'
+  });
+  assert.equal(message.id,'gmail-message-1');
 });
 
 test('Google Gmail inbox search and message reading use read-only API calls', async () => {
