@@ -227,8 +227,16 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
     ...facts.education.map((item) => item.qualification + ' ' + item.field),
     ...facts.certifications
   ].join(' ');
+  const priorExactAnswers = profile.leverAnswers && typeof profile.leverAnswers === 'object' && !Array.isArray(profile.leverAnswers)
+    ? profile.leverAnswers
+    : (profile.applicationAnswers && typeof profile.applicationAnswers === 'object' && !Array.isArray(profile.applicationAnswers)
+      ? profile.applicationAnswers : {});
   const screeningAnswers = questions.map((question, index) => {
     const prompt = clean(typeof question === 'string' ? question : question.prompt || question.text || question.label);
+    // Reuse only a candidate-supplied answer stored under the identical employer wording.
+    // No fuzzy matching, normalisation, or inference is permitted.
+    const priorAnswer = Object.prototype.hasOwnProperty.call(priorExactAnswers, prompt)
+      ? clean(priorExactAnswers[prompt]) : '';
     const promptTerms = words(prompt).filter((word) => word.length > 3 && !STOP.has(word));
     const profileEvidence = facts.experience
       .filter((item) => {
@@ -242,9 +250,9 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
     return {
       index,
       question: prompt,
-      answer: null,
+      answer: priorAnswer || null,
       profileEvidence,
-      status: 'CANDIDATE_INPUT_REQUIRED'
+      status: priorAnswer ? 'CANDIDATE_PREVIOUSLY_SUPPLIED_REVIEW_REQUIRED' : 'CANDIDATE_INPUT_REQUIRED'
     };
   });
   const requiredDocuments = Array.isArray(vacancy.requiredDocuments)
