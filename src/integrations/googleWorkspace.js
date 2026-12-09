@@ -98,17 +98,15 @@ export class GoogleWorkspaceOAuth {
 
   async createAuthorizationUrl({ userId, returnTo = 'whatsapp' }) {
     userId = need(userId,'userId');
-    const payload = {
-      version: 1,
-      userId,
-      returnTo: String(returnTo).slice(0,80),
-      expiresAt: now() + 600,
-      nonce: b64(crypto.getRandomValues(new Uint8Array(24)))
-    };
-    // Authenticated, encrypted state travels through Google's redirect.
-    // This removes the separate D1 write/read dependency that caused the
-    // callback to lose otherwise-valid state.
-    const state = await signOAuthState(payload, this.secret);
+    // Use a short opaque state so messaging clients and browser redirects
+    // cannot alter a long signed payload. The user mapping stays server-side in D1.
+    const state = Array.from(crypto.getRandomValues(new Uint8Array(20)), b => b.toString(16).padStart(2, '0')).join('');
+    const createdAt = now();
+    const expiresAt = createdAt + 600;
+    await this.db.prepare(
+      'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,expires_at,created_at) VALUES (?,?,?,?,?)'
+    ).bind(state,userId,String(returnTo).slice(0,80),expiresAt,createdAt).run();
+
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
     url.searchParams.set('redirect_uri',this.redirectUri);
@@ -120,8 +118,9 @@ export class GoogleWorkspaceOAuth {
     url.searchParams.set('state',state);
     console.log('[google-oauth] authorization-url-created', JSON.stringify({
       stateLength: state.length,
-      returnTo: payload.returnTo,
-      expiresAt: payload.expiresAt
+      stateFingerprint: await oauthStateFingerprint(state),
+      returnTo: String(returnTo).slice(0,40),
+      expiresAt
     }));
     return url.toString();
   }
@@ -130,26 +129,30 @@ export class GoogleWorkspaceOAuth {
     code = need(code,'OAuth code');
     if (typeof state !== 'string' || !state.trim()) throw new Error('GOOGLE_OAUTH_STATE_MISSING');
 
+    const suppliedState = state.trim();
     let savedState;
     try {
-      savedState = await verifyOAuthState(state.trim(), this.secret);
+      // Consume the state exactly once. D1 stores only the opaque random token
+      // and the WhatsApp identity associated with the authorization request.
+      savedState = await this.db.prepare(
+        'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to, expires_at'
+      ).bind(suppliedState,now()).first();
     } catch (error) {
-      console.error('[google-oauth] state-verification-failed', JSON.stringify({ reason: String(error?.message || error).slice(0,80), stateLength: state.trim().length }));
-      throw new Error('GOOGLE_OAUTH_STATE_INVALID');
+      console.error('[google-oauth] state-store-read-failed', String(error?.message || error).slice(0,100));
+      throw new Error('GOOGLE_OAUTH_STATE_STORE_FAILED');
     }
-    if (!savedState || savedState.version !== 1 ||
-        typeof savedState.userId !== 'string' || !savedState.userId ||
-        typeof savedState.expiresAt !== 'number' ||
-        typeof savedState.nonce !== 'string' || !savedState.nonce) {
-      throw new Error('GOOGLE_OAUTH_STATE_INVALID');
+    if (!savedState) {
+      console.error('[google-oauth] state-not-found', JSON.stringify({
+        stateLength: suppliedState.length,
+        stateFingerprint: await oauthStateFingerprint(suppliedState)
+      }));
+      throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
     }
-    if (savedState.expiresAt <= now()) throw new Error('GOOGLE_OAUTH_STATE_EXPIRED');
-
-    const userId = savedState.userId;
-    const returnTo = savedState.returnTo || 'whatsapp';
-    console.log('[google-oauth] signed-state-verified', JSON.stringify({
-      returnTo: String(returnTo).slice(0, 40),
-      expiresAt: savedState.expiresAt
+    const userId = need(savedState.user_id,'OAuth userId');
+    const returnTo = savedState.return_to || 'whatsapp';
+    console.log('[google-oauth] state-verified', JSON.stringify({
+      returnTo: String(returnTo).slice(0,40),
+      expiresAt: savedState.expires_at
     }));
 
     const response = await this.fetchImpl(GOOGLE_TOKEN, {
