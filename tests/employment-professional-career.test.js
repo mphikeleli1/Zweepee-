@@ -51,3 +51,17 @@ test('interview preparation is grounded in actual profile evidence', () => {
   assert.ok(prep.questions[1].preparation.includes('Reduced dispatch delays by 18%'));
   assert.match(prep.instruction, /real examples only/);
 });
+
+test('professional tools understand existing mrAI job-seeker onboarding fields', () => {
+  const result = generateProfessionalCv({
+    fullName: 'Thabo Mokoena',
+    targetRole: 'Operations Supervisor',
+    experienceAndSkills: 'Worked as a warehouse team leader for three years. Skills: stock control, dispatch planning.',
+    highestEducation: 'National Diploma in Logistics',
+    email: 'thabo@example.com',
+    story: 'Experienced logistics worker.'
+  });
+  assert.match(result.text, /National Diploma in Logistics/);
+  assert.match(result.text, /warehouse team leader/);
+  assert.match(result.text, /Experienced logistics worker/);
+});
