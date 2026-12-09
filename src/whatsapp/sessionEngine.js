@@ -2254,7 +2254,23 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
+    const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+      const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
+      if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
+      try {
+        const file = await this.universalExecution.googleOAuth.getDriveFile({
+          userId: waId, email: earlyDriveSession.driveFileResults.email, fileId: selected.id
+        });
+        const detail = file.content
+          ? `\n\nContent preview:\n${String(file.content).slice(0, 5000)}`
+          : (file.contentNote ? `\n\n${file.contentNote}` : '');
+        return { text: `📄 *${file.name}*\nType: ${file.mimeType}\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nRead-only: the file was not changed.` };
+      } catch (_) {
+        return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
+      }
+    }
     if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
         explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
         explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
