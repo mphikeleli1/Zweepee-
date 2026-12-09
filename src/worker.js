@@ -1021,7 +1021,8 @@ export default {
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
       const now = Date.now();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-        item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at
+        item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
+        courier_customer_alerted_at, courier_owner_alerted_at
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL
           AND (quote_expires_at>? OR courier_customer_alerted_at IS NULL OR courier_owner_alerted_at IS NULL)
