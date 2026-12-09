@@ -2276,8 +2276,12 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(check|show|read) (my )?(gmail|inbox|emails?)\\b/i.test(normalisedMessage) ||
-        /^search (my )?(gmail|email|inbox)\\b/i.test(normalisedMessage)) {
+    const gmailCommand = normalisedMessage.toLowerCase();
+    if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
+        gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
+        gmailCommand === 'show gmail' || gmailCommand === 'check my gmail' ||
+        gmailCommand.startsWith('search my gmail ') || gmailCommand.startsWith('search gmail ') ||
+        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox ')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
