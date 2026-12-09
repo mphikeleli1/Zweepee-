@@ -4307,29 +4307,38 @@ export class WhatsAppSessionEngine {
       phone: waId,
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
     };
-    if (/^(my career profile|career profile|profile completeness)[\\s!.?]*$/i.test(careerCommand)) {
+    if (/^(my career profile|career profile|profile completeness)[\s!.?]*$/i.test(careerCommand)) {
       const report = buildProfessionalProfile(careerProfile);
-      return { text: `👤 *Your career profile*\\n\\nCompleteness: *${report.completeness}%*\\nTarget roles: ${report.profile.targetRoles.join(', ') || 'Not supplied'}\\nSkills recorded: ${report.profile.skills.length}\\nWork-history entries: ${report.profile.experience.length}\\nQualifications: ${report.profile.education.length}\\n\\n${report.missing.length ? 'Still needed: ' + report.missing.join(', ') + '.' : 'Your core profile is ready for CV tailoring.'}\\n\\nI only use facts you provide.` };
+      return { text: '👤 *Your career profile*\n\nCompleteness: *' + report.completeness + '%*\nTarget roles: ' + (report.profile.targetRoles.join(', ') || 'Not supplied') +
+        '\nSkills recorded: ' + report.profile.skills.length + '\nWork-history entries: ' + report.profile.experience.length +
+        '\nQualifications: ' + report.profile.education.length + '\n\n' +
+        (report.missing.length ? 'Still needed: ' + report.missing.join(', ') + '.' : 'Your core profile is ready for CV tailoring.') +
+        '\n\nI only use facts you provide.' };
     }
-    const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\\s+for\\s+(.+))?$/i);
+    const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\s+for\s+(.+))?$/i);
     if (tailorMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
       const cv = generateProfessionalCv(careerProfile, { vacancy: role ? { title: role } : null, version: role || 'master' });
-      return { text: `📄 *TAILORED CV — ${cv.targetRole}*\\n\\n${cv.text}\\n\\n${cv.omittedSections.length ? 'Not yet supplied: ' + cv.omittedSections.join(', ') + '.\\n' : ''}Review every detail before sending. I have not invented missing information.` };
+      return { text: '📄 *TAILORED CV — ' + cv.targetRole + '*\n\n' + cv.text + '\n\n' +
+        (cv.omittedSections.length ? 'Not yet supplied: ' + cv.omittedSections.join(', ') + '.\n' : '') +
+        'Review every detail before sending. I have not invented missing information.' };
     }
-    const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\\s+for\\s+(.+))?$/i);
+    const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\s+for\s+(.+))?$/i);
     if (letterMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
-      return { text: `✉️ *COVER LETTER — ${role}*\\n\\n${generateCoverLetter(careerProfile, { title: role })}\\n\\nReview and personalise this before submission.` };
+      return { text: '✉️ *COVER LETTER — ' + role + '*\n\n' + generateCoverLetter(careerProfile, { title: role }) +
+        '\n\nReview and personalise this before submission.' };
     }
-    const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\\s+for\\s+(.+))?$/i);
+    const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\s+for\s+(.+))?$/i);
     if (interviewMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
       const prep = buildInterviewPrep(careerProfile, { title: role });
-      return { text: `🎯 *INTERVIEW PREPARATION — ${role}*\\n\\n${prep.questions.map((item, index) => `${index + 1}. *${item.question}*\\n   Your evidence: ${item.preparation.join(', ') || 'Add a real example from your experience.'}`).join('\\n\\n')}\\n\\n${prep.instruction}` };
+      return { text: '🎯 *INTERVIEW PREPARATION — ' + role + '*\n\n' +
+        prep.questions.map((item, index) => (index + 1) + '. *' + item.question + '*\n   Your evidence: ' +
+          (item.preparation.join(', ') || 'Add a real example from your experience.')).join('\n\n') + '\n\n' + prep.instruction };
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
