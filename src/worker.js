@@ -799,15 +799,25 @@ export default {
       if (foodOrder) {
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
             foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING') {
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
-          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(), 'Verified charge did not match the pending order amount or state').run();
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
         const paid = await restaurantOrders.markPaymentVerified({
           reference: txId, amountCents, eventId: String(eventId), paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
         });
         if (!paid.updated && !paid.duplicate) {
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: paid.reason });
-          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: paid.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(), `Verified charge could not be applied to the order: ${String(paid.reason || 'unknown').slice(0, 500)}`).run();
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: paid.reason });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: paid.reason }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
         const order = paid.order || foodOrder;
         let booking = null;
