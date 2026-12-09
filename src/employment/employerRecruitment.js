@@ -61,7 +61,11 @@ export async function issueEmployerRecruitmentToken({ request, env }) {
 }
 
 async function authenticateEmployer(request, env) {
-  const token = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  const token = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  const ipRate = await consumeApiRateLimit(env?.DB, request, 'employer-recruitment-ip', { limit: 120, windowMs: 60 * 1000 });
+  if (!ipRate.allowed) return null;
+  const tokenRate = await consumeApiRateLimit(env?.DB, request, 'employer-recruitment-token', { limit: 120, windowMs: 60 * 1000, identity: token });
+  if (!tokenRate.allowed) return null;
   if (!token.startsWith('mrai_emp_') || token.length > 160) return null;
   const tokenHash = await digest(token);
   const row = await env.DB.prepare(`
@@ -97,11 +101,7 @@ export async function revokeEmployerRecruitmentToken({ request, env }) {
   } };
 }
 
-export async function listEmployerApplicants({ request, env, limit = 50 }) {
-  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
-  const employer = await authenticateEmployer(request, env);
-  if (!employer) return { status: 401, body: { success: false, status: 'EMPLOYER_ACCESS_INVALID_OR_EXPIRED' } };
-  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+export async function listEmployerApplicants({ request, env, limit = 50 }) {);
   const rows = await env.DB.prepare(`
     SELECT a.application_id, a.application_ref, a.status, a.submitted_at,
       a.updated_at, v.vacancy_id, v.title AS vacancy_title,
