@@ -291,3 +291,50 @@ test('Lever adapter does not fuzzy-match a candidate answer to a differently wor
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.equal(postCount, 0);
 });
+
+
+test('Lever adapter uploads a classified supporting qualification to its matching required file field', async () => {
+  const calls = [];
+  const store = { get: async (key) => {
+    assert.equal(key, 'job-documents/private-owner/degree.pdf');
+    return btoa('%PDF-1.7\\nqualification');
+  } };
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith('/apply') && options.method === 'GET') {
+      return new Response(JSON.stringify({ data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'documents', fields: [
+          { id: 'qualification-field', text: 'Upload certified qualification', type: 'file-upload', required: true }
+        ] }],
+        urls: []
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.endsWith('/uploads')) {
+      assert.ok(options.body instanceof FormData);
+      return new Response(JSON.stringify({ data: { uri: 'https://api.lever.co/v1/uploads/degree-upload' } }), { status: 200 });
+    }
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.customQuestions[0].fields[0].value, 'https://api.lever.co/v1/uploads/degree-upload');
+    return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-qualification' } }), { status: 201 });
+  };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        pendingDocuments: [{
+          objectKey: 'job-documents/private-owner/degree.pdf',
+          fileName: 'degree.pdf',
+          contentType: 'application/pdf',
+          classification: 'QUALIFICATION'
+        }]
+      }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.reference, 'lever-app-with-qualification');
+  assert.equal(calls.length, 3);
+});
