@@ -260,6 +260,26 @@ async function extractPdfImageOcr(bytes, ai) {
   return results.join('\n').slice(0, 50000);
 }
 
+export function extractLegacyDocText(bytes) {
+  const chunks = [];
+  let ascii = '';
+  let wide = '';
+  const flush = () => {
+    if (ascii.length >= 4) chunks.push(ascii);
+    if (wide.length >= 4) chunks.push(wide);
+    ascii = ''; wide = '';
+  };
+  for (let i = 0; i < bytes.length; i++) {
+    const value = bytes[i];
+    if (value >= 32 && value <= 126) ascii += String.fromCharCode(value);
+    else { if (ascii.length >= 4) chunks.push(ascii); ascii = ''; }
+    if (i + 1 < bytes.length && value >= 32 && value <= 126 && bytes[i + 1] === 0) wide += String.fromCharCode(value);
+    else if (wide.length) { if (wide.length >= 4) chunks.push(wide); wide = ''; }
+  }
+  flush();
+  return [...new Set(chunks)].join(' ').replace(/\s+/g, ' ').slice(0, 50000);
+}
+
 async function extractDocxImageOcr(bytes, ai) {
   if (!ai?.run) return '';
   const entries = zipEntries(bytes).filter((entry) => /^word\/media\/[^/]+\.(jpe?g|png|webp)$/i.test(entry.name)).slice(0, 8);
