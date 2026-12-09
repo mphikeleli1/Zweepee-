@@ -126,7 +126,7 @@ test('delivery option shows the customer only the marked-up delivery price', () 
     customerDeliveryPriceCents: 12000,
     etaMinutes: 35
   });
-  assert.match(screen.text, /R120\\.00/);
+  assert.equal(screen.text.includes('R120.00'), true);
   assert.doesNotMatch(screen.text, /courier cost|provider name|markup|R100/i);
   assert.throws(() => new WhatsAppUIBuilder().renderDeliveryScreen({
     vehicleClass: 'BIKE', customerDeliveryPriceCents: 0, etaMinutes: 35
