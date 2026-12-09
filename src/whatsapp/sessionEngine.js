@@ -3859,7 +3859,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'action_food') {
-        return { text: '🍽️ I can show menus from independent restaurants that have published their prices with mrAI. KFC ordering is not connected yet, so I will not display sample prices.' };
+        return { text: '🍔 *Restaurant click-and-collect*\\n\\nmrAI is being built to order through each chain’s existing customer-facing collection channel — no restaurant API or partnership required.\\n\\nSupported chain targets: KFC, Burger King, Hungry Lion, Steers, Nando’s and McDonald’s.\\n\\nSend your area or suburb. I will only show live menus and confirm an order when the public checkout returns genuine order evidence. No sample prices and no invented confirmations.' };
       }
 
       if (buttonPayload === 'action_groceries') {
