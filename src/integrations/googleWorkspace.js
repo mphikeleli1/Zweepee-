@@ -79,6 +79,7 @@ async function googleFetch(accessToken, path, options = {}, fetchImpl = fetch) {
 /**
  * OAuth state and tokens are stored in D1. State is consumed atomically with
  * DELETE ... RETURNING. Tokens are AES-GCM encrypted using a Worker secret.
+ * Callback diagnostics are captured in the extended post-deploy log window.
  */
 
 async function oauthStateFingerprint(value) {
