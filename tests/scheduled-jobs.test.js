@@ -4,13 +4,23 @@ import { runScheduledTask } from '../src/lib/scheduledJobs.js';
 
 function fakeDb() {
   const writes = [];
+  const claims = new Set();
   return {
     writes,
     prepare(sql) {
       return {
         bind(...values) {
           return {
-            async run() { writes.push({ sql, values }); return { success: true }; }
+            async run() {
+              writes.push({ sql, values });
+              if (/INSERT OR IGNORE INTO scheduled_job_runs/.test(sql)) {
+                const key = values[0];
+                if (claims.has(key)) return { meta: { changes: 0 } };
+                claims.add(key);
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 1 } };
+            }
           };
         }
       };
@@ -26,7 +36,7 @@ test('scheduled task records durable success and returns its result', async () =
   });
   assert.deepEqual(result, { success: true, result: { imported: 3 } });
   assert.equal(db.writes.length, 2);
-  assert.match(db.writes[0].sql, /INSERT INTO scheduled_job_runs/);
+  assert.match(db.writes[0].sql, /INSERT OR IGNORE INTO scheduled_job_runs/);
   assert.match(db.writes[1].sql, /status='SUCCEEDED'/);
 });
 
@@ -47,4 +57,15 @@ test('scheduled task records failure and does not throw into sibling tasks', asy
   assert.equal(siblingRan, true);
   assert.equal(db.writes.length, 4);
   assert.match(db.writes[1].sql, /status='FAILED'/);
+});
+
+test('duplicate cron delivery cannot execute the same task twice', async () => {
+  const db = fakeDb();
+  let executions = 0;
+  const args = { db, runId: 'cron-3', taskName: 'courier', scheduledAt: 300, work: async () => ++executions };
+  const first = await runScheduledTask(args);
+  const duplicate = await runScheduledTask(args);
+  assert.equal(first.success, true);
+  assert.deepEqual(duplicate, { success: true, skipped: true, reason: 'ALREADY_CLAIMED' });
+  assert.equal(executions, 1);
 });
