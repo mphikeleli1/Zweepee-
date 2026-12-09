@@ -134,7 +134,11 @@ export class WhatsAppSessionEngine {
         'pendingOrchestration',
         'pendingDestinationClarification',
         'activeOrchestrationTaskId',
-        'lastCompletedHeavyweightJourney'
+        'lastCompletedHeavyweightJourney',
+      'parkedJobOnboarding',
+      'jobOnboardingActive',
+      'parkedFlow',
+      'flow'
       ]) {
         if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
           session[field] = durable.state[field];
