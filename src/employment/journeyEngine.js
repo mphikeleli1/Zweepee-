@@ -48,7 +48,11 @@ export class EmploymentJourneyEngine {
       'pendingOrchestration',
       'pendingDestinationClarification',
       'activeOrchestrationTaskId',
-      'lastCompletedHeavyweightJourney'
+      'lastCompletedHeavyweightJourney',
+      'parkedJobOnboarding',
+      'jobOnboardingActive',
+      'parkedFlow',
+      'flow'
     ];
     const durable = {};
     for (const key of allowed) {
