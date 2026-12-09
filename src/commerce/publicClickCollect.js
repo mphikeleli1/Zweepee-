@@ -199,7 +199,7 @@ const verifiedPublicChannel = (value, verifiedHost) => {
  * The browser worker must verify business identity and the channel/domain before
  * returning a successful discovery result.
  */
-export class AnyPublicFoodBusinessAdapter {
+export class AnyPublicBusinessAdapter {
   constructor({ env = {}, fetchImpl = globalThis.fetch } = {}) {
     this.env = env;
     this.fetchImpl = fetchImpl;
@@ -223,7 +223,8 @@ export class AnyPublicFoodBusinessAdapter {
         contract: 'mrai.public-click-collect.v1',
         operation,
         discoveryMode: 'OPEN_WORLD',
-        businessType: 'FOOD',
+        businessType: 'ANY',
+        supportedCategories: ['PHARMACY', 'HEALTH_AND_BEAUTY', 'FLOWERS', 'PET_SUPPLIES', 'GROCERIES', 'HARDWARE', 'ELECTRONICS', 'CLOTHING', 'HOME_AND_GARDEN', 'SPORTS', 'BOOKS_AND_STATIONERY', 'FOOD_AND_BEVERAGE', 'GENERAL_RETAIL'],
         ...payload
       })
     });
@@ -239,7 +240,7 @@ export class AnyPublicFoodBusinessAdapter {
       query: String(query || '').trim(),
       area: String(area).trim(),
       fulfilment,
-      include: ['independent_restaurants', 'takeaways', 'home_kitchens', 'food_trucks', 'market_stalls', 'popups', 'chains']
+      include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection']
     });
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
@@ -260,8 +261,11 @@ export class AnyPublicFoodBusinessAdapter {
       channelType: ['WEB', 'APP_WEBVIEW', 'WHATSAPP', 'ORDERING_PLATFORM'].includes(result.channelType)
         ? result.channelType : 'WEB',
       identityEvidenceId: String(result.identityEvidenceId),
-      fulfilment: result.fulfilment === 'DELIVERY' ? 'DELIVERY' : 'CLICK_AND_COLLECT'
+      fulfilment: result.fulfilment === 'CLICK_AND_COLLECT' ? 'CLICK_AND_COLLECT' : null
     };
+    if (result.fulfilment !== 'CLICK_AND_COLLECT') {
+      return { available: false, code: 'CLICK_AND_COLLECT_NOT_VERIFIED' };
+    }
   }
 
   async fetchCatalog(discovery) {
@@ -284,7 +288,7 @@ export class AnyPublicFoodBusinessAdapter {
       id: String(item.id),
       name: String(item.name).trim(),
       priceCents: Number(item.priceCents),
-      category: String(item.category || discovery.category || 'Food'),
+      category: String(item.category || discovery.category || 'General Retail'),
       storeId: String(discovery.businessId || discovery.verifiedHost),
       storeName: discovery.businessName,
       available: true,
@@ -295,7 +299,7 @@ export class AnyPublicFoodBusinessAdapter {
 
   async placeOrder(discovery, orderData = {}) {
     const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
-    if (!channelUrl || !discovery?.identityEvidenceId) {
+    if (!channelUrl || !discovery?.identityEvidenceId || discovery.fulfilment !== 'CLICK_AND_COLLECT') {
       return { success: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
     if (!String(orderData.customerApprovalId || '').trim() ||
@@ -357,16 +361,21 @@ export class AnyPublicFoodBusinessAdapter {
   }
 }
 
+export class AnyPublicFoodBusinessAdapter extends AnyPublicBusinessAdapter {}
+
 export class PublicClickCollectNetwork {
   constructor(options = {}) {
-    this.anyFoodBusiness = new AnyPublicFoodBusinessAdapter(options);
+    this.anyPublicBusiness = new AnyPublicBusinessAdapter(options);
+    this.anyFoodBusiness = this.anyPublicBusiness;
     this.adapters = new Map(Object.keys(CLICK_COLLECT_BRANDS)
       .map(id => [id, new PublicClickCollectAdapter(id, options)]));
   }
 
   get(brandId) { return this.adapters.get(String(brandId)); }
 
-  async discoverAny(params = {}) { return this.anyFoodBusiness.discover(params); }
+  async discoverAny(params = {}) { return this.anyPublicBusiness.discover(params); }
+
+  async discoverAnyBusiness(params = {}) { return this.anyPublicBusiness.discover(params); }
 
   async discoverAll({ area, branchQuery } = {}) {
     return Promise.all([...this.adapters.values()].map(async adapter => ({
