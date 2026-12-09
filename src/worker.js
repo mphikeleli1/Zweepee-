@@ -921,6 +921,7 @@ export default {
     let govPostsResult = null;
     let seekerRoleTerms = [];
     let adzunaTerms = ['jobs'];
+    const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '').split(',').map((term) => term.trim()).filter(Boolean);
     let adzunaResult = null;
     let leverResult = null;
     let dispatchResult = null;
@@ -942,9 +943,7 @@ export default {
     const seeker_role_rotationTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'seeker_role_rotation', scheduledAt, work: async () => {
       // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
           // sample would repeatedly search the same few roles and starve everyone else.
-          const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
-            .split(',').map((term) => term.trim()).filter(Boolean);
-          let seekerRoleTerms = [];
+          seekerRoleTerms = [];
           if (env?.DB) {
             try {
               const roleCount = await env.DB.prepare(
