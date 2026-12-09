@@ -327,7 +327,7 @@ async function digestHex(value) {
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
-  const store = env?.RESUMES_KV || env?.USERS_KV;
+  const store = env?.RESUMES_KV;
   if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
   if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
