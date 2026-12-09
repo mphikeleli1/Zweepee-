@@ -80,8 +80,8 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     // Preserve the business entity, but remove the departed person's contact data
     // and pause owner-operated storefronts so they cannot keep accepting orders.
     env.DB.prepare("UPDATE restaurant_menus SET owner_phone = 'DELETED-' || restaurant_id, status = 'PAUSED', updated_at = ? WHERE owner_phone = ?").bind(Date.now(), phone),
-    env.DB.prepare("UPDATE employment_employers SET contact_name = NULL, contact_email = NULL, contact_phone = NULL, updated_at = ? WHERE contact_phone = ?").bind(Date.now(), phone),
-    env.DB.prepare("UPDATE employment_employer_registration_requests SET contact_name = 'Deleted account', contact_email = 'deleted+' || request_id || '@example.invalid', contact_phone = 'DELETED', updated_at = ? WHERE contact_phone = ?").bind(Date.now(), phone),
+    env.DB.prepare("UPDATE employment_employers SET contact_name = NULL, contact_email = NULL, contact_phone = NULL, updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
+    env.DB.prepare("UPDATE employment_employer_registration_requests SET contact_name = 'Deleted account', contact_email = 'deleted+' || request_id || '@example.invalid', contact_phone = 'DELETED', updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_recruitment_audit SET actor = 'DELETED' WHERE actor = ?").bind(phone)
   ];
