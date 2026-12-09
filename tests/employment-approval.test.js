@@ -328,6 +328,86 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
 });
 
 
+test('unfinished Lever questions survive a fresh journey engine and WhatsApp session', async () => {
+  let storedProfile = { targetRole: 'Administrator' };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => ({ candidate_id: 'candidate_27820000009', profile_json: JSON.stringify(storedProfile) }),
+          run: async () => {
+            if (sql.includes('UPDATE employment_candidates SET profile_json')) storedProfile = JSON.parse(args[0]);
+            return { meta: { changes: 1 } };
+          }
+        };
+      } };
+    }
+  };
+  const firstEngine = new EmploymentJourneyEngine(db);
+  const pending = {
+    applicationId: 'app_resume_1', applicationRef: 'MR-RESUME-1',
+    title: 'Administrator', companyName: 'Example Ltd', applicationUrl: 'https://jobs.lever.co/example',
+    questions: [{ fieldId: 'q1', label: 'Why this role?', kind: 'custom' }, { fieldId: 'q2', label: 'When can you start?', kind: 'custom' }],
+    index: 1
+  };
+  assert.equal((await firstEngine.savePendingLeverQuestions('27820000009', pending)).success, true);
+
+  const newSessionEngine = new EmploymentJourneyEngine(db);
+  const restored = await newSessionEngine.getPendingLeverQuestions('27820000009');
+  assert.equal(restored.success, true);
+  assert.equal(restored.pending.applicationId, 'app_resume_1');
+  assert.equal(restored.pending.index, 1);
+  assert.equal(restored.pending.questions[1].label, 'When can you start?');
+
+  await newSessionEngine.clearPendingLeverQuestions('27820000009', 'app_resume_1');
+  assert.equal((await newSessionEngine.getPendingLeverQuestions('27820000009')).pending, null);
+});
+
+test('Lever missing answers return an approved application to the queue for safe resubmission', async () => {
+  let status = 'QUEUED';
+  let adapterCalls = 0;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
+            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
+            : { results: [] },
+          first: async () => ({ application_id: 'app_answers' }),
+          run: async () => {
+            if (sql.includes("SET status='SUBMITTING'")) {
+              if (status !== 'QUEUED') return { meta: { changes: 0 } };
+              status = 'SUBMITTING';
+            } else if (sql.includes("SET status='QUEUED'")) status = 'QUEUED';
+            else if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
+            return { meta: { changes: 1 } };
+          }
+        };
+      } };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => {
+      adapterCalls++;
+      if (adapterCalls === 1) return {
+        success: false, status: 'LEVER_REQUIRED_ANSWERS_MISSING',
+        missing: ['Why this role?'],
+        missingFields: [{ kind: 'custom', fieldId: 'q1', label: 'Why this role?', required: true }]
+      };
+      return { success: true, submitted: true, reference: 'lever-confirmed-10', channel: 'LEVER_API' };
+    } }
+  });
+  const paused = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(paused.lastApplicationStatus, 'LEVER_REQUIRED_ANSWERS_MISSING');
+  assert.equal(paused.missingQuestions[0].label, 'Why this role?');
+  assert.equal(status, 'QUEUED');
+
+  const resumed = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(resumed.applicationsSubmitted, 1);
+  assert.equal(status, 'SUBMITTED');
+  assert.equal(adapterCalls, 2);
+});
+
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
   const statements = [];
   let storedProfile = {
