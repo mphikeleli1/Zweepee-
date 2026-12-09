@@ -188,6 +188,28 @@ export function buildInterviewPrep(profile = {}, vacancy = {}) {
  * candidate-supplied facts. Screening answers are suggested only when the
  * profile contains direct evidence; unsupported questions remain unanswered.
  */
+export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
+  const index = Number(questionNumber) - 1;
+  const value = clean(answer);
+  if (!Array.isArray(pack.screeningAnswers) || !Number.isInteger(index) || index < 0 || index >= pack.screeningAnswers.length) {
+    return { success: false, reason: 'QUESTION_NOT_FOUND' };
+  }
+  if (!value) return { success: false, reason: 'EMPTY_ANSWER' };
+  if (value.length > 2000) return { success: false, reason: 'ANSWER_TOO_LONG' };
+  const screeningAnswers = pack.screeningAnswers.map((item, i) => i === index
+    ? { ...item, answer: value, status: 'CANDIDATE_SUPPLIED_REVIEW_REQUIRED' }
+    : item);
+  const missingCandidateInput = (pack.missingCandidateInput || [])
+    .filter((item) => item !== 'answer: ' + screeningAnswers[index].question);
+  const nextPack = { ...pack, screeningAnswers, missingCandidateInput };
+  return {
+    success: true,
+    pack: nextPack,
+    remainingQuestions: screeningAnswers.filter((item) => !item.answer).length,
+    readyForCandidateReview: Boolean(nextPack.readyForCandidateReview && screeningAnswers.every((item) => item.answer))
+  };
+}
+
 export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId = '', vacancyId = '', version = '1' } = {}) {
   const facts = profileFacts(profile);
   const fit = analyseVacancyFit(profile, vacancy);
