@@ -50,6 +50,19 @@ export class EmploymentJourneyEngine {
       }) };
     }
     const candidateId = `candidate_${phoneNumber}`;
+    const existingCandidate = await this.db.prepare(
+      'SELECT profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    const existingProfile = parseJson(existingCandidate?.profile_json, {});
+    const durableProfile = { ...profile };
+    // Profile refreshes from onboarding/CV intake must never erase reusable ATS answers.
+    for (const key of ['leverAnswers', 'leverPersonalInformation', 'leverUrls']) {
+      const saved = existingProfile[key] && typeof existingProfile[key] === 'object' && !Array.isArray(existingProfile[key])
+        ? existingProfile[key] : {};
+      const incoming = durableProfile[key] && typeof durableProfile[key] === 'object' && !Array.isArray(durableProfile[key])
+        ? durableProfile[key] : {};
+      durableProfile[key] = { ...saved, ...incoming };
+    }
     const authorised = profile.applicationMandate === true;
     const timestamp = now();
     await this.db.prepare(`
@@ -68,7 +81,7 @@ export class EmploymentJourneyEngine {
         consent_revoked_at=CASE WHEN excluded.application_mandate=1 THEN NULL WHEN employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
         status='ACTIVE', updated_at=excluded.updated_at
     `).bind(
-      candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(profile),
+      candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(durableProfile),
       0, authorised ? 1 : 0, profile.consentVersion || null,
       authorised ? (Number(profile.consentAt) || timestamp) : null, timestamp, timestamp
     ).run();
