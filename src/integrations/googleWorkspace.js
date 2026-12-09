@@ -259,6 +259,10 @@ export class GoogleWorkspaceOAuth {
     return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).getDriveFile(args);
   }
 
+  async listDriveFolders(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listDriveFolders(args);
+  }
+
   async listCalendarEvents(args) {
     return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listCalendarEvents(args);
   }
@@ -373,6 +377,21 @@ export class GoogleWorkspaceAdapter {
       })),
       nextPageToken:result.nextPageToken || null
     };
+  }
+
+  async listDriveFolders({ userId, email, query = '', maxResults = 10 }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const clauses = ["trashed = false", "mimeType = 'application/vnd.google-apps.folder'"];
+    if (query.trim()) {
+      const escaped = query.trim().slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+      clauses.push(`name contains '${escaped}'`);
+    }
+    const params = new URLSearchParams({
+      q:clauses.join(' and '), pageSize:String(Math.max(1,Math.min(25,Number(maxResults)||10))),
+      orderBy:'name', fields:'files(id,name,webViewLink)'
+    });
+    const result = await googleFetch(token,`/drive/v3/files?${params.toString()}`,{},this.fetchImpl);
+    return { folders:(result.files || []).map(folder=>({id:folder.id,name:folder.name || '(unnamed folder)',webViewLink:folder.webViewLink || ''})) };
   }
 
   async getDriveFile({ userId, email, fileId }) {
