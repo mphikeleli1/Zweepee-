@@ -305,15 +305,17 @@ test('12. External Agent Interoperability & Catalog Ingestion Extractor', async 
 test('13. New User Onboarding Engine', async () => {
   const onboarding = new UserOnboardingEngine();
   const res1 = await onboarding.handleOnboarding('27811111111', 'hi', 'ONBOARDING_START');
-  assert.equal(res1.nextStep, 'ONBOARDING_AWAITING_LOCATION');
+  assert.equal(res1.nextStep, 'ONBOARDING_AWAITING_NAME');
+  assert.ok(res1.screen.text.includes('Welcome to mrAI'));
 
-  const res2 = await onboarding.handleOnboarding('27811111111', 'Rosebank', 'ONBOARDING_AWAITING_LOCATION');
-  assert.equal(res2.nextStep, 'ONBOARDING_AWAITING_NAME');
-  assert.equal(res2.draftProfile.address, 'Rosebank');
+  const res2 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
+  assert.equal(res2.nextStep, 'ONBOARDING_AWAITING_LOCATION');
+  assert.equal(res2.draftProfile.name, 'Sipho');
 
-  const res3 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
+  const res3 = await onboarding.handleOnboarding('27811111111', 'Rosebank, Johannesburg', 'ONBOARDING_AWAITING_LOCATION');
   assert.equal(res3.nextStep, 'ONBOARDING_COMPLETED');
-  assert.ok(res3.screen.text.includes('Your Privacy Guarantee'));
+  assert.equal(res3.completedProfile.address, 'Rosebank, Johannesburg');
+  assert.ok(res3.screen.text.includes('mrAI personal assistant'));
 
   const res4 = await onboarding.handleOnboarding('27811111111', 'skip_prefs', 'ONBOARDING_OPTIONAL_PREFS');
   assert.equal(res4.nextStep, 'ONBOARDING_COMPLETED');
