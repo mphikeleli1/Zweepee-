@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
+import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
@@ -16,16 +16,24 @@ test('food delivery pricing applies 20 percent only to courier cost', () => {
   assert.equal(result.platformSettlementCents, 800);
 });
 
-test('food delivery pricing uses 10% transport margin below R100 goods subtotal', () => {
+test('delivery pricing always adds 20% to courier quote regardless of goods subtotal', () => {
   const result = calculateFoodDeliveryPrice({
     foodSubtotalCents: 8000,
     courierQuoteCents: 4000
   });
-  assert.equal(result.marginRatePercent, 10);
-  assert.equal(result.courierMarginCents, 400);
-  assert.equal(result.customerTotalCents, 12400);
+  assert.equal(result.marginRatePercent, 20);
+  assert.equal(result.courierMarginCents, 800);
+  assert.equal(result.customerTotalCents, 12800);
   assert.equal(result.courierSettlementCents, 4000);
-  assert.equal(result.platformSettlementCents, 400);
+  assert.equal(result.platformSettlementCents, 800);
+});
+
+test('universal delivery pricing adds courier markup only to courier cost', () => {
+  const result = calculateDeliveryPrice({ goodsSubtotalCents: 0, courierQuoteCents: 10000 });
+  assert.equal(result.courierMarginCents, 2000);
+  assert.equal(result.customerTotalCents, 12000);
+  assert.throws(() => calculateDeliveryPrice({ goodsSubtotalCents: -1, courierQuoteCents: 10000 }));
+  assert.throws(() => calculateDeliveryPrice({ goodsSubtotalCents: 100, courierQuoteCents: 0 }));
 });
 
 test('food pricing rejects unverified or invalid price inputs', () => {
@@ -145,7 +153,7 @@ test('food split payment requires a distinct payout account for each partner', a
   }), /Distinct restaurant and courier/);
 });
 
-test('Paystack food split enforces the 10% transport margin tier below R100', async () => {
+test('Paystack delivery split enforces 20% of courier quote even below R100 goods', async () => {
   const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
   const originalFetch = globalThis.fetch;
   let request;
@@ -162,12 +170,12 @@ test('Paystack food split enforces the 10% transport margin tier below R100', as
       reference: 'food-order-low-0001',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 400,
+      courierMarginCents: 800,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
     });
-    assert.equal(request.body.amount, 12400);
-    assert.equal(result.amountCents, 12400);
+    assert.equal(request.body.amount, 12800);
+    assert.equal(result.amountCents, 12800);
     await assert.rejects(() => gateway.initializeFoodSplitPayment({
       email: 'customer@example.com',
       reference: 'food-order-low-0002',
@@ -176,7 +184,7 @@ test('Paystack food split enforces the 10% transport margin tier below R100', as
       courierMarginCents: 800,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
-    }), /10% of the courier cost/);
+    }), /20% of the verified courier quote/);
   } finally {
     globalThis.fetch = originalFetch;
   }
