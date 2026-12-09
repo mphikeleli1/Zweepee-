@@ -369,3 +369,44 @@ test('Lever answers persist by field ID, field name and exact question label acr
   assert.equal(loaded.answers['Are you legally authorised to work in South Africa?'], 'Yes');
   assert.equal(loaded.answers.existing, 'kept');
 });
+
+
+test('candidate profile refresh does not erase durable Lever answers', async () => {
+  const statements = [];
+  const saved = {
+    leverAnswers: { 'Are you authorised?': 'Yes' },
+    leverPersonalInformation: { email: 'candidate@example.com' },
+    leverUrls: { portfolio: 'https://example.com/work' }
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT profile_json FROM employment_candidates')
+              ? { profile_json: JSON.stringify(saved) }
+              : { candidate_id: 'candidate_27820000008' },
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.upsertCandidate({
+    phone: '27820000008',
+    name: 'Candidate',
+    profile: {
+      targetRole: 'Administrator',
+      locationAndTransport: 'Soweto',
+      applicationMandate: true
+    }
+  });
+  assert.equal(result.success, true);
+  const insert = statements.find((entry) => entry.sql.includes('INSERT INTO employment_candidates'));
+  const profile = JSON.parse(insert.args[5]);
+  assert.equal(profile.leverAnswers['Are you authorised?'], 'Yes');
+  assert.equal(profile.leverPersonalInformation.email, 'candidate@example.com');
+  assert.equal(profile.leverUrls.portfolio, 'https://example.com/work');
+});
