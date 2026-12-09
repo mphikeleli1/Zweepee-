@@ -2267,8 +2267,11 @@ export class WhatsAppSessionEngine {
           delete intakeSession.pendingUniversalExecution;
           await this.saveSession(waId, intakeSession);
           if (result.state === 'SUCCEEDED') {
-            const messageId = result.evidence?.messageId || result.submission?.messageId;
-            return { text: `✅ Gmail confirms your email was sent.\\nMessage reference: ${messageId || 'confirmed by Google'}.` };
+            const evidence = result.evidence || {};
+            const service = pending.service || 'Gmail';
+            const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
+            const action = pending.action || 'send email';
+            return { text: `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
           }
           return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
         } catch (error) {
@@ -2280,7 +2283,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: 'Cancelled. The email was not sent.' };
       }
-      return { text: 'Your email is ready for approval. Reply *YES* to send exactly the preview shown, or *NO* to cancel.' };
+      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
 
     if (intakeSession.universalEmailDraft) {
@@ -2351,6 +2354,91 @@ export class WhatsAppSessionEngine {
       return { text: inlineRecipient
         ? `I will send from ${accounts[0].email}. What should the subject be?`
         : `I will send from ${accounts[0].email}. Who should receive the email? Please give me their email address.` };
+    }
+
+    // Shared Google Workspace action flow: Calendar and Docs use the same
+    // prepare -> preview -> explicit approval -> provider verification lifecycle.
+    if (intakeSession.workspaceDraft) {
+      const draft = intakeSession.workspaceDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.workspaceDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Cancelled. Nothing was created.' };
+      }
+      if (draft.kind === 'calendar' && draft.step === 'title') {
+        draft.title = normalisedMessage;
+        draft.step = 'start';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'When does it start? Give the date and time with timezone, for example 2026-12-15T09:00:00+02:00.' };
+      }
+      if (draft.kind === 'calendar' && draft.step === 'start') {
+        if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage))) {
+          return { text: 'Please send a full date and time with timezone, e.g. 2026-12-15T09:00:00+02:00. I need an exact time to avoid booking the wrong slot.' };
+        }
+        draft.start = normalisedMessage;
+        draft.step = 'end';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'When does it end? Use the same date/time format.' };
+      }
+      if (draft.kind === 'calendar' && draft.step === 'end') {
+        if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage)) || Date.parse(normalisedMessage) <= Date.parse(draft.start)) {
+          return { text: 'Please give an end time later than the start, including timezone, e.g. 2026-12-15T10:00:00+02:00.' };
+        }
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'calendar', action: 'calendar.create',
+            accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, event: {
+              summary: draft.title,
+              start: { dateTime: draft.start },
+              end: { dateTime: normalisedMessage }
+            }}
+          });
+          intakeSession.pendingUniversalExecution = { id: prepared.id, previewVersion: prepared.previewVersion, service: 'Google Calendar', action: 'create event' };
+          delete intakeSession.workspaceDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📅 *Calendar preview — not created*\\n\\nTitle: ${draft.title}\\nStart: ${draft.start}\\nEnd: ${normalisedMessage}\\nAccount: ${draft.accountEmail}\\n\\nReply *YES* to create this exact event, or *NO* to cancel.` };
+        } catch (error) {
+          return { text: 'I could not prepare the calendar event. Nothing was created. Please check your connected Google account and try again.' };
+        }
+      }
+      if (draft.kind === 'docs' && draft.step === 'title') {
+        draft.title = normalisedMessage;
+        draft.step = 'content';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Send the document content. I will prepare it and show you a preview before creating it.' };
+      }
+      if (draft.kind === 'docs' && draft.step === 'content') {
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents', action: 'docs.create',
+            accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, title: draft.title, text: normalisedMessage }
+          });
+          intakeSession.pendingUniversalExecution = { id: prepared.id, previewVersion: prepared.previewVersion, service: 'Google Docs', action: 'create document' };
+          delete intakeSession.workspaceDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📄 *Document preview — not created*\\n\\nTitle: ${draft.title}\\nAccount: ${draft.accountEmail}\\nCharacters: ${normalisedMessage.length}\\n\\n${normalisedMessage.slice(0,1800)}${normalisedMessage.length > 1800 ? '…' : ''}\\n\\nReply *YES* to create this exact document, or *NO* to cancel.` };
+        } catch (error) {
+          return { text: 'I could not prepare that document. Nothing was created.' };
+        }
+      }
+    }
+
+    if (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
+        /^create calendar event[.! ]*$/i.test(normalisedMessage) ||
+        /^schedule an? (event|appointment)[.! ]*$/i.test(normalisedMessage) ||
+        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
+      const isDocs = /document/i.test(normalisedMessage);
+      intakeSession.workspaceDraft = { kind: isDocs ? 'docs' : 'calendar', step: 'title', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: isDocs ? 'What should the document be called?' : 'What is the event or appointment title?' };
     }
 
     const documentReply = String(text || '').trim().toUpperCase();
