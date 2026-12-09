@@ -90,11 +90,21 @@ export class GoogleWorkspaceOAuth {
   }
 
   async completeAuthorization({ code, state }) {
-    code = need(code,'OAuth code'); state = need(state,'OAuth state');
+    code = need(code,'OAuth code');
+    if (typeof state !== 'string' || !state.trim()) throw new Error('GOOGLE_OAUTH_STATE_MISSING');
+    state = state.trim();
+    const savedState = await this.db.prepare(
+      'SELECT user_id, return_to, expires_at FROM mrai_google_oauth_states WHERE state = ?'
+    ).bind(state).first();
+    if (!savedState) throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
+    if (Number(savedState.expires_at) <= now()) {
+      await this.db.prepare('DELETE FROM mrai_google_oauth_states WHERE state = ?').bind(state).run();
+      throw new Error('GOOGLE_OAUTH_STATE_EXPIRED');
+    }
     const consumed = await this.db.prepare(
       'DELETE FROM mrai_google_oauth_states WHERE state = ? AND expires_at > ? RETURNING user_id, return_to'
     ).bind(state,now()).first();
-    if (!consumed) throw new Error('GOOGLE_OAUTH_STATE_INVALID_OR_EXPIRED');
+    if (!consumed) throw new Error('GOOGLE_OAUTH_STATE_ALREADY_USED');
     const response = await this.fetchImpl(GOOGLE_TOKEN, {
       method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},
