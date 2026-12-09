@@ -1,4 +1,5 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
+import { CloudflareBrowserRunBridge } from './cloudflareBrowserRun.js';
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
   kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
@@ -203,9 +204,16 @@ export class AnyPublicBusinessAdapter {
   constructor({ env = {}, fetchImpl = globalThis.fetch } = {}) {
     this.env = env;
     this.fetchImpl = fetchImpl;
+    this.browserRun = new CloudflareBrowserRunBridge(env);
   }
 
   async call(operation, payload = {}) {
+    if (this.browserRun.isConfigured()) {
+      if (operation === 'discover_any') return this.browserRun.discover(payload);
+      if (operation === 'catalog') return this.browserRun.catalog(payload);
+      if (operation === 'place_order') return this.browserRun.placeOrder(payload);
+      if (operation === 'status') return this.browserRun.status(payload);
+    }
     if (!this.env.CLICK_COLLECT_AUTOMATION_URL || !this.env.CLICK_COLLECT_AUTOMATION_TOKEN) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
@@ -243,6 +251,7 @@ export class AnyPublicBusinessAdapter {
       include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection']
     });
     if (!result.ok) return { available: false, code: result.code };
+    if (result.needsHumanSelection) return { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: result.candidates || [] };
     const channelUrl = verifiedPublicChannel(result.channelUrl, result.verifiedHost);
     if (!channelUrl || result.businessVerified !== true ||
         !String(result.identityEvidenceId || '').trim() ||
