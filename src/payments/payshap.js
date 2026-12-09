@@ -34,20 +34,6 @@ export class PayShapPaymentGateway {
       return { success: false, gateway: 'PAYSHAP_STITCH', status: 'PAYSHAP_NOT_CONFIGURED', reference, waId, amountCents, message: 'No payment request was sent. Stitch credentials are not configured.' };
     }
 
-    if (this.clientId === 'stitch_test_mock_client_id') {
-      return {
-        success: true,
-        gateway: 'PAYSHAP_STITCH',
-        reference,
-        waId,
-        userBank,
-        amountCents,
-        description,
-        status: 'REQUEST_SENT_TO_BANK_APP',
-        irrevocableNotice: 'PayShap request sent directly to your bank app. Irrevocable once approved.',
-        authorizationUrl: `https://stitch.money/pay/shap/${reference}`
-      };
-    }
 
     try {
       // Real Stitch API payload execution
