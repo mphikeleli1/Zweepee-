@@ -1,3 +1,4 @@
+import { consumeApiRateLimit } from '../security/apiRateLimit.js';
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const json = (value) => { try { return JSON.parse(value || '{}'); } catch { return {}; } };
 const now = () => Date.now();
@@ -24,8 +25,10 @@ function admin(request, env) {
 }
 
 export async function issueEmployerRecruitmentToken({ request, env }) {
-  if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  const rate = await consumeApiRateLimit(env.DB, request, 'employer-admin-issue', { limit: 8, windowMs: 5 * 60 * 1000 });
+  if (!rate.allowed) return { status: 429, body: { success: false, status: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds } };
+  if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   let body;
   try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
   const employerId = clean(body?.employerId);
@@ -76,6 +79,9 @@ async function authenticateEmployer(request, env) {
 }
 
 export async function revokeEmployerRecruitmentToken({ request, env }) {
+  if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
+  const rate = await consumeApiRateLimit(env.DB, request, 'employer-admin-revoke', { limit: 8, windowMs: 5 * 60 * 1000 });
+  if (!rate.allowed) return { status: 429, body: { success: false, status: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds } };
   if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   let body;
   try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
