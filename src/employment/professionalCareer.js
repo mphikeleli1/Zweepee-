@@ -207,16 +207,22 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
   ].join(' ');
   const screeningAnswers = questions.map((question, index) => {
     const prompt = clean(typeof question === 'string' ? question : question.prompt || question.text || question.label);
-    const key = words(prompt).join(' ');
-    // Only offer a direct verbatim evidence excerpt for factual prompts.
-    const evidence = key && words(evidenceText).length
-      ? (facts.experience.find((item) => item.description && key.split(' ').some((word) => words(item.description).includes(word)))?.description || '')
-      : '';
+    const promptTerms = words(prompt).filter((word) => word.length > 3 && !STOP.has(word));
+    const profileEvidence = facts.experience
+      .filter((item) => {
+        const source = words([item.title, item.description, ...item.achievements].join(' '));
+        return promptTerms.some((term) => source.includes(term));
+      })
+      .map((item) => [item.title, item.description, ...item.achievements].filter(Boolean).join(' — '))
+      .filter(Boolean);
+    // Keyword overlap is never sufficient to answer an employer's screening
+    // question (especially licence, eligibility or yes/no questions).
     return {
       index,
       question: prompt,
-      answer: evidence || null,
-      status: evidence ? 'DRAFT_FROM_PROFILE_EVIDENCE' : 'CANDIDATE_INPUT_REQUIRED'
+      answer: null,
+      profileEvidence,
+      status: 'CANDIDATE_INPUT_REQUIRED'
     };
   });
   const requiredDocuments = Array.isArray(vacancy.requiredDocuments)
