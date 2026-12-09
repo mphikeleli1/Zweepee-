@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleWorkspaceAdapter } from '../src/integrations/googleWorkspace.js';
+import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
@@ -202,4 +203,65 @@ test('WhatsApp Docs flow prepares a document preview and waits for explicit appr
   assert.equal(calls.prepare,1);
   assert.equal(calls.preparedInput.action,'docs.create');
   assert.equal(engine.session.pendingUniversalExecution.service,'Google Docs');
+});
+
+test('D1 execution store encrypts previews, operations and evidence at rest', async () => {
+  const rows = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              if (sql.includes('INSERT INTO mrai_executions')) {
+                const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at] = args;
+                rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at});
+                return {meta:{changes:1}};
+              }
+              if (sql.includes('UPDATE mrai_executions')) {
+                const row = rows.get(args[args.length-2]);
+                if (!row || row.state !== args[args.length-1]) return {meta:{changes:0}};
+                const assignments = sql.match(/SET (.+) WHERE/)[1].split(', ');
+                assignments.forEach((assignment,index) => {
+                  row[assignment.split(' = ')[0]] = args[index];
+                });
+                return {meta:{changes:1}};
+              }
+              return {meta:{changes:0}};
+            },
+            async first() {
+              return rows.get(args[0]) || null;
+            }
+          };
+        }
+      };
+    }
+  };
+  const store = new D1ExecutionStore(db,'test-execution-encryption-secret-more-than-32-chars');
+  const item = {
+    id:'exec-encrypted-1',userId:'27820000000',provider:'google-workspace',domain:'email',
+    action:'gmail.send',accountId:'b@example.com',state:'PREPARED',previewVersion:1,
+    preview:{to:'private@example.com',body:'private message body'},
+    operation:{raw:'very-secret-encoded-email-payload'},
+    submission:null,evidence:null,errorCode:null,createdAt:'2026-12-09T00:00:00Z',updatedAt:'2026-12-09T00:00:00Z'
+  };
+  await store.create(item);
+  const row = rows.get(item.id);
+  assert.ok(row.preview_json.startsWith('enc:v1:'));
+  assert.ok(row.operation_json.startsWith('enc:v1:'));
+  assert.equal(row.preview_json.includes('private message body'),false);
+  assert.equal(row.operation_json.includes('very-secret-encoded-email-payload'),false);
+  const loaded = await store.get(item.id);
+  assert.deepEqual(loaded.preview,item.preview);
+  assert.deepEqual(loaded.operation,item.operation);
+  const changed = await store.compareAndSet(item.id,'PREPARED',{
+    state:'SUBMITTED',submission:{provider:'gmail',messageId:'msg-1'},updatedAt:'2026-12-09T00:01:00Z'
+  });
+  assert.equal(changed,true);
+  assert.ok(rows.get(item.id).submission_json.startsWith('enc:v1:'));
+  assert.deepEqual((await store.get(item.id)).submission,{provider:'gmail',messageId:'msg-1'});
+});
+
+test('D1 execution store refuses to start without a strong encryption secret', () => {
+  assert.throws(() => new D1ExecutionStore({prepare(){}},'short'),/at least 32 characters/i);
 });
