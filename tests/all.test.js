@@ -243,13 +243,19 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
   const onboardingScreen = await sessionEngine.handleIncomingMessage('27820000000', 'hello');
-  assert.ok(onboardingScreen.text.includes('Welcome to myAI'));
+  assert.ok(onboardingScreen.text.includes('*mrAI*'));
+  assert.ok(onboardingScreen.text.includes('what should I call you'));
+  assert.doesNotMatch(onboardingScreen.text, /KFC|Woolies|Pick n Pay|24\/7 personal helper/i);
 
-  const addressScreen = await sessionEngine.handleIncomingMessage('27820000000', 'Sandton');
-  assert.ok(addressScreen.text.includes('Location Saved'));
+  const locationScreen = await sessionEngine.handleIncomingMessage('27820000000', 'John Doe');
+  assert.ok(locationScreen.text.includes('What suburb and city'));
 
-  const nameScreen = await sessionEngine.handleIncomingMessage('27820000000', 'John Doe');
-  assert.ok(nameScreen.text.includes('Personal Helper is Active'));
+  const activeScreen = await sessionEngine.handleIncomingMessage('27820000000', 'Sandton, Johannesburg');
+  assert.ok(activeScreen.text.includes("You're all set"));
+
+  const savedProfile = await sessionEngine.onboardingEngine.getUserProfile('27820000000');
+  assert.equal(savedProfile.name, 'John Doe');
+  assert.equal(savedProfile.address, 'Sandton, Johannesburg');
 
   const paystack = new PaystackPaymentGateway('sk_test_mock_paystack_key');
   const paystackValid = await paystack.verifyWebhookSignature('{"event":"charge.success"}', 'mock_sig');
