@@ -478,3 +478,35 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
 test('D1 execution store refuses to start without a strong encryption secret', () => {
   assert.throws(() => new D1ExecutionStore({prepare(){}},'short'),/encryption key is required/i);
 });
+
+
+test('WhatsApp Drive rename requires file selection, exact preview and explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const start = await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
+  assert.match(start.text,/Which Drive file should I rename/);
+  const results = await engine.handleIncomingMessage('27820000000','Project proposal');
+  assert.match(results.text,/Which file should I rename/);
+  assert.match(results.text,/Project proposal/);
+  const selected = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(selected.text,/What should the new file name be/);
+  const preview = await engine.handleIncomingMessage('27820000000','Final proposal.docx');
+  assert.match(preview.text,/rename preview — not changed/);
+  assert.match(preview.text,/Final proposal.docx/);
+  assert.equal(calls.preparedInput.action,'drive.rename');
+  assert.equal(calls.preparedInput.input.fileId,'drive-1');
+  assert.equal(calls.preparedInput.input.name,'Final proposal.docx');
+  assert.equal(calls.execute,0);
+  const approved = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/Google Drive confirms/);
+  assert.equal(calls.execute,1);
+});
+
+test('WhatsApp Drive rename can be cancelled before approval without changing Drive', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','rename a file in my Google Drive');
+  await engine.handleIncomingMessage('27820000000','Project proposal');
+  await engine.handleIncomingMessage('27820000000','1');
+  const cancelled = await engine.handleIncomingMessage('27820000000','CANCEL');
+  assert.match(cancelled.text,/cancelled/i);
+  assert.equal(calls.execute,0);
+});
