@@ -381,7 +381,7 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const text = String(message || '').trim();
     if (!phoneNumber || !text) return { success: false, status: 'INVALID_REPLY' };
-    const reference = text.match(/\\b(MR-[A-Z0-9-]+)\\b/i)?.[1]?.toUpperCase() || null;
+    const reference = text.match(/\b(MR-[A-Z0-9-]+)\b/i)?.[1]?.toUpperCase() || null;
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.candidate_id, c.full_name, c.phone_number, e.company_name
       FROM employment_outreach o
