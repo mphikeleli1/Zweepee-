@@ -1,7 +1,7 @@
 export class IdempotencyManager {
   constructor(dbOrKv = null, kvNamespace = null) {
-    this.db = kvNamespace ? dbOrKv : null;
-    this.kv = kvNamespace || dbOrKv;
+    this.db = dbOrKv?.prepare ? dbOrKv : null;
+    this.kv = kvNamespace || (this.db ? null : dbOrKv);
     this.fallbackStore = new Map();
     this.claimTokens = new Map();
   }
