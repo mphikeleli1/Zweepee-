@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { saveJobResume, extractDocxText, extractLegacyDocText } from '../src/employment/resumeStorage.js';
+
+function makeStoredZip(name, value) {
+  const encoder = new TextEncoder();
+  const nameBytes = encoder.encode(name);
+  const data = encoder.encode(value);
+  const local = new Uint8Array(30 + nameBytes.length + data.length);
+  const lv = new DataView(local.buffer);
+  lv.setUint32(0, 0x04034b50, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(8, 0, true);
+  lv.setUint32(18, data.length, true);
+  lv.setUint32(22, data.length, true);
+  lv.setUint16(26, nameBytes.length, true);
+  local.set(nameBytes, 30);
+  local.set(data, 30 + nameBytes.length);
+
+  const central = new Uint8Array(46 + nameBytes.length);
+  const cv = new DataView(central.buffer);
+  cv.setUint32(0, 0x02014b50, true);
+  cv.setUint16(4, 20, true);
+  cv.setUint16(6, 20, true);
+  cv.setUint16(10, 0, true);
+  cv.setUint32(20, data.length, true);
+  cv.setUint32(24, data.length, true);
+  cv.setUint16(28, nameBytes.length, true);
+  central.set(nameBytes, 46);
+
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, 1, true);
+  ev.setUint16(10, 1, true);
+  ev.setUint32(12, central.length, true);
+  ev.setUint32(16, local.length, true);
+  const out = new Uint8Array(local.length + central.length + end.length);
+  out.set(local, 0);
+  out.set(central, local.length);
+  out.set(end, local.length + central.length);
+  return out;
+}
+
+test('extracts readable paragraphs from DOCX document.xml', async () => {
+  const xml = '<?xml version="1.0"?><w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Curriculum Vitae</w:t></w:r></w:p><w:p><w:r><w:t>Work Experience</w:t></w:r></w:p></w:body></w:document>';
+  const text = await extractDocxText(makeStoredZip('word/document.xml', xml));
+  assert.match(text, /Curriculum Vitae/);
+  assert.match(text, /Work Experience/);
+});
+
+test('extracts readable text runs from legacy DOC binary content', () => {
+  const bytes = new TextEncoder().encode('random\\0Professional Summary\\0Work Experience\\0more');
+  const text = extractLegacyDocText(bytes);
+  assert.match(text, /Professional Summary/);
+  assert.match(text, /Work Experience/);
+});
+
+test('OCRs embedded JPEG image streams in scanned PDFs when Workers AI is available', async () => {
+  const imageBytes = new Uint8Array(256).fill(65);
+  const prefix = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<< /Type /XObject /Subtype /Image /Filter /DCTDecode /Length 256 >>\nstream\n');
+  const suffix = new TextEncoder().encode('\nendstream\nendobj\n%%EOF');
+  const pdf = new Uint8Array(prefix.length + imageBytes.length + suffix.length);
+  pdf.set(prefix); pdf.set(imageBytes, prefix.length); pdf.set(suffix, prefix.length + imageBytes.length);
+  let calls = 0;
+  const result = await saveJobResume({
+    USERS_KV: { put: async () => {} },
+    AI: { run: async (_model, input) => { calls++; assert.ok(input.image); return { response: 'Curriculum Vitae Professional Summary Work Experience Employment History' }; } }
+  }, { url: 'https://api.greenapi.com/scan', fileName: 'scan.pdf' }, '27820000000',
+  async () => new Response(pdf));
+  assert.equal(result.success, true);
+  assert.equal(calls, 1);
+  assert.equal(result.extractionMethod, 'pdf-image-ocr');
+  assert.equal(result.classification, 'CV');
+});
