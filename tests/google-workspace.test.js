@@ -107,7 +107,8 @@ test('Google connector registers email, calendar and documents when configured',
     GOOGLE_CLIENT_ID:'client-id',
     GOOGLE_CLIENT_SECRET:'client-secret',
     GOOGLE_OAUTH_REDIRECT_URI:'https://mrai.example/api/v26/google/callback',
-    GOOGLE_TOKEN_ENCRYPTION_KEY:'a-secure-test-secret-with-more-than-32-characters'
+    GOOGLE_TOKEN_ENCRYPTION_KEY:'a-secure-test-secret-with-more-than-32-characters',
+    EXECUTION_DATA_ENCRYPTION_KEY:'another-secure-test-secret-with-more-than-32-characters'
   });
   assert.ok(runtime.googleOAuth);
   assert.deepEqual(runtime.registry.list(),[{
