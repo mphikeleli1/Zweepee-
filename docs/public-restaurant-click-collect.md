@@ -47,3 +47,12 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 ## Current implementation status
 
 The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live product catalogues and ordering correctly fail closed. This is not live ordering yet.
+
+
+## Cloudflare Browser Run bridge
+
+The universal adapter can use the Worker's native `BROWSER` binding through `src/commerce/cloudflareBrowserRun.js`; no separate browser server or Browser Run API token is needed. The Worker config enables the binding and uses a current compatibility date. The bridge searches public web results, inspects candidate public HTTPS pages, and accepts an automatic discovery only when the page exposes structured branch identity/address data matching the requested area and explicitly mentions click-and-collect. Otherwise it returns candidate links for customer selection and does not label them verified.
+
+The catalogue reader currently accepts only JSON-LD Product offers with ZAR pricing and explicit in-stock availability. This deliberately under-returns rather than inventing stock or prices. Automatic checkout submission and order-status tracking remain disabled in the Browser Run bridge until retailer-specific checkout behavior, customer approval persistence, and order evidence have been tested. Login, OTP, CAPTCHA, or other human gates must be handed back to the customer; they are never bypassed.
+
+Browser Run Free-plan limits currently include 10 browser minutes per day. The bridge closes every acquired browser session after each discovery/catalogue task to avoid idle browser time. See Cloudflare's official [Browser Run custom scripts](https://developers.cloudflare.com/browser-run/script/) and [pricing](https://developers.cloudflare.com/browser-run/pricing/) documentation.
