@@ -30,15 +30,19 @@ async function deletePrefix(store, prefix) {
  * and statutory recordkeeping. Business/employer records are not deleted.
  */
 export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
-  const phone = digitsOnly(waId);
+  const rawId = String(waId || '').trim();
+  const phone = digitsOnly(rawId);
+  const identities = [...new Set([rawId, phone].filter(Boolean))];
   if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function') {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
   }
 
-  const profileKey = 'users:' + phone;
-  const profileRaw = await env.USERS_KV?.get?.(profileKey);
-  let profile = {};
-  try { profile = profileRaw ? JSON.parse(profileRaw) : {}; } catch { profile = {}; }
+  const profileKeys = identities.map(id => 'users:' + id);
+  const profile = {};
+  for (const key of profileKeys) {
+    const profileRaw = await env.USERS_KV?.get?.(key);
+    try { if (profileRaw) Object.assign(profile, JSON.parse(profileRaw)); } catch { /* malformed legacy profile */ }
+  }
   const candidate = await env.DB.prepare(
     'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
   ).bind(phone).first();
@@ -48,10 +52,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   let googleAccountsRevoked = 0;
   let googleRevocationUnconfirmed = 0;
   if (googleOAuth) {
-    const accounts = await googleOAuth.listAccounts(phone);
-    for (const account of accounts) {
+    const accountMap = new Map();
+    for (const identity of identities) {
+      for (const account of await googleOAuth.listAccounts(identity)) accountMap.set(identity + ':' + account.email, { ...account, userId: identity });
+    }
+    for (const account of accountMap.values()) {
       try {
-        await googleOAuth.revoke({ userId: phone, email: account.email });
+        await googleOAuth.revoke({ userId: account.userId, email: account.email });
         googleAccountsRevoked += 1;
       } catch {
         // Local credentials are still erased below. The user must also remove
@@ -69,17 +76,17 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare('DELETE FROM employment_applications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_candidates WHERE phone_number = ?').bind(phone),
     env.DB.prepare('DELETE FROM mrai_journey_state WHERE phone_number = ?').bind(phone),
-    env.DB.prepare('DELETE FROM mrai_self_model WHERE actor_id = ?').bind(phone),
-    env.DB.prepare('DELETE FROM mrai_executions WHERE user_id = ?').bind(phone),
-    env.DB.prepare('DELETE FROM agent_executions WHERE actor_id = ?').bind(phone),
-    env.DB.prepare('DELETE FROM mrai_google_oauth_states WHERE user_id = ?').bind(phone),
-    env.DB.prepare('DELETE FROM mrai_google_accounts WHERE user_id = ?').bind(phone),
+    env.DB.prepare('DELETE FROM mrai_self_model WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM mrai_executions WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM agent_executions WHERE actor_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM mrai_google_oauth_states WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM mrai_google_accounts WHERE user_id IN (?, ?)').bind(rawId, phone),
     // Keep financial/order evidence, but remove the customer's direct identifiers
     // and delivery address. Do not erase amounts, item details or provider references.
-    env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE customer_phone = ?").bind(Date.now(), phone),
+    env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE replace(replace(customer_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),
     // Preserve the business entity, but remove the departed person's contact data
     // and pause owner-operated storefronts so they cannot keep accepting orders.
-    env.DB.prepare("UPDATE restaurant_menus SET owner_phone = 'DELETED-' || restaurant_id, status = 'PAUSED', updated_at = ? WHERE owner_phone = ?").bind(Date.now(), phone),
+    env.DB.prepare("UPDATE restaurant_menus SET owner_phone = 'DELETED-' || restaurant_id, status = 'PAUSED', updated_at = ? WHERE replace(replace(owner_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employers SET contact_name = NULL, contact_email = NULL, contact_phone = NULL, updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employer_registration_requests SET contact_name = 'Deleted account', contact_email = 'deleted+' || request_id || '@example.invalid', contact_phone = 'DELETED', updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
@@ -89,10 +96,10 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
 
   // Remove every CV object under this account's hashed storage prefix. Scan both
   // the dedicated resume namespace and the legacy user namespace if present.
-  const resumePrefix = 'job-resumes/' + await sha256Hex(phone) + '/';
+  const resumePrefixes = [...new Set(await Promise.all(identities.map(async id => 'job-resumes/' + await sha256Hex(id) + '/')))];
   let resumeObjectsDeleted = 0;
   for (const store of [env.RESUMES_KV, env.USERS_KV]) {
-    resumeObjectsDeleted += await deletePrefix(store, resumePrefix);
+    for (const prefix of resumePrefixes) resumeObjectsDeleted += await deletePrefix(store, prefix);
   }
   const explicitResumeKeys = new Set([
     profile?.jobProfile?.resumeObjectKey,
@@ -107,11 +114,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     }
   }
 
-  for (const key of [profileKey, 'bizprofile:' + phone, 'ledger:' + phone]) {
-    await env.USERS_KV?.delete?.(key);
+  for (const identity of identities) {
+    for (const key of ['users:' + identity, 'bizprofile:' + identity, 'ledger:' + identity]) {
+      await env.USERS_KV?.delete?.(key);
+    }
+    await env.SESSIONS_KV?.delete?.('session:' + identity);
+    await env.SESSIONS_KV?.delete?.('interpretations:' + identity);
   }
-  await env.SESSIONS_KV?.delete?.('session:' + phone);
-  await env.SESSIONS_KV?.delete?.('interpretations:' + phone);
 
   return {
     success: true,
