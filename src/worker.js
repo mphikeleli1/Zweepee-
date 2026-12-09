@@ -49,6 +49,12 @@ async function constantTimeSecretMatch(expected, supplied) {
   return diff === 0;
 }
 
+export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
+  const match = typeof authorization === 'string' ? authorization.match(/^Bearer\\s+(.+)$/i) : null;
+  if (!match) return false;
+  return constantTimeSecretMatch(expectedToken, match[1]);
+}
+
 async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
   if (typeof appSecret !== 'string' || !appSecret || typeof signature !== 'string' || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -466,7 +472,7 @@ export default {
         if (path === '/api/v25/webhook/whatsapp') {
           if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
         } else {
-          if (!await constantTimeSecretMatch(env?.GREEN_API_WEBHOOK_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Invalid webhook token', { status: 401 });
+          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return new Response('Invalid webhook token', { status: 401 });
         }
         const body = JSON.parse(rawWebhookBody);
         console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
