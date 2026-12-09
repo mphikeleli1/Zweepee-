@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleWorkspaceAdapter } from '../src/integrations/googleWorkspace.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -111,4 +112,67 @@ test('Google connector registers email, calendar and documents when configured',
   assert.deepEqual(runtime.registry.list(),[{
     provider:'google-workspace',domains:['email','calendar','documents']
   }]);
+});
+
+function whatsappEmailHarness() {
+  const engine = Object.create(WhatsAppSessionEngine.prototype);
+  engine.session = {};
+  engine.getSession = async () => engine.session;
+  engine.saveSession = async (_userId, session) => { engine.session = session; };
+  const calls = { prepare:0, execute:0, preparedInput:null };
+  engine.universalExecution = {
+    googleOAuth: { async listAccounts() { return [{email:'b@example.com'}]; } },
+    service: {
+      async prepare(input) {
+        calls.prepare++;
+        calls.preparedInput = input;
+        return { id:'execution-1', previewVersion:1 };
+      },
+      async approveAndExecute(input) {
+        calls.execute++;
+        assert.equal(input.approval,true);
+        assert.equal(input.previewVersion,1);
+        return { state:'SUCCEEDED', evidence:{messageId:'gmail-123'} };
+      }
+    }
+  };
+  return { engine, calls };
+}
+
+test('WhatsApp email flow prepares a preview and does not send before YES', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  assert.match((await engine.handleIncomingMessage('27820000000','send an email')).text,/Who should receive/);
+  assert.match((await engine.handleIncomingMessage('27820000000','sales@example.com')).text,/subject/i);
+  assert.match((await engine.handleIncomingMessage('27820000000','Partnership enquiry')).text,/complete message/i);
+  const preview = await engine.handleIncomingMessage('27820000000','Please send your API partnership information.');
+  assert.match(preview.text,/Email preview — not sent/);
+  assert.match(preview.text,/sales@example.com/);
+  assert.match(preview.text,/Partnership enquiry/);
+  assert.equal(calls.prepare,1);
+  assert.equal(calls.execute,0);
+  assert.ok(engine.session.pendingUniversalExecution);
+});
+
+test('WhatsApp email flow sends only after explicit YES and reports verified reference', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const result = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(result.text,/Gmail confirms your email was sent/);
+  assert.match(result.text,/gmail-123/);
+  assert.equal(calls.execute,1);
+  assert.equal(engine.session.pendingUniversalExecution,undefined);
+});
+
+test('WhatsApp email flow can cancel without executing', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello.');
+  const result = await engine.handleIncomingMessage('27820000000','NO');
+  assert.match(result.text,/Cancelled/);
+  assert.equal(calls.execute,0);
 });
