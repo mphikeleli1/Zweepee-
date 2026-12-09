@@ -144,6 +144,8 @@ export class WhatsAppSessionEngine {
         'lastCompletedHeavyweightJourney',
       'parkedJobOnboarding',
       'jobOnboardingActive',
+      'universalEmailDraft',
+      'pendingUniversalExecution',
       'parkedFlow',
       'flow'
       ]) {
@@ -173,7 +175,9 @@ export class WhatsAppSessionEngine {
       'flow',
       'parkedFlow',
       'jobOnboardingActive',
-      'parkedJobOnboarding'
+      'parkedJobOnboarding',
+      'universalEmailDraft',
+      'pendingUniversalExecution'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
@@ -2246,6 +2250,109 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
+    const normalisedMessage = String(text || '').trim();
+
+    // Universal email action: collect details, prepare an immutable preview,
+    // and send only after the user explicitly approves that exact preview.
+    if (intakeSession.pendingUniversalExecution) {
+      const pending = intakeSession.pendingUniversalExecution;
+      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+        try {
+          const result = await this.universalExecution.service.approveAndExecute({
+            executionId: pending.id,
+            userId: waId,
+            approval: true,
+            previewVersion: pending.previewVersion
+          });
+          delete intakeSession.pendingUniversalExecution;
+          await this.saveSession(waId, intakeSession);
+          if (result.state === 'SUCCEEDED') {
+            const messageId = result.evidence?.messageId || result.submission?.messageId;
+            return { text: `✅ Gmail confirms your email was sent.\\nMessage reference: ${messageId || 'confirmed by Google'}.` };
+          }
+          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
+        } catch (error) {
+          return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
+        }
+      }
+      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+        delete intakeSession.pendingUniversalExecution;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Cancelled. The email was not sent.' };
+      }
+      return { text: 'Your email is ready for approval. Reply *YES* to send exactly the preview shown, or *NO* to cancel.' };
+    }
+
+    if (intakeSession.universalEmailDraft) {
+      const draft = intakeSession.universalEmailDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.universalEmailDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Email preparation cancelled. Nothing was sent.' };
+      }
+      if (draft.step === 'to') {
+        draft.to = normalisedMessage;
+        draft.step = 'subject';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'What should the email subject be?' };
+      }
+      if (draft.step === 'subject') {
+        draft.subject = normalisedMessage;
+        draft.step = 'body';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'What should the email say? Send the complete message.' };
+      }
+      if (draft.step === 'body') {
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId,
+            provider: 'google-workspace',
+            domain: 'email',
+            action: 'gmail.send',
+            accountId: draft.accountEmail,
+            input: {
+              email: draft.accountEmail,
+              message: { to: draft.to, subject: draft.subject, text: normalisedMessage }
+            }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id,
+            previewVersion: prepared.previewVersion
+          };
+          delete intakeSession.universalEmailDraft;
+          await this.saveSession(waId, intakeSession);
+          return {
+            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+          };
+        } catch (error) {
+          return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
+        }
+      }
+    }
+
+    if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
+        /^send an email to\\s+/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth || !this.universalExecution?.service) {
+        return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
+      }
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) {
+        return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
+      }
+      const inlineRecipient = normalisedMessage.match(/^send an email to\\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      intakeSession.universalEmailDraft = {
+        step: inlineRecipient ? 'subject' : 'to',
+        to: inlineRecipient,
+        accountEmail: accounts[0].email
+      };
+      await this.saveSession(waId, intakeSession);
+      return { text: inlineRecipient
+        ? `I will send from ${accounts[0].email}. What should the subject be?`
+        : `I will send from ${accounts[0].email}. Who should receive the email? Please give me their email address.` };
+    }
+
     const documentReply = String(text || '').trim().toUpperCase();
     const documentProfile = await this.onboardingEngine.getUserProfile(waId) || {};
     const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
