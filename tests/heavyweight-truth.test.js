@@ -245,3 +245,14 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
   assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');
   assert.ok(saved.pendingAgentExecution);
 });
+
+
+test('legacy scenario responses are downgraded to preparation-only when provider is declared unavailable', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'I need a flight, hotel, car hire and check-in');
+  assert.equal(result.status, 'PREPARATION_ONLY');
+  assert.equal(result.executed, false);
+  assert.match(result.finalRenderText, /provider is not connected/i);
+  assert.match(result.finalRenderText, /No application has been filed/i);
+  assert.doesNotMatch(result.finalRenderText, /FlySafair|Sea Point Beachfront|R11,727.50/i);
+});
