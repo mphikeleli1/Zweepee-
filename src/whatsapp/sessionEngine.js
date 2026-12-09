@@ -47,7 +47,7 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
-import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep } from '../employment/professionalCareer.js';
+import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -4345,6 +4345,34 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // Vacancy-specific application pack preview. This prepares material only;
+    // the existing APPLY <reference> command remains the separate approval gate.
+    const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\\s+(\\d+)$/i);
+    if (preparePackMatch) {
+      const index = Number(preparePackMatch[1]) - 1;
+      const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
+      if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
+      const pack = buildApplicationPack(careerProfile, vacancy, {
+        candidateId: 'candidate_' + String(waId).replace(/[^0-9]/g, ''),
+        vacancyId: vacancy.vacancy_id,
+        version: String(Date.now())
+      });
+      session.pendingApplicationPack = pack;
+      await this.saveSession(waId, session);
+      return { text: '📁 *APPLICATION PACK PREVIEW*\\n\\n*' + pack.vacancySnapshot.title + ' — ' + pack.vacancySnapshot.company + '*\\nLocation: ' + (pack.vacancySnapshot.location || 'Not supplied') +
+        '\\nMatch evidence score: ' + pack.fit.score + '% (keyword screening aid only)' +
+        '\\n\\n*CV preview*\\n' + pack.cv.text.slice(0, 2600) +
+        '\\n\\n*Cover letter*\\n' + pack.coverLetter +
+        (pack.requiredDocuments.length ? '\\n\\n*Employer requests*\\n' + pack.requiredDocuments.join(', ') : '') +
+        (pack.missingCandidateInput.length ? '\\n\\n*Still needed from you*\\n' + pack.missingCandidateInput.join('\\n') : '\\n\\nNo missing profile fields detected by this checklist.') +
+        '\\n\\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
+    }
+    if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand)) {
+      session.pendingApplicationPack = null;
+      await this.saveSession(waId, session);
+      return { text: 'Your application-pack draft has been discarded. No application was submitted.' };
+    }
+
     // Professional career tools: deterministic outputs grounded in the saved candidate profile.
     const careerCommand = String(text || '').trim();
     const careerProfile = {
@@ -4422,7 +4450,7 @@ export class WhatsAppSessionEngine {
       if (!matches.success || !matches.vacancies.length) {
         return { text: `💼 *Your job search is ready.*\n\nI do not currently have a matching, current vacancy from a connected and verified source. I will not invent jobs, employers or salaries. Your profile and CV remain available while we wait for credible listings.` };
       }
-      let pending = { applications: [] };
+      session.jobSearchVacancies = matches.vacancies;\n      await this.saveSession(waId, session);\n      let pending = { applications: [] };
       if (profile.applicationMandate === true) {
         try {
           await this.employmentJourney.startCandidateCampaign({ phone: waId, name: userProfile.name, profile });
