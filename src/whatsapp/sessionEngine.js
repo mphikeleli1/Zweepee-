@@ -4418,6 +4418,14 @@ export class WhatsAppSessionEngine {
         leverAnswers: {
           ...(careerProfile.leverAnswers || {}),
           ...(savedScreening.success ? savedScreening.answers : {})
+        },
+        leverPersonalInformation: {
+          ...(careerProfile.leverPersonalInformation || {}),
+          ...(savedScreening.success ? savedScreening.personalInformation : {})
+        },
+        leverUrls: {
+          ...(careerProfile.leverUrls || {}),
+          ...(savedScreening.success ? savedScreening.urls : {})
         }
       };
       const pack = buildApplicationPack(packProfile, vacancy, {
