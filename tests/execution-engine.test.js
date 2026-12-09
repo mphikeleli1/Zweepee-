@@ -131,3 +131,29 @@ test('only a signed, fresh provider callback upgrades a user report to verified 
   const replay = await engine.confirmProviderEvidence({ ...input, signature: '0'.repeat(64) }, secret);
   assert.equal(replay.status, 'INVALID_CALLBACK_SIGNATURE');
 });
+
+
+test('ambiguous provider exception is marked uncertain and cannot be auto-retried', async () => {
+  const payload = { request: 'submit appeal' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const db = fakeDb({
+    execution_id: 'exec_uncertain_1', actor_id: 'user_uncertain', destination: 'CCMA',
+    action: 'LODGE', status: 'AWAITING_APPROVAL', payload_json: JSON.stringify(payload),
+    payload_hash: hash, expires_at: '2026-12-10T00:00:00.000Z'
+  });
+  const engine = new AgentExecutionEngine(db, {
+    clock: () => '2026-12-09T12:00:00.000Z',
+    adapters: { CCMA: { execute: async () => { throw new Error('connection lost after request'); } } }
+  });
+  const result = await engine.executeApproved('exec_uncertain_1', {
+    approved: true,
+    actorId: 'user_uncertain',
+    payloadHash: hash,
+    approvedAt: '2026-12-09T12:00:00.000Z'
+  });
+  assert.equal(result.status, 'EXECUTION_UNCERTAIN');
+  assert.equal(result.executed, 'UNKNOWN');
+  assert.equal(result.retryAllowed, false);
+  assert.ok(db.calls.some((call) => call.sql.includes("status='EXECUTION_UNCERTAIN'")));
+});
