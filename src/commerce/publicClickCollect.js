@@ -91,7 +91,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     return result.items.filter(item =>
       item && String(item.name || '').trim() && validMoney(item.priceCents) &&
       Number(item.priceCents) <= 10000000 &&
-      (!item.available || item.available === true)
+      item.available === true
     ).map(item => ({
       id: String(item.id || ''),
       name: String(item.name).trim(),
