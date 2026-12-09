@@ -2541,7 +2541,7 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'recipient') {
         draft.recipient = normalisedMessage.trim();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(draft.recipient)) return { text: 'That email address does not look valid. Send the recipient email address, or CANCEL.' };
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.recipient)) return { text: 'That email address does not look valid. Send the recipient email address, or CANCEL.' };
         draft.step = 'role';
         await this.saveSession(waId, intakeSession);
         return { text: 'Choose access: reply VIEW for reader, COMMENT for commenter, or EDIT for writer.' };
@@ -2765,8 +2765,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\\s\\u00a0]+/g, ' ').trim();
-    if (intakeSession.driveFileResults && /^\\d{1,2}$/.test(normalisedMessage)) {
+    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
+    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -2793,7 +2793,7 @@ export class WhatsAppSessionEngine {
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
       const query = driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\\s+/i,'').trim()
+        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
         : driveCommand.startsWith('find file ')
           ? normalisedMessage.slice('find file '.length).trim()
           : driveCommand.startsWith('find document ')
@@ -2843,7 +2843,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\s*(.*)$/i);
+      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
       const query = queryMatch?.[1]?.trim() || '';
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
