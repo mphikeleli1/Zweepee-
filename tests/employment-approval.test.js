@@ -512,7 +512,7 @@ test('universal destination journey state survives a fresh engine and explicit c
       return {
         bind(...args) {
           return {
-            first: async () => sql.includes('SELECT state_json FROM mrai_journey_state')
+            first: async () => sql.includes('SELECT state_json, updated_at FROM mrai_journey_state')
               ? (stored ? { state_json: stored.state_json, updated_at: stored.updated_at } : null)
               : null,
             run: async () => {
