@@ -4397,7 +4397,15 @@ export class WhatsAppSessionEngine {
       const index = Number(preparePackMatch[1]) - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
       if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
-      const pack = buildApplicationPack(careerProfile, vacancy, {
+      const savedScreening = await this.employmentJourney.getCandidateApplicationAnswers(waId);
+      const packProfile = {
+        ...careerProfile,
+        leverAnswers: {
+          ...(careerProfile.leverAnswers || {}),
+          ...(savedScreening.success ? savedScreening.answers : {})
+        }
+      };
+      const pack = buildApplicationPack(packProfile, vacancy, {
         candidateId: 'candidate_' + String(waId).replace(/[^0-9]/g, ''),
         vacancyId: vacancy.vacancy_id,
         version: String(Date.now())
