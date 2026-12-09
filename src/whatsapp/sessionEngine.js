@@ -2690,6 +2690,28 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
+    // Public restaurant click-and-collect discovery: no restaurant API or partnership.
+    if (!buttonPayload) {
+      const publicOrderMatch = menuText.match(/^(?:find|order from|click and collect at|click & collect at)\s+(kfc|burger king|hungry lion|steers|nando'?s|mcdonald'?s)(?:\s+(?:in|near)\s+(.+))?$/i);
+      if (publicOrderMatch) {
+        const brandKey = publicOrderMatch[1].toLowerCase().replace(/[^a-z]/g, '');
+        const brandId = ({ kfc: 'kfc', burgerking: 'burger_king', hungrylion: 'hungry_lion', steers: 'steers', nandos: 'nandos', mcdonalds: 'mcdonalds' })[brandKey];
+        const area = String(publicOrderMatch[2] || '').trim();
+        if (!area) return { text: 'Which area or suburb should I check for a participating collection branch?' };
+        const adapter = this.commerce.publicClickCollect.get(brandId);
+        const branch = await adapter.discover({ area });
+        if (!branch.available) {
+          const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
+            ? 'The public checkout browser service is not configured yet. No branch or live menu can be verified.'
+            : 'I could not verify a usable customer-facing collection channel for that area.';
+          return { text: reason + ' I will not invent availability or prices.' };
+        }
+        const items = await adapter.fetchCatalog({ area, channelUrl: branch.channelUrl });
+        if (!items.length) return { text: `I found a public collection channel for ${branch.brandName} in ${area}, but could not retrieve a verified live menu. No order has been placed.\\n${branch.channelUrl}` };
+        return { text: `🍔 *${branch.brandName} — ${branch.branch || area}*\\nLive menu checked: ${new Date().toISOString()}\\n\\n${items.map(item => `• ${item.name} — R${(item.priceCents / 100).toFixed(2)}`).join('\\n')}\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.` };
+      }
+    }
+
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
     if (!buttonPayload) {
       const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
