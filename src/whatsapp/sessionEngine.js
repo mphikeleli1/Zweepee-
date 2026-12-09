@@ -387,14 +387,14 @@ export class WhatsAppSessionEngine {
         loopOutput: loop,
         sentinelPause: 'N',
         sentinelPauseLocation: 'None (R0.00 free service for job seekers by law)',
-        fetcherOutputOrGap: 'Job vacancy aggregators active. Readiness pack generated.',
+        fetcherOutputOrGap: 'Job-seeker intake can begin; vacancy matching depends on current source-verified listings.',
         finalRenderText: `🚛 *20-Step Job Seeker Flow (FREE - R0.00)*\n` +
           `───────────────\n\n` +
           `Let's find you permanent Code 14 driver work in Ekurhuleni!\n\n` +
           `Step 1: What is your PrDP expiry date?\n` +
           `Step 2: Upload or state your driving experience.\n` +
-          `Step 3: ATS Driver CV & Z83 Government Form Assembled.\n` +
-          `Step 4: Matched with 6 active Code 14 driver vacancies in Ekurhuleni (Kempton Park / Boksburg).\n\n` +
+          `Step 3: Prepare a CV from your details. The official Z83 form is not connected.\n` +
+          `Step 4: No live, source-verified Code 14 vacancy has been matched yet. I will only show real listings from a connected source.\n\n` +
           `🆓 *Candidate Fee:* Free by law (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -417,10 +417,10 @@ export class WhatsAppSessionEngine {
         finalRenderText: `💰 *Relentless Money Engine Activated*\n` +
           `───────────────\n\n` +
           `Here are 4 immediate ways to make money today:\n\n` +
-          `1️⃣ *Apply for Active Jobs:* 12 local vacancies matched (Free R0.00)\n` +
+          `1️⃣ *Find work:* Search current, source-verified vacancies when a connected feed is available. No vacancies are claimed here. (Free R0.00)\n` +
           `2️⃣ *Sell Pre-Owned Items:* List phone, electronics or couch in 1-Tap\n` +
           `3️⃣ *Start a Business:* Build a Business Agent bot for bookings & invoicing\n` +
-          `4️⃣ *Offer Services:* Register as a verified local artisan or driver\n\n` +
+          `4️⃣ *Offer services:* Prepare a service profile. No artisan or driver verification is claimed.\n\n` +
           `Tap an option below to get started!`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -3790,7 +3790,7 @@ export class WhatsAppSessionEngine {
 
         return this.uiBuilder.renderLiveOrderScreen({
           orderId: `ord_bundle_${txId.substring(0, 6)}`,
-          status: 'TRAVEL BUNDLE BOOKED - AMADEUS / TRAVELPAYOUTS CONFIRMED',
+          status: 'TRAVEL_NOT_CONNECTED — NO BOOKING MADE',
           courierName: 'Airport Shuttle / Car Hire Desk',
           driverName: 'Amadeus Booking Agent',
           etaMinutes: 0
