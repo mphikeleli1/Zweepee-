@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
 import { saveJobResume, extractDocxText, extractLegacyDocText } from '../src/employment/resumeStorage.js';
 
 function makeStoredZip(name, value) {
@@ -66,6 +67,35 @@ test('OCRs embedded JPEG image streams in scanned PDFs when Workers AI is availa
   const result = await saveJobResume({
     USERS_KV: { put: async () => {} },
     AI: { run: async (_model, input) => { calls++; assert.ok(input.image); return { response: 'Curriculum Vitae Professional Summary Work Experience Employment History' }; } }
+  }, { url: 'https://api.greenapi.com/scan', fileName: 'scan.pdf' }, '27820000000',
+  async () => new Response(pdf));
+  assert.equal(result.success, true);
+  assert.equal(calls, 1);
+  assert.equal(result.extractionMethod, 'pdf-image-ocr');
+  assert.equal(result.classification, 'CV');
+});
+
+test('extracts Word headers and footers as part of DOCX text', async () => {
+  const xml = '<w:hdr xmlns:w="x"><w:p><w:r><w:t>Candidate Name</w:t></w:r></w:p></w:hdr>';
+  const text = await extractDocxText(makeStoredZip('word/header1.xml', xml));
+  assert.match(text, /Candidate Name/);
+});
+
+test('OCRs common Flate-compressed RGB scanned PDF images after converting them to PNG', async () => {
+  const pixels = new Uint8Array(10 * 10 * 3).fill(127);
+  const compressed = new Uint8Array(deflateSync(pixels));
+  const prefix = new TextEncoder().encode('%PDF-1.7\\n1 0 obj\\n<< /Type /XObject /Subtype /Image /Filter /FlateDecode /Width 10 /Height 10 /ColorSpace /DeviceRGB /BitsPerComponent 8 /DecodeParms << /Predictor 1 >> /Length ' + compressed.length + ' >>\\nstream\\n');
+  const suffix = new TextEncoder().encode('\\nendstream\\nendobj\\n%%EOF');
+  const pdf = new Uint8Array(prefix.length + compressed.length + suffix.length);
+  pdf.set(prefix); pdf.set(compressed, prefix.length); pdf.set(suffix, prefix.length + compressed.length);
+  let calls = 0;
+  const result = await saveJobResume({
+    USERS_KV: { put: async () => {} },
+    AI: { run: async (_model, input) => {
+      calls++;
+      assert.match(input.image, /^data:image\\/png;base64,/);
+      return { response: 'Curriculum Vitae Professional Summary Work Experience Employment History' };
+    } }
   }, { url: 'https://api.greenapi.com/scan', fileName: 'scan.pdf' }, '27820000000',
   async () => new Response(pdf));
   assert.equal(result.success, true);
