@@ -290,7 +290,7 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+        return new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 });
       }
     }
 
@@ -310,7 +310,7 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: err.message } }), { status: 500 });
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal server error' } }), { status: 500 });
       }
     }
 
@@ -727,7 +727,7 @@ export default {
         // Always answer 200: a 500 makes Green API mark the webhook as failing
         // and can disable deliveries entirely. Log for Worker diagnostics instead.
         console.error(`[greenapi-webhook] failed: ${err.message}`);
-        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 200 });
+        return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 200 });
       }
     }
 
