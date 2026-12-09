@@ -1024,27 +1024,38 @@ export default {
         item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL
-          AND (quote_expires_at>? OR courier_attention_notified_at IS NULL)
+          AND (quote_expires_at>? OR courier_customer_alerted_at IS NULL OR courier_owner_alerted_at IS NULL)
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
       for (const order of pendingCourierOrders.results || []) {
         if (Number(order.quote_expires_at) <= now) {
-          const claimed = await env.DB.prepare(`UPDATE restaurant_orders
-            SET courier_attention_notified_at=?, updated_at=?
-            WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-              AND courier_booking_id IS NULL AND courier_attention_notified_at IS NULL
-              AND quote_expires_at<=?`)
-            .bind(now, now, order.order_id, now).run();
-          if (Number(claimed?.meta?.changes || 0) !== 1) continue;
-          try {
-            const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-              .bind(order.restaurant_id).first();
-            await whatsapp.sendMessage(order.customer_phone, { text: `⚠️ *Delivery needs attention — payment received*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. Please contact support before expecting delivery.` });
-            if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.` });
-          } catch (error) {
-            console.error('[food-order-courier-expiry] escalation notification failed:', error?.message || 'unknown');
+          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+            .bind(order.restaurant_id).first();
+          if (!order.courier_customer_alerted_at) {
+            try {
+              await whatsapp.sendMessage(order.customer_phone, { text: `⚠️ *Delivery needs attention — payment received*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. Please do not assume delivery is underway; a new delivery arrangement is required.` });
+              await env.DB.prepare(`UPDATE restaurant_orders SET courier_customer_alerted_at=?, updated_at=?
+                WHERE order_id=? AND courier_customer_alerted_at IS NULL`)
+                .bind(Date.now(), Date.now(), order.order_id).run();
+            } catch (error) {
+              console.error('[food-order-courier-expiry] customer alert failed:', error?.message || 'unknown');
+            }
+          }
+          if (!order.courier_owner_alerted_at) {
+            if (owner?.owner_phone) {
+              try {
+                await whatsapp.sendMessage(owner.owner_phone, { text: `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.` });
+                await env.DB.prepare(`UPDATE restaurant_orders SET courier_owner_alerted_at=?, updated_at=?
+                  WHERE order_id=? AND courier_owner_alerted_at IS NULL`)
+                  .bind(Date.now(), Date.now(), order.order_id).run();
+              } catch (error) {
+                console.error('[food-order-courier-expiry] restaurant alert failed:', error?.message || 'unknown');
+              }
+            } else {
+              console.error('[food-order-courier-expiry] restaurant owner contact missing for order:', order.order_id);
+            }
           }
           continue;
         }
