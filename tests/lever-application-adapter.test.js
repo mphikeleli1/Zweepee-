@@ -396,3 +396,36 @@ test('Lever reuses a saved exact-label answer when a later vacancy uses a differ
   assert.equal(result.success, true);
   assert.equal(postedPayload.customQuestions[0].fields[0].value, 'Yes');
 });
+
+
+test('Lever asks again when wording changes even if an ATS field ID is reused', async () => {
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'screening', fields: [
+          { id: 'same-field-id', name: 'same_field_name', text: 'Do you have a valid South African drivers licence?', required: true }
+        ] }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    throw new Error('Application must not be submitted while the changed question is unanswered');
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        email: 'person@example.com',
+        leverAnswers: {
+          'same-field-id': 'Yes',
+          same_field_name: 'Yes',
+          'Are you legally authorised to work in South Africa?': 'Yes'
+        }
+      }
+    }
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
+  assert.deepEqual(result.missing, ['Do you have a valid South African drivers licence?']);
+});
