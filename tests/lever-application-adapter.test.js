@@ -231,3 +231,63 @@ test('Lever adapter refuses to collect required EEO details in WhatsApp', async 
   assert.deepEqual(result.missing, ['Race']);
   assert.equal(postCount, 0);
 });
+
+
+test('Lever adapter maps candidate-supplied screening answers only by exact employer question text', async () => {
+  let postedPayload;
+  const exactQuestion = 'Describe your warehouse operations experience';
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'screening', fields: [
+          { id: 'different-ats-id', text: exactQuestion, required: true }
+        ] }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    postedPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({ data: { applicationId: 'exact-label-app' } }), { status: 201 });
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      fullName: 'A Person',
+      phone: '+27123456789',
+      profile: {
+        email: 'person@example.com',
+        leverAnswers: { [exactQuestion]: 'I managed warehouse dispatch for three years.' }
+      }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(postedPayload.customQuestions[0].fields[0].value, 'I managed warehouse dispatch for three years.');
+});
+
+test('Lever adapter does not fuzzy-match a candidate answer to a differently worded employer question', async () => {
+  let postCount = 0;
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'POST') postCount++;
+    return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'screening', fields: [
+          { id: 'different-ats-id', text: 'Describe your distribution-centre experience', required: true }
+        ] }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        leverAnswers: { 'Describe your warehouse operations experience': 'I managed warehouse dispatch.' }
+      }
+    }
+  });
+  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
+  assert.equal(postCount, 0);
+});
