@@ -39,6 +39,25 @@ async function decrypt(value, secret) {
   const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv }, key, cipher);
   return JSON.parse(new TextDecoder().decode(plain));
 }
+
+async function signOAuthState(payload, secret) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey('raw', digest, {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']);
+  const encoded = b64(new TextEncoder().encode(JSON.stringify(payload)));
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(encoded)));
+  return encoded + '.' + b64(signature);
+}
+async function verifyOAuthState(state, secret) {
+  const parts = state.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error('invalid-format');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey('raw', digest, {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
+  const signature = unb64(parts[1]);
+  const valid = await crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(parts[0]));
+  if (!valid) throw new Error('signature-mismatch');
+  const bytes = unb64(parts[0]);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 function need(value, label) {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(label + ' is required');
   return value.trim();
@@ -89,7 +108,7 @@ export class GoogleWorkspaceOAuth {
     // Authenticated, encrypted state travels through Google's redirect.
     // This removes the separate D1 write/read dependency that caused the
     // callback to lose otherwise-valid state.
-    const state = await encrypt(payload, this.secret);
+    const state = await signOAuthState(payload, this.secret);
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
     url.searchParams.set('redirect_uri',this.redirectUri);
@@ -113,8 +132,9 @@ export class GoogleWorkspaceOAuth {
 
     let savedState;
     try {
-      savedState = await decrypt(state.trim(), this.secret);
-    } catch {
+      savedState = await verifyOAuthState(state.trim(), this.secret);
+    } catch (error) {
+      console.error('[google-oauth] state-verification-failed', JSON.stringify({ reason: String(error?.message || error).slice(0,80), stateLength: state.trim().length }));
       throw new Error('GOOGLE_OAUTH_STATE_INVALID');
     }
     if (!savedState || savedState.version !== 1 ||
