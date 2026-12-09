@@ -41,3 +41,8 @@ Only quotes with a provider identity, quote reference, positive integer amount, 
 ## Important integration boundary
 
 This is an adapter contract, not a claim that PicUp, WumDrop, Pingo, Droppa, Pargo, or another carrier has been connected. A real courier aggregator/provider endpoint and its credentials must be supplied and tested before checkout can be enabled. Keep the token in Cloudflare secrets, never in source code or WhatsApp messages.
+
+
+## Customer price rule
+
+After valid quotes are filtered, mrAI selects the lowest-cost quote that satisfies the requested route, vehicle/load class and delivery requirements. The customer price is the merchant's verified goods subtotal plus the selected courier's quoted amount plus a fixed 20% markup on that courier amount. Example: R100 courier quote becomes R120 delivery charge. The customer is shown one combined payable total; the courier's base quote and mrAI's markup remain internal settlement allocations. Never substitute a simulated quote when no suitable live quote exists.
