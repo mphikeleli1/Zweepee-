@@ -65,7 +65,7 @@ test('OCRs embedded JPEG image streams in scanned PDFs when Workers AI is availa
   pdf.set(prefix); pdf.set(imageBytes, prefix.length); pdf.set(suffix, prefix.length + imageBytes.length);
   let calls = 0;
   const result = await saveJobResume({
-    USERS_KV: { put: async () => {} },
+    RESUMES_KV: { put: async () => {} },
     AI: { run: async (_model, input) => { calls++; assert.ok(input.image); return { response: 'Curriculum Vitae Professional Summary Work Experience Employment History' }; } }
   }, { url: 'https://api.greenapi.com/scan', fileName: 'scan.pdf' }, '27820000000',
   async () => new Response(pdf));
@@ -90,7 +90,7 @@ test('OCRs common Flate-compressed RGB scanned PDF images after converting them 
   pdf.set(prefix); pdf.set(compressed, prefix.length); pdf.set(suffix, prefix.length + compressed.length);
   let calls = 0;
   const result = await saveJobResume({
-    USERS_KV: { put: async () => {} },
+    RESUMES_KV: { put: async () => {} },
     AI: { run: async (_model, input) => {
       calls++;
       assert.match(input.image, /^data:image\/png;base64,/);
