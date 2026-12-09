@@ -28,13 +28,18 @@ function fieldValue(profile, field, kind) {
     : kind === 'url'
       ? [profile.leverUrls, profile.applicationUrls]
       : [profile.leverAnswers, profile.applicationAnswers];
+  const exactLabel = clean(field.text || field.label || field.description);
   for (const map of maps) {
-    if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.name)) return map[field.name];
-    if (isObject(map) && Object.prototype.hasOwnProperty.call(map, field.id)) return map[field.id];
-    // Safe fallback: use an answer captured against the exact employer question text.
-    // No fuzzy or semantic matching is permitted.
-    const exactLabel = clean(field.text || field.label || field.description);
-    if (isObject(map) && exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
+    if (!isObject(map)) continue;
+    // Screening answers are reusable only when the employer's question wording
+    // is identical. ATS IDs/names can be recycled while the question changes.
+    if (kind === 'custom') {
+      if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(map, field.name)) return map[field.name];
+    if (Object.prototype.hasOwnProperty.call(map, field.id)) return map[field.id];
+    if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
   }
   if (kind === 'personal') {
     const aliases = {
