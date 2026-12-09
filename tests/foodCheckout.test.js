@@ -195,7 +195,7 @@ test('Paystack delivery split enforces 20% of courier quote even below R100 good
       reference: 'food-order-low-0002',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 800,
+      courierMarginCents: 400,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
     }), /20% of the verified courier quote/);
