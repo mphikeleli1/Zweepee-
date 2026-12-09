@@ -51,20 +51,54 @@ export class EmploymentJourneyEngine {
     }
     const candidateId = `candidate_${phoneNumber}`;
     const existingCandidate = await this.db.prepare(
-      'SELECT profile_json FROM employment_candidates WHERE phone_number = ?'
+      'SELECT profile_json, application_mandate, employer_outreach_consent, consent_version, consent_at, consent_revoked_at FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
     const existingProfile = parseJson(existingCandidate?.profile_json, {});
-    const durableProfile = { ...profile };
-    // Profile refreshes from onboarding/CV intake must never erase reusable ATS answers.
+    // Treat a profile refresh as a patch, not a replacement. Missing/blank values
+    // must not erase information already supplied by the candidate.
+    const durableProfile = { ...existingProfile };
+    for (const [key, value] of Object.entries(profile)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && !value.trim()) continue;
+      if (Array.isArray(value) && value.length === 0) continue;
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+      durableProfile[key] = value;
+    }
+    // Keep accumulated documents and ATS answers when a CV refresh sends only
+    // a partial profile or an empty document list.
     for (const key of ['leverAnswers', 'leverPersonalInformation', 'leverUrls']) {
       const saved = existingProfile[key] && typeof existingProfile[key] === 'object' && !Array.isArray(existingProfile[key])
         ? existingProfile[key] : {};
-      const incoming = durableProfile[key] && typeof durableProfile[key] === 'object' && !Array.isArray(durableProfile[key])
-        ? durableProfile[key] : {};
+      const incoming = profile[key] && typeof profile[key] === 'object' && !Array.isArray(profile[key])
+        ? profile[key] : {};
       durableProfile[key] = { ...saved, ...incoming };
     }
-    const authorised = profile.applicationMandate === true;
+    for (const key of ['pendingDocuments', 'documents']) {
+      const saved = Array.isArray(existingProfile[key]) ? existingProfile[key] : [];
+      const incoming = Array.isArray(profile[key]) ? profile[key] : [];
+      const byKey = new Map();
+      for (const document of [...saved, ...incoming]) {
+        const identity = document?.objectKey || document?.id || document?.fileName;
+        if (identity) byKey.set(identity, { ...(byKey.get(identity) || {}), ...document });
+      }
+      durableProfile[key] = [...byKey.values()];
+    }
+    // Absence of a consent field means "no change", not "revoke". Explicit
+    // revocation is handled by revokeCandidateMandate and explicit false values.
+    const authorised = typeof profile.applicationMandate === 'boolean'
+      ? profile.applicationMandate
+      : Number(existingCandidate?.application_mandate) === 1;
+    const outreachConsent = typeof profile.employerOutreachConsent === 'boolean'
+      ? profile.employerOutreachConsent
+      : Number(existingCandidate?.employer_outreach_consent) === 1;
     const timestamp = now();
+    const consentVersion = profile.consentVersion || existingCandidate?.consent_version || null;
+    const consentAt = authorised
+      ? (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || timestamp)
+      : (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || null);
+    const consentRevokedAt = profile.applicationMandate === false && Number(existingCandidate?.application_mandate) === 1
+      ? timestamp
+      : (existingCandidate?.consent_revoked_at || null);
     await this.db.prepare(`
       INSERT INTO employment_candidates (
         candidate_id, phone_number, full_name, target_role, location, profile_json,
@@ -78,12 +112,12 @@ export class EmploymentJourneyEngine {
         application_mandate=excluded.application_mandate,
         consent_version=excluded.consent_version,
         consent_at=CASE WHEN excluded.application_mandate=1 THEN excluded.consent_at ELSE employment_candidates.consent_at END,
-        consent_revoked_at=CASE WHEN excluded.application_mandate=1 THEN NULL WHEN employment_candidates.consent_at IS NOT NULL THEN excluded.updated_at ELSE employment_candidates.consent_revoked_at END,
+        consent_revoked_at=excluded.consent_revoked_at,
         status='ACTIVE', updated_at=excluded.updated_at
     `).bind(
       candidateId, phoneNumber, fullName, targetRole, location, JSON.stringify(durableProfile),
-      0, authorised ? 1 : 0, profile.consentVersion || null,
-      authorised ? (Number(profile.consentAt) || timestamp) : null, timestamp, timestamp
+      outreachConsent ? 1 : 0, authorised ? 1 : 0, consentVersion,
+      consentAt, consentRevokedAt, timestamp, timestamp
     ).run();
     const row = await this.db.prepare('SELECT * FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
     return { success: true, candidate: row, authorised };
