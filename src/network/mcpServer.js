@@ -152,25 +152,7 @@ export class MCPServerAdapter {
       }
 
       if (name === 'request_transaction_checkout') {
-        const txId = `tx_mcp_${Date.now()}`;
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  status: 'CHECKOUT_CREATED',
-                  transactionId: txId,
-                  escrowProtection: 'PAYSTACK_24H_INSPECTION_ESCROW',
-                  requiresHumanApproval: true,
-                  notice: 'A 1-tap confirmation button has been sent to the human owner via WhatsApp.'
-                })
-              }
-            ]
-          }
-        };
+        return { jsonrpc: '2.0', id, error: { code: -32005, message: 'CHECKOUT_NOT_IMPLEMENTED: no payment or escrow transaction was created.' } };
       }
 
       return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: Tool ${name} is unknown.` } };
