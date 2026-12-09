@@ -2347,7 +2347,8 @@ export class WhatsAppSessionEngine {
           }
           draft.step = 'select';
           await this.saveSession(waId, intakeSession);
-          return { text: `Which file should I rename?\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+          const selectionPrompt = draft.mode === 'edit' ? 'Which file should I edit?' : 'Which file should I rename?';
+          return { text: `${selectionPrompt}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
         } catch (_) {
           return { text: 'I could not search Drive. Nothing was changed; try another search.' };
         }
