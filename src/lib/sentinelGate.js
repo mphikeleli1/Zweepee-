@@ -37,6 +37,14 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
   await put(kv, aKey(waId), JSON.stringify(rec));
   await audit(kv, waId, { event: 'requested', action, ref, to });
+  if (action === 'PLACE_PHONE_CALL') {
+    return [
+      `🛡️ *Approval needed before I place a phone call.*`,
+      `mrAI will place an AI-assisted call to *${to}*.`,
+      `*Purpose:* ${text}`,
+      `Reply *YES* to place this call, or *NO* to cancel. This approval expires in 10 minutes and works once.`
+    ].join('\n\n');
+  }
   return [
     `🛡️ *Approval needed before I send anything.*`,
     `I will send this exact message to *+${to}*:`,
