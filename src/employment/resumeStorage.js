@@ -82,6 +82,111 @@ export async function extractPdfText(bytes) {
   return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 50000);
 }
 
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function findZipEntry(bytes, targetName) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  const entries = view.getUint16(eocd + 10, true);
+  let cursor = view.getUint32(eocd + 16, true);
+  for (let i = 0; i < entries && cursor + 46 <= bytes.length; i++) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) return null;
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    if (name === targetName) {
+      const localNameLength = view.getUint16(localOffset + 26, true);
+      const localExtraLength = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+      const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+      return { method, compressed };
+    }
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  return null;
+}
+
+export async function extractDocxText(bytes) {
+  const entry = findZipEntry(bytes, 'word/document.xml');
+  if (!entry) return '';
+  let xmlBytes = entry.compressed;
+  if (entry.method === 8) {
+    try {
+      xmlBytes = new Uint8Array(await new Response(new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    } catch { return ''; }
+  } else if (entry.method !== 0) return '';
+  const xml = new TextDecoder().decode(xmlBytes);
+  return xml
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<w:tab\b[^>]*\/>/g, '\t')
+    .replace(/<w:br\b[^>]*\/>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim().slice(0, 50000);
+}
+
+export function extractLegacyDocText(bytes) {
+  const chunks = [];
+  let ascii = '';
+  let wide = '';
+  const flush = () => {
+    if (ascii.length >= 4) chunks.push(ascii);
+    if (wide.length >= 4) chunks.push(wide);
+    ascii = ''; wide = '';
+  };
+  for (let i = 0; i < bytes.length; i++) {
+    const value = bytes[i];
+    if (value >= 32 && value <= 126) ascii += String.fromCharCode(value); else { if (ascii.length >= 4) chunks.push(ascii); ascii = ''; }
+    if (i + 1 < bytes.length && value >= 32 && value <= 126 && bytes[i + 1] === 0) wide += String.fromCharCode(value);
+    else if (wide.length) { if (wide.length >= 4) chunks.push(wide); wide = ''; }
+  }
+  flush();
+  return [...new Set(chunks)].join(' ').replace(/\s+/g, ' ').slice(0, 50000);
+}
+
+async function extractPdfImageOcr(bytes, ai) {
+  if (!ai?.run) return '';
+  const source = new TextDecoder('latin1').decode(bytes);
+  const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  const results = [];
+  let match;
+  while ((match = streamPattern.exec(source)) && results.length < 4) {
+    const dictionary = source.slice(Math.max(0, match.index - 1200), match.index);
+    if (!/\/Subtype\s*\/Image/.test(dictionary) || !/\/DCTDecode/.test(dictionary)) continue;
+    const raw = match[1];
+    const start = match.index + match[0].indexOf(raw);
+    const imageBytes = bytes.subarray(start, start + raw.length);
+    if (imageBytes.length < 100 || imageBytes.length > 5 * 1024 * 1024) continue;
+    try {
+      const result = await ai.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+        prompt: 'Transcribe all readable text in this document page faithfully. Preserve names, dates, headings and wording. Do not infer missing text. Return only the transcription.',
+        image: bytesToBase64(imageBytes),
+        max_tokens: 1800,
+        temperature: 0
+      });
+      const text = String(result?.response || result?.result || '').trim();
+      if (text) results.push(text);
+    } catch { /* Continue with other embedded page images. */ }
+  }
+  return results.join('\n').slice(0, 50000);
+}
+
 export function classifyDocumentText(text, fileName = '') {
   const value = String(text || '').toLowerCase();
   const name = String(fileName || '').toLowerCase();
@@ -159,11 +264,31 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     }
     // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
     await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
-    const extractedText = extension === 'pdf' ? await extractPdfText(bytes) : '';
-    const suggestion = extension === 'pdf' ? classifyDocumentText(extractedText, fileName) : {
-      classification: null, confidence: 'none', reason: 'Automatic text extraction is not yet available for this Word format.'
-    };
-    return { success: true, key, fileName, contentType, size: bytes.length, extractedText, ...suggestion };
+    let extractedText = '';
+    let extractionMethod = 'none';
+    if (extension === 'pdf') {
+      extractedText = await extractPdfText(bytes);
+      extractionMethod = extractedText ? 'pdf-text' : 'none';
+      if (extractedText.length < 80) {
+        const ocrText = await extractPdfImageOcr(bytes, env?.AI);
+        if (ocrText) {
+          extractedText = [extractedText, ocrText].filter(Boolean).join(' ').slice(0, 50000);
+          extractionMethod = 'pdf-image-ocr';
+        }
+      }
+    } else if (extension === 'docx') {
+      extractedText = await extractDocxText(bytes);
+      extractionMethod = extractedText ? 'docx-xml' : 'none';
+    } else if (extension === 'doc') {
+      extractedText = extractLegacyDocText(bytes);
+      extractionMethod = extractedText ? 'doc-text-scan' : 'none';
+    }
+    const suggestion = classifyDocumentText(extractedText, fileName);
+    if (!extractedText) suggestion.reason = extension === 'pdf'
+      ? 'No readable PDF text or supported embedded JPEG page image was found; this may be a scanned PDF.'
+      : 'No reliable text could be extracted from this Word document.';
+
+    return { success: true, key, fileName, contentType, size: bytes.length, extractedText, extractionMethod, ...suggestion };
   } catch {
     return { success: false, status: 'RESUME_STORAGE_FAILED' };
   }
