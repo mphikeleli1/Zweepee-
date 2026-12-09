@@ -795,53 +795,49 @@ test('31. Declared South African providers fail closed until real adapters are c
   assert.ok(saStack.listIntegrationStatuses().every((item) => item.status === 'DECLARED_NOT_CONNECTED'));
 });
 
-test('32. PayFast Instant EFT Zero Fee Waiver Threshold (<= R3,000.00)', async () => {
-  const payfast = new PayFastPaymentGateway('10000100');
+test('32. PayFast fails closed until signed hosted checkout is implemented', async () => {
+  const payfast = new PayFastPaymentGateway('10000100', 'merchant-key', 'passphrase');
 
-  // R3,000.00 = 300,000 cents
   assert.equal(payfast.isInstantZeroFeePayFastEligible(300000), true);
   assert.equal(payfast.isInstantZeroFeePayFastEligible(300001), false);
+  assert.equal(payfast.isInstantZeroFeePayFastEligible(-1), false);
+  assert.equal(payfast.isInstantZeroFeePayFastEligible(1.5), false);
 
-  const zeroFeeSession = await payfast.createPaymentSession({
+  const checkout = await payfast.createPaymentSession({
     transactionId: 'tx_eft_zero',
     amountCents: 150000,
     paymentMethod: 'eft'
   });
+  assert.equal(checkout.success, false);
+  assert.equal(checkout.status, 'CHECKOUT_NOT_IMPLEMENTED');
+  assert.equal(checkout.authorizationUrl, undefined);
 
-  assert.equal(zeroFeeSession.isZeroFeeInstantEFT, true);
-  assert.equal(zeroFeeSession.paymentProcessingFeeCents, 0);
-
-  const standardFeeSession = await payfast.createPaymentSession({
-    transactionId: 'tx_eft_standard',
-    amountCents: 350000,
-    paymentMethod: 'eft'
+  const concierge = await payfast.createConciergePaymentUrl({
+    sessionRef: 'session_123',
+    amountCents: 10000
   });
+  assert.equal(concierge.success, false);
+  assert.equal(concierge.status, 'CHECKOUT_NOT_IMPLEMENTED');
 
-  assert.equal(standardFeeSession.isZeroFeeInstantEFT, false);
-  assert.equal(standardFeeSession.paymentProcessingFeeCents, 250);
-
-  // Test Pricing Engine Integration
   const pricingZero = calculatePricing({
     intentMode: 'BUY_PLUS_DELIVER',
-    goodsSubtotalCents: 10000, // R100
-    rawTransportQuoteCents: 5000, // R50
-    isPayFastInstantEFT: true,
-    config: DEFAULT_PRICING_CONFIG
-  });
-
-  assert.equal(pricingZero.isZeroFeeInstantEFT, true);
-  assert.equal(pricingZero.paymentFeeCents, 0, 'PayFast Instant EFT for order under R3000 must waive payment fee');
-
-  const pricingStandard = calculatePricing({
-    intentMode: 'BUY_PLUS_DELIVER',
-    goodsSubtotalCents: 350000, // R3,500
+    goodsSubtotalCents: 10000,
     rawTransportQuoteCents: 5000,
     isPayFastInstantEFT: true,
     config: DEFAULT_PRICING_CONFIG
   });
+  assert.equal(pricingZero.isZeroFeeInstantEFT, true);
+  assert.equal(pricingZero.paymentFeeCents, 0);
 
+  const pricingStandard = calculatePricing({
+    intentMode: 'BUY_PLUS_DELIVER',
+    goodsSubtotalCents: 350000,
+    rawTransportQuoteCents: 5000,
+    isPayFastInstantEFT: true,
+    config: DEFAULT_PRICING_CONFIG
+  });
   assert.equal(pricingStandard.isZeroFeeInstantEFT, false);
-  assert.equal(pricingStandard.paymentFeeCents, 250, 'PayFast Instant EFT for order over R3000 must charge R2.50 standard payment fee');
+  assert.equal(pricingStandard.paymentFeeCents, 250);
 });
 
 test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
