@@ -16,6 +16,9 @@ function mockGoogleFetch() {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url: String(url), options });
+    if (String(url).includes('alt=media')) {
+      return new Response('Hello',{status:200,headers:{'Content-Type':'text/plain'}});
+    }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
     else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
@@ -629,4 +632,30 @@ test('Google Drive multipart uploads use actual CRLF separators', async () => {
   assert.ok(upload);
   assert.ok(upload.options.body.includes('\r\n'));
   assert.equal(upload.options.body.includes('\\r\\n'),false);
+});
+
+
+test('Google Drive update verification compares the saved content, not only file existence', async () => {
+  const calls = [];
+  const expectedContent = 'Updated contract terms.';
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),options});
+    if (String(url).includes('alt=media')) {
+      return new Response(expectedContent,{status:200,headers:{'Content-Type':'text/plain'}});
+    }
+    return new Response(JSON.stringify({
+      id:'file-update-1',name:'contract.txt',mimeType:'text/plain',
+      webViewLink:'https://drive.google.com/file/d/file-update-1'
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',fileId:'file-update-1',name:'contract.txt',
+    mimeType:'text/plain',content:expectedContent
+  },{userId:'27820000000',action:'drive.update'});
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'drive-update-1'});
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
+  assert.equal(verified.evidence.contentStatus,'MATCH');
+  assert.ok(calls.some(call=>call.url.includes('alt=media')));
 });
