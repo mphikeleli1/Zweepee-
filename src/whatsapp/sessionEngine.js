@@ -2497,7 +2497,7 @@ export class WhatsAppSessionEngine {
       if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
         delete intakeSession.pendingUniversalExecution;
         await this.saveSession(waId, intakeSession);
-        return { text: `${pending.service || 'Google Workspace'} action cancelled. Nothing was changed.` };
+        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
       }
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
