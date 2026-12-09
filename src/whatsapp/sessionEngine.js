@@ -2276,6 +2276,53 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    const driveCommand = normalisedMessage.toLowerCase();
+    if (intakeSession.driveFileResults && /^\\d{1,2}$/.test(normalisedMessage)) {
+      const selectedIndex = Number(normalisedMessage) - 1;
+      const selected = intakeSession.driveFileResults.files?.[selectedIndex];
+      if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
+      try {
+        const file = await this.universalExecution.googleOAuth.getDriveFile({
+          userId:waId,email:intakeSession.driveFileResults.email,fileId:selected.id
+        });
+        const detail = file.content
+          ? `\\n\\nContent preview:\\n${String(file.content).slice(0,5000)}`
+          : (file.contentNote ? `\\n\\n${file.contentNote}` : '');
+        return { text: `📄 *${file.name}*\\nType: ${file.mimeType}\\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\\nOpen: ${file.webViewLink}` : ''}${detail}\\n\\nRead-only: the file was not changed.` };
+      } catch (_) {
+        return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
+      }
+    }
+
+    const isDriveSearch = driveCommand === 'show my drive' || driveCommand === 'list my drive' ||
+      driveCommand === 'check my drive' || driveCommand.startsWith('search drive ') ||
+      driveCommand.startsWith('find file ') || driveCommand.startsWith('find document ');
+    if (isDriveSearch) {
+      const oauth = this.universalExecution?.googleOAuth;
+      if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
+      const query = driveCommand.startsWith('search drive ')
+        ? normalisedMessage.slice('search drive '.length).replace(/^for\\s+/i,'').trim()
+        : driveCommand.startsWith('find file ')
+          ? normalisedMessage.slice('find file '.length).trim()
+          : driveCommand.startsWith('find document ')
+            ? normalisedMessage.slice('find document '.length).trim() : '';
+      try {
+        const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
+        intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
+        await this.saveSession(waId,intakeSession);
+        if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
+        const lines = result.files.map((file,index) =>
+          `${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`
+        );
+        return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
+      } catch (_) {
+        return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
+      }
+    }
+
     const calendarCommand = normalisedMessage.toLowerCase();
     if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
         calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
