@@ -263,5 +263,5 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
 });
 
 test('D1 execution store refuses to start without a strong encryption secret', () => {
-  assert.throws(() => new D1ExecutionStore({prepare(){}},'short'),/at least 32 characters/i);
+  assert.throws(() => new D1ExecutionStore({prepare(){}},'short'),/encryption key is required/i);
 });
