@@ -22,7 +22,9 @@ test('Gmail message builder includes recipients and UTF-8 body', () => {
   const decoded = decodeBase64Url(raw);
   assert.match(decoded, /To: sales@example\.com/);
   assert.match(decoded, /Cc: info@example\.com/);
-  assert.match(decoded, /Partnership/);
+  const encodedSubject = decoded.match(/Subject: =\\?UTF-8\\?B\\?([^?]+)\\?=/)?.[1];
+  assert.ok(encodedSubject, 'UTF-8 subject must be MIME encoded');
+  assert.equal(Buffer.from(encodedSubject, 'base64').toString('utf8'), 'Partnership – mrAI');
   assert.match(decoded, /South Africa/);
 });
 
