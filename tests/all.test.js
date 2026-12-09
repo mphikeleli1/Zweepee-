@@ -89,6 +89,10 @@ test('2. Double-Entry Ledger Balancing & Minor Units Formatting', async () => {
   const ledger = new DoubleEntryLedger();
 
   assert.equal(randsToCents('R 1,250.50'), 125050);
+  assert.equal(randsToCents('12abc'), 0, 'Reject trailing non-numeric characters');
+  assert.equal(randsToCents('1e6'), 0, 'Reject exponent notation');
+  assert.equal(randsToCents('R12.34'), 1234);
+  assert.equal(randsToCents('R12.345'), 0, 'Reject more than two decimal places');
   assert.equal(centsToRandsFormatted(125050), 'R1,250.50');
 
   const result = await ledger.recordTransaction({
