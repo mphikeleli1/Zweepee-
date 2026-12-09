@@ -96,6 +96,7 @@ jobs:
           NODE
 
       - name: Capture live Worker logs for 10 minutes
+        if: github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
