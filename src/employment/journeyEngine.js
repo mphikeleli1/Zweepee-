@@ -150,6 +150,20 @@ export class EmploymentJourneyEngine {
     return { success: true, vacancyId, verified };
   }
 
+  async getCandidateApplicationAnswers(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', answers: {} };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE', answers: {} };
+    const candidate = await this.db.prepare(
+      'SELECT profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', answers: {} };
+    const profile = parseJson(candidate.profile_json, {});
+    const answers = profile.leverAnswers && typeof profile.leverAnswers === 'object' && !Array.isArray(profile.leverAnswers)
+      ? profile.leverAnswers : {};
+    return { success: true, status: 'ANSWERS_LOADED', answers };
+  }
+
   async saveCandidateApplicationAnswer(phone, question, answer) {
     if (!this.db || !question || typeof question !== 'object') return { success: false, status: 'INVALID_ANSWER' };
     const key = String(question.fieldId || question.fieldName || '').trim();
