@@ -54,21 +54,18 @@ export class P2PCommerceEngine {
   createP2PEscrowHold({ transactionId, buyerId, sellerId, amountCents }) {
     const holdHours = 24;
     const releaseTimestamp = Date.now() + (holdHours * 60 * 60 * 1000);
-    const escrowPin = String(Math.floor(100000 + Math.random() * 900000)); // 6-digit PIN
-
     const hold = {
       transactionId,
       buyerId,
       sellerId,
       amountCents,
-      escrowPin,
       status: 'ESCROW_HELD',
       releaseTimestamp,
       inspectionWindowHours: holdHours,
       noticeText: `🛡️ *Paystack Pure Escrow Active:* Your payment of R${(amountCents / 100).toFixed(2)} is held safely in escrow.\n\n` +
         `📍 *Safe Meeting Location:* Meet at a safe public spot (Police Station or Shopping Mall).\n` +
-        `🔍 *Self-Collect & Inspection:* Buyer inspects item in-person. Once satisfied, hand secret 6-digit Escrow PIN *${escrowPin}* or tap Release Funds to pay seller. If unsatisfied, cancel for 100% refund!\n\n` +
-        `💡 *Need Transport?* You can request separate courier transport after concluding the deal!`
+        `🚚 *Delivery:* This transaction must use an approved courier. Self-collection and face-to-face cash/PIN handover are not supported.\n\n` +
+        `🔐 Escrow release follows the recorded transaction workflow and verified delivery evidence.`
     };
 
     this.escrowHolds.set(transactionId, hold);
@@ -78,29 +75,11 @@ export class P2PCommerceEngine {
   /**
    * Validates 6-Digit Escrow Release PIN entered by Seller face-to-face
    */
-  verifySelfCollectEscrowPin(transactionId, sellerId, enteredPin) {
-    const hold = this.escrowHolds.get(transactionId);
-    if (!hold) {
-      return { success: false, message: 'Escrow transaction record not found.' };
-    }
-
-    if (hold.status !== 'ESCROW_HELD') {
-      return { success: false, message: 'Escrow funds have already been released or cancelled.' };
-    }
-
-    if (hold.escrowPin !== String(enteredPin).trim()) {
-      return { success: false, message: '❌ Invalid Escrow Release PIN. Please double check the 6-digit PIN given by the buyer.' };
-    }
-
-    hold.status = 'ESCROW_RELEASED_VIA_PIN';
-    hold.releasedAt = Date.now();
-    this.recordCompletedDeal(hold.sellerId);
-
+  verifySelfCollectEscrowPin() {
     return {
-      success: true,
-      transactionId,
-      status: hold.status,
-      message: `🎉 *Escrow Release PIN Verified!* R${(hold.amountCents / 100).toFixed(2)} has been instantly transferred from Paystack Escrow to seller account (${sellerId}). Deal complete!`
+      success: false,
+      status: 'SELF_COLLECTION_RETIRED',
+      message: 'Self-collection and face-to-face escrow PIN release are not supported. mrAI uses courier-fulfilled Pay & Collect only.'
     };
   }
 
