@@ -36,6 +36,28 @@ import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmpl
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
+
+async function constantTimeSecretMatch(expected, supplied) {
+  if (typeof expected !== 'string' || expected.length < 24 || typeof supplied !== 'string') return false;
+  const a = new TextEncoder().encode(expected);
+  const b = new TextEncoder().encode(supplied);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
+  if (typeof appSecret !== 'string' || !appSecret || typeof signature !== 'string' || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const hex = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+  const expected = 'sha256=' + hex;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+  return diff === 0;
+}
+
 export function isValidPaystackSuccessEvent(payload) {
   return payload?.event === 'charge.success' &&
     typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
@@ -245,10 +267,14 @@ export default {
       });
     }
 
-    // Route: Employer Contracts & Legal Evidence Bundles API
+    // Employer legal evidence is private. Never expose records by enumerable ID.
     if (path === '/api/v25/employer/contracts' && method === 'GET') {
+      if (!await constantTimeSecretMatch(env?.EMPLOYER_CONTRACTS_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Cache-Control': 'no-store' } });
+      }
       try {
-        const employerId = url.searchParams.get('employerId') || '27820000000';
+        const employerId = url.searchParams.get('employerId');
+        if (!employerId) return new Response(JSON.stringify({ error: 'employerId is required' }), { status: 400 });
         const contractId = url.searchParams.get('contractId');
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
@@ -270,6 +296,7 @@ export default {
 
     // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint
     if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
         const body = await request.json();
         const discovery = new NetworkDiscovery();
@@ -289,6 +316,7 @@ export default {
 
     // Route: External Agent Interoperability Protocol (Google A2A / Meta / Open Protocols)
     if (path === '/api/v25/a2a/interop' && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
         const body = await request.json();
         const discovery = new NetworkDiscovery();
@@ -325,7 +353,8 @@ export default {
       }
     }
 
-    if (path === '/api/v25/sentinel/health' && method === 'GET') {
+    if (path === '/api/v25/sentinel/health' && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
       const report = await sentinel.runHealthCheckAndSelfHeal();
       return new Response(JSON.stringify(report), {
@@ -338,9 +367,9 @@ export default {
       const token = url.searchParams.get('hub.verify_token');
       const challenge = url.searchParams.get('hub.challenge');
 
-      const verifyToken = env?.VERIFY_TOKEN || 'myai_verify_token_2025';
+      const verifyToken = env?.VERIFY_TOKEN;
 
-      if (mode === 'subscribe' && token === verifyToken) {
+      if (verifyToken && verifyToken.length >= 24 && mode === 'subscribe' && token === verifyToken) {
         return new Response(challenge, { status: 200 });
       }
       return new Response('Forbidden', { status: 403 });
@@ -364,7 +393,9 @@ export default {
     // Green-API one-click webhook self-registration. Visiting this URL points the
     // Green-API instance at this worker (the settings step Lovable performed),
     // so incoming WhatsApp messages are delivered here without console clicks.
-    if (path === '/api/v25/webhook/greenapi/setup' && method === 'GET') {
+    if (path === '/api/v25/webhook/greenapi/setup' && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!env?.GREEN_API_WEBHOOK_TOKEN || env.GREEN_API_WEBHOOK_TOKEN.length < 24) return new Response(JSON.stringify({ success: false, error: 'GREEN_API_WEBHOOK_TOKEN must be configured (minimum 24 characters).' }), { status: 503 });
       const instanceId = env?.GREEN_API_INSTANCE_ID;
       const token = env?.GREEN_API_TOKEN;
       const apiUrl = env?.GREEN_API_URL;
@@ -380,7 +411,7 @@ export default {
       const callbackUrl = `${url.origin}/api/v25/webhook/greenapi`;
       const settings = {
         webhookUrl: callbackUrl,
-        webhookUrlToken: '',
+        webhookUrlToken: env.GREEN_API_WEBHOOK_TOKEN,
         delaySendMessagesMilliseconds: 500,
         markIncomingMessagesReaded: 'no',
         incomingWebhook: 'yes',
@@ -429,7 +460,13 @@ export default {
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
       try {
-        const body = await request.json();
+        const rawWebhookBody = await request.text();
+        if (path === '/api/v25/webhook/whatsapp') {
+          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
+        } else {
+          if (!await constantTimeSecretMatch(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('x-webhook-token'))) return new Response('Invalid webhook token', { status: 401 });
+        }
+        const body = JSON.parse(rawWebhookBody);
         console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
         const greenMessage = parseGreenApiIncoming(body);
         let sender;
