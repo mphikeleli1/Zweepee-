@@ -209,6 +209,69 @@ export class EmploymentJourneyEngine {
     return { success: true, status: 'ANSWERS_SAVED' };
   }
 
+  async savePendingLeverQuestions(phone, pending) {
+    if (!this.db || !pending || !pending.applicationId || !Array.isArray(pending.questions)) {
+      return { success: false, status: 'INVALID_PENDING_QUESTIONS' };
+    }
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const profile = parseJson(candidate.profile_json, {});
+    const pendingByApplication = profile.leverPendingApplications &&
+      typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
+      ? { ...profile.leverPendingApplications } : {};
+    pendingByApplication[pending.applicationId] = {
+      ...pending,
+      index: Math.max(0, Math.min(Number(pending.index) || 0, pending.questions.length)),
+      updatedAt: now()
+    };
+    profile.leverPendingApplications = pendingByApplication;
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    return { success: true, status: 'PENDING_QUESTIONS_SAVED' };
+  }
+
+  async getPendingLeverQuestions(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', pending: null };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE', pending: null };
+    const candidate = await this.db.prepare(
+      'SELECT profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', pending: null };
+    const profile = parseJson(candidate.profile_json, {});
+    const pendingByApplication = profile.leverPendingApplications &&
+      typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
+      ? profile.leverPendingApplications : {};
+    const pending = Object.values(pendingByApplication)
+      .filter((item) => item && item.applicationId && Array.isArray(item.questions) && item.index < item.questions.length)
+      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null;
+    return { success: true, status: pending ? 'PENDING_QUESTIONS_FOUND' : 'NO_PENDING_QUESTIONS', pending };
+  }
+
+  async clearPendingLeverQuestions(phone, applicationId) {
+    if (!this.db || !applicationId) return { success: false, status: 'INVALID_PENDING_QUESTIONS' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const profile = parseJson(candidate.profile_json, {});
+    const pendingByApplication = profile.leverPendingApplications &&
+      typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
+      ? { ...profile.leverPendingApplications } : {};
+    delete pendingByApplication[applicationId];
+    profile.leverPendingApplications = pendingByApplication;
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    return { success: true, status: 'PENDING_QUESTIONS_CLEARED' };
+  }
+
   async revokeCandidateMandate(phone) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
@@ -710,18 +773,35 @@ export class EmploymentJourneyEngine {
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
         const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
-        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
-          .bind(now(), row.application_id).run();
-        await this.recordApplicationEvent(
-          row.application_id,
-          'SUBMISSION_FAILED',
-          `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
-          null
-        );
-        result.applicationsFailed = (result.applicationsFailed || 0) + 1;
-        result.lastApplicationStatus = failureStatus;
-        if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
-        if (Array.isArray(submitted?.missingFields)) result.missingQuestions = submitted.missingFields;
+        if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
+            Array.isArray(submitted?.missingFields) && submitted.missingFields.length) {
+          // This is a recoverable candidate-input pause, not a failed application.
+          // Keep the explicit approval and return the row to the approved queue.
+          await this.db.prepare("UPDATE employment_applications SET status='QUEUED', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
+            .bind(now(), row.application_id).run();
+          await this.recordApplicationEvent(
+            row.application_id,
+            'AWAITING_CANDIDATE_ANSWERS',
+            'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
+            null
+          );
+          result.lastApplicationStatus = failureStatus;
+          result.missingFields = Array.isArray(submitted.missing) ? submitted.missing : [];
+          result.missingQuestions = submitted.missingFields;
+        } else {
+          await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
+            .bind(now(), row.application_id).run();
+          await this.recordApplicationEvent(
+            row.application_id,
+            'SUBMISSION_FAILED',
+            `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
+            null
+          );
+          result.applicationsFailed = (result.applicationsFailed || 0) + 1;
+          result.lastApplicationStatus = failureStatus;
+          if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
+          if (Array.isArray(submitted?.missingFields)) result.missingQuestions = submitted.missingFields;
+        }
       }
     }
     return { success: true, ...result };
