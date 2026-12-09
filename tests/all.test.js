@@ -385,18 +385,18 @@ test('16. Fleet Fault Rider Theft Claim', async () => {
   assert.ok(result.ownerNotice.includes('Rider rider_pingo_99 on Pingo stole order'));
 });
 
-test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', () => {
+test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
-  const profanityCheck = antiAbuse.screenInboundMessage('usr_troll_1', 'You are a poes');
+  const profanityCheck = await antiAbuse.screenInboundMessage('usr_troll_1', 'You are a poes');
   assert.equal(profanityCheck.isBlocked, true);
   assert.ok(profanityCheck.message.includes('keep our conversation friendly'));
 
   for (let i = 0; i < 10; i++) {
-    antiAbuse.screenInboundMessage('usr_spam_1', 'hello');
+    await antiAbuse.screenInboundMessage('usr_spam_1', 'hello');
   }
 
-  const rateCheck = antiAbuse.screenInboundMessage('usr_spam_1', 'hello 11th time');
+  const rateCheck = await antiAbuse.screenInboundMessage('usr_spam_1', 'hello 11th time');
   assert.equal(rateCheck.isBlocked, true);
   assert.ok(rateCheck.message.includes('break'));
 });
@@ -1041,13 +1041,13 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
-  // 1. RSA ID Age Gate Check (Adult: 9505125800088 -> Born May 12, 1995 -> 29 years old)
-  const adultCheck = antiAbuse.verifyAgeGate('9505125800088');
+  // 1. RSA ID Age Gate Check (Adult: 9505125800085 -> Born May 12, 1995 -> 29 years old)
+  const adultCheck = antiAbuse.verifyAgeGate('9505125800085');
   assert.equal(adultCheck.isAdult, true);
   assert.ok(adultCheck.age >= 18);
 
-  // Minor: 1005125800088 -> Born May 12, 2010 -> 14 years old
-  const minorCheck = antiAbuse.verifyAgeGate('1005125800088');
+  // Minor: 1005125800084 -> Born May 12, 2010 -> 14 years old
+  const minorCheck = antiAbuse.verifyAgeGate('1005125800084');
   assert.equal(minorCheck.isAdult, false);
   assert.ok(minorCheck.reason.includes('failed'));
 
@@ -1266,7 +1266,7 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
   assert.ok(ageGateScreen.text.includes('Beer'));
 
   // User submits valid adult RSA ID (29 years old)
-  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800088');
+  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800085');
   assert.match(checkoutScreen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
   assert.doesNotMatch(checkoutScreen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
