@@ -14,20 +14,20 @@ jobs:
   tail-worker:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     steps:
       - name: Check out deployed revision
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Capture live Worker logs for 150 seconds
+      - name: Capture live Worker logs for 10 minutes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set +e
-          timeout 150s npx --yes wrangler@4.171.1 tail mr-everything --format json
+          timeout 600s npx --yes wrangler@4.171.1 tail mr-everything --format json
           status=$?
           if [ "$status" -eq 124 ]; then
             echo "Live log capture window ended normally."
