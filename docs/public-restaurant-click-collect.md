@@ -1,0 +1,45 @@
+# Public restaurant click-and-collect execution
+
+## Product rule
+
+mrAI uses a restaurant's existing public customer ordering channel as a customer. Restaurant-specific API credentials, commercial integrations and partnerships are not part of this design. A chain or branch is usable only when its public customer-facing collection channel can be verified.
+
+Supported discovery targets are KFC, Burger King, Hungry Lion, Steers, Nando's and McDonald's South Africa. This list is a target registry, not a claim that every branch supports online collection.
+
+## Runtime boundary
+
+Cloudflare Workers do not provide a persistent graphical browser. The code therefore calls an independently hosted browser-execution service using:
+
+- `CLICK_COLLECT_AUTOMATION_URL`: HTTPS endpoint for the browser worker.
+- `CLICK_COLLECT_AUTOMATION_TOKEN`: bearer token shared only between mrAI and that worker.
+
+This is an mrAI-controlled browser automation bridge, not a restaurant integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must not call private restaurant APIs, bypass access controls, evade CAPTCHAs, or impersonate another person.
+
+## Request contract
+
+Every request is JSON and includes `contract: mrai.public-click-collect.v1`, `operation`, `brandId`, `brandName`, and `allowedHosts`.
+
+Operations:
+
+- `discover`: inputs `area`, optional `branchQuery`; output `{ ok:true, channelUrl, branch, channelType }`.
+- `catalog`: inputs `channelUrl`; output `{ ok:true, checkedAt, items:[{id,name,priceCents,available}] }`.
+- `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the restaurant actually supplies them.
+- `status`: inputs `channelUrl`, `orderReference`; output must include status and evidenceId.
+
+The browser worker must return `{ok:false,code}` on failure. It must not return success for a basket, a payment page, a click event, or an unaccepted order. It must preserve screenshots/receipt evidence securely and return only an evidence identifier to mrAI.
+
+## Safety and customer journey
+
+1. Discover a branch and verify its URL belongs to the configured official brand domain.
+2. Read live branch-specific menu and prices. Never substitute stored sample prices.
+3. Present the complete basket and total to the customer.
+4. Obtain explicit customer approval before placing the order.
+5. Submit the collection order and require a real order reference plus evidence.
+6. Arrange a courier only after the restaurant order and payment conditions are genuinely satisfied.
+7. Persist the order reference, collection code, evidence identifier and subsequent status.
+
+If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or another human-only challenge appears, pause and request the customer's help or report that branch as unsupported. Never claim the order was placed.
+
+## Current implementation status
+
+The adapter registry, strict brand-domain validation, request contract, response validation and unit tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live menus and ordering correctly fail closed. This is not live ordering yet.
