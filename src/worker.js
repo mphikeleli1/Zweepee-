@@ -444,9 +444,11 @@ export default {
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
               ? 'That document is too large. Please send a file smaller than 10 MB.'
-              : stored.status === 'RESUME_FILE_INVALID'
-                ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
-                : 'I could not safely save that document. Please try again.';
+              : stored.status === 'RESUME_PASSWORD_PROTECTED'
+                ? 'This Word document appears to be encrypted or password-protected. Please remove the password protection and resend it. I have not tried to bypass its protection.'
+                : stored.status === 'RESUME_FILE_INVALID'
+                  ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                  : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
             return new Response(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
           }
