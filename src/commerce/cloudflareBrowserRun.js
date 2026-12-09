@@ -19,7 +19,14 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
   const query = __QUERY__;
   const area = __AREA__;
   const searchUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query + ' click and collect ' + area + ' South Africa');
-  await page.route('**/*', async route => {\n    const requestUrl = new URL(route.request().url());\n    const host = requestUrl.hostname.toLowerCase();\n    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local');\n    if (!['https:', 'http:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();\n    return route.continue();\n  });\n  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  await page.route('**/*', async route => {
+    const requestUrl = new URL(route.request().url());
+    const host = requestUrl.hostname.toLowerCase();
+    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local');
+    if (!['https:', 'http:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
+    return route.continue();
+  });
+  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
   const results = await page.locator('a[href^="http"]').evaluateAll(anchors => anchors.map(a => ({
     url: a.href, title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
     context: (a.parentElement?.parentElement?.innerText || '').trim().slice(0, 700)
@@ -58,7 +65,10 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
         return found;
       });
       const business = entities.find(entity => entity.address && entity.address.toLowerCase().includes(area.toLowerCase()));
-      const queryTokens = query.toLowerCase().split(/\\s+/).filter(token => token.length > 2);\n      const typeAliases = { pharmacy: ['pharmacy'], florist: ['flower', 'flowers', 'florist'], pet: ['pet'], grocery: ['grocery', 'groceries', 'supermarket'], hardware: ['hardware'], clothing: ['clothing', 'fashion'], electronics: ['electronics'] };\n      const typeText = (business?.types || []).join(' ').toLowerCase();\n      const identityMatch = Boolean(business && business.name && (queryTokens.some(token => business.name.toLowerCase().includes(token)) || queryTokens.some(token => (typeAliases[token] || [token]).some(alias => typeText.includes(alias)))));
+      const queryTokens = query.toLowerCase().split(/\\s+/).filter(token => token.length > 2);
+      const typeAliases = { pharmacy: ['pharmacy'], florist: ['flower', 'flowers', 'florist'], pet: ['pet'], grocery: ['grocery', 'groceries', 'supermarket'], hardware: ['hardware'], clothing: ['clothing', 'fashion'], electronics: ['electronics'] };
+      const typeText = (business?.types || []).join(' ').toLowerCase();
+      const identityMatch = Boolean(business && business.name && (queryTokens.some(token => business.name.toLowerCase().includes(token)) || queryTokens.some(token => (typeAliases[token] || [token]).some(alias => typeText.includes(alias)))));
       const areaMatch = Boolean(business);
       const branchMatch = Boolean(business?.address);
       checked.push({ url: page.url(), title, host: new URL(page.url()).hostname, collectionMatch, areaMatch, branchMatch, identityMatch, businessName: business?.name || null, branchAddress: business?.address || null, excerpt: pageText.slice(0, 1200) });
