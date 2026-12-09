@@ -50,7 +50,7 @@ async function constantTimeSecretMatch(expected, supplied) {
 }
 
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
-  const match = typeof authorization === 'string' ? authorization.match(/^Bearer\\s+(.+)$/i) : null;
+  const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
   if (!match) return false;
   return constantTimeSecretMatch(expectedToken, match[1]);
 }
