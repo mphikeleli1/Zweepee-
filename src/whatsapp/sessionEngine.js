@@ -2394,6 +2394,68 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
+    // Google Docs creation: deterministic title collection, immutable preview,
+    // and the shared explicit-approval execution path.
+    if (intakeSession.googleDocDraft) {
+      const draft = intakeSession.googleDocDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.googleDocDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Google Docs creation cancelled. Nothing was created.' };
+      }
+      if (draft.step === 'title') {
+        const title = normalisedMessage.trim();
+        if (!title || title.length > 180) return { text: 'Send a document title between 1 and 180 characters, or CANCEL.' };
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'docs.create', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, title }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Docs', action: 'create document'
+          };
+          delete intakeSession.googleDocDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📄 *Google Docs creation preview — not created*\\n\\nDocument: ${title}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this document, or NO to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare the Google Doc. Nothing has been created.' };
+        }
+      }
+    }
+
+    if (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
+        /^(create|make) (a )?(new )?google doc(ument)? called .{1,180}$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Docs is not configured. Nothing has been created.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
+      const inlineTitle = normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
+      if (inlineTitle) {
+        try {
+          const prepared = await service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'docs.create', accountId: accounts[0].email,
+            input: { email: accounts[0].email, title: inlineTitle }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Docs', action: 'create document'
+          };
+          await this.saveSession(waId, intakeSession);
+          return { text: `📄 *Google Docs creation preview — not created*\\n\\nDocument: ${inlineTitle}\\nAccount: ${accounts[0].email}\\n\\nReply YES to create this document, or NO to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare the Google Doc. Nothing has been created.' };
+        }
+      }
+      intakeSession.googleDocDraft = { step: 'title', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `What should the Google Doc be called? It will be created under ${accounts[0].email}. Reply CANCEL to stop.` };
+    }
+
     if (intakeSession.driveBrowseDraft?.step === 'query') {
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveBrowseDraft;
