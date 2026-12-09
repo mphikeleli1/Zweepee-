@@ -263,7 +263,7 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   assert.equal(paystackValid, false);
 
   const payfast = new PayFastPaymentGateway('10000100');
-  assert.equal(payfast.verifyWebhookSignature({ merchant_id: '10000100' }), true);
+  assert.equal(payfast.verifyWebhookSignature({ merchant_id: '10000100' }), false);
 });
 
 test('11. Sentinel Self-Healing & Jargon-Free Owner Notification', async () => {
