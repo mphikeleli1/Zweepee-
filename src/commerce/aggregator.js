@@ -52,8 +52,9 @@ function matchesTokens(item, storeName, tokens) {
 }
 
 export class CommerceAggregator {
-  constructor(db = null) {
+  constructor(db = null, options = {}) {
     this.db = db;
+    this.publicClickCollect = new PublicClickCollectNetwork({ env: options.env || {} });
     this.restaurantMenus = new RestaurantMenuService(db);
     this.adapters = new Map();
     this.onecartAdapter = new OneCartAggregatorAdapter();
