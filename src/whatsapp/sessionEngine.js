@@ -810,13 +810,13 @@ export class WhatsAppSessionEngine {
         fourVerbs: { understand: 'Code 14 Heavy Vehicle Driver job search, ATS CV build, and Z83 form preparation', locate: 'PNet, Careers24, SA Government Gazette, Employer Fleet Network', prepare: 'ATS-Compliant Driver CV & Auto-Filled Z83 Government Form', track: 'Application tracking & interview scheduling' },
         sentinelPause: 'N',
         sentinelPauseLocation: 'None (R0.00 free service for job seekers by law)',
-        fetcherOutputOrGap: 'Job vacancy aggregators active. Readiness pack generated.',
+        fetcherOutputOrGap: 'Job-seeker intake and CV preparation are available. No live vacancy result is claimed until a current source-verified listing is retrieved.',
         finalRenderText: `🚛 *20-Step Job Seeker Flow (FREE - R0.00)*\n` +
           `───────────────\n\n` +
           `Let's find you driver work! First — what locations are you willing to drive?\n\n` +
-          `📄 *ATS Driver CV:* Assembled with Code 14 & PrDP credentials.\n` +
-          `📋 *Z83 Government Form:* Auto-filled and ready for government fleet applications.\n` +
-          `🎯 *Matched Vacancies:* 4 active Code 14 driver jobs found in Gauteng.\n\n` +
+          `📄 *CV:* I can prepare a professional driver CV from your actual work history and licence details.\n` +
+          `📋 *Z83:* I can help prepare information for the official form; no government form has been submitted.\n` +
+          `🎯 *Vacancies:* No live, source-verified Code 14 vacancy has been matched yet.\n\n` +
           `🆓 *Candidate Fee:* Free by law (R0.00).`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
@@ -872,17 +872,17 @@ export class WhatsAppSessionEngine {
         fourVerbs: { understand: 'Turnkey travel bundle: flight search, hotel booking, car rental, and T-24h automated check-in', locate: 'Aeronology SA Host IATA, Amadeus, 1Checkin', prepare: 'Travel Bundle Reservation & Paystack Single Total Checkout Link', track: 'PNR ticket issuance & 1Checkin boarding pass monitoring' },
         sentinelPause: 'Y',
         sentinelPauseLocation: 'Before issuing travel tickets and charging travel bundle payment',
-        fetcherOutputOrGap: 'Aeronology SA Host IATA live. Amadeus live. 1Checkin adapter active.',
-        feeModeDeclared: 'REFERRAL_AFFILIATE (5% Commission R577.50 on R11,150 Component Total = R11,727.50 Total)',
+        fetcherOutputOrGap: 'Aeronology, Amadeus and 1Checkin are not connected in this deployment. No live inventory or booking has been checked.',
+        feeModeDeclared: 'NO LIVE QUOTE — no travel price or commission until provider-backed prices are returned.',
         finalRenderText: `🌴 *Complete Travel & Flight Concierge Package*\n` +
           `───────────────\n\n` +
-          `✈️ *Flight:* FlySafair JNB ➔ CPT (R3,500.00)\n` +
-          `🏨 *Hotel:* Sea Point Beachfront Hotel 4 Nights (R6,500.00)\n` +
-          `🚗 *Car Hire:* VW Polo Hatchback 5 Days (R1,150.00)\n` +
-          `🎟️ *Auto Check-In:* 1Checkin active — boarding pass on WhatsApp at T-24h.\n` +
-          `🛡️ *Booking Fee (5% Referral Commission):* R577.50\n\n` +
-          `💳 *ONE TOTAL YOU PAY:* *R11,727.50*\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to execute travel bundle booking.`,
+          `✈️ *Flight:* No live fare has been retrieved.\n` +
+          `🏨 *Hotel:* No live hotel availability or rate has been retrieved.\n` +
+          `🚗 *Car hire:* No live vehicle availability or rate has been retrieved.\n` +
+          `🎟️ *Check-in:* No check-in provider is connected.\n` +
+          `🛡️ *Booking fee:* Not calculated because there is no provider quote.\n\n` +
+          `💳 *Total:* Not available until live provider quotes are returned.\n` +
+          `No booking, ticket, payment or check-in has been made.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -3806,11 +3806,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'connect_prop_agent') {
-        return {
-          text: `🤝 *Agents Connected & Property Viewing Scheduled!*\n\n` +
-            `Your Personal Agent has established a direct agent-to-agent channel on the myAI Network.\n\n` +
-            `📅 *Status:* Viewing request sent directly to the Property Agent!`
-        };
+        return { text: 'I can prepare a viewing request, but no property-agent network is connected. No agent has been contacted and no viewing has been scheduled.' };
       }
 
       if (buttonPayload === 'start_business_bot') {
