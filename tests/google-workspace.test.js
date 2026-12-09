@@ -616,3 +616,17 @@ test('Google Drive rejects unsafe folder IDs before constructing a Drive query',
   );
   assert.equal(calls.length,0);
 });
+
+
+test('Google Drive multipart uploads use actual CRLF separators', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({ oauth:mockOAuth(), fetchImpl });
+  const prepared = await adapter.prepare({
+    email:'b@example.com',name:'proof.txt',mimeType:'text/plain',content:'hello'
+  },{userId:'27820000000',action:'drive.create'});
+  await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'drive-crlf-1'});
+  const upload = calls.find(call => call.url.includes('/upload/drive/v3/files'));
+  assert.ok(upload);
+  assert.ok(upload.options.body.includes('\r\n'));
+  assert.equal(upload.options.body.includes('\\r\\n'),false);
+});
