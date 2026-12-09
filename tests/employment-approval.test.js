@@ -536,7 +536,11 @@ test('universal destination journey state survives a fresh engine and explicit c
   await firstEngine.saveUniversalJourneyState('27820000001', {
     heavyweightJourney: journey,
     pendingOrchestration: { activeTaskId: 7, tasks: [{ id: 7, status: 'ACTIVE' }] },
-    activeOrchestrationTaskId: 7
+    activeOrchestrationTaskId: 7,
+    flow: { rb: 'NSFAS', i: 2, answers: { institution: 'Example University' } },
+    parkedFlow: { rb: 'QUOTE', i: 1, answers: { customer: 'Client' } },
+    jobOnboardingActive: true,
+    parkedJobOnboarding: false
   });
 
   const freshEngine = new EmploymentJourneyEngine(db);
@@ -545,6 +549,9 @@ test('universal destination journey state survives a fresh engine and explicit c
   assert.deepEqual(restored.state.heavyweightJourney, journey);
   assert.equal(restored.state.pendingOrchestration.tasks[0].status, 'ACTIVE');
   assert.equal(restored.state.activeOrchestrationTaskId, 7);
+  assert.equal(restored.state.flow.answers.institution, 'Example University');
+  assert.equal(restored.state.parkedFlow.rb, 'QUOTE');
+  assert.equal(restored.state.jobOnboardingActive, true);
 
   await freshEngine.saveUniversalJourneyState('27820000001', {
     heavyweightJourney: null,
