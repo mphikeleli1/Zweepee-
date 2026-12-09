@@ -771,6 +771,7 @@ export default {
         return new Response('Duplicate event ignored', { status: 200 });
       }
 
+      try {
       // Restaurant payments are matched to the persisted order and exact total.
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
@@ -854,6 +855,11 @@ export default {
         paymentRecorded: false,
         message: 'No matching order-specific payment handler is configured.'
       }), { headers: { 'Content-Type': 'application/json' } });
+      } catch (error) {
+        console.error('[paystack-webhook] processing failed; releasing event for retry:', error?.message || 'unknown');
+        try { await idempotency.release(`paystack_${eventId}`); } catch (releaseError) { console.error('[paystack-webhook] idempotency release failed:', releaseError?.message || 'unknown'); }
+        return new Response('Payment event processing failed; retry required', { status: 500 });
+      }
     }
 
     if (path === '/api/v25/webhook/payfast' && method === 'POST') {
