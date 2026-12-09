@@ -91,7 +91,9 @@ test('application pack binds outputs to the exact vacancy and leaves unsupported
   assert.equal(pack.candidateId, 'candidate-1');
   assert.equal(pack.vacancyId, 'vac-123');
   assert.equal(pack.vacancySnapshot.company, 'Acme Logistics');
-  assert.equal(pack.screeningAnswers[0].status, 'DRAFT_FROM_PROFILE_EVIDENCE');
+  assert.equal(pack.screeningAnswers[0].status, 'CANDIDATE_INPUT_REQUIRED');
+  assert.equal(pack.screeningAnswers[0].answer, null);
+  assert.ok(pack.screeningAnswers[0].profileEvidence.length > 0);
   assert.equal(pack.screeningAnswers[1].status, 'CANDIDATE_INPUT_REQUIRED');
   assert.ok(pack.missingCandidateInput.includes('answer: Do you hold a valid forklift licence?'));
   assert.deepEqual(pack.requiredDocuments, ['CV', 'Certified qualification']);
