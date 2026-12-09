@@ -326,3 +326,46 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
   assert.equal(result.submissionUncertain, 1);
   assert.equal(status, 'SUBMISSION_UNCERTAIN');
 });
+
+
+test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
+  const statements = [];
+  let storedProfile = {
+    targetRole: 'Administrator',
+    leverAnswers: { existing: 'kept' }
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ candidate_id: 'candidate_27820000007', profile_json: JSON.stringify(storedProfile) }),
+            run: async () => {
+              if (sql.includes('UPDATE employment_candidates SET profile_json')) {
+                storedProfile = JSON.parse(args[0]);
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const saved = await engine.saveCandidateApplicationAnswer('27820000007', {
+    kind: 'custom',
+    fieldId: 'field-one',
+    fieldName: 'work_authorisation',
+    label: 'Are you legally authorised to work in South Africa?'
+  }, 'Yes');
+  assert.equal(saved.success, true);
+
+  // A fresh engine instance simulates a new WhatsApp session/process.
+  const reloaded = new EmploymentJourneyEngine(db);
+  const loaded = await reloaded.getCandidateApplicationAnswers('27820000007');
+  assert.equal(loaded.answers['field-one'], 'Yes');
+  assert.equal(loaded.answers.work_authorisation, 'Yes');
+  assert.equal(loaded.answers['Are you legally authorised to work in South Africa?'], 'Yes');
+  assert.equal(loaded.answers.existing, 'kept');
+});
