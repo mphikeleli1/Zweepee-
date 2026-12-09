@@ -33,7 +33,7 @@ function fieldValue(profile, field, kind) {
     // Safe fallback: use an answer captured against the exact employer question text.
     // No fuzzy or semantic matching is permitted.
     const exactLabel = clean(field.text || field.label || field.description);
-    if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
+    if (isObject(map) && exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
   }
   if (kind === 'personal') {
     const aliases = {
