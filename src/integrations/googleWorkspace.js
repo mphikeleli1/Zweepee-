@@ -251,6 +251,14 @@ export class GoogleWorkspaceOAuth {
     return updated.access_token;
   }
 
+  async listDriveFiles(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listDriveFiles(args);
+  }
+
+  async getDriveFile(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).getDriveFile(args);
+  }
+
   async listCalendarEvents(args) {
     return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listCalendarEvents(args);
   }
@@ -338,6 +346,63 @@ export class GoogleWorkspaceAdapter {
         htmlLink:event.htmlLink || ''
       })),
       nextPageToken:result.nextPageToken || null
+    };
+  }
+
+  async listDriveFiles({ userId, email, query = '', maxResults = 10, pageToken = '' }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
+    const clauses = ["trashed = false"];
+    if (typeof query === 'string' && query.trim()) {
+      const escaped = query.trim().slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+      clauses.push(`name contains '${escaped}'`);
+    }
+    const params = new URLSearchParams({
+      q:clauses.join(' and '),
+      pageSize:String(limit),
+      orderBy:'modifiedTime desc',
+      fields:'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,description)'
+    });
+    if (pageToken) params.set('pageToken',pageToken);
+    const result = await googleFetch(token,`/drive/v3/files?${params.toString()}`,{},this.fetchImpl);
+    return {
+      files:(result.files || []).map(file => ({
+        id:file.id,name:file.name || '(unnamed file)',mimeType:file.mimeType || '',
+        modifiedTime:file.modifiedTime || '',size:file.size || null,
+        webViewLink:file.webViewLink || '',description:file.description || ''
+      })),
+      nextPageToken:result.nextPageToken || null
+    };
+  }
+
+  async getDriveFile({ userId, email, fileId }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const id = need(fileId,'Google Drive file ID');
+    const file = await googleFetch(token,
+      `/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,modifiedTime,size,webViewLink,description`,
+      {},this.fetchImpl);
+    let content = null;
+    let contentNote = '';
+    const nativeGoogleType = String(file.mimeType || '').startsWith('application/vnd.google-apps.');
+    if (nativeGoogleType) {
+      contentNote = 'This is a Google Workspace file. Its metadata and open link are available; content export is not included in this retrieval.';
+    } else {
+      const response = await this.fetchImpl(API+`/drive/v3/files/${encodeURIComponent(id)}?alt=media`,{
+        headers:{Authorization:'Bearer '+token}
+      });
+      if (!response.ok) throw new Error('GOOGLE_DRIVE_DOWNLOAD_FAILED');
+      const mime = response.headers.get('content-type') || file.mimeType || '';
+      if (/^text\\//i.test(mime) || /json|xml|csv/i.test(mime)) {
+        content = (await response.text()).slice(0,20000);
+      } else {
+        contentNote = 'File is available in Drive but is not plain text. Open the Drive link to view or download it.';
+      }
+    }
+    return {
+      id:file.id,name:file.name || '(unnamed file)',mimeType:file.mimeType || '',
+      modifiedTime:file.modifiedTime || '',size:file.size || null,
+      webViewLink:file.webViewLink || '',description:file.description || '',
+      content,contentNote
     };
   }
 
