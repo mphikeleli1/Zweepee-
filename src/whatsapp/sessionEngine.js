@@ -1,5 +1,6 @@
 import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
 import { RuleBookDataLoader } from '../agents/factory.js';
+import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
@@ -72,6 +73,7 @@ export class WhatsAppSessionEngine {
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
+    this.selfAwareness = new AgentSelfAwareness(db);
     this.commerce = new CommerceAggregator(db);
     this.transport = new TransportAggregator({ env });
     this.uiBuilder = new WhatsAppUIBuilder();
@@ -148,6 +150,13 @@ export class WhatsAppSessionEngine {
     return session;
   }
 
+  async inspectSelf(waId) {
+    const session = await this.getSession(waId);
+    const snapshot = this.selfAwareness.describeSelf(session);
+    const durable = await this.selfAwareness.load(waId);
+    return { ...snapshot, persistence: durable.status, reflections: durable.model?.reflections || [] };
+  }
+
   async saveSession(waId, session) {
     const key = `session:${waId}`;
     const durableFields = [
@@ -167,6 +176,12 @@ export class WhatsAppSessionEngine {
       const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
       if (!persisted.success) {
         throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
+      }
+    }
+    if (this.db) {
+      const selfCheckpoint = await this.selfAwareness.checkpoint(waId, session);
+      if (!selfCheckpoint.success) {
+        throw new Error('Could not persist mrAI self-awareness checkpoint.');
       }
     }
     if (this.kvSessions) {
