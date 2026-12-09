@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLICK_COLLECT_BRANDS, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
+import { CLICK_COLLECT_BRANDS, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
 
 test('broad South African restaurant categories are registered without restaurant API credentials', () => {
   assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
@@ -110,4 +110,94 @@ test('network discovery attempts all supported chains independently', async () =
   const results = await network.discoverAll({ area: 'Johannesburg' });
   assert.equal(results.length, Object.keys(CLICK_COLLECT_BRANDS).length);
   assert.ok(results.every(result => result.available === false));
+});
+
+
+test('open-world discovery verifies independent business identity and public channel before listing it', async () => {
+  let request;
+  const adapter = new AnyPublicFoodBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        ok: true,
+        businessVerified: true,
+        businessId: 'independent-42',
+        businessName: 'Mama Zanele Seafood',
+        category: 'Seafood',
+        branch: 'Berea',
+        channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
+        verifiedHost: 'mamazaneseafood.co.za',
+        channelType: 'WEB',
+        identityEvidenceId: 'business-proof-42',
+        fulfilment: 'CLICK_AND_COLLECT'
+      }));
+    }
+  });
+  const result = await adapter.discover({ query: 'seafood', area: 'Berea' });
+  assert.equal(result.available, true);
+  assert.equal(result.businessName, 'Mama Zanele Seafood');
+  assert.equal(request.discoveryMode, 'OPEN_WORLD');
+  assert.ok(request.include.includes('home_kitchens'));
+});
+
+test('open-world discovery rejects unverified identities and unrelated channel hosts', async () => {
+  const adapter = new AnyPublicFoodBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, businessVerified: true, businessName: 'Imposter Kitchen',
+      channelUrl: 'https://unrelated.example/menu',
+      verifiedHost: 'real-kitchen.co.za',
+      identityEvidenceId: 'proof'
+    }))
+  });
+  const result = await adapter.discover({ query: 'Imposter Kitchen', area: 'Soweto' });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
+});
+
+test('open-world catalog exposes only live available items with verified prices', async () => {
+  const adapter = new AnyPublicFoodBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, checkedAt: 123,
+      items: [
+        { id: '1', name: 'Grilled hake', priceCents: 12500, available: true },
+        { id: '2', name: 'Unknown price', available: true },
+        { id: '3', name: 'Sold out prawns', priceCents: 20000, available: false }
+      ]
+    }))
+  });
+  const items = await adapter.fetchCatalog({
+    businessId: '42', businessName: 'Mama Zanele Seafood', area: 'Berea',
+    channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
+    verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
+    category: 'Seafood'
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].name, 'Grilled hake');
+  assert.equal(items[0].storeName, 'Mama Zanele Seafood');
+});
+
+test('open-world order requires explicit customer approval and durable real order evidence', async () => {
+  const adapter = new AnyPublicFoodBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, orderReference: 'MZ-1042', status: 'ACCEPTED', evidenceId: 'receipt-proof'
+    }))
+  });
+  const discovery = {
+    businessId: '42', businessName: 'Mama Zanele Seafood',
+    channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
+    verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
+    fulfilment: 'CLICK_AND_COLLECT'
+  };
+  assert.equal((await adapter.placeOrder(discovery, { items: [{ id: '1', quantity: 1 }] })).success, false);
+  const placed = await adapter.placeOrder(discovery, {
+    customerApprovalId: 'approved-by-customer',
+    idempotencyKey: 'order-42',
+    items: [{ id: '1', quantity: 1 }]
+  });
+  assert.equal(placed.success, true);
+  assert.equal(placed.orderReference, 'MZ-1042');
 });
