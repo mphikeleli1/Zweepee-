@@ -75,7 +75,7 @@ export class WhatsAppSessionEngine {
     this.db = db;
     this.env = env;
     this.selfAwareness = new AgentSelfAwareness(db);
-    this.commerce = new CommerceAggregator(db);
+    this.commerce = new CommerceAggregator(db, { env });
     this.transport = new TransportAggregator({ env });
     this.uiBuilder = new WhatsAppUIBuilder();
     this.scamEngine = new ScamPreventionEngine();
