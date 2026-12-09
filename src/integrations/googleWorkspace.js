@@ -61,6 +61,13 @@ async function googleFetch(accessToken, path, options = {}, fetchImpl = fetch) {
  * OAuth state and tokens are stored in D1. State is consumed atomically with
  * DELETE ... RETURNING. Tokens are AES-GCM encrypted using a Worker secret.
  */
+
+async function oauthStateFingerprint(value) {
+  if (typeof value !== 'string' || !value) return 'missing';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 export class GoogleWorkspaceOAuth {
   constructor({ db, clientId, clientSecret, redirectUri, encryptionKey: secret, fetchImpl = fetch }) {
     if (!db?.prepare) throw new TypeError('D1 database required');
@@ -74,9 +81,14 @@ export class GoogleWorkspaceOAuth {
     userId = need(userId,'userId');
     const state = b64(crypto.getRandomValues(new Uint8Array(32)));
     const expires = now() + 600;
-    await this.db.prepare(
+    const insertResult = await this.db.prepare(
       'INSERT INTO mrai_google_oauth_states (state,user_id,return_to,expires_at,created_at) VALUES (?,?,?,?,?)'
     ).bind(state,userId,String(returnTo).slice(0,80),expires,now()).run();
+    const verifiedState = await this.db.prepare(
+      'SELECT state FROM mrai_google_oauth_states WHERE state = ?'
+    ).bind(state).first();
+    console.log('[google-oauth] state-created', JSON.stringify({ fingerprint: await oauthStateFingerprint(state), inserted: Number(insertResult?.meta?.changes || 0), readableImmediately: !!verifiedState }));
+    if (!verifiedState) throw new Error('GOOGLE_OAUTH_STATE_INSERT_NOT_READABLE');
     const url = new URL(GOOGLE_AUTH);
     url.searchParams.set('client_id',this.clientId);
     url.searchParams.set('redirect_uri',this.redirectUri);
@@ -96,7 +108,12 @@ export class GoogleWorkspaceOAuth {
     const savedState = await this.db.prepare(
       'SELECT user_id, return_to, expires_at FROM mrai_google_oauth_states WHERE state = ?'
     ).bind(state).first();
-    if (!savedState) throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
+    if (!savedState) {
+      const stateCount = await this.db.prepare('SELECT COUNT(*) AS count FROM mrai_google_oauth_states').first().catch(() => null);
+      console.error('[google-oauth] state-not-found', JSON.stringify({ fingerprint: await oauthStateFingerprint(state), totalPendingStates: Number(stateCount?.count ?? -1) }));
+      throw new Error('GOOGLE_OAUTH_STATE_NOT_FOUND');
+    }
+    console.log('[google-oauth] state-found', JSON.stringify({ fingerprint: await oauthStateFingerprint(state) }));
     if (Number(savedState.expires_at) <= now()) {
       await this.db.prepare('DELETE FROM mrai_google_oauth_states WHERE state = ?').bind(state).run();
       throw new Error('GOOGLE_OAUTH_STATE_EXPIRED');
