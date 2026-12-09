@@ -1,0 +1,33 @@
+import { ConnectorRegistry, ExecutionService } from './index.js';
+import { D1ExecutionStore } from './d1Store.js';
+import { GoogleWorkspaceOAuth, GoogleWorkspaceAdapter } from '../integrations/googleWorkspace.js';
+
+/**
+ * Build the per-request universal execution runtime from Cloudflare bindings.
+ * OAuth is registered only when all required secrets are present.
+ */
+export function createUniversalExecutionRuntime(env) {
+  if (!env?.DB?.prepare) return { registry: new ConnectorRegistry(), service: null, googleOAuth: null };
+  const registry = new ConnectorRegistry();
+  let googleOAuth = null;
+  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
+      env.GOOGLE_OAUTH_REDIRECT_URI && env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
+    googleOAuth = new GoogleWorkspaceOAuth({
+      db: env.DB,
+      clientId: env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET,
+      redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI,
+      encryptionKey: env.GOOGLE_TOKEN_ENCRYPTION_KEY
+    });
+    registry.register({
+      provider: 'google-workspace',
+      domains: ['email','calendar','documents'],
+      adapter: new GoogleWorkspaceAdapter({ oauth: googleOAuth })
+    });
+  }
+  return {
+    registry,
+    service: new ExecutionService({ registry, store: new D1ExecutionStore(env.DB) }),
+    googleOAuth
+  };
+}
