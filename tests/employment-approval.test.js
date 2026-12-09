@@ -457,6 +457,10 @@ test('Lever answers persist by field ID, field name and exact question label acr
 test('candidate profile refresh does not erase durable Lever answers', async () => {
   const statements = [];
   const saved = {
+    targetRole: 'Administrator',
+    skills: ['Excel', 'Payroll'],
+    pendingDocuments: [{ objectKey: 'private/cv-1.pdf', fileName: 'CV.pdf', classification: 'CV' }],
+    documents: [{ objectKey: 'private/degree.pdf', fileName: 'Degree.pdf', classification: 'QUALIFICATION' }],
     leverAnswers: { 'Are you authorised?': 'Yes' },
     leverPersonalInformation: { email: 'candidate@example.com' },
     leverUrls: { portfolio: 'https://example.com/work' }
@@ -467,8 +471,8 @@ test('candidate profile refresh does not erase durable Lever answers', async () 
         bind(...args) {
           statements.push({ sql, args });
           return {
-            first: async () => sql.includes('SELECT profile_json FROM employment_candidates')
-              ? { profile_json: JSON.stringify(saved) }
+            first: async () => sql.includes('SELECT profile_json, application_mandate')
+              ? { profile_json: JSON.stringify(saved), application_mandate: 1, employer_outreach_consent: 1, consent_version: 'v1', consent_at: 12345, consent_revoked_at: null }
               : { candidate_id: 'candidate_27820000008' },
             run: async () => ({ meta: { changes: 1 } })
           };
@@ -482,8 +486,7 @@ test('candidate profile refresh does not erase durable Lever answers', async () 
     name: 'Candidate',
     profile: {
       targetRole: 'Administrator',
-      locationAndTransport: 'Soweto',
-      applicationMandate: true
+      locationAndTransport: 'Soweto'
     }
   });
   assert.equal(result.success, true);
@@ -492,4 +495,11 @@ test('candidate profile refresh does not erase durable Lever answers', async () 
   assert.equal(profile.leverAnswers['Are you authorised?'], 'Yes');
   assert.equal(profile.leverPersonalInformation.email, 'candidate@example.com');
   assert.equal(profile.leverUrls.portfolio, 'https://example.com/work');
+  assert.deepEqual(profile.skills, ['Excel', 'Payroll']);
+  assert.equal(profile.pendingDocuments[0].objectKey, 'private/cv-1.pdf');
+  assert.equal(profile.documents[0].objectKey, 'private/degree.pdf');
+  assert.equal(insert.args[6], 1, 'existing employer outreach consent must survive a profile refresh');
+  assert.equal(insert.args[7], 1, 'existing application mandate must survive a profile refresh');
+  assert.equal(insert.args[8], 'v1');
+  assert.equal(insert.args[9], 12345);
 });
