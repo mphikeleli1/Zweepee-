@@ -24,6 +24,86 @@ function validFileSignature(bytes, extension) {
   return false;
 }
 
+
+function decodePdfLiteral(value) {
+  return value.replace(/\\\\([nrtbf()\\\\])/g, (_, ch) => ({ n: '\\n', r: '\\r', t: '\\t', b: '\\b', f: '\\f' }[ch] ?? ch))
+    .replace(/\\\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)))
+    .replace(/\\\\\\r?\\n/g, '');
+}
+
+function decodePdfString(raw) {
+  const value = raw.trim();
+  if (value.startsWith('(') && value.endsWith(')')) return decodePdfLiteral(value.slice(1, -1));
+  if (value.startsWith('<') && value.endsWith('>')) {
+    const hex = value.slice(1, -1).replace(/\\s/g, '').replace(/[^0-9a-f]/gi, '');
+    const padded = hex.length % 2 ? hex + '0' : hex;
+    const bytes = new Uint8Array(padded.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) || []);
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      let out = '';
+      for (let i = 2; i + 1 < bytes.length; i += 2) out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+      return out;
+    }
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+  return '';
+}
+
+function pdfTextFromContent(source) {
+  const output = [];
+  const token = /\\(((?:\\\\.|[^\\\\)])*)\\)|<([0-9a-f\\s]+)>/gi;
+  let match;
+  while ((match = token.exec(source))) {
+    const raw = match[0];
+    const tail = source.slice(token.lastIndex, token.lastIndex + 12);
+    if (/^\\s*(?:Tj|TJ|'|")\\b/.test(tail) || /^\\s*(?:Tj|TJ|'|")/.test(tail)) {
+      output.push(decodePdfString(raw));
+    }
+  }
+  return output.join(' ');
+}
+
+export async function extractPdfText(bytes) {
+  const source = new TextDecoder('latin1').decode(bytes);
+  const streams = [];
+  const streamPattern = /stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream/g;
+  let match;
+  while ((match = streamPattern.exec(source))) {
+    const raw = match[1];
+    const start = streamPattern.lastIndex - match[0].length + match[0].indexOf(raw);
+    const rawBytes = bytes.subarray(start, start + raw.length);
+    const dictionary = source.slice(Math.max(0, match.index - 500), match.index);
+    let content = rawBytes;
+    if (/\\/FlateDecode/.test(dictionary)) {
+      try {
+        const decompressed = await new Response(new Blob([rawBytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+        content = new Uint8Array(decompressed);
+      } catch { continue; }
+    }
+    streams.push(new TextDecoder('latin1').decode(content));
+  }
+  return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().slice(0, 50000);
+}
+
+export function classifyDocumentText(text, fileName = '') {
+  const value = String(text || '').toLowerCase();
+  const name = String(fileName || '').toLowerCase();
+  if (!value.trim()) return { classification: null, confidence: 'none', reason: 'No extractable text found; the document may be scanned or image-only.' };
+  const signals = [
+    ['CV', /\\b(curriculum vitae|professional summary|work experience|employment history|career objective|personal profile|references available on request)\\b/g, /\\b(cv|resume|curriculum)\\b/],
+    ['QUALIFICATION', /\\b(certificate|qualification|diploma|degree|transcript|statement of results|national senior certificate|matric certificate)\\b/g, /\\b(certificate|diploma|degree|results)\\b/],
+    ['REFERENCE', /\\b(to whom it may concern|reference letter|letter of recommendation|employment reference)\\b/g, /\\b(reference|recommendation)\\b/]
+  ];
+  const ranked = signals.map(([kind, pattern, filePattern]) => {
+    const matches = value.match(pattern) || [];
+    const score = matches.length + (filePattern.test(name) ? 2 : 0);
+    return { classification: kind, score };
+  }).sort((a, b) => b.score - a.score);
+  if (!ranked[0].score || ranked[0].score === ranked[1].score) {
+    return { classification: null, confidence: 'low', reason: 'The document type is ambiguous; ask the sender to identify it.' };
+  }
+  return { classification: ranked[0].classification, confidence: ranked[0].score >= 3 ? 'high' : 'medium', reason: 'Suggested from document text and filename; user confirmation is still required.' };
+}
+
 async function digestHex(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -81,7 +161,11 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
     }
     // 10 MB source limit becomes ~13.4 MB base64, within Cloudflare KV's 25 MiB value limit.
     await store.put(key, btoa(binary), { expirationTtl: 60 * 60 * 24 * 90 });
-    return { success: true, key, fileName, contentType, size: bytes.length };
+    const extractedText = extension === 'pdf' ? await extractPdfText(bytes) : '';
+    const suggestion = extension === 'pdf' ? classifyDocumentText(extractedText, fileName) : {
+      classification: null, confidence: 'none', reason: 'Automatic text extraction is not yet available for this Word format.'
+    };
+    return { success: true, key, fileName, contentType, size: bytes.length, extractedText, ...suggestion };
   } catch {
     return { success: false, status: 'RESUME_STORAGE_FAILED' };
   }
