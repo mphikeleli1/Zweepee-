@@ -26,16 +26,16 @@ function validFileSignature(bytes, extension) {
 
 
 function decodePdfLiteral(value) {
-  return value.replace(/\\\\([nrtbf()\\\\])/g, (_, ch) => ({ n: '\\n', r: '\\r', t: '\\t', b: '\\b', f: '\\f' }[ch] ?? ch))
-    .replace(/\\\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)))
-    .replace(/\\\\\\r?\\n/g, '');
+  return value.replace(/\\([nrtbf()\\])/g, (_, ch) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[ch] ?? ch))
+    .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)))
+    .replace(/\\\r?\n/g, '');
 }
 
 function decodePdfString(raw) {
   const value = raw.trim();
   if (value.startsWith('(') && value.endsWith(')')) return decodePdfLiteral(value.slice(1, -1));
   if (value.startsWith('<') && value.endsWith('>')) {
-    const hex = value.slice(1, -1).replace(/\\s/g, '').replace(/[^0-9a-f]/gi, '');
+    const hex = value.slice(1, -1).replace(/\s/g, '').replace(/[^0-9a-f]/gi, '');
     const padded = hex.length % 2 ? hex + '0' : hex;
     const bytes = new Uint8Array(padded.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) || []);
     if (bytes[0] === 0xfe && bytes[1] === 0xff) {
@@ -50,14 +50,12 @@ function decodePdfString(raw) {
 
 function pdfTextFromContent(source) {
   const output = [];
-  const token = /\\(((?:\\\\.|[^\\\\)])*)\\)|<([0-9a-f\\s]+)>/gi;
+  const token = /\(((?:\\.|[^\\)])*)\)|<([0-9a-f\s]+)>/gi;
   let match;
   while ((match = token.exec(source))) {
     const raw = match[0];
     const tail = source.slice(token.lastIndex, token.lastIndex + 12);
-    if (/^\\s*(?:Tj|TJ|'|")\\b/.test(tail) || /^\\s*(?:Tj|TJ|'|")/.test(tail)) {
-      output.push(decodePdfString(raw));
-    }
+    if (/^\s*(?:Tj|TJ|'|")/.test(tail)) output.push(decodePdfString(raw));
   }
   return output.join(' ');
 }
@@ -65,15 +63,15 @@ function pdfTextFromContent(source) {
 export async function extractPdfText(bytes) {
   const source = new TextDecoder('latin1').decode(bytes);
   const streams = [];
-  const streamPattern = /stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream/g;
+  const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let match;
   while ((match = streamPattern.exec(source))) {
     const raw = match[1];
-    const start = streamPattern.lastIndex - match[0].length + match[0].indexOf(raw);
+    const start = match.index + match[0].indexOf(raw);
     const rawBytes = bytes.subarray(start, start + raw.length);
     const dictionary = source.slice(Math.max(0, match.index - 500), match.index);
     let content = rawBytes;
-    if (/\\/FlateDecode/.test(dictionary)) {
+    if (/\/FlateDecode/.test(dictionary)) {
       try {
         const decompressed = await new Response(new Blob([rawBytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
         content = new Uint8Array(decompressed);
@@ -81,7 +79,7 @@ export async function extractPdfText(bytes) {
     }
     streams.push(new TextDecoder('latin1').decode(content));
   }
-  return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().slice(0, 50000);
+  return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 50000);
 }
 
 export function classifyDocumentText(text, fileName = '') {
@@ -89,9 +87,9 @@ export function classifyDocumentText(text, fileName = '') {
   const name = String(fileName || '').toLowerCase();
   if (!value.trim()) return { classification: null, confidence: 'none', reason: 'No extractable text found; the document may be scanned or image-only.' };
   const signals = [
-    ['CV', /\\b(curriculum vitae|professional summary|work experience|employment history|career objective|personal profile|references available on request)\\b/g, /\\b(cv|resume|curriculum)\\b/],
-    ['QUALIFICATION', /\\b(certificate|qualification|diploma|degree|transcript|statement of results|national senior certificate|matric certificate)\\b/g, /\\b(certificate|diploma|degree|results)\\b/],
-    ['REFERENCE', /\\b(to whom it may concern|reference letter|letter of recommendation|employment reference)\\b/g, /\\b(reference|recommendation)\\b/]
+    ['CV', /\b(curriculum vitae|professional summary|work experience|employment history|career objective|personal profile|references available on request)\b/g, /\b(cv|resume|curriculum)\b/],
+    ['QUALIFICATION', /\b(certificate|qualification|diploma|degree|transcript|statement of results|national senior certificate|matric certificate)\b/g, /\b(certificate|diploma|degree|results)\b/],
+    ['REFERENCE', /\b(to whom it may concern|reference letter|letter of recommendation|employment reference)\b/g, /\b(reference|recommendation)\b/]
   ];
   const ranked = signals.map(([kind, pattern, filePattern]) => {
     const matches = value.match(pattern) || [];
