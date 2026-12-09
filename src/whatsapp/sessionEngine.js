@@ -2273,7 +2273,9 @@ export class WhatsAppSessionEngine {
             const service = pending.service || 'Gmail';
             const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
             const action = pending.action || 'send email';
-            return { text: `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
+            return { text: service === 'Gmail'
+              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
+              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
           }
           return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
         } catch (error) {
@@ -2374,7 +2376,7 @@ export class WhatsAppSessionEngine {
         return { text: 'When does it start? Give the date and time with timezone, for example 2026-12-15T09:00:00+02:00.' };
       }
       if (draft.kind === 'calendar' && draft.step === 'start') {
-        if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage))) {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage))) {
           return { text: 'Please send a full date and time with timezone, e.g. 2026-12-15T09:00:00+02:00. I need an exact time to avoid booking the wrong slot.' };
         }
         draft.start = normalisedMessage;
@@ -2383,7 +2385,7 @@ export class WhatsAppSessionEngine {
         return { text: 'When does it end? Use the same date/time format.' };
       }
       if (draft.kind === 'calendar' && draft.step === 'end') {
-        if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage)) || Date.parse(normalisedMessage) <= Date.parse(draft.start)) {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(normalisedMessage) || Number.isNaN(Date.parse(normalisedMessage)) || Date.parse(normalisedMessage) <= Date.parse(draft.start)) {
           return { text: 'Please give an end time later than the start, including timezone, e.g. 2026-12-15T10:00:00+02:00.' };
         }
         try {
@@ -4501,7 +4503,7 @@ export class WhatsAppSessionEngine {
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
           return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
         }
-        const restartSelected = /^restart\s+task\s+\\d{1,2}[.! ]*$/i.test(text);
+        const restartSelected = /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
           const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
           const answers = item.preparedAnswers || {};
