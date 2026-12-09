@@ -73,19 +73,20 @@ export class ExecutionService {
     const now = this.clock();
     const item = {
       id: this.idFactory(), userId, provider, domain, action, accountId: accountId || null,
-      state: EXECUTION_STATES.PREPARED, preview, operation: prepared.operation,
+      state: EXECUTION_STATES.PREPARED, previewVersion: 1, preview, operation: prepared.operation,
       createdAt: now, updatedAt: now, submission: null, evidence: null, errorCode: null
     };
     await this.store.create(item);
     return this.#public(item);
   }
 
-  async approveAndExecute({ executionId, userId, approval }) {
+  async approveAndExecute({ executionId, userId, approval, previewVersion }) {
     executionId = requiredString(executionId, 'executionId');
     userId = requiredString(userId, 'userId');
     if (approval !== true) throw new Error('EXPLICIT_APPROVAL_REQUIRED');
     const item = await this.store.get(executionId);
     if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
+    if (previewVersion !== item.previewVersion) throw new Error('APPROVAL_DOES_NOT_MATCH_PREVIEW');
     if (item.state !== EXECUTION_STATES.PREPARED) return this.#public(item);
 
     const claimed = await this.store.compareAndSet(executionId, EXECUTION_STATES.PREPARED, {
