@@ -466,7 +466,7 @@ export default {
         if (path === '/api/v25/webhook/whatsapp') {
           if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
         } else {
-          if (!await constantTimeSecretMatch(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('x-webhook-token'))) return new Response('Invalid webhook token', { status: 401 });
+          if (!await constantTimeSecretMatch(env?.GREEN_API_WEBHOOK_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Invalid webhook token', { status: 401 });
         }
         const body = JSON.parse(rawWebhookBody);
         console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
