@@ -2276,7 +2276,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase();
+    const driveCommand = normalisedMessage.toLowerCase().replace(/[\\s\\u00a0]+/g, ' ').trim();
     if (intakeSession.driveFileResults && /^\\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
