@@ -2696,8 +2696,7 @@ export class WhatsAppSessionEngine {
       const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
         .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
         .sort((a, b) => b.alias.length - a.alias.length);
-      const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\      const escapeRegex = value => value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');');
-      const brandPattern = brandAliases.map(({ alias }) => escapeRegex(alias)).join('|');
+      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\\s+')).join('|');
       const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\\s+(' + brandPattern + ')(?:\\s+(?:in|near)\\s+(.+))?$', 'i'));
       if (publicOrderMatch) {
         const matchedAlias = brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase());
