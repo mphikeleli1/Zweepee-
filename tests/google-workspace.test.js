@@ -206,6 +206,14 @@ function whatsappEmailHarness() {
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
         return {events:[{id:'event-1',summary:'Supplier meeting',start:'2026-12-15T09:00:00+02:00',end:'2026-12-15T10:00:00+02:00',location:'Johannesburg'}]};
+      },
+      async listDriveFiles(args) {
+        calls.driveSearchArgs = args;
+        return {files:[{id:'drive-1',name:'Project proposal.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',modifiedTime:'2026-12-08T10:00:00Z',webViewLink:'https://drive.google.com/file/d/drive-1/view'}]};
+      },
+      async getDriveFile(args) {
+        calls.driveReadArgs = args;
+        return {id:'drive-1',name:'Project proposal.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',modifiedTime:'2026-12-08T10:00:00Z',webViewLink:'https://drive.google.com/file/d/drive-1/view',content:null,contentNote:'Open in Drive.'};
       }
     },
     service: {
@@ -224,6 +232,40 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
+  assert.match(result.text,/Google Drive/);
+  assert.match(result.text,/Project proposal/);
+  assert.equal(calls.driveSearchArgs.query,'project proposal');
+  const opened = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(opened.text,/Project proposal/);
+  assert.match(opened.text,/drive.google.com/);
+  assert.equal(calls.driveReadArgs.fileId,'drive-1');
+  assert.equal(calls.execute,0);
+});
+
+test('Google Drive adapter searches files and retrieves text content without writes', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),method:options.method || 'GET'});
+    if (String(url).includes('alt=media')) {
+      return new Response('Quarterly project proposal body',{status:200,headers:{'Content-Type':'text/plain'}});
+    }
+    return new Response(JSON.stringify(String(url).includes('/files?')
+      ? {files:[{id:'drive-1',name:'Project proposal.txt',mimeType:'text/plain',modifiedTime:'2026-12-08T10:00:00Z'}]}
+      : {id:'drive-1',name:'Project proposal.txt',mimeType:'text/plain',modifiedTime:'2026-12-08T10:00:00Z'}),
+      {status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const listing = await adapter.listDriveFiles({userId:'27820000000',email:'b@example.com',query:'project proposal'});
+  assert.equal(listing.files[0].name,'Project proposal.txt');
+  assert.match(calls[0].url,/name%20contains/);
+  const file = await adapter.getDriveFile({userId:'27820000000',email:'b@example.com',fileId:'drive-1'});
+  assert.equal(file.content,'Quarterly project proposal body');
+  assert.ok(calls.every(call => call.method === 'GET'));
+});
 
 test('WhatsApp Calendar flow lists upcoming events without changing them', async () => {
   const { engine, calls } = whatsappEmailHarness();
