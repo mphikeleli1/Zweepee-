@@ -408,16 +408,18 @@ export class WhatsAppUIBuilder {
   /**
    * SCREEN 4: COURIER DELIVERY SELECTION
    */
-  renderDeliveryScreen({ vehicleClass, providerName, transportCostCents, etaMinutes }) {
+  renderDeliveryScreen({ vehicleClass, customerDeliveryPriceCents, etaMinutes }) {
     const vehicleIcon = vehicleClass === 'BIKE' ? '🏍️' : '🚛';
+    if (!Number.isSafeInteger(customerDeliveryPriceCents) || customerDeliveryPriceCents <= 0) {
+      throw new TypeError('A verified customer delivery price is required.');
+    }
 
-    const text = `🚚 *DELIVERY OPTION*\n` +
-      `Your order, on its way\n\n` +
-      `${vehicleIcon} *Vehicle:* ${vehicleClass}\n` +
-      `🏢 *Courier:* ${providerName}\n` +
-      `💵 *Delivery Cost:* ${centsToRandsFormatted(transportCostCents)}\n` +
-      `⏱️ *ETA:* ~${etaMinutes} mins\n\n` +
-      `\n✨ Confirm this delivery option to continue.`;
+    const text = `🚚 *DELIVERY OPTION*\\n` +
+      `Your order, on its way\\n\\n` +
+      `${vehicleIcon} *Vehicle:* ${vehicleClass}\\n` +
+      `💳 *Delivery:* ${centsToRandsFormatted(customerDeliveryPriceCents)}\\n` +
+      `⏱️ *ETA:* ~${etaMinutes} mins\\n\\n` +
+      `\\n✨ Confirm this delivery option to continue.`;
 
     return {
       type: 'DELIVERY_SCREEN',
