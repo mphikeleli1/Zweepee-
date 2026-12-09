@@ -971,7 +971,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 
   // 1. ATS CV Generation
   const cv = empEngine.generateATSCV({
-    fullName: 'Test Candidate One',
+    fullName: 'Sipho Dlamini',
     phone: '0821234567',
     email: 'sipho@gmail.com',
     address: 'Soweto, Johannesburg',
@@ -1109,7 +1109,7 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
 
   assert.equal(unlockResult.success, true);
   assert.equal(unlockResult.unlockedCandidate.phone, '27821112222');
-  assert.equal(unlockResult.unlockedCandidate.fullName, 'Sipho Dlamini');
+  assert.equal(unlockResult.unlockedCandidate.fullName, 'Test Candidate One');
   assert.equal(unlockResult.unlockRecord.feeCents, 50000);
   assert.ok(unlockResult.employerNotice.includes('14-Day Free Replacement Guarantee'));
 
