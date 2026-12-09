@@ -4,23 +4,23 @@ import { readFile } from 'node:fs/promises';
 
 const cases = [
   ['src/whatsapp/sessionEngine.js', [
-    String.raw`/^[^\\\\s@]+@[^\\\\s@]+\\\\.[^\\\\s@]+$/`,
-    String.raw`/[\\\\s\\\\u00a0]+/g`,
-    String.raw`/^\\\\d{1,2}$/`,
-    String.raw`/^for\\\\s+/i`,
-    String.raw`(?:gmail|email|inbox)\\\\s*`
+    String.raw`/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/`,
+    String.raw`/[\\s\\u00a0]+/g`,
+    String.raw`/^\\d{1,2}$/`,
+    String.raw`/^for\\s+/i`,
+    String.raw`(?:gmail|email|inbox)\\s*`
   ]],
   ['src/whatsapp/aiReply.js', [
-    String.raw`/\\\\b(lunch|lunchtime)\\\\b/`,
-    String.raw`/\\\\b(dinner|supper|tonight)\\\\b/`,
-    String.raw`/\\\\b(breakfast)\\\\b/`
+    String.raw`/\\b(lunch|lunchtime)\\b/`,
+    String.raw`/\\b(dinner|supper|tonight)\\b/`,
+    String.raw`/\\b(breakfast)\\b/`
   ]],
   ['src/employment/journeyEngine.js', [
-    String.raw`/\\\\b(MR-[A-Z0-9-]+)\\\\b/i`
+    String.raw`/\\b(MR-[A-Z0-9-]+)\\b/i`
   ]],
   ['src/commerce/cloudflareBrowserRun.js', [
-    String.raw`/click\\\\s*`,
-    String.raw`split(/\\\\s+/`
+    String.raw`/click\\s*`,
+    String.raw`split(/\\s+/`
   ]]
 ];
 
