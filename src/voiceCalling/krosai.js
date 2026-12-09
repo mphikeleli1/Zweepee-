@@ -10,7 +10,7 @@ const KROSAI_API_URL = 'https://api.krosai.com/v1/calls';
 const MAX_CALL_ATTEMPTS_PER_USER_PER_DAY = 5;
 
 async function consumeDailyCallQuota(db, userId) {
-  if (!db?.prepare || !/^\\d{7,20}$/.test(String(userId || ''))) {
+  if (!db?.prepare || !/^\d{7,20}$/.test(String(userId || ''))) {
     return { allowed: false, status: 'CALL_LIMITER_UNAVAILABLE' };
   }
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(userId))));
@@ -36,6 +36,7 @@ export function isE164PhoneNumber(value) {
 
 export async function startKrosAiOutboundCall({
   env,
+  userId,
   toNumber,
   authorized,
   purpose,
@@ -55,6 +56,11 @@ export async function startKrosAiOutboundCall({
   }
   if (!isE164PhoneNumber(fromNumber) || !isE164PhoneNumber(toNumber)) {
     return { success: false, status: 'INVALID_PHONE_NUMBER' };
+  }
+  // Calls are currently restricted to South African destinations. Premium-rate
+  // 0900 ranges are explicitly blocked; international destinations stay disabled.
+  if (!fromNumber.startsWith('+27') || !toNumber.startsWith('+27') || /^\+27900/.test(toNumber)) {
+    return { success: false, status: 'DESTINATION_NOT_ALLOWED' };
   }
   if (!String(purpose || '').trim()) {
     return { success: false, status: 'CALL_PURPOSE_REQUIRED' };
