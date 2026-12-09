@@ -4,7 +4,8 @@
  */
 
 export class AntiAbuseGuardEngine {
-  constructor() {
+  constructor(db = null) {
+    this.db = db;
     this.userMessageHistory = new Map(); // waId -> Array of timestamps
     this.userCooldowns = new Map(); // waId -> timestamp until cooldown ends
     this.userListingCounts = new Map(); // waId -> count of listings today
@@ -33,8 +34,23 @@ export class AntiAbuseGuardEngine {
   /**
    * Screen inbound message for profanity, trolling, or spam flooding
    */
-  screenInboundMessage(waId, text) {
+  async screenInboundMessage(waId, text) {
     const now = Date.now();
+    if (this.db?.prepare) {
+      const cooldown = await this.db.prepare('SELECT cooldown_until FROM abuse_cooldowns WHERE user_id = ?').bind(String(waId)).first();
+      if (Number(cooldown?.cooldown_until || 0) > now) {
+        const remainingMins = Math.ceil((Number(cooldown.cooldown_until) - now) / 60000);
+        return { isBlocked: true, message: `Whoops! You're sending messages a bit too fast. Please take a quick ${remainingMins}-minute break and I'll be ready to help you again!` };
+      }
+      await this.db.prepare('DELETE FROM abuse_message_events WHERE user_id = ? AND created_at <= ?').bind(String(waId), now - 30000).run();
+      await this.db.prepare('INSERT INTO abuse_message_events (user_id, created_at) VALUES (?, ?)').bind(String(waId), now).run();
+      const count = await this.db.prepare('SELECT COUNT(*) AS total FROM abuse_message_events WHERE user_id = ? AND created_at > ?').bind(String(waId), now - 30000).first();
+      if (Number(count?.total || 0) > 10) {
+        const until = now + 300000;
+        await this.db.prepare('INSERT INTO abuse_cooldowns (user_id, cooldown_until) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET cooldown_until = excluded.cooldown_until').bind(String(waId), until).run();
+        return { isBlocked: true, message: 'Whoops! You\'re sending messages a bit too fast. Please take a quick 5-minute break and I\'ll be ready to help you again!' };
+      }
+    }
 
     // 1. Check existing cooldown
     const cooldownCheck = this.isCoolingDown(waId);
@@ -117,7 +133,14 @@ export class AntiAbuseGuardEngine {
     };
   }
 
-  validateListingVelocity(waId) {
+  async validateListingVelocity(waId) {
+    if (this.db?.prepare) {
+      const dayKey = new Date().toISOString().slice(0, 10);
+      const row = await this.db.prepare('INSERT INTO abuse_daily_listings (user_id, day_key, listing_count) VALUES (?, ?, 1) ON CONFLICT(user_id, day_key) DO UPDATE SET listing_count = listing_count + 1 RETURNING listing_count').bind(String(waId), dayKey).first();
+      const count = Number(row?.listing_count || 0);
+      if (count > 5) return { allowed: false, message: 'You\'ve created several listings today! To prevent spam, please complete your current listings before creating more.' };
+      return { allowed: true };
+    }
     const count = (this.userListingCounts.get(waId) || 0) + 1;
     this.userListingCounts.set(waId, count);
 
