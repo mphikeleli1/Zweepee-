@@ -1202,19 +1202,14 @@ export class WhatsAppSessionEngine {
     if (lower.includes('spaza') || (lower.includes('fmcg') && lower.includes('consortium'))) {
       return {
         ruleBooksLoaded: ['TOWNSHIP_ECONOMY', 'MULTISTORE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['spaza_permit'], TOOLS: ['bulk_wholesaler_api', 'bakkie_courier_fleet'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Spaza shop bulk FMCG stock order (Maize meal, Oil, Sugar) & 1-Ton Bakkie delivery', locate: 'Trade Depot Wholesale, Makro Wholesale, Township Bakkie Fleet', prepare: 'Consortium Wholesale Invoice & 1-Ton Bakkie Courier Schedule', track: 'Bulk delivery tracking to spaza shop' },
+        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['wholesale_order_preparation', 'courier_provider_handoff'], UNTIL: 'user_cancels_or_provider_quotes_are_verified' },
+        fourVerbs: { understand: 'Prepare the spaza shop’s requested wholesale stock list', locate: 'Identify wholesalers and courier providers the user can contact', prepare: 'Prepare an itemised enquiry from user-confirmed quantities', track: 'Track only supplier or courier references returned by a real provider' },
         sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before placing bulk FMCG stock order with wholesaler',
-        fetcherOutputOrGap: 'Trade Depot & Makro Wholesale APIs (DECLARED_GAP pending live account credentials). Bakkie fleet active.',
-        feeModeDeclared: 'TWENTY_PERCENT_TRANSPORT (R5,186.00 Total: R4,850 Goods + R280 Transport + R56 Transport Margin)',
-        finalRenderText: `🛒 *Spaza Bulk FMCG Wholesale Order*\n` +
-          `───────────────\n\n` +
-          `📦 *Stock Order:* 10x 12.5kg Iwisa Maize, 5x 5L Sunfoil Oil, 10x 10kg Selati Sugar.\n` +
-          `🏭 *Wholesaler:* Trade Depot Bulk Wholesale (In-Store Pricing: R4,850.00)\n` +
-          `🚚 *Transport:* 1-Ton Bakkie Courier (R280.00 + R56.00 Transport Margin)\n\n` +
-          `💳 *ONE TOTAL YOU PAY:* *R5,186.00* (0% Goods Markup)\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to place R5,186.00 wholesale order.`,
+        sentinelPauseLocation: 'Before any wholesale order, payment or courier booking',
+        fetcherOutputOrGap: 'Wholesale accounts, stock/prices and third-party courier quotes are not connected. No local bakkie fleet is operated by mrAI.',
+        finalRenderText: `🛒 *Spaza wholesale order preparation*\n\n` +
+          `I can prepare your stock list and a supplier enquiry. Live wholesale prices, stock availability and courier quotes are not connected, so I cannot give you a genuine total or claim a delivery vehicle is available.\n\n` +
+          `Send the products and quantities you want included. Nothing will be ordered or paid until a real provider quote is available and you approve it.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -1283,19 +1278,15 @@ export class WhatsAppSessionEngine {
     if (lower.includes('remittance') || (lower.includes('mukuru') && lower.includes('cross-border'))) {
       return {
         ruleBooksLoaded: ['REMITTANCE_RULE_BOOK', 'IMPORT_EXPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['passport_id', 'recipient_phone'], TOOLS: ['mukuru_api', 'mama_money_gateway'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Cross-border SADC cash remittance transfer (South Africa ➔ Zimbabwe / Mozambique)', locate: 'Mukuru API / Mama Money Gateway, SARB Cross-Border Reporting', prepare: 'Mukuru Cash Voucher Quote & FinSurv SADC Reporting Payload', track: 'Recipient cash pickup notification' },
+        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['regulated_remittance_partner_handoff'], UNTIL: 'user_cancels_or_partner_connection_is_verified' },
+        fourVerbs: { understand: 'Identify the requested cross-border remittance and destination country', locate: 'Find an authorised remittance provider or official partner route', prepare: 'Prepare a checklist of information the authorised provider may request', track: 'Track only a real provider reference supplied after the user completes the transfer' },
         sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before authorizing cross-border cash transfer and FinSurv reporting',
-        fetcherOutputOrGap: 'Mukuru & Mama Money APIs (DECLARED_GAP pending live partner credentials). SADC reporting pre-filled.',
-        feeModeDeclared: 'FLAT_FEE (R35.00 Mukuru Fee + R15.00 mrAI Fee = R50.00 Fee, Total R2,050.00)',
-        finalRenderText: `💸 *SADC Cross-Border Cash Remittance*\n` +
-          `───────────────\n\n` +
-          `🇿🇼 *Recipient:* Tendai Mokoena (+263 77 123 4567, Harare)\n` +
-          `💵 *Send Amount:* R2,000.00 ($110 USD Equivalent)\n` +
-          `🛡️ *Remittance Fees:* R35.00 (Mukuru Fee) + R15.00 (mrAI Service Fee)\n\n` +
-          `💳 *ONE TOTAL YOU PAY:* *R2,050.00*\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your approval to dispatch R2,050.00 cash remittance.`,
+        sentinelPauseLocation: 'Before any regulated transfer or personal-data handoff',
+        fetcherOutputOrGap: 'Mukuru and Mama Money are not connected. No remittance quote, recipient, exchange rate, fee, voucher or transfer has been created.',
+        finalRenderText: `💸 *Cross-border remittance assistance*\n\n` +
+          `I can help identify an authorised provider and prepare the information you may need. mrAI is not a money-transfer provider and does not receive, hold or send your funds.\n\n` +
+          `No recipient or transfer details have been invented. No exchange rate, fee or total has been quoted. No money has been sent.\n\n` +
+          `Which country is the recipient in?`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
@@ -1304,18 +1295,15 @@ export class WhatsAppSessionEngine {
     // Request 30: E-Hailing Fleet Vehicle Operator License & OLTT Permit Application
     if (lower.includes('e-hailing') || (lower.includes('bolt') && lower.includes('permit'))) {
       return {
-        ruleBooksLoaded: ['E_HAILING_RULE_BOOK', 'PUBLIC_TRANSPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['vehicle_rc1_logbook', 'pdp_license'], TOOLS: ['gautrans_ehailing_portal', 'uber_bolt_fleet_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'E-hailing vehicle operating license (Gautrans OLTT) & Uber/Bolt fleet registration', locate: 'Gauteng Transport Operating License Board (OLTT), Uber/Bolt SA', prepare: 'Section 66 E-Hailing License Application & Metered Taxi Inspection Sheet', track: 'OLTT permit issuance & Uber platform activation' },
+        ruleBooksLoaded: ['PUBLIC_TRANSPORT'],
+        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['official_transport_permit_information'], UNTIL: 'user_cancels_or_official_route_is_verified' },
+        fourVerbs: { understand: 'Identify whether the user personally needs transport-operator permit information', locate: 'Official provincial transport licensing authority', prepare: 'List the requirements the authority confirms for the user’s own application', track: 'Track only a genuine reference supplied by the authority' },
         sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging e-hailing operating license application with Transport Board',
-        fetcherOutputOrGap: 'Gautrans OLTT Portal (DECLARED_GAP). Fleet inspection sheet pre-filled.',
-        finalRenderText: `🚕 *E-Hailing Fleet License & Transport Permit Pack*\n` +
-          `───────────────\n\n` +
-          `🚘 *Vehicle:* 2023 Suzuki Swift 1.2 (Uber / Bolt Ready)\n` +
-          `📋 *1. OLTT License:* Section 66 E-Hailing Operating License pre-filled.\n` +
-          `🛡️ *2. Passenger Liability:* R5,000,000 passenger insurance certificate attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting operator signature to lodge with Gautrans OLTT.`,
+        sentinelPauseLocation: 'Before any permit submission or external contact',
+        fetcherOutputOrGap: 'Official transport permit submission is not connected. mrAI does not operate an e-hailing fleet, recruit drivers, dispatch rides or register a fleet on behalf of itself.',
+        finalRenderText: `🚕 *Transport permit information*\n\n` +
+          `If you are applying for your own transport-operator permit, I can help prepare a checklist. The official licensing channel is not connected, so no permit form has been lodged and no vehicle, insurance or fleet details have been verified.\n\n` +
+          `mrAI does not run an e-hailing or passenger transport service.`,
         matchesDeclaredShape: true,
         defaultCartFallback: 'N'
       };
