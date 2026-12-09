@@ -360,7 +360,11 @@ export class GoogleWorkspaceAdapter {
     const token = await this.oauth.getAccessToken({ userId, email });
     const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
     const clauses = ["trashed = false"];
-    if (folderId) clauses.push(`'${need(folderId,'Drive folder ID')}' in parents`);
+    if (folderId) {
+      const safeFolderId = need(folderId,'Drive folder ID');
+      if (!/^[A-Za-z0-9_-]{10,200}$/.test(safeFolderId)) throw new TypeError('Invalid Google Drive folder ID');
+      clauses.push(`'${safeFolderId}' in parents`);
+    }
     if (typeof query === 'string' && query.trim()) {
       const escaped = query.trim().slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
       clauses.push(`name contains '${escaped}'`);
