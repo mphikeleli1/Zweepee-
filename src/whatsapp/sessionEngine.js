@@ -2259,6 +2259,27 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
+      if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
+        const draft = earlyDriveSession.driveManagementDraft;
+        const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
+        if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.move', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, fileId: draft.file.id, folderId: folder.id }
+          });
+          earlyDriveSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'move file'
+          };
+          delete earlyDriveSession.driveManagementDraft;
+          await this.saveSession(waId, earlyDriveSession);
+          return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare the move. The file has not been moved.' };
+        }
+      }
       if (earlyDriveSession.driveManagementDraft?.step === 'select') {
         const draft = earlyDriveSession.driveManagementDraft;
         draft.file = selected;
@@ -2277,6 +2298,11 @@ export class WhatsAppSessionEngine {
           } catch (_) {
             return { text: 'I could not read that file, so I cannot safely edit it. Nothing was changed.' };
           }
+        }
+        if (draft.mode === 'move') {
+          draft.step = 'folderQuery';
+          await this.saveSession(waId, earlyDriveSession);
+          return { text: `Selected *${selected.name}*. Which destination folder should receive it? Send the folder name or part of its name.` };
         }
         if (draft.mode === 'share') {
           draft.step = 'recipient';
@@ -2404,6 +2430,23 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not prepare sharing. No access has been granted.' };
         }
       }
+      if (draft.step === 'folderQuery') {
+        try {
+          const result = await this.universalExecution.googleOAuth.listDriveFolders({
+            userId: waId, email: draft.accountEmail, query: normalisedMessage, maxResults: 10
+          });
+          draft.folders = result.folders || [];
+          if (!draft.folders.length) {
+            await this.saveSession(waId, intakeSession);
+            return { text: 'No matching Drive folders found. Send another folder name or CANCEL.' };
+          }
+          draft.step = 'folderSelect';
+          await this.saveSession(waId, intakeSession);
+          return { text: `Choose the destination folder:\\n\\n${draft.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+        } catch (_) {
+          return { text: 'I could not search Drive folders. Nothing has been moved.' };
+        }
+      }
       if (draft.step === 'replacement') {
         const selected = draft.file;
         try {
@@ -2523,6 +2566,8 @@ export class WhatsAppSessionEngine {
 
     if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^share drive file[.! ]*$/i.test(normalisedMessage) ||
+        /^(move) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^move drive file[.! ]*$/i.test(normalisedMessage) ||
         /^(delete|trash|remove) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^(delete|trash) drive file[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
@@ -2531,7 +2576,8 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' : 'delete';
+      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' :
+        /^move/i.test(normalisedMessage) ? 'move' : 'delete';
       intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
