@@ -159,9 +159,13 @@ export class WhatsAppSessionEngine {
       'lastCompletedHeavyweightJourney'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field))) {
-      const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
-      if (!persisted.success) {
-        throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
+      // In unit/offline configurations without D1, retain the KV/in-memory
+      // session behaviour. In production, a configured D1 write must succeed.
+      if (this.db) {
+        const persisted = await this.employmentJourney.saveUniversalJourneyState(waId, session);
+        if (!persisted.success) {
+          throw new Error('Could not persist resumable journey state. The task has not been safely checkpointed.');
+        }
       }
     }
   }
