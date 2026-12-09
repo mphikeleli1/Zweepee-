@@ -25,6 +25,76 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
+      - name: Read latest Google Drive execution diagnostics from D1
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXECUTION_DATA_ENCRYPTION_KEY: ${{ secrets.EXECUTION_DATA_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${EXECUTION_DATA_ENCRYPTION_KEY:-}" ]]; then
+            echo "::error::EXECUTION_DATA_ENCRYPTION_KEY GitHub Actions secret is missing."
+            exit 1
+          fi
+          npx --yes wrangler@4.171.1 d1 execute myai-v25-db --remote --config wrangler.json --json --command "SELECT id, provider, domain, action, state, error_code, created_at, updated_at, submission_json, evidence_json FROM mrai_executions WHERE provider = 'google-workspace' AND action LIKE 'drive.%' ORDER BY created_at DESC LIMIT 10" > "$RUNNER_TEMP/drive-executions.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const raw = fs.readFileSync(process.env.RUNNER_TEMP + '/drive-executions.json', 'utf8');
+          const start = Math.min(...[raw.indexOf('['), raw.indexOf('{')].filter(x => x >= 0));
+          if (!Number.isFinite(start)) throw new Error('D1 returned no JSON result.');
+          const parsed = JSON.parse(raw.slice(start));
+          function findRows(value) {
+            if (Array.isArray(value)) {
+              for (const item of value) {
+                if (item && Array.isArray(item.results)) return item.results;
+                const found = findRows(item);
+                if (found) return found;
+              }
+            } else if (value && typeof value === 'object') {
+              if (Array.isArray(value.results)) return value.results;
+              for (const item of Object.values(value)) {
+                const found = findRows(item);
+                if (found) return found;
+              }
+            }
+            return null;
+          }
+          const rows = findRows(parsed);
+          if (!rows) throw new Error('Could not locate D1 result rows in Wrangler JSON output.');
+          const secret = process.env.EXECUTION_DATA_ENCRYPTION_KEY;
+          async function decrypt(value) {
+            if (!value) return null;
+            if (!value.startsWith('enc:v1:')) return JSON.parse(value);
+            const b64 = value.slice(7).replace(/-/g, '+').replace(/_/g, '/');
+            const bytes = Buffer.from(b64, 'base64');
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+            const key = await crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['decrypt']);
+            const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv:bytes.subarray(0,12)}, key, bytes.subarray(12));
+            return JSON.parse(new TextDecoder().decode(plain));
+          }
+          const safe = value => {
+            if (!value || typeof value !== 'object') return value;
+            const allowed = ['provider','action','fileId','name','mimeType','webViewLink','verificationFailed'];
+            return Object.fromEntries(Object.entries(value).filter(([key]) => allowed.includes(key)));
+          };
+          console.log('Drive execution records found:', rows.length);
+          for (const row of rows) {
+            console.log(JSON.stringify({
+              id: row.id,
+              provider: row.provider,
+              domain: row.domain,
+              action: row.action,
+              state: row.state,
+              errorCode: row.error_code,
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+              submission: safe(await decrypt(row.submission_json)),
+              evidence: safe(await decrypt(row.evidence_json))
+            }));
+          }
+          NODE
+
       - name: Capture live Worker logs for 10 minutes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
