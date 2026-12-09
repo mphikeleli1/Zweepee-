@@ -37,6 +37,10 @@ mrAI does **not** operate its own transport fleet, e-hailing marketplace, courie
 - Removed face-to-face self-collection PIN handling from WhatsApp.
 - Removed PIN generation/release from the P2P escrow prototype and updated its user-facing instructions to courier-only fulfilment.
 - Added regression expectations for the retired ground-transfer and self-collection paths.
+- Removed the hard-coded sample job-seeker profiles from runtime initialisation; test fixtures now exist only inside the test suite.
+- Replaced the employer button's hard-coded candidate unlock with a no-match/no-contact response.
+- Removed the fabricated courier name, driver name and ETA from accepted A2A counter-offers; acceptance no longer claims a dispatch.
+- Changed marketplace listing feedback from 'published and matched' to a draft-only acknowledgement because no live marketplace publication/matching proof exists.
 
 ## Audit boundaries and remaining work
 
