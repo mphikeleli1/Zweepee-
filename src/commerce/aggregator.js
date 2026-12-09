@@ -2,6 +2,7 @@ import { CommerceAdapterInterface } from './adapters/interface.js';
 import { UniversalClickCollectAdapter } from './adapters/universal.js';
 import { OneCartAggregatorAdapter } from './adapters/onecart.js';
 import { RestaurantMenuService } from './restaurantMenus.js';
+import { PublicClickCollectNetwork } from './publicClickCollect.js';
 
 export class MockStoreAdapter extends CommerceAdapterInterface {
   constructor(storeId, storeName) {
