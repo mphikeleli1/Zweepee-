@@ -155,5 +155,5 @@ test('ambiguous provider exception is marked uncertain and cannot be auto-retrie
   assert.equal(result.status, 'EXECUTION_UNCERTAIN');
   assert.equal(result.executed, 'UNKNOWN');
   assert.equal(result.retryAllowed, false);
-  assert.ok(db.calls.some((call) => call.sql.includes("status='EXECUTION_UNCERTAIN'")));
+  assert.ok(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'));
 });
