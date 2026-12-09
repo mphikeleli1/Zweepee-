@@ -1,0 +1,51 @@
+const LEASE_MS = 5 * 60 * 1000;
+const DEFAULT_WAIT_MS = 20 * 1000;
+const RETRY_MS = 100;
+
+/**
+ * Serialize a sender's message handling across Worker isolates using an
+ * atomic D1 lease. The lease expires after five minutes if an isolate dies;
+ * ownership-token checks prevent an old holder from releasing a newer lease.
+ */
+export async function withWhatsAppSessionLock(db, senderId, work, options = {}) {
+  if (!db?.prepare) throw new Error('Durable WhatsApp session locking is unavailable.');
+  const sender = String(senderId || '').trim();
+  if (!sender) throw new Error('A sender ID is required for session locking.');
+  const token = crypto.randomUUID();
+  const waitMs = Number.isFinite(options.waitMs) ? options.waitMs : DEFAULT_WAIT_MS;
+  const retryMs = Number.isFinite(options.retryMs) ? options.retryMs : RETRY_MS;
+  const leaseMs = Number.isFinite(options.leaseMs) ? options.leaseMs : LEASE_MS;
+  const deadline = Date.now() + waitMs;
+  let acquired = false;
+
+  while (Date.now() <= deadline) {
+    const now = Date.now();
+    const result = await db.prepare(`INSERT INTO whatsapp_session_locks
+      (sender_id, lock_token, expires_at, acquired_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(sender_id) DO UPDATE SET
+        lock_token=excluded.lock_token,
+        expires_at=excluded.expires_at,
+        acquired_at=excluded.acquired_at
+      WHERE whatsapp_session_locks.expires_at <= ?`)
+      .bind(sender, token, now + leaseMs, now, now).run();
+    if (Number(result?.meta?.changes) === 1) {
+      acquired = true;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, retryMs));
+  }
+
+  if (!acquired) {
+    const error = new Error('This WhatsApp conversation is busy. Please retry shortly.');
+    error.code = 'SESSION_LOCK_TIMEOUT';
+    throw error;
+  }
+
+  try {
+    return await work();
+  } finally {
+    await db.prepare('DELETE FROM whatsapp_session_locks WHERE sender_id=? AND lock_token=?')
+      .bind(sender, token).run();
+  }
+}
