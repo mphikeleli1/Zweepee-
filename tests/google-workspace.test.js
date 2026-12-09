@@ -166,7 +166,17 @@ function whatsappEmailHarness() {
   engine.saveSession = async (_userId, session) => { engine.session = session; };
   const calls = { prepare:0, execute:0, preparedInput:null };
   engine.universalExecution = {
-    googleOAuth: { async listAccounts() { return [{email:'b@example.com'}]; } },
+    googleOAuth: {
+      async listAccounts() { return [{email:'b@example.com'}]; },
+      async listGmailMessages(args) {
+        calls.inboxArgs = args;
+        return {messages:[{id:'inbox-1',subject:'Invoice',from:'accounts@example.com',date:'Today',snippet:'Please review',unread:true}]};
+      },
+      async getGmailMessage(args) {
+        calls.readArgs = args;
+        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+      }
+    },
     service: {
       async prepare(input) {
         calls.prepare++;
@@ -183,6 +193,18 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+test('WhatsApp Gmail inbox flow lists messages and opens a selected message read-only', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
+  assert.match(inbox.text,/Gmail/);
+  assert.match(inbox.text,/Invoice/);
+  assert.equal(calls.inboxArgs.email,'b@example.com');
+  const opened = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(opened.text,/Please review the invoice/);
+  assert.equal(calls.readArgs.messageId,'inbox-1');
+  assert.equal(calls.execute,0);
+});
 
 test('WhatsApp email flow prepares a preview and does not send before YES', async () => {
   const { engine, calls } = whatsappEmailHarness();
