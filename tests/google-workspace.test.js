@@ -46,7 +46,12 @@ test('Google email preparation is side-effect free and shows the actual recipien
 });
 
 test('Google OAuth exposes Gmail read operations to the WhatsApp runtime', async () => {
-  const { fetchImpl } = mockGoogleFetch();
+  const fetchImpl = async (url) => {
+    const payload = String(url).includes('/messages?')
+      ? {messages:[]}
+      : {id:'gmail-message-1',threadId:'thread-1',snippet:'Hello',payload:{headers:[{name:'Subject',value:'Hello'}],mimeType:'text/plain',body:{data:btoa('Hello')}}};
+    return new Response(JSON.stringify(payload),{status:200,headers:{'Content-Type':'application/json'}});
+  };
   const oauth = {
     fetchImpl,
     async getAccessToken({userId,email}) {
