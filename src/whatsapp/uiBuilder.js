@@ -18,7 +18,7 @@ export class WhatsAppUIBuilder {
         `💵 *Flight Price:* ${flightRands}\n\n` +
         `Choose your booking preference:\n\n` +
         `*Option 1: Free* — I'll send you a booking link (${flightRands})\n` +
-        `*Option 2: Concierge (${totalAllInRands})* — I book it, handle check-in, and manage changes *(Flight + Concierge Included)*`,
+        `*Option 2: Concierge (${totalAllInRands})* — mrAI books through a connected provider and requests check-in *(subject to provider confirmation)*`,
       buttons: [
         { type: 'reply', reply: { id: `flight_free_${flight.offerId}`, title: `🔗 Free (${flightRands})` } },
         { type: 'reply', reply: { id: `flight_concierge_${flight.offerId}`, title: `🛎️ Concierge (${totalAllInRands})` } }
@@ -41,8 +41,8 @@ export class WhatsAppUIBuilder {
         `• Airline Ticket: ${flightRands}\n` +
         `• Concierge Booking & Check-in Fee: ${feeRands}\n` +
         `💳 *ONE TOTAL YOU PAY:* *${totalRands}*\n\n` +
-        `This covers: error-proof booking, bag optimization, check-in, boarding pass in WhatsApp, and change handling.\n\n` +
-        `⚠️ *Terms:* Non-refundable once booking is initiated. Flight refund subject to airline fare rules. Seat hold expires in ${expiryMins} minutes.`
+        `This covers provider-backed booking assistance and check-in requests. Boarding passes are sent only after the provider issues them.\n\n` +
+        `⚠️ *Important:* A payment does not itself confirm a flight booking. mrAI confirms only after receiving a verified provider booking reference. Changes, cancellations and refunds are handled directly by the airline or booking provider. Any provider hold expiry must be confirmed by that provider.`
     };
   }
 
@@ -50,22 +50,11 @@ export class WhatsAppUIBuilder {
    * FLIGHT BOOKED CONFIRMATION SCREEN WITH TAX INVOICE & GROUND TRANSFER BUTTONS
    */
   renderFlightBookedScreen({ pnr, eTicketUrl }) {
-    let text = `Booked! Your reference is *${pnr}*.\n\n` +
-      `Check-in opens 24h before departure — I'll send your boarding pass then.`;
-
-    if (eTicketUrl) {
-      text += `\n\n📄 *E-ticket Attached:* ${eTicketUrl}`;
-    }
-
-    return {
-      type: 'FLIGHT_BOOKED_SCREEN',
-      text,
-      buttons: [
-        { type: 'reply', reply: { id: `request_tax_invoice_${pnr}`, title: '🧾 Tax Invoice' } }
-      ]
-    };
+    let text = `Your flight booking has been confirmed by the provider. Reference: *${pnr}*.\n\n` +
+      `Check-in will be requested when the airline opens it. I’ll send your boarding pass only after the check-in provider confirms it.`;
+    if (eTicketUrl) text += `\n\n📄 *Provider e-ticket:* ${eTicketUrl}`;
+    return { type: 'FLIGHT_BOOKED_SCREEN', text };
   }
-
   /**
    * FLIGHT PAYMENT TIMEOUT / EXPIRED SCREEN
    */
