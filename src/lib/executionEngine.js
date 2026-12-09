@@ -16,16 +16,34 @@ export async function hashExecutionPayload(payload) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+
 const safeJson = (value) => {
   try { return JSON.stringify(value ?? {}); } catch { return '{}'; }
 };
 
 export class AgentExecutionEngine {
-  constructor(db, { adapters = {}, clock = nowIso, idFactory = makeId } = {}) {
+  constructor(db, { adapters = {}, selfAwareness = null, clock = nowIso, idFactory = makeId } = {}) {
     this.db = db;
     this.adapters = adapters;
+    this.selfAwareness = selfAwareness || new AgentSelfAwareness(db);
     this.clock = clock;
     this.idFactory = idFactory;
+  }
+
+  async reflectOutcome(row, outcome, details = {}) {
+    // Cross-destination operational learning is telemetry only; it cannot change execution state.
+    try {
+      if (!this.selfAwareness?.recordOutcome || !row?.actor_id) return;
+      await this.selfAwareness.recordOutcome(row.actor_id, {
+        action: String(row.action || 'EXECUTION').slice(0, 80),
+        destination: String(row.destination || 'UNKNOWN').slice(0, 80),
+        outcome,
+        providerReference: details.providerReference || null,
+        verified: details.verified === true,
+        status: details.status || outcome
+      });
+    } catch (_) { /* provider execution remains authoritative */ }
   }
 
   async prepare({ actorId, destination, action, payload, summary, expiresAt } = {}) {
@@ -98,6 +116,7 @@ export class AgentExecutionEngine {
       // A timeout/exception can happen after the provider accepted the request.
       // Never tell the caller it definitely did not execute, and never auto-retry.
       await this.#setStatus(executionId, 'EXECUTION_UNCERTAIN');
+      await this.reflectOutcome(row, 'OUTCOME_UNCERTAIN', { status: 'EXECUTION_UNCERTAIN' });
       return {
         success: false,
         status: 'EXECUTION_UNCERTAIN',
@@ -114,7 +133,10 @@ export class AgentExecutionEngine {
       typeof evidence.confirmedAt === 'string' && Number.isFinite(Date.parse(evidence.confirmedAt)) &&
       typeof evidence.sourceUrl === 'string' && /^https:\/\//i.test(evidence.sourceUrl);
     if (!validEvidence) {
-      await this.#setStatus(executionId, 'UNVERIFIED_RESPONSE');
+      const definiteFailure = result?.definiteFailure === true;
+      const failureStatus = String(result?.status || 'PROVIDER_RESPONSE_UNVERIFIED').slice(0, 80);
+      await this.#setStatus(executionId, definiteFailure ? 'FAILED' : 'UNVERIFIED_RESPONSE');
+      await this.reflectOutcome(row, definiteFailure ? 'DEFINITE_FAILURE' : 'OUTCOME_UNCERTAIN', { status: failureStatus });
       return { success: false, status: 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, executionId };
     }
 
@@ -124,6 +146,7 @@ export class AgentExecutionEngine {
         evidence_json=?, completed_at=?, updated_at=?
       WHERE execution_id=? AND status='EXECUTING'
     `).bind(evidence.providerReference, safeJson(evidence), completedAt, completedAt, executionId).run();
+    await this.reflectOutcome(row, 'VERIFIED_COMPLETION', { providerReference: evidence.providerReference, verified: true, status: 'COMPLETED' });
     return {
       success: true, status: 'COMPLETED', executed: true, executionId,
       providerReference: evidence.providerReference, evidence
@@ -208,7 +231,7 @@ export class AgentExecutionEngine {
     if (!verified) return { success: false, status: 'INVALID_CALLBACK_SIGNATURE' };
 
     const row = await this.db.prepare(
-      'SELECT status, user_reported_reference FROM agent_executions WHERE execution_id=?'
+      'SELECT status, user_reported_reference, actor_id, destination, action FROM agent_executions WHERE execution_id=?'
     ).bind(executionId).first();
     if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
     if (!['AWAITING_USER_PORTAL', 'USER_REPORTED_SUBMISSION'].includes(row.status)) {
@@ -230,6 +253,7 @@ export class AgentExecutionEngine {
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'CALLBACK_ALREADY_PROCESSED' };
     }
+    await this.reflectOutcome(row, 'VERIFIED_COMPLETION', { providerReference, verified: true, status: 'COMPLETED' });
     return { success: true, status: 'COMPLETED', providerReference, evidence };
   }
 
