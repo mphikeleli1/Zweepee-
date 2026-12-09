@@ -197,7 +197,27 @@ export class WhatsAppSessionEngine {
     }
   }
 
+  // Every legacy scenario is passed through this fail-closed boundary. Older
+  // scenario packs often contain demo prices, named recipients, fleet claims or
+  // invented confirmations. A declared provider gap must override that payload.
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
+    if (!result || typeof result !== 'object') return result;
+    const providerState = String(result.fetcherOutputOrGap || '').toLowerCase();
+    const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
+    if (!providerUnavailable) return result;
+    const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not connected. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
+    return {
+      ...result,
+      status: 'PREPARATION_ONLY',
+      executed: false,
+      sentinelPause: 'Y',
+      finalRenderText: truthfulMessage,
+      text: truthfulMessage
+    };
+  }
+
+  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const incoming = String(rawText || '').trim();
     const activeJourney = session?.heavyweightJourney;
     if (activeJourney?.destinationId) {
