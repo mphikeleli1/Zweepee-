@@ -1,11 +1,6 @@
 name: Capture Google OAuth Worker diagnostics
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/capture-google-oauth-logs.yml
   workflow_dispatch:
 
 permissions:
@@ -19,7 +14,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Capture filtered Worker diagnostics for 180 seconds
+      - name: Capture and safely filter Worker events for 180 seconds
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
@@ -34,22 +29,45 @@ jobs:
             node -e '
               const readline = require("node:readline");
               const rl = readline.createInterface({ input: process.stdin });
-              let matched = 0;
+              let events = 0, matched = 0, nonJson = 0;
+              function scrub(value) {
+                if (Array.isArray(value)) return value.map(scrub);
+                if (value && typeof value === "object") {
+                  const out = {};
+                  for (const [k, v] of Object.entries(value)) {
+                    if (/^(state|code|authorization|cookie|set-cookie|token|access_token|refresh_token)$/i.test(k)) out[k] = "[REDACTED]";
+                    else if (k === "url" && typeof v === "string") out[k] = v.split("?")[0];
+                    else out[k] = scrub(v);
+                  }
+                  return out;
+                }
+                if (typeof value === "string") return value.replace(/([?&](?:state|code)=)[^&\s"]+/gi, "$1[REDACTED]");
+                return value;
+              }
               rl.on("line", line => {
                 try {
                   const event = JSON.parse(line);
-                  for (const log of (event.logs || [])) {
-                    const rendered = JSON.stringify(log);
-                    if (rendered.includes("[google-oauth]")) {
-                      console.log(rendered);
-                      matched++;
-                    }
+                  events++;
+                  const logs = event.logs || [];
+                  const searchable = JSON.stringify({logs, exceptions:event.exceptions, outcome:event.outcome, url:event.request?.url});
+                  if (/google|oauth|callback/i.test(searchable)) {
+                    console.log(JSON.stringify(scrub({
+                      timestamp:event.timestamp,
+                      scriptName:event.scriptName,
+                      outcome:event.outcome,
+                      request:event.request ? {method:event.request.method, url:event.request.url?.split("?")[0]} : undefined,
+                      logs,
+                      exceptions:event.exceptions
+                    })));
+                    matched++;
                   }
                 } catch {
-                  if (line.includes("Error") || line.includes("error")) console.log(line);
+                  nonJson++;
+                  const safe = line.replace(/https?:\/\/[^\s?]+\?[^\s]+/g, m => m.split("?")[0] + "?[REDACTED]");
+                  if (/wrangler|tail|error|connected|listening|failed/i.test(safe)) console.log("[tail-status] " + safe.slice(0, 1200));
                 }
               });
-              rl.on("close", () => console.log("Filtered Google OAuth diagnostic entries captured: " + matched));
+              rl.on("close", () => console.log(JSON.stringify({capture_summary:true, parsed_events:events, matched_events:matched, non_json_lines:nonJson})));
             '
           status=${PIPESTATUS[0]}
           if [[ "$status" -ne 0 && "$status" -ne 124 ]]; then
