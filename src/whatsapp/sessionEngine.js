@@ -47,6 +47,7 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
+import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep } from '../employment/professionalCareer.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
 import { CheckinAdapter } from '../commerce/checkinAdapter.js';
@@ -4295,6 +4296,40 @@ export class WhatsAppSessionEngine {
           text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
         };
       }
+    }
+
+    // Professional career tools: deterministic outputs grounded in the saved candidate profile.
+    const careerCommand = String(text || '').trim();
+    const careerProfile = {
+      ...(userProfile.jobProfile || {}),
+      ...(userProfile.cvExtras || {}),
+      fullName: userProfile.name || userProfile.fullName,
+      phone: waId,
+      location: userProfile.jobProfile?.locationAndTransport || userProfile.address
+    };
+    if (/^(my career profile|career profile|profile completeness)[\\s!.?]*$/i.test(careerCommand)) {
+      const report = buildProfessionalProfile(careerProfile);
+      return { text: `👤 *Your career profile*\\n\\nCompleteness: *${report.completeness}%*\\nTarget roles: ${report.profile.targetRoles.join(', ') || 'Not supplied'}\\nSkills recorded: ${report.profile.skills.length}\\nWork-history entries: ${report.profile.experience.length}\\nQualifications: ${report.profile.education.length}\\n\\n${report.missing.length ? 'Still needed: ' + report.missing.join(', ') + '.' : 'Your core profile is ready for CV tailoring.'}\\n\\nI only use facts you provide.` };
+    }
+    const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\\s+for\\s+(.+))?$/i);
+    if (tailorMatch) {
+      if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
+      const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
+      const cv = generateProfessionalCv(careerProfile, { vacancy: role ? { title: role } : null, version: role || 'master' });
+      return { text: `📄 *TAILORED CV — ${cv.targetRole}*\\n\\n${cv.text}\\n\\n${cv.omittedSections.length ? 'Not yet supplied: ' + cv.omittedSections.join(', ') + '.\\n' : ''}Review every detail before sending. I have not invented missing information.` };
+    }
+    const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\\s+for\\s+(.+))?$/i);
+    if (letterMatch) {
+      if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
+      const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
+      return { text: `✉️ *COVER LETTER — ${role}*\\n\\n${generateCoverLetter(careerProfile, { title: role })}\\n\\nReview and personalise this before submission.` };
+    }
+    const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\\s+for\\s+(.+))?$/i);
+    if (interviewMatch) {
+      if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
+      const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
+      const prep = buildInterviewPrep(careerProfile, { title: role });
+      return { text: `🎯 *INTERVIEW PREPARATION — ${role}*\\n\\n${prep.questions.map((item, index) => `${index + 1}. *${item.question}*\\n   Your evidence: ${item.preparation.join(', ') || 'Add a real example from your experience.'}`).join('\\n\\n')}\\n\\n${prep.instruction}` };
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
