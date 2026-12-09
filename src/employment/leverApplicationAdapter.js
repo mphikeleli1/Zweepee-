@@ -6,6 +6,7 @@
  * per-application approval/mandate checks have queued the application.
  */
 import { decryptLeverCredential } from './leverCredentials.js';
+import { buildRequiredDocumentChecklist } from './professionalCareer.js';
 
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
@@ -199,6 +200,24 @@ export class LeverApplicationAdapter {
     }
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
+    }
+
+    // Enforce vacancy-level document requirements even when the ATS form does
+    // not expose corresponding file-upload fields. Unknown requirements fail closed.
+    const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
+      ? vacancy.requiredDocuments
+      : (Array.isArray(raw?.requiredDocuments) ? raw.requiredDocuments : []);
+    const documentChecklist = buildRequiredDocumentChecklist(candidate?.profile || {}, requiredDocuments);
+    const missingDocuments = documentChecklist
+      .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
+      .map((item) => item.requirement);
+    if (missingDocuments.length) {
+      return {
+        success: false,
+        status: 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING',
+        missing: missingDocuments,
+        documentChecklist
+      };
     }
 
     const headers = {
