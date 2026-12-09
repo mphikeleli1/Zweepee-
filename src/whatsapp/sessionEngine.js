@@ -3784,17 +3784,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'book_travel_bundle') {
-        const txId = `tx_bundle_${Date.now()}`;
-        session.step = 'STATE_LIVE_ORDER';
-        await this.saveSession(waId, session);
-
-        return this.uiBuilder.renderLiveOrderScreen({
-          orderId: `ord_bundle_${txId.substring(0, 6)}`,
-          status: 'TRAVEL_NOT_CONNECTED — NO BOOKING MADE',
-          courierName: 'Airport Shuttle / Car Hire Desk',
-          driverName: 'Amadeus Booking Agent',
-          etaMinutes: 0
-        });
+        return { text: FLIGHTS_NOT_LIVE_TEXT };
       }
 
       if (buttonPayload === 'connect_job_agent') {
