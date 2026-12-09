@@ -4317,7 +4317,7 @@ export class WhatsAppSessionEngine {
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice });
+      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
       if (dec) {
         if (dec.approved) {
           if (dec.payload.action === 'PLACE_PHONE_CALL') {
@@ -4353,7 +4353,7 @@ export class WhatsAppSessionEngine {
             ref: `CALL-${Date.now()}`,
             to: `+${localNumber}`,
             text: purpose.slice(0, 240)
-          })
+          }, Date.now(), this.db)
         };
       }
       const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
@@ -4364,7 +4364,7 @@ export class WhatsAppSessionEngine {
         if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
         const to = normaliseZaNumber(sp.to);
         if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }) };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
