@@ -2726,16 +2726,22 @@ export class WhatsAppSessionEngine {
         const area = anyBusinessMatch[2].trim();
         const discovery = await this.commerce.publicClickCollect.discoverAnyBusiness({ query, area, fulfilment: 'CLICK_AND_COLLECT' });
         if (!discovery.available) {
-          const reason = discovery.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The universal public-business discovery and checkout browser is not configured yet.'
-            : 'I could not verify a real business, its branch, and a public click-and-collect channel for that search.';
+          if (discovery.code === 'HUMAN_SELECTION_REQUIRED' && discovery.candidates?.length) {
+            const choices = discovery.candidates.map((item, index) => (index + 1) + '. ' + (item.title || 'Possible store page') + '\\n' + item.url).join('\\n\\n');
+            return { text: 'I found possible public store pages, but could not prove the exact branch and collection service automatically. Please check these links and tell me which is the correct branch. I will not treat them as verified stock or checkout options yet.\\n\\n' + choices };
+          }
+          const reason = discovery.code === 'CLOUDFLARE_BROWSER_RUN_NOT_CONFIGURED'
+            ? 'Cloudflare Browser Run is not enabled for this Worker yet.'
+            : discovery.code === 'BROWSER_RUN_LIMIT_REACHED'
+              ? 'The Cloudflare browser usage limit has been reached for now.'
+              : 'I could not verify a real business, its branch address, and a public click-and-collect channel for that search.';
           return { text: reason + ' I will not invent businesses, products, stock, prices or ordering links.' };
         }
         const items = await this.commerce.publicClickCollect.anyPublicBusiness.fetchCatalog(discovery);
         if (!items.length) {
           return { text: 'I verified ' + discovery.businessName + ' in ' + area + ', but could not retrieve a live, priced product catalogue. No order has been placed.' };
         }
-        return { text: '🛍️ *' + discovery.businessName + ' — ' + (discovery.branch || area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' +
+        return { text: '🛍️ *' + discovery.businessName + ' — ' + (discovery.branch || area) + '*\nLive product catalogue checked: ' + new Date().toISOString() + '\n\n' +
           items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') +
           '\n\nTell me what you want. I will confirm the complete basket with you before submitting anything.' };
       }
