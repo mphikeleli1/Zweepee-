@@ -1,4 +1,5 @@
 import { classifyIntent } from './lib/router.js';
+import { runScheduledTask } from './lib/scheduledJobs.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
@@ -913,107 +914,152 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    const factory = new AgentFactory(env?.DB);
-    const draftResult = await factory.cleanupExpiredDrafts();
-
-    const feedCollector = new SouthAfricanVacancyFeed();
-    const govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
-    // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
-    // sample would repeatedly search the same few roles and starve everyone else.
-    const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
-      .split(',').map((term) => term.trim()).filter(Boolean);
+    const scheduledAt = Number(event?.scheduledTime) || Date.now();
+    const runId = String(scheduledAt);
+    const tasks = [];
+    let draftResult = null;
+    let govPostsResult = null;
     let seekerRoleTerms = [];
-    if (env?.DB) {
-      try {
-        const roleCount = await env.DB.prepare(
-          "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
-        ).first();
-        const totalRoles = Math.max(0, Number(roleCount?.total) || 0);
-        const cursorKey = 'employment:adzuna:role_cursor';
-        let cursor = Number(await env?.SESSIONS_KV?.get(cursorKey)) || 0;
-        if (cursor >= totalRoles) cursor = 0;
-        if (totalRoles > 0) {
-          const batch = await env.DB.prepare(
-            "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT 5 OFFSET ?"
-          ).bind(cursor).all();
-          seekerRoleTerms = (batch.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean);
-          if (seekerRoleTerms.length < 5 && cursor + seekerRoleTerms.length < totalRoles) {
-            const wrap = await env.DB.prepare(
-              "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT ? OFFSET 0"
-            ).bind(5 - seekerRoleTerms.length).all();
-            seekerRoleTerms = [...new Set([...seekerRoleTerms, ...(wrap.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean)])];
+    let adzunaTerms = ['jobs'];
+    let adzunaResult = null;
+    let leverResult = null;
+    let dispatchResult = null;
+    let employmentNotifications = null;
+    let healthReport = null;
+
+    const draft_cleanupTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'draft_cleanup', scheduledAt, work: async () => {
+      const factory = new AgentFactory(env?.DB);
+          draftResult = await factory.cleanupExpiredDrafts();
+    } });
+    tasks.push(draft_cleanupTask);
+
+    const govposts_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'govposts_feed', scheduledAt, work: async () => {
+      const feedCollector = new SouthAfricanVacancyFeed();
+          govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
+    } });
+    tasks.push(govposts_feedTask);
+
+    const seeker_role_rotationTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'seeker_role_rotation', scheduledAt, work: async () => {
+      // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
+          // sample would repeatedly search the same few roles and starve everyone else.
+          const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
+            .split(',').map((term) => term.trim()).filter(Boolean);
+          let seekerRoleTerms = [];
+          if (env?.DB) {
+            try {
+              const roleCount = await env.DB.prepare(
+                "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
+              ).first();
+              const totalRoles = Math.max(0, Number(roleCount?.total) || 0);
+              const cursorKey = 'employment:adzuna:role_cursor';
+              let cursor = Number(await env?.SESSIONS_KV?.get(cursorKey)) || 0;
+              if (cursor >= totalRoles) cursor = 0;
+              if (totalRoles > 0) {
+                const batch = await env.DB.prepare(
+                  "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT 5 OFFSET ?"
+                ).bind(cursor).all();
+                seekerRoleTerms = (batch.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean);
+                if (seekerRoleTerms.length < 5 && cursor + seekerRoleTerms.length < totalRoles) {
+                  const wrap = await env.DB.prepare(
+                    "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT ? OFFSET 0"
+                  ).bind(5 - seekerRoleTerms.length).all();
+                  seekerRoleTerms = [...new Set([...seekerRoleTerms, ...(wrap.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean)])];
+                }
+                const nextCursor = cursor + Math.min(5, totalRoles - cursor);
+                await env?.SESSIONS_KV?.put(cursorKey, String(nextCursor >= totalRoles ? 0 : nextCursor));
+              } else {
+                await env?.SESSIONS_KV?.put(cursorKey, '0');
+              }
+            } catch (error) {
+              console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
+            }
           }
-          const nextCursor = cursor + Math.min(5, totalRoles - cursor);
-          await env?.SESSIONS_KV?.put(cursorKey, String(nextCursor >= totalRoles ? 0 : nextCursor));
-        } else {
-          await env?.SESSIONS_KV?.put(cursorKey, '0');
-        }
-      } catch (error) {
-        console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
-      }
-    }
-    const adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
-      .slice(0, 5);
-    if (!adzunaTerms.length) adzunaTerms.push('jobs');
-    const adzunaCollector = new AdzunaSouthAfricaFeed();
-    const adzunaResult = await adzunaCollector.collect(env?.DB, {
-      appId: env?.ADZUNA_APP_ID,
-      appKey: env?.ADZUNA_APP_KEY,
-      commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
-      searchTerms: adzunaTerms
-    });
-    const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
-    const leverCollector = new LeverPublicVacancyFeed();
-    const leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
-    console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
+    } });
+    tasks.push(seeker_role_rotationTask);
 
-    // Applications remain individually approved. No adapter means no false
-    // submission claim; candidates still receive the original verified apply link.
-    const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
-    const dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
-    console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+    const adzuna_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'adzuna_feed', scheduledAt, work: async () => {
+      adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
+            .slice(0, 5);
+          if (!adzunaTerms.length) adzunaTerms.push('jobs');
+          const adzunaCollector = new AdzunaSouthAfricaFeed();
+          adzunaResult = await adzunaCollector.collect(env?.DB, {
+            appId: env?.ADZUNA_APP_ID,
+            appKey: env?.ADZUNA_APP_KEY,
+            commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
+            searchTerms: adzunaTerms
+          });
+    } });
+    tasks.push(adzuna_feedTask);
 
-    const employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
-    console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
+    const lever_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'lever_feed', scheduledAt, work: async () => {
+      const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
+          const leverCollector = new LeverPublicVacancyFeed();
+          leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
+          console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
+    } });
+    tasks.push(lever_feedTask);
 
-    // Retry courier booking for orders whose Paystack payment was verified
-    // but whose courier provider was temporarily unavailable.
-    if (env?.DB) {
-      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-        restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
-        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
-      const menuService = new RestaurantMenuService(env.DB);
-      const courier = new TransportAggregator({ env });
-      for (const order of pendingCourierOrders.results || []) {
-        const booking = await courier.bookLiveDelivery({
-          orderId: order.order_id, providerId: order.courier_provider,
-          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
-          dropoffLocation: order.delivery_address,
-          items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
-        });
-        if (!booking?.success) continue;
-        const saved = await menuService.recordCourierBooking({
-          orderId: order.order_id, bookingId: booking.bookingId,
-          trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-        });
-        if (!saved.updated) continue;
-        try {
-          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-          const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
-          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
-          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-            .bind(order.restaurant_id).first();
-          if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
-        } catch (error) {
-          console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
-        }
-      }
-    }
+    const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
+      // Applications remain individually approved. No adapter means no false
+          // submission claim; candidates still receive the original verified apply link.
+          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
+          dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
+          console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+      
+          employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
+          console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
+    } });
+    tasks.push(employment_dispatchTask);
 
-    const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
-    const healthReport = await sentinel.runHealthCheckAndSelfHeal();
+    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
+      // Retry courier booking for orders whose Paystack payment was verified
+          // but whose courier provider was temporarily unavailable.
+          if (env?.DB) {
+            const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
+              restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
+              FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+                AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
+            const menuService = new RestaurantMenuService(env.DB);
+            const courier = new TransportAggregator({ env });
+            for (const order of pendingCourierOrders.results || []) {
+              const booking = await courier.bookLiveDelivery({
+                orderId: order.order_id, providerId: order.courier_provider,
+                providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
+                dropoffLocation: order.delivery_address,
+                items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+              });
+              if (!booking?.success) continue;
+              const saved = await menuService.recordCourierBooking({
+                orderId: order.order_id, bookingId: booking.bookingId,
+                trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+              });
+              if (!saved.updated) continue;
+              try {
+                const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+                const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
+                await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
+                const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+                  .bind(order.restaurant_id).first();
+                if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
+              } catch (error) {
+                console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
+              }
+            }
+          }
+    } });
+    tasks.push(courier_retryTask);
 
-    console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
-  }
-};
+    const sentinel_healthTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'sentinel_health', scheduledAt, work: async () => {
+      const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
+          healthReport = await sentinel.runHealthCheckAndSelfHeal();
+      
+          console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+    } });
+    tasks.push(sentinel_healthTask);
+
+    console.log('[scheduled] run completed', JSON.stringify({
+      runId,
+      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      failed: tasks.filter(task => !task.success).length
+    }));
+  }};
