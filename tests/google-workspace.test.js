@@ -176,3 +176,30 @@ test('WhatsApp email flow can cancel without executing', async () => {
   assert.match(result.text,/Cancelled/);
   assert.equal(calls.execute,0);
 });
+
+test('WhatsApp Calendar flow collects exact times and requires approval before creating event', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','create calendar event');
+  await engine.handleIncomingMessage('27820000000','Supplier meeting');
+  await engine.handleIncomingMessage('27820000000','2026-12-15T09:00:00+02:00');
+  const invalid = await engine.handleIncomingMessage('27820000000','2026-12-15T08:30:00+02:00');
+  assert.match(invalid.text,/end time later than the start/i);
+  await engine.handleIncomingMessage('27820000000','2026-12-15T10:00:00+02:00');
+  assert.equal(calls.execute,0);
+  assert.equal(calls.prepare,1);
+  assert.equal(calls.preparedInput.action,'calendar.create');
+  assert.equal(engine.session.pendingUniversalExecution.service,'Google Calendar');
+  assert.equal(engine.session.workspaceDraft,undefined);
+});
+
+test('WhatsApp Docs flow prepares a document preview and waits for explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','create document');
+  await engine.handleIncomingMessage('27820000000','Supplier agreement draft');
+  const preview = await engine.handleIncomingMessage('27820000000','This is the draft agreement text.');
+  assert.match(preview.text,/Document preview — not created/);
+  assert.equal(calls.execute,0);
+  assert.equal(calls.prepare,1);
+  assert.equal(calls.preparedInput.action,'docs.create');
+  assert.equal(engine.session.pendingUniversalExecution.service,'Google Docs');
+});
