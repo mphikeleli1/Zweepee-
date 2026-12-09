@@ -93,28 +93,32 @@ export class DisputeResolutionEngine {
 
       case 'MUNICIPAL_RATES':
         resolutionAction = 'PAYAT_TRACE_RECEIPT_PROOF';
-        customerMessage = `🏛️ *Municipal Account Payment Proof:* We generated a direct PayAt/SwitchPay municipal clearance receipt (#PAYAT_REC_88921).\n\n` +
-          `Your payment of R1,500.00 is fully guaranteed by myAI™ and cleared with the City Municipality. We sent a copy of this proof directly to your municipality's billing desk!`;
+        customerMessage = `🏛️ *Municipal payment dispute:* I can help organise your bill, payment evidence and dispute details. PayAt/SwitchPay is not connected here, so no payment was made, no receipt was generated and no municipality was contacted.`;
+        /* 
         break;
 
       case 'TRAVEL_HOTEL_FLIGHT':
         resolutionAction = 'AMADEUS_ROOM_UPGRADE_OR_RELOCATION';
-        customerMessage = `🏨 *Hotel Check-in Resolution:* We contacted Amadeus hotel desk reservations directly. Your reservation is confirmed, and we authorized a *Free Executive Suite Upgrade* at zero charge to compensate for the delay at check-in!`;
+        customerMessage = `🏨 *Hotel check-in issue:* I can help prepare a complaint and organise your booking evidence. No hotel or Amadeus agent has been contacted, and no reservation change or upgrade has been made.`;
+        /* 
         break;
 
       case 'CAR_RENTAL':
         resolutionAction = 'DEPOSIT_HOLD_RELEASE_ESCALATION';
-        customerMessage = `🚘 *Car Rental Deposit Release:* We audited your pre-rental inspection timestamped photo logs. The security deposit hold of R2,500.00 has been *RELEASED* back to your account immediately, confirming zero vehicle damage!`;
+        customerMessage = `🚘 *Car-rental deposit issue:* I can help prepare an evidence pack and complaint. No rental company or bank has been contacted, and no deposit has been released.`;
+        /* 
         break;
 
       case 'EVENT_TICKETS':
         resolutionAction = 'QUICKET_BARCODE_REVALIDATION';
-        customerMessage = `🎟️ *Event Ticket Barcode Refreshed:* We generated a brand new VIP entrance QR code directly from Quicket (#QKT_VIP_9910). Show this new barcode at the gate for instant entry!`;
+        customerMessage = `🎟️ *Ticket issue:* I can help organise your ticket and prepare a support request. Quicket is not connected here; no barcode has been generated or changed.`;
+        /* 
         break;
 
       case 'ESIM_DATA':
         resolutionAction = 'AIRALO_PROFILE_REISSUE';
-        customerMessage = `📶 *eSIM Profile Reissued:* We re-issued your global eSIM profile via Airalo. Scan your updated QR code in your device settings to connect to 5G instantly!`;
+        customerMessage = `📶 *eSIM issue:* I can help prepare a support request. Airalo is not connected here, and no eSIM profile or QR code has been reissued.`;
+        /* 
         break;
 
       case 'COURIER_LOCKER':
