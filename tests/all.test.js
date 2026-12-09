@@ -542,15 +542,16 @@ test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', (
     filters: { vertical: 'PROPERTY', bedrooms: 2, kidFriendly: true }
   });
   assert.equal(propMatch.vertical, 'PROPERTY');
-  assert.equal(propMatch.matched[0].bedrooms, 2);
-  assert.equal(propMatch.matched[0].isKidFriendly, true);
+  assert.deepEqual(propMatch.matched, []);
+  assert.equal(propMatch.status, 'NO_VERIFIED_MATCHES');
 
   const bundleMatch = matchingEngine.matchMultiDimensional({
     queryText: 'CPT beachfront hotel loan insurance car hire',
     filters: { vertical: 'BUNDLE' }
   });
   assert.equal(bundleMatch.vertical, 'BUNDLE');
-  assert.equal(bundleMatch.components.length, 3);
+  assert.deepEqual(bundleMatch.matched, []);
+  assert.equal(bundleMatch.status, 'NO_VERIFIED_MATCHES');
 });
 
 test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
