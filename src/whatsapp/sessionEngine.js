@@ -70,6 +70,7 @@ export class WhatsAppSessionEngine {
     this.kvSessions = kvSessions;
     this.kvUsers = kvUsers;
     this.flightsLive = false; // stays off until a real airline feed is connected
+    // Product audit: mrAI does not operate an e-hailing or passenger transport fleet.
     this.kvCatalog = kvCatalog;
     this.db = db;
     this.env = env;
