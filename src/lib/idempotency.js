@@ -21,7 +21,6 @@ export class IdempotencyManager {
         .bind(keyValue, now, ownerToken).run();
       if (Number(inserted?.meta?.changes || 0) === 1) {
         this.claimTokens.set(keyValue, ownerToken);
-        this.claimTokens.set(keyValue, ownerToken);
         return { isDuplicate: false, record: { status: 'PROCESSING', timestamp: now, ownerToken } };
       }
 
@@ -43,6 +42,7 @@ export class IdempotencyManager {
         WHERE idempotency_key=? AND status='PROCESSING' AND updated_at=? AND lock_token IS ?`)
         .bind(now, ownerToken, keyValue, Number(existing.updated_at), existing.lock_token ?? null).run();
       if (Number(reclaimed?.meta?.changes || 0) === 1) {
+        this.claimTokens.set(keyValue, ownerToken);
         return { isDuplicate: false, record: { status: 'PROCESSING', timestamp: now, ownerToken } };
       }
       return { isDuplicate: true, record: { status: 'PROCESSING', timestamp: now } };
