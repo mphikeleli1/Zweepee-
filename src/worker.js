@@ -865,7 +865,7 @@ export default {
     if (path === '/api/v25/webhook/payfast' && method === 'POST') {
       const rawText = await request.text();
       const params = Object.fromEntries(new URLSearchParams(rawText));
-      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID || '10000100');
+      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID, env?.PAYFAST_MERCHANT_KEY, env?.PAYFAST_PASSPHRASE);
 
       if (!payfast.verifyWebhookSignature(params)) {
         return new Response('Invalid PayFast Signature', { status: 400 });
