@@ -56,7 +56,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes },
     waId: '+27 82 000 0000',
     googleOAuth: {
-      async listAccounts() { return [{ email: 'person@example.com' }]; },
+      async listAccounts(userId) { return userId === '27820000000' ? [{ email: 'person@example.com' }] : []; },
       async revoke(input) { revoked.push(input.email); }
     }
   });
@@ -72,6 +72,10 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_menus') && x.sql.includes('PAUSED')));
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employers')));
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employer_registration_requests')));
+  assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employer_access_tokens')));
 });
 
 test('account erasure reports unconfirmed Google revocation while deleting local credentials', async () => {
