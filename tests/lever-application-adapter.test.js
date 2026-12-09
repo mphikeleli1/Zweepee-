@@ -362,3 +362,37 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
   assert.equal(result.reference, 'lever-app-with-qualification');
   assert.equal(calls.length, 3);
 });
+
+
+test('Lever reuses a saved exact-label answer when a later vacancy uses a different ATS field ID', async () => {
+  let postedPayload;
+  const exactQuestion = 'Are you legally authorised to work in South Africa?';
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'GET') return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{ id: 'screening', fields: [
+          { id: 'new-vacancy-field-987', name: 'work_authorisation_v2', text: exactQuestion, required: true }
+        ] }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    postedPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({ data: { applicationId: 'reused-answer-app' } }), { status: 201 });
+  });
+  const result = await adapter.submitApplication({
+    vacancy,
+    candidate: {
+      ...candidate,
+      profile: {
+        email: 'person@example.com',
+        leverAnswers: {
+          'old-vacancy-field-123': 'Yes',
+          'Are you legally authorised to work in South Africa?': 'Yes'
+        }
+      }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(postedPayload.customQuestions[0].fields[0].value, 'Yes');
+});
