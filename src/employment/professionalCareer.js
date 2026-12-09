@@ -229,11 +229,11 @@ export function buildRequiredDocumentChecklist(profile = {}, requirements = []) 
   });
   const normaliseKind = (value) => {
     const label = clean(value).toLowerCase();
-    if (/\\b(cv|resume|curriculum vitae)\\b/.test(label)) return 'CV';
-    if (/\\b(qualification|certificate|certified copy|degree|diploma|transcript|matric|results)\\b/.test(label)) return 'QUALIFICATION';
-    if (/\\b(reference|recommendation)\\b/.test(label)) return 'REFERENCE';
-    if (/\\b(portfolio|work sample)\\b/.test(label)) return 'PORTFOLIO';
-    if (/\\b(cover letter)\\b/.test(label)) return 'COVER_LETTER';
+    if (/\b(cv|resume|curriculum vitae)\b/.test(label)) return 'CV';
+    if (/\b(qualification|certificate|certified copy|degree|diploma|transcript|matric|results)\b/.test(label)) return 'QUALIFICATION';
+    if (/\b(reference|recommendation)\b/.test(label)) return 'REFERENCE';
+    if (/\b(portfolio|work sample)\b/.test(label)) return 'PORTFOLIO';
+    if (/\b(cover letter)\b/.test(label)) return 'COVER_LETTER';
     return null;
   };
   return (Array.isArray(requirements) ? requirements : []).map((requirement) => {
