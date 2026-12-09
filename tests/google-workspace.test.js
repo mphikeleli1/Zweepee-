@@ -510,3 +510,38 @@ test('WhatsApp Drive rename can be cancelled before approval without changing Dr
   assert.match(cancelled.text,/cancelled/i);
   assert.equal(calls.execute,0);
 });
+
+
+test('WhatsApp Drive text editing reads the original and requires approval before replacing it', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.universalExecution.googleOAuth.getDriveFile = async ({fileId}) => ({
+    id:fileId,name:'Notes.txt',mimeType:'text/plain',content:'Original notes',
+    webViewLink:'https://drive.google.com/file/d/drive-1/view'
+  });
+  const start = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
+  assert.match(start.text,/Which Drive text file should I edit/);
+  const results = await engine.handleIncomingMessage('27820000000','Notes');
+  assert.match(results.text,/Which file should I rename/);
+  const selected = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(selected.text,/Send the complete replacement text/);
+  const preview = await engine.handleIncomingMessage('27820000000','Updated notes with the new plan.');
+  assert.match(preview.text,/edit preview — not saved/);
+  assert.match(preview.text,/replaces the entire existing file/);
+  assert.equal(calls.preparedInput.action,'drive.update');
+  assert.equal(calls.preparedInput.input.fileId,'drive-1');
+  assert.equal(calls.preparedInput.input.content,'Updated notes with the new plan.');
+  assert.equal(calls.execute,0);
+  const approved = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/Google Drive confirms/);
+  assert.equal(calls.execute,1);
+});
+
+test('WhatsApp Drive editing refuses unsupported non-text files without preparing a write', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const result = await engine.handleIncomingMessage('27820000000','edit a file in my Google Drive');
+  await engine.handleIncomingMessage('27820000000','Project proposal');
+  const selected = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(selected.text,/only replace content safely in readable text files/i);
+  assert.equal(calls.prepare,0);
+  assert.equal(calls.execute,0);
+});
