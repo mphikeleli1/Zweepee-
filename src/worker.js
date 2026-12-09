@@ -945,7 +945,6 @@ export default {
           // sample would repeatedly search the same few roles and starve everyone else.
           seekerRoleTerms = [];
           if (env?.DB) {
-            try {
               const roleCount = await env.DB.prepare(
                 "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
               ).first();
@@ -969,9 +968,6 @@ export default {
               } else {
                 await env?.SESSIONS_KV?.put(cursorKey, '0');
               }
-            } catch (error) {
-              console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
-            }
           }
     } });
     tasks.push(seeker_role_rotationTask);
