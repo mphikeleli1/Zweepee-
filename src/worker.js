@@ -469,6 +469,26 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        if (!buttonPayload && /^(google|gmail)\\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
+            } else {
+              const accounts = await oauth.listAccounts(sender);
+              await transportAdapter.sendMessage(sender, {
+                text: accounts.length
+                  ? '🔗 *Your connected Google account(s)*\\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\\n') + '\\n\\nYou control access and can revoke it from your Google Account security settings.'
+                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] status failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
+          }
+          return new Response(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
         if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
