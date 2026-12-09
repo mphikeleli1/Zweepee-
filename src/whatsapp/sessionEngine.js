@@ -4357,7 +4357,7 @@ export class WhatsAppSessionEngine {
 
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
-    const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\\s+(\\d+)$/i);
+    const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\s+(\d+)$/i);
     if (preparePackMatch) {
       const index = Number(preparePackMatch[1]) - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
@@ -4369,13 +4369,13 @@ export class WhatsAppSessionEngine {
       });
       session.pendingApplicationPack = pack;
       await this.saveSession(waId, session);
-      return { text: '📁 *APPLICATION PACK PREVIEW*\\n\\n*' + pack.vacancySnapshot.title + ' — ' + pack.vacancySnapshot.company + '*\\nLocation: ' + (pack.vacancySnapshot.location || 'Not supplied') +
-        '\\nMatch evidence score: ' + pack.fit.score + '% (keyword screening aid only)' +
-        '\\n\\n*CV preview*\\n' + pack.cv.text.slice(0, 2600) +
-        '\\n\\n*Cover letter*\\n' + pack.coverLetter +
-        (pack.requiredDocuments.length ? '\\n\\n*Employer requests*\\n' + pack.requiredDocuments.join(', ') : '') +
-        (pack.missingCandidateInput.length ? '\\n\\n*Still needed from you*\\n' + pack.missingCandidateInput.join('\\n') : '\\n\\nNo missing profile fields detected by this checklist.') +
-        '\\n\\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
+      return { text: '📁 *APPLICATION PACK PREVIEW*\n\n*' + pack.vacancySnapshot.title + ' — ' + pack.vacancySnapshot.company + '*\nLocation: ' + (pack.vacancySnapshot.location || 'Not supplied') +
+        '\nMatch evidence score: ' + pack.fit.score + '% (keyword screening aid only)' +
+        '\n\n*CV preview*\n' + pack.cv.text.slice(0, 2600) +
+        '\n\n*Cover letter*\n' + pack.coverLetter +
+        (pack.requiredDocuments.length ? '\n\n*Employer requests*\n' + pack.requiredDocuments.join(', ') : '') +
+        (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
+        '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
     }
     if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand)) {
       session.pendingApplicationPack = null;
