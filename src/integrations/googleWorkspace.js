@@ -292,7 +292,8 @@ export class GoogleWorkspaceOAuth {
     if (!row) return false;
     const tokens = await decrypt(row.encrypted_tokens,this.secret);
     if (tokens.access_token) {
-      await this.fetchImpl('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(tokens.refresh_token || tokens.access_token),{method:'POST'});
+      const response = await this.fetchImpl('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(tokens.refresh_token || tokens.access_token),{method:'POST'});
+      if (!response.ok) throw new Error('GOOGLE_TOKEN_REVOCATION_FAILED');
     }
     await this.db.prepare('DELETE FROM mrai_google_accounts WHERE user_id = ? AND email = ?')
       .bind(userId,email.toLowerCase()).run();
