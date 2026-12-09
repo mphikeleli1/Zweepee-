@@ -90,7 +90,8 @@ export class WhatsAppSessionEngine {
     this.saStack = new SAApiStackManager();
     // Only explicitly configured destinations receive the authorised partner adapter.
     this.executionEngine = new AgentExecutionEngine(db, {
-      adapters: createSubmissionPartnerAdapters(env)
+      adapters: createSubmissionPartnerAdapters(env),
+      selfAwareness: this.selfAwareness
     });
     this.employmentEngine = new EmploymentReadinessEngine();
     this.jobAggregator = new SAJobAggregator();
