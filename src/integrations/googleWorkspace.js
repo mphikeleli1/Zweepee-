@@ -251,6 +251,10 @@ export class GoogleWorkspaceOAuth {
     return updated.access_token;
   }
 
+  async listCalendarEvents(args) {
+    return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listCalendarEvents(args);
+  }
+
   async listGmailMessages(args) {
     return new GoogleWorkspaceAdapter({oauth:this,fetchImpl:this.fetchImpl}).listGmailMessages(args);
   }
@@ -310,6 +314,31 @@ export class GoogleWorkspaceAdapter {
       };
     }));
     return { messages, nextPageToken: page.nextPageToken || null, resultSizeEstimate: page.resultSizeEstimate || 0 };
+  }
+
+  async listCalendarEvents({ userId, email, timeMin = new Date().toISOString(), maxResults = 10 }) {
+    const token = await this.oauth.getAccessToken({ userId, email });
+    const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
+    const params = new URLSearchParams({
+      timeMin,
+      maxResults:String(limit),
+      orderBy:'startTime',
+      singleEvents:'true'
+    });
+    const result = await googleFetch(token,
+      `/calendar/v3/calendars/primary/events?${params.toString()}`, {}, this.fetchImpl);
+    return {
+      events:(result.items || []).map(event => ({
+        id:event.id,
+        summary:event.summary || '(untitled event)',
+        start:event.start?.dateTime || event.start?.date || '',
+        end:event.end?.dateTime || event.end?.date || '',
+        location:event.location || '',
+        status:event.status || '',
+        htmlLink:event.htmlLink || ''
+      })),
+      nextPageToken:result.nextPageToken || null
+    };
   }
 
   async getGmailMessage({ userId, email, messageId }) {
