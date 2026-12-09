@@ -162,6 +162,7 @@ test('Google connector registers email, calendar and documents when configured',
 function whatsappEmailHarness() {
   const engine = Object.create(WhatsAppSessionEngine.prototype);
   engine.session = {};
+  engine.onboardingEngine = { async getUserProfile() { return {}; } };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
   const calls = { prepare:0, execute:0, preparedInput:null };
