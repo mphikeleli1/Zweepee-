@@ -3734,7 +3734,7 @@ export class WhatsAppSessionEngine {
       if (buttonPayload.startsWith('request_tax_invoice_')) {
         const pnr = buttonPayload.replace('request_tax_invoice_', '');
         const config = await getPricingConfig(this.db);
-        const feeCents = config.CONCIERGE_FLIGHT_FEE_CENTS || 35000;
+        const feeCents = config.CONCIERGE_FLIGHT_FEE_CENTS ?? 0;
         const flightPriceCents = session.pendingFlight?.priceCents || 95000;
         const totalPaidCents = flightPriceCents + feeCents;
 
