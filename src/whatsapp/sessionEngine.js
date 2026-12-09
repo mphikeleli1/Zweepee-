@@ -4372,9 +4372,9 @@ export class WhatsAppSessionEngine {
       const answerLink = await this.employmentJourney.saveCandidateApplicationAnswer(
         waId, { kind: 'custom', fieldId: answeredQuestion.question }, screeningAnswerMatch[2]
       );
-      return { text: 'Saved as *your answer*, not independently verified.\\n\\n' +
-        (answerLink.success ? 'It is also available for an exact-label match to the employer form.\\n\\n' :
-          'It remains in your application-pack draft but could not be linked to the candidate application record.\\n\\n') +
+      return { text: 'Saved as *your answer*, not independently verified.\n\n' +
+        (answerLink.success ? 'It is also available for an exact-label match to the employer form.\n\n' :
+          'It remains in your application-pack draft but could not be linked to the candidate application record.\n\n') +
         (result.remainingQuestions ? result.remainingQuestions + ' screening question(s) still need your answers. Send *SHOW APPLICATION QUESTIONS* to review them.' :
           'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
         '\nNothing has been sent to the employer.' };
