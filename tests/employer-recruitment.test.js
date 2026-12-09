@@ -83,3 +83,22 @@ test('candidate application updates are delivered from a retryable WhatsApp outb
   assert.match(updates[0].sql, /status = 'SENDING'/);
   assert.match(updates[1].sql, /status = 'SENT'/);
 });
+
+test('concurrent employer status update returns conflict and does not claim success', async () => {
+  const token = 'mrai_emp_example-token';
+  const env = { DB: {
+    prepare: (sql) => ({ bind: () => ({
+      first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 }
+        : sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' }
+          : ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }),
+      run: async () => ({ meta: { changes: 1 } })
+    }) }),
+    batch: async () => [{ meta: { changes: 0 } }]
+  } };
+  const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ applicationId: 'app1', status: 'INTERVIEW_INVITED' })
+  }), env });
+  assert.equal(response.status, 409);
+  assert.equal(response.body.status, 'APPLICATION_STATUS_CHANGED_CONCURRENTLY');
+});
