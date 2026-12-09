@@ -28,7 +28,7 @@ function mockGoogleFetch() {
     else if (String(url).includes('/docs/v1/documents/doc-1:batchUpdate')) payload = { replies:[] };
     else if (String(url).includes('/docs/v1/documents/doc-1')) payload = { documentId:'doc-1', title:'CV' };
     else if (String(url).includes('/upload/drive/v3/files')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
-    else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', webViewLink:'https://drive.google.com/file/d/file-1' };
+    else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
     else return new Response(JSON.stringify({ error:{ message:'Unexpected mocked Google request: '+url } }), { status:500 });
     return new Response(JSON.stringify(payload), { status:200, headers:{'Content-Type':'application/json'} });
   };
