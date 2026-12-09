@@ -4,7 +4,7 @@
 
 mrAI uses a restaurant's existing public customer ordering channel as a customer. Restaurant-specific API credentials, commercial integrations and partnerships are not part of this design. A chain or branch is usable only when its public customer-facing collection channel can be verified.
 
-The discovery registry spans chicken, burgers, pizza, seafood, grills, Asian food, cafés and desserts. Initial candidates include KFC, Burger King, Hungry Lion, Steers, Nando's, McDonald's, Debonairs Pizza, Roman's Pizza, Pizza Hut, Panarottis, Col'Cacchio, Fishaways, Ocean Basket, Spur, RocoMamas, Wimpy, Chicken Licken, Galito's, Pedros, Mochachos, Barcelos, Simply Asia, Kauai, Mugg & Bean, vida e caffè, tashas, Krispy Kreme, Milky Lane and Cappuccinos. These are discovery candidates only: the live browser must verify each brand's actual public customer ordering domain and branch-level collection capability. A registry entry is not a claim that every branch supports online collection.
+The discovery model is open-world, not registry-limited. It covers chains and independents: restaurants, takeaways, home kitchens, caterers selling prepared meals, food trucks, market stalls, pop-ups, cafés, bakeries, dessert shops, seafood vendors, pizza shops and other food businesses. Initial candidates include KFC, Burger King, Hungry Lion, Steers, Nando's, McDonald's, Debonairs Pizza, Roman's Pizza, Pizza Hut, Panarottis, Col'Cacchio, Fishaways, Ocean Basket, Spur, RocoMamas, Wimpy, Chicken Licken, Galito's, Pedros, Mochachos, Barcelos, Simply Asia, Kauai, Mugg & Bean, vida e caffè, tashas, Krispy Kreme, Milky Lane and Cappuccinos. These are discovery candidates only: the live browser must verify each brand's actual public customer ordering domain and branch-level collection capability. A registry entry is not a claim that every branch supports online collection.
 
 ## Runtime boundary
 
@@ -13,7 +13,7 @@ Cloudflare Workers do not provide a persistent graphical browser. The code there
 - `CLICK_COLLECT_AUTOMATION_URL`: HTTPS endpoint for the browser worker.
 - `CLICK_COLLECT_AUTOMATION_TOKEN`: bearer token shared only between mrAI and that worker.
 
-This is an mrAI-controlled browser automation bridge, not a restaurant integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must not call private restaurant APIs, bypass access controls, evade CAPTCHAs, or impersonate another person.
+This is an mrAI-controlled browser automation bridge, not a restaurant integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must search public sources and navigate public customer-facing pages only; it must not call private restaurant APIs, bypass access controls, evade CAPTCHAs, or impersonate another person. It must block localhost, private-network and link-local destinations, re-check every redirect, and never treat search snippets or unverified social posts as proof of identity or availability.
 
 ## Request contract
 
@@ -26,11 +26,11 @@ Operations:
 - `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the restaurant actually supplies them.
 - `status`: inputs `channelUrl`, `orderReference`; output must include status and evidenceId.
 
-The browser worker must return `{ok:false,code}` on failure. It must not return success for a basket, a payment page, a click event, or an unaccepted order. It must preserve screenshots/receipt evidence securely and return only an evidence identifier to mrAI.
+For `discover_any`, inputs include a free-text business/food query, area, requested fulfilment and the open-world candidate types. A successful response must include `businessVerified:true`, a real `businessName`, `channelUrl`, `verifiedHost`, and `identityEvidenceId`. The channel URL host must equal or be a subdomain of `verifiedHost`. This supports independent business domains and shared ordering platforms, provided the worker proves the page belongs to the identified business. The browser worker must return `{ok:false,code}` on failure. It must not return success for a basket, a payment page, a click event, or an unaccepted order. It must preserve screenshots/receipt evidence securely and return only an evidence identifier to mrAI.
 
 ## Safety and customer journey
 
-1. Discover a branch and verify its URL belongs to the configured official brand domain.
+1. Discover a chain branch or independent food business. Verify its identity from reliable public business evidence, then verify that the customer ordering page belongs to that business (including a genuine shared-platform merchant page).
 2. Read live branch-specific menu and prices. Never substitute stored sample prices.
 3. Present the complete basket and total to the customer.
 4. Obtain explicit customer approval before placing the order.
@@ -42,4 +42,4 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 
 ## Current implementation status
 
-The broad category/brand candidate registry, alias-based WhatsApp command matching, strict brand-domain validation, request contract, response validation and unit tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live menus and ordering correctly fail closed. This is not live ordering yet.
+The broad chain registry plus open-world independent-business adapter, alias-based WhatsApp commands, business-identity/channel verification contract, response validation and independent-business tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live menus and ordering correctly fail closed. This is not live ordering yet.
