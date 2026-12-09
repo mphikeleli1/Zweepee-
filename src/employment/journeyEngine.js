@@ -5,6 +5,8 @@
  * mandate, this engine queues employer introductions and job applications,
  * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
  */
+import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+
 const now = () => Date.now();
 const id = (prefix) => `${prefix}_${now()}_${Math.random().toString(36).slice(2, 10)}`;
 const parseJson = (value, fallback = {}) => {
@@ -33,6 +35,7 @@ export class EmploymentJourneyEngine {
     this.db = db;
     this.employerOutreachAdapter = adapters.employerOutreach || null;
     this.applicationAdapter = adapters.application || null;
+    this.selfAwareness = adapters.selfAwareness || new AgentSelfAwareness(db);
   }
 
   /**
@@ -745,6 +748,21 @@ export class EmploymentJourneyEngine {
     return { success: true, applicationId, eventType: String(eventType).toUpperCase() };
   }
 
+  async reflectApplicationOutcome(row, outcome, details = {}) {
+    // Observability must never become a dependency of the application state machine.
+    try {
+      if (!this.selfAwareness?.recordOutcome || !row?.phone_number) return;
+      await this.selfAwareness.recordOutcome(row.phone_number, {
+        action: 'EMPLOYMENT_APPLICATION_SUBMISSION',
+        destination: row.source_name || row.company_name || 'EMPLOYER',
+        outcome,
+        providerReference: details.providerReference || null,
+        verified: details.verified === true,
+        status: details.status || outcome
+      });
+    } catch (_) { /* provider outcome remains authoritative */ }
+  }
+
   async dispatchQueuedWork({ limit = 20, applicationId = null, notifyCandidate = false } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const refreshed = await this.refreshAuthorisedCampaigns();
@@ -828,6 +846,7 @@ export class EmploymentJourneyEngine {
           WHERE application_id=? AND status='SUBMITTING'
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
+        await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
           const timestamp = now();
           await this.db.prepare(`
@@ -854,6 +873,7 @@ export class EmploymentJourneyEngine {
             : 'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
           null
         );
+        await this.reflectApplicationOutcome(row, 'OUTCOME_UNCERTAIN', { status: submitted?.status || 'SUBMISSION_UNCERTAIN' });
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
         const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
@@ -881,6 +901,7 @@ export class EmploymentJourneyEngine {
             `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
             null
           );
+          await this.reflectApplicationOutcome(row, 'DEFINITE_FAILURE', { status: failureStatus });
           result.applicationsFailed = (result.applicationsFailed || 0) + 1;
           result.lastApplicationStatus = failureStatus;
           if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
