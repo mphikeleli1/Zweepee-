@@ -110,6 +110,18 @@ export class AntiAbuseGuardEngine {
     const yearPrefix = parseInt(cleaned.substring(0, 2), 10);
     const month = parseInt(cleaned.substring(2, 4), 10);
     const day = parseInt(cleaned.substring(4, 6), 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      return { isAdult: false, age: 0, reason: 'The RSA ID birth date is invalid.' };
+    }
+    let checksum = 0;
+    let doubleDigit = false;
+    for (let i = cleaned.length - 1; i >= 0; i--) {
+      let digit = Number(cleaned[i]);
+      if (doubleDigit) { digit *= 2; if (digit > 9) digit -= 9; }
+      checksum += digit;
+      doubleDigit = !doubleDigit;
+    }
+    if (checksum % 10 !== 0) return { isAdult: false, age: 0, reason: 'The RSA ID number failed its checksum validation.' };
 
     const currentYear = new Date().getFullYear();
     const currentYearShort = currentYear % 100;
@@ -117,6 +129,7 @@ export class AntiAbuseGuardEngine {
     // Century determination (00-25 -> 2000s, 26-99 -> 1900s)
     const birthYear = yearPrefix <= currentYearShort ? (2000 + yearPrefix) : (1900 + yearPrefix);
     const birthDate = new Date(birthYear, month - 1, day);
+    if (birthDate.getFullYear() !== birthYear || birthDate.getMonth() !== month - 1 || birthDate.getDate() !== day || birthDate.getTime() > Date.now()) return { isAdult: false, age: 0, reason: 'The RSA ID birth date is invalid.' };
 
     let age = currentYear - birthYear;
     const now = new Date();
