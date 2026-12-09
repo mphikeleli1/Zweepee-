@@ -469,7 +469,7 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-        if (!buttonPayload && /^(google|gmail)\\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
+        if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
             if (!oauth) {
