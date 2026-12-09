@@ -4350,6 +4350,7 @@ export class WhatsAppSessionEngine {
     const careerProfile = {
       ...(userProfile.jobProfile || {}),
       ...(userProfile.cvExtras || {}),
+      pendingDocuments: Array.isArray(userProfile.pendingDocuments) ? userProfile.pendingDocuments : [],
       fullName: userProfile.name || userProfile.fullName,
       phone: waId,
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
@@ -4417,7 +4418,10 @@ export class WhatsAppSessionEngine {
         '\n\n*CV preview*\n' + pack.cv.text.slice(0, 2600) +
         '\n\n*Cover letter*\n' + pack.coverLetter +
         (pack.screeningAnswers.length ? '\n\n*Employer screening questions*\n' + pack.screeningAnswers.map((item) => (item.index + 1) + '. ' + item.question + (item.answer ? '\nYour answer: ' + item.answer + ' [' + item.status + ']' : '\nAnswer needed: ANSWER APPLICATION QUESTION ' + (item.index + 1) + ': your answer')).join('\n\n') : '') +
-        (pack.requiredDocuments.length ? '\n\n*Employer requests*\n' + pack.requiredDocuments.join(', ') : '') +
+        (pack.requiredDocuments.length ? '\n\n*Employer document checklist*\n' + pack.documentChecklist.map((item) =>
+          (item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? '✅ ' : '❗ ') + item.requirement +
+          (item.fileName ? ' — ' + item.fileName + ' (stored privately; confirm before sharing)' : ' — missing')
+        ).join('\n') : '') +
         (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
         '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
     }
