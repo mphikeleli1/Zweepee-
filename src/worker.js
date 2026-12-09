@@ -120,8 +120,9 @@ export default {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       } catch (error) {
-        console.error('[google-oauth] callback failed:', error?.message || 'unknown');
-        return new Response('Google could not be connected. Return to WhatsApp and try again. No action has been performed.', {
+        const diagnostic = /^[A-Z0-9_:-]{1,100}$/.test(String(error?.message || '')) ? String(error.message) : 'GOOGLE_OAUTH_CALLBACK_FAILED';
+        console.error('[google-oauth] callback failed:', diagnostic);
+        return new Response(`Google could not be connected (${diagnostic}). Return to WhatsApp and try again. No action has been performed.`, {
           status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       }
