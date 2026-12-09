@@ -1,33 +1,22 @@
-import { AeronologyAdapter } from './aeronologyAdapter.js';
-
+/**
+ * Booking changes are intentionally outside mrAI's flight-service scope.
+ * Keep this compatibility handler so old callers receive an honest handoff.
+ */
 export class FlightChangeHandler {
-  constructor(flightIssuer, aeronologyAdapter) {
+  constructor(flightIssuer) {
     this.flightIssuer = flightIssuer;
-    this.aeronology = aeronologyAdapter || new AeronologyAdapter();
   }
 
-  async processFlightChangeRequest({ pnr, newDepartureDate, newFlightNumber }) {
-    const record = this.flightIssuer.getPnrRecord(pnr);
-    if (!record) {
-      return { success: false, error: 'PNR not found in mrAI system' };
-    }
-
-    const changeRes = await this.aeronology.rebookFlight({ pnr, newDepartureDate, newFlightNumber });
-    if (!changeRes.success) {
-      return { success: false, error: changeRes.error || 'Aeronology rebooking failed' };
-    }
-
-    record.departureTime = `${newDepartureDate}T09:15:00`;
-    record.flightNumber = changeRes.newFlightNumber;
-    record.status = 'REISSUED_AERONOLOGY_SUCCESS';
-
+  async processFlightChangeRequest({ pnr } = {}) {
+    const record = pnr ? this.flightIssuer?.getPnrRecord(pnr) : null;
+    if (!record) return { success: false, executed: false, code: 'PNR_NOT_FOUND', error: 'PNR not found in mrAI records.' };
     return {
-      success: true,
+      success: false,
+      executed: false,
+      code: 'OUT_OF_SCOPE',
       pnr,
-      status: 'DATE_CHANGED_AERONOLOGY_REISSUED',
-      newDepartureDate,
-      newFlightNumber: changeRes.newFlightNumber,
-      userNotificationText: `✈️ *Flight Change Reissued via Aeronology SA!*\n\nYour flight reference *${pnr}* has been rebooked for *${newDepartureDate}* on flight *${changeRes.newFlightNumber}*.`
+      status: 'AIRLINE_HANDOFF_REQUIRED',
+      userNotificationText: 'I can help retrieve your booking details, but mrAI does not change or cancel flights. Please contact the airline or booking provider directly.'
     };
   }
 }
