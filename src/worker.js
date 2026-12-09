@@ -459,6 +459,7 @@ export default {
           await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
           const intakeSession = await sessionEngine.getSession(sender);
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
