@@ -36,9 +36,9 @@ export class PaystackPaymentGateway {
   }
 
   /**
-   * Start a real food-order payment with a per-order flat split.
-   * Restaurant and courier subaccounts receive their exact costs; the
-   * platform account receives the remainder (the courier margin).
+   * Start a single customer payment with a per-order flat split.
+   * Merchant and courier subaccounts receive their exact quoted costs;
+   * mrAI retains the 20% courier markup as the platform remainder.
    */
   async initializeFoodSplitPayment({
     email,
@@ -71,9 +71,9 @@ export class PaystackPaymentGateway {
     if (!restaurantSubaccount || !courierSubaccount || restaurantSubaccount === courierSubaccount) {
       throw new TypeError('Distinct restaurant and courier Paystack subaccounts are required.');
     }
-    const marginRatePercent = food < 10000 ? 10 : 20;
+    const marginRatePercent = 20;
     if (margin !== Math.round(courier * marginRatePercent / 100)) {
-      throw new TypeError(`Food split margin must equal ${marginRatePercent}% of the courier cost for this food subtotal.`);
+      throw new TypeError('Delivery split margin must equal 20% of the verified courier quote.');
     }
     const amount = food + courier + margin;
     if (!Number.isSafeInteger(amount) || amount <= 0) {
@@ -122,7 +122,7 @@ export class PaystackPaymentGateway {
   }
 
   /**
-   * Register a restaurant or courier payout destination directly with Paystack.
+   * Register a merchant or courier payout destination directly with Paystack.
    * Only the generated subaccount code should be retained by mrAI.
    */
   async createPayoutSubaccount({ businessName, settlementBank, accountNumber, email, phone }) {
