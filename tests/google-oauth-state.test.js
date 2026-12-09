@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
 
 const secret = 'test-google-token-encryption-secret-long-enough-32-chars';
@@ -75,7 +76,9 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
   assert.equal(state.length, 40);
   assert.equal(state.includes('27820000000'), false);
   assert.equal(parsed.searchParams.get('response_type'), 'code');
-  assert.equal(db.states.get(state).user_id, '27820000000');
+  const stateHash = createHash('sha256').update(state).digest('hex');
+  assert.equal(db.states.has(state), false, 'raw OAuth state must not be stored in D1');
+  assert.equal(db.states.get(stateHash).user_id, '27820000000');
 
   const linked = await oauth.completeAuthorization({ code: 'google-one-time-code', state });
   assert.deepEqual(linked, {
@@ -83,7 +86,7 @@ test('Google OAuth uses a short opaque D1 state and completes the matching autho
     returnTo: 'GREEN_API', connected: true
   });
   assert.ok(db.accounts.has('27820000000:person@example.com'));
-  assert.equal(db.states.has(state), false);
+  assert.equal(db.states.has(stateHash), false, 'hashed OAuth state must be consumed after use');
   assert.deepEqual(calls, [
     'https://oauth2.googleapis.com/token',
     'https://www.googleapis.com/oauth2/v2/userinfo'
