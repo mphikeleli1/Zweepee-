@@ -127,3 +127,30 @@ test('application pack records only explicit candidate screening answers and kee
   assert.equal(recordApplicationPackAnswer(pack, 1, ' ').reason, 'EMPTY_ANSWER');
   assert.equal(recordApplicationPackAnswer(pack, 1, 'x'.repeat(2001)).reason, 'ANSWER_TOO_LONG');
 });
+
+test('application pack reuses only an exact previously supplied Lever question and leaves wording changes unanswered', () => {
+  const profile = {
+    fullName: 'Amina Dlamini', email: 'amina@example.com', phone: '+27 82 000 0000',
+    targetRole: 'Operations Manager', skills: ['logistics'],
+    leverAnswers: {
+      'Describe your warehouse operations experience': 'I managed warehouse dispatch for three years.'
+    }
+  };
+  const exact = buildApplicationPack(profile, {
+    vacancy_id: 'vac-exact', title: 'Operations Manager', company_name: 'Acme',
+    applicationQuestions: ['Describe your warehouse operations experience']
+  }, { candidateId: 'candidate-1' });
+  assert.equal(exact.screeningAnswers[0].answer, 'I managed warehouse dispatch for three years.');
+  assert.equal(exact.screeningAnswers[0].status, 'CANDIDATE_PREVIOUSLY_SUPPLIED_REVIEW_REQUIRED');
+  assert.equal(exact.missingCandidateInput.some((item) => item.startsWith('answer: ')), false);
+  assert.equal(exact.approvalRequired, true);
+  assert.equal(exact.submissionStatus, 'NOT_SUBMITTED');
+
+  const changed = buildApplicationPack(profile, {
+    vacancy_id: 'vac-changed', title: 'Operations Manager', company_name: 'Acme',
+    applicationQuestions: ['Describe your distribution-centre experience']
+  }, { candidateId: 'candidate-1' });
+  assert.equal(changed.screeningAnswers[0].answer, null);
+  assert.equal(changed.screeningAnswers[0].status, 'CANDIDATE_INPUT_REQUIRED');
+  assert.ok(changed.missingCandidateInput.some((item) => item === 'answer: Describe your distribution-centre experience'));
+});
