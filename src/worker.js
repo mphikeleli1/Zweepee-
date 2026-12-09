@@ -857,13 +857,24 @@ export default {
         return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
       }
 
-      await idempotency.complete(`paystack_${eventId}`, { processed: true, paymentRecorded: false });
+      // A genuine successful charge with no matching internal order is not
+      // silently discarded. Persist a minimal reconciliation record before
+      // acknowledging Paystack; never call it an internally recorded payment.
+      await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at)
+        VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?)
+        ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+        .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now()).run();
+      await idempotency.complete(`paystack_${eventId}`, {
+        processed: true, paymentRecorded: false, reconciliationRequired: true
+      });
       return new Response(JSON.stringify({
         status: 'accepted',
         eventProcessed: eventType,
         paymentRecorded: false,
-        message: 'No matching order-specific payment handler is configured.'
-      }), { headers: { 'Content-Type': 'application/json' } });
+        reconciliationRequired: true,
+        message: 'Verified Paystack payment received but no matching internal order was found. It has been recorded for reconciliation.'
+      }), { status: 202, headers: { 'Content-Type': 'application/json' } });
       } catch (error) {
         console.error('[paystack-webhook] processing failed; releasing event for retry:', error?.message || 'unknown');
         try { await idempotency.release(`paystack_${eventId}`); } catch (releaseError) { console.error('[paystack-webhook] idempotency release failed:', releaseError?.message || 'unknown'); }
