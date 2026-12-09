@@ -368,7 +368,9 @@ test('Lever missing answers return an approved application to the queue for safe
   let adapterCalls = 0;
   const db = {
     prepare(sql) {
-      return { bind() {
+      return {
+        all: async () => ({ results: [] }),
+        bind() {
         return {
           all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
             ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
@@ -383,7 +385,8 @@ test('Lever missing answers return an approved application to the queue for safe
             return { meta: { changes: 1 } };
           }
         };
-      } };
+        }
+      };
     }
   };
   const engine = new EmploymentJourneyEngine(db, {
