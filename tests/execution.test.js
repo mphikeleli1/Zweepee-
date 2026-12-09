@@ -60,14 +60,16 @@ test('repeated approval does not repeat a completed provider action', async () =
   assert.equal(calls.execute, 1);
 });
 
-test('unverified action is UNKNOWN, never SUCCESS', async () => {
-  const { service } = setup({ async verify() { return { verified: false }; } });
+test('unverified action is UNKNOWN, never SUCCESS, and retains provider evidence', async () => {
+  const { service } = setup({ async verify() { return { verified: false, evidence: { fileId: 'drive-file-1', mimeType: 'application/vnd.google-apps.folder' } }; } });
   const item = await service.prepare({
     userId: 'u1', provider: 'test-provider', domain: 'bookings',
     action: 'book', input: { slot: 'slot-1' }
   });
   const result = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion });
   assert.equal(result.state, EXECUTION_STATES.UNKNOWN);
+  assert.deepEqual(result.evidence, { fileId: 'drive-file-1', mimeType: 'application/vnd.google-apps.folder' });
+  assert.deepEqual(result.verificationResult, { verified: false });
 });
 
 test('users cannot inspect another user execution', async () => {
