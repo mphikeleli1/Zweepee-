@@ -74,8 +74,9 @@ test('Gmail provider errors are surfaced and never reported as sent', async () =
     draftId: 'draft-1',
     fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'Invalid credentials' } }), { status: 401 })
   }), (error) => error.status === 401 && /Invalid credentials/.test(error.message));
-  await assert.rejects(() => getConnectedGmailIdentity({
+  const identity = await getConnectedGmailIdentity({
     accessToken: 'token',
     fetchImpl: async () => new Response(JSON.stringify({ emailAddress: 'user@example.com', messagesTotal: 3 }), { status: 200 })
-  }).then(profile => assert.equal(profile.emailAddress, 'user@example.com')));
+  });
+  assert.equal(identity.emailAddress, 'user@example.com');
 });
