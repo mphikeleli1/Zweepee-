@@ -270,13 +270,15 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
       };
     }
   };
+  const reflections = [];
   const engine = new EmploymentJourneyEngine(db, {
     application: {
       submitApplication: async () => {
         adapterCalls++;
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
-    }
+    },
+    selfAwareness: { recordOutcome: async (actorId, event) => reflections.push({ actorId, ...event }) }
   });
   await Promise.all([
     engine.dispatchQueuedWork({ limit: 1 }),
@@ -284,6 +286,11 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
   ]);
   assert.equal(adapterCalls, 1);
   assert.equal(status, 'SUBMITTED');
+  assert.equal(reflections.length, 1);
+  assert.equal(reflections[0].actorId, '27820000006');
+  assert.equal(reflections[0].outcome, 'VERIFIED_COMPLETION');
+  assert.equal(reflections[0].providerReference, 'provider-123');
+  assert.equal(reflections[0].verified, true);
 });
 
 test('an unexpected adapter exception is marked uncertain and is never left queued for retry', async () => {
@@ -319,12 +326,18 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
       };
     }
   };
+  const reflections = [];
   const engine = new EmploymentJourneyEngine(db, {
-    application: { submitApplication: async () => { throw new Error('network reset'); } }
+    application: { submitApplication: async () => { throw new Error('network reset'); } },
+    selfAwareness: { recordOutcome: async (actorId, event) => reflections.push({ actorId, ...event }) }
   });
   const result = await engine.dispatchQueuedWork({ limit: 1 });
   assert.equal(result.submissionUncertain, 1);
   assert.equal(status, 'SUBMISSION_UNCERTAIN');
+  assert.equal(reflections.length, 1);
+  assert.equal(reflections[0].outcome, 'OUTCOME_UNCERTAIN');
+  assert.equal(reflections[0].verified, false);
+  assert.equal(reflections[0].providerReference, null);
 });
 
 
