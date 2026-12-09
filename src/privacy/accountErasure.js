@@ -81,6 +81,10 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare('DELETE FROM agent_executions WHERE actor_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM mrai_google_oauth_states WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM mrai_google_accounts WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM abuse_message_events WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM abuse_cooldowns WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM abuse_daily_listings WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM sentinel_approvals WHERE user_id IN (?, ?)').bind(rawId, phone),
     // Keep financial/order evidence, but remove the customer's direct identifiers
     // and delivery address. Do not erase amounts, item details or provider references.
     env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE replace(replace(customer_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),
@@ -89,7 +93,7 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare("UPDATE restaurant_menus SET owner_phone = 'DELETED-' || restaurant_id, status = 'PAUSED', updated_at = ? WHERE replace(replace(owner_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employers SET contact_name = NULL, contact_email = NULL, contact_phone = NULL, updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_employer_registration_requests SET contact_name = 'Deleted account', contact_email = 'deleted+' || request_id || '@example.invalid', contact_phone = 'DELETED', updated_at = ? WHERE replace(contact_phone, '+', '') = ?").bind(Date.now(), phone),
-    env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
+    env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure', created_by = 'DELETED' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_recruitment_audit SET actor = 'DELETED' WHERE actor = ?").bind(phone)
   ];
   await env.DB.batch(statements);
