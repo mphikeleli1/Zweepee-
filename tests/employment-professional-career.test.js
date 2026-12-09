@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack } from '../src/employment/professionalCareer.js';
+import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../src/employment/professionalCareer.js';
 
 const profile = {
   fullName: 'Amina Dlamini',
@@ -99,4 +99,31 @@ test('application pack binds outputs to the exact vacancy and leaves unsupported
   assert.deepEqual(pack.requiredDocuments, ['CV', 'Certified qualification']);
   assert.equal(pack.approvalRequired, true);
   assert.equal(pack.submissionStatus, 'NOT_SUBMITTED');
+});
+
+test('application pack records only explicit candidate screening answers and keeps them unverified', () => {
+  const pack = buildApplicationPack({
+    fullName: 'Amina Dlamini', email: 'amina@example.com', phone: '+27 82 000 0000',
+    targetRole: 'Operations Manager', skills: ['logistics']
+  }, {
+    vacancy_id: 'vac-answers', title: 'Operations Manager', company_name: 'Acme',
+    applicationQuestions: ['Describe your experience', 'Do you hold a forklift licence?']
+  }, { candidateId: 'candidate-1' });
+
+  const first = recordApplicationPackAnswer(pack, 1, 'I managed warehouse dispatch for three years.');
+  assert.equal(first.success, true);
+  assert.equal(first.pack.screeningAnswers[0].answer, 'I managed warehouse dispatch for three years.');
+  assert.equal(first.pack.screeningAnswers[0].status, 'CANDIDATE_SUPPLIED_REVIEW_REQUIRED');
+  assert.equal(first.pack.screeningAnswers[1].answer, null);
+  assert.equal(first.remainingQuestions, 1);
+  assert.equal(first.readyForCandidateReview, false);
+
+  const second = recordApplicationPackAnswer(first.pack, 2, 'No, I do not currently hold that licence.');
+  assert.equal(second.success, true);
+  assert.equal(second.remainingQuestions, 0);
+  assert.equal(second.readyForCandidateReview, true);
+  assert.equal(second.pack.submissionStatus, 'NOT_SUBMITTED');
+  assert.equal(recordApplicationPackAnswer(pack, 0, 'x').reason, 'QUESTION_NOT_FOUND');
+  assert.equal(recordApplicationPackAnswer(pack, 1, ' ').reason, 'EMPTY_ANSWER');
+  assert.equal(recordApplicationPackAnswer(pack, 1, 'x'.repeat(2001)).reason, 'ANSWER_TOO_LONG');
 });
