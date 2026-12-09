@@ -619,20 +619,43 @@ export class EmploymentJourneyEngine {
     `).bind(now(), applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
+
+      // Atomically claim the approved application before any external request.
+      // Concurrent scheduled/manual dispatchers cannot submit the same row twice.
+      const claimedAt = now();
+      const claim = await this.db.prepare(`
+        UPDATE employment_applications
+        SET status='SUBMITTING', updated_at=?
+        WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+          AND EXISTS (
+            SELECT 1 FROM employment_candidates
+            WHERE candidate_id=employment_applications.candidate_id AND application_mandate=1
+          )
+      `).bind(claimedAt, row.application_id).run();
+      if (Number(claim.meta?.changes || 0) !== 1) continue;
+
       let submitted = null;
+      let thrownError = false;
       try {
         submitted = await this.applicationAdapter.submitApplication({
           vacancy: row,
           candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
         });
       } catch (_) {
-        result.waitingForApplicationIntegration++;
-        continue;
+        // A thrown network/runtime error may occur after the provider accepted
+        // the request. Treat it as unknown, never as safe-to-retry.
+        thrownError = true;
+        submitted = { uncertain: true, status: 'APPLICATION_ADAPTER_OUTCOME_UNKNOWN' };
       }
-      if (submitted?.success === true && submitted.submitted === true) {
-        await this.db.prepare('UPDATE employment_applications SET status = ?, submission_channel = ?, provider_reference = ?, submitted_at = ?, updated_at = ? WHERE application_id = ?')
-          .bind('SUBMITTED', submitted.channel || null, submitted.reference || null, now(), now(), row.application_id).run();
-        await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference || null);
+      if (submitted?.success === true && submitted.submitted === true && submitted.reference) {
+        const confirmedAt = now();
+        await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='SUBMITTED', submission_channel=?, provider_reference=?,
+              submitted_at=?, updated_at=?
+          WHERE application_id=? AND status='SUBMITTING'
+        `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
+        await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
         if (notifyCandidate) {
           const timestamp = now();
           await this.db.prepare(`
@@ -641,7 +664,7 @@ export class EmploymentJourneyEngine {
             VALUES (?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?)
           `).bind(
             id('candidate_notification'), row.application_id, row.candidate_id,
-            `✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference || 'not provided'}. This is not a job offer.`,
+            `✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference}. This is not a job offer.`,
             timestamp, timestamp
           ).run();
         }
@@ -649,18 +672,29 @@ export class EmploymentJourneyEngine {
       } else if (submitted?.uncertain === true) {
         // Provider may have accepted the request but the response was lost.
         // Remove it from the automatic queue to prevent duplicate applications.
-        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_UNCERTAIN', updated_at=? WHERE application_id=? AND status='QUEUED'")
+        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_UNCERTAIN', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
           .bind(now(), row.application_id).run();
         await this.recordApplicationEvent(
           row.application_id,
           'SUBMISSION_UNCERTAIN',
-          'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
+          thrownError
+            ? 'The application adapter failed without a definitive provider response. Do not retry automatically; reconcile with the employer first.'
+            : 'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
           null
         );
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
-        result.waitingForApplicationIntegration++;
-        result.lastApplicationStatus = submitted?.status || 'APPLICATION_INTEGRATION_PENDING';
+        const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
+        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
+          .bind(now(), row.application_id).run();
+        await this.recordApplicationEvent(
+          row.application_id,
+          'SUBMISSION_FAILED',
+          `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
+          null
+        );
+        result.applicationsFailed = (result.applicationsFailed || 0) + 1;
+        result.lastApplicationStatus = failureStatus;
         if (Array.isArray(submitted?.missing)) result.missingFields = submitted.missing;
         if (Array.isArray(submitted?.missingFields)) result.missingQuestions = submitted.missingFields;
       }
