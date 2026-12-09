@@ -3086,9 +3086,8 @@ export class WhatsAppSessionEngine {
         session.onboardingStep = 'ONBOARDING_START';
       }
 
-      if (session.onboardingStep === 'ONBOARDING_START' && !looksLikeGreeting(text) && String(text).trim().length > 3 && !buttonPayload) {
-        session.pendingRequest = String(text).trim();
-      }
+      // Do not treat an unsolicited first message or voice transcription as a confirmed request.
+      // Complete onboarding first; the user can then state what they want help with.
       const onboardingResult = await this.onboardingEngine.handleOnboarding(waId, text, session.onboardingStep);
       session.onboardingStep = onboardingResult.nextStep;
 
@@ -3105,13 +3104,7 @@ export class WhatsAppSessionEngine {
         });
         session.onboardingStep = 'ONBOARDING_COMPLETED';
         session.activeAddress = userProfile.address;
-        if (session.pendingRequest) {
-          const pending = session.pendingRequest;
-          session.pendingRequest = null;
-          await this.saveSession(waId, session);
-          const followUp = await this.handleIncomingMessage(waId, pending, null, null);
-          return { ...followUp, text: `🎉 You're all set, ${userProfile.name}! Now, about your request:\n\n${followUp?.text || ''}` };
-        }
+        delete session.pendingRequest;
       }
 
       await this.saveSession(waId, session);
