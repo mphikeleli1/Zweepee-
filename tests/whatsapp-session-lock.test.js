@@ -5,6 +5,9 @@ import { withWhatsAppSessionLock } from '../src/whatsapp/sessionLock.js';
 function lockDb() {
   let lock = null;
   return {
+    steal() {
+      if (lock) lock = { ...lock, token: 'new-owner-token', expiresAt: Date.now() + 60000 };
+    },
     prepare(sql) {
       return {
         bind(...args) {
@@ -25,6 +28,13 @@ function lockDb() {
                   return { meta: { changes: 1 } };
                 }
                 return { meta: { changes: 0 } };
+              }
+              throw new Error('Unexpected SQL');
+            },
+            async first() {
+              if (sql.includes('SELECT lock_token, expires_at')) {
+                const [sender] = args;
+                return lock?.sender === sender ? { lock_token: lock.token, expires_at: lock.expiresAt } : null;
               }
               throw new Error('Unexpected SQL');
             }
@@ -60,4 +70,15 @@ test('session lock is released after a handler throws', async () => {
   );
   const result = await withWhatsAppSessionLock(db, '27820000001', async () => 'recovered');
   assert.equal(result, 'recovered');
+});
+
+test('handler cannot report success after another isolate takes its lease', async () => {
+  const db = lockDb();
+  await assert.rejects(
+    withWhatsAppSessionLock(db, '27820000002', async () => {
+      db.steal();
+      return 'must not be reported as success';
+    }),
+    error => error?.code === 'SESSION_LOCK_LOST'
+  );
 });
