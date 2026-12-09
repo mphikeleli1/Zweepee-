@@ -435,48 +435,39 @@ export default {
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
         if (greenMessage?.media?.kind === 'document') {
-          const fileName = String(greenMessage.media.fileName || '').toLowerCase();
-          if (!/\.(pdf|doc|docx)$/.test(fileName)) {
-            await transportAdapter.sendMessage(sender, { text: 'For your job CV, please send a PDF, DOC or DOCX document. I will keep it private and never publish a download link.' });
-            return new Response(JSON.stringify({ success: true, handled: 'unsupported-resume-format' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          const existingProfile = await sessionEngine.onboardingEngine.getUserProfile(sender);
-          if (!existingProfile?.jobProfile || !Object.keys(existingProfile.jobProfile).length) {
-            await transportAdapter.sendMessage(sender, { text: 'I can attach that CV to your private job profile. First start with *find me a job* and complete your profile, then send the CV again.' });
-            return new Response(JSON.stringify({ success: true, handled: 'resume-profile-required' }), { headers: { 'Content-Type': 'application/json' } });
+          const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
+          if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
+            await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
+            return new Response(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
             const reason = stored.status === 'RESUME_TOO_LARGE'
-              ? 'That CV is too large. Please send a document smaller than 10 MB.'
+              ? 'That document is too large. Please send a file smaller than 10 MB.'
               : stored.status === 'RESUME_FILE_INVALID'
-                ? 'I could not validate that document as a genuine PDF, DOC or DOCX. Please export it again and resend.'
-                : 'I could not safely save that CV. Please try again.';
+                ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
+                : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
-            return new Response(JSON.stringify({ success: true, handled: 'resume-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+            return new Response(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
           }
-          const priorKey = existingProfile.jobProfile.resumeObjectKey;
-          const updatedJobProfile = {
-            ...existingProfile.jobProfile,
-            resumeObjectKey: stored.key,
-            resumeFileName: stored.fileName,
-            resumeContentType: stored.contentType,
-            resumeUploadedAt: Date.now()
-          };
-          const candidateSaved = await sessionEngine.employmentJourney.upsertCandidate({
-            phone: sender, name: existingProfile.name, profile: updatedJobProfile
+          const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+          const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
+          pendingDocuments.push({
+            objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType,
+            size: stored.size, receivedAt: Date.now(), classification: null
           });
-          if (!candidateSaved?.success) {
-            try { await env.USERS_KV.delete(stored.key); } catch (_) { /* no public copy exists */ }
-            await transportAdapter.sendMessage(sender, { text: 'I stored the file temporarily but could not link it to your job profile. Please finish or refresh your job-seeker profile, then send the CV again. No employer received it.' });
-            return new Response(JSON.stringify({ success: true, handled: 'resume-profile-link-failed' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          await sessionEngine.onboardingEngine.saveUserProfile(sender, { jobProfile: updatedJobProfile });
-          if (priorKey && priorKey !== stored.key && env?.USERS_KV?.delete) {
-            try { await env.USERS_KV.delete(priorKey); } catch (_) { /* new CV remains safely stored */ }
-          }
-          await transportAdapter.sendMessage(sender, { text: '✅ Your CV is saved privately against your job profile. I will attach it to an application only after you approve that specific vacancy. No employer has received it.' });
-          return new Response(JSON.stringify({ success: true, handled: 'resume-saved' }), { headers: { 'Content-Type': 'application/json' } });
+          await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
+          const intakeSession = await sessionEngine.getSession(sender);
+          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          await sessionEngine.saveSession(sender, intakeSession);
+          const onboardingReply = !profile.name
+            ? await sessionEngine.handleIncomingMessage(sender, 'hello')
+            : null;
+          const reply = onboardingReply?.text
+            ? `I received *${stored.fileName}* and saved it privately. I have not assumed what it contains or shared it with anyone.\n\n${onboardingReply.text}`
+            : `I received *${stored.fileName}* and saved it privately. I have not assumed what it contains or shared it with anyone.\n\nWhat type of document is it? Reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+          await transportAdapter.sendMessage(sender, { text: reply });
+          return new Response(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
