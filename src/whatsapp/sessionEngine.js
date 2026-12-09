@@ -2303,6 +2303,54 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
+    // Google Drive file creation: gather content first, then prepare an immutable
+    // execution preview. The only write path is the shared explicit YES approval.
+    if (intakeSession.driveWriteDraft) {
+      const draft = intakeSession.driveWriteDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.driveWriteDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Google Drive file creation cancelled. Nothing was created.' };
+      }
+      if (draft.step === 'name') {
+        draft.name = normalisedMessage.trim();
+        draft.step = 'content';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Send the exact text you want saved in that file. I will show you the complete preview before creating it.' };
+      }
+      if (draft.step === 'content') {
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.create', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, name: draft.name, mimeType: 'text/plain', content: normalisedMessage }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'create file'
+          };
+          delete intakeSession.driveWriteDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📁 *Google Drive file preview — not created*\n\nAccount: ${draft.accountEmail}\nFile: ${draft.name}\nType: Plain text\n\n${normalisedMessage.slice(0,3000)}${normalisedMessage.length > 3000 ? '…' : ''}\n\nReply *YES* to create this exact file, or *NO* to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare that Drive file. Nothing was created. You can try again.' };
+        }
+      }
+    }
+
+    if (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^create drive file[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Drive is not configured. Connect your Google account first; nothing has been created.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create a Drive file.' };
+      intakeSession.driveWriteDraft = { step: 'name', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
+    }
+
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
@@ -2449,7 +2497,7 @@ export class WhatsAppSessionEngine {
       if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
         delete intakeSession.pendingUniversalExecution;
         await this.saveSession(waId, intakeSession);
-        return { text: 'Cancelled. The email was not sent.' };
+        return { text: `${pending.service || 'Google Workspace'} action cancelled. Nothing was changed.` };
       }
       return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
     }
