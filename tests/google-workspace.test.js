@@ -238,6 +238,21 @@ function whatsappEmailHarness() {
   return { engine, calls };
 }
 
+test('WhatsApp Drive folder creation requires explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
+  assert.match(start.text,/What should the new folder be called/);
+  const preview = await engine.handleIncomingMessage('27820000000','Client Contracts');
+  assert.match(preview.text,/folder preview — not created/);
+  assert.match(preview.text,/Client Contracts/);
+  assert.equal(calls.preparedInput.action,'drive.createFolder');
+  assert.equal(calls.preparedInput.input.name,'Client Contracts');
+  assert.equal(calls.execute,0);
+  const approved = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/Google Drive confirms/);
+  assert.equal(calls.execute,1);
+});
+
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
   const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
