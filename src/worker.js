@@ -269,7 +269,7 @@ export default {
 
     // Employer legal evidence is private. Never expose records by enumerable ID.
     if (path === '/api/v25/employer/contracts' && method === 'GET') {
-      if (!await constantTimeSecretMatch(env?.EMPLOYER_CONTRACTS_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) {
+      if (!await constantTimeSecretMatch(env?.EMPLOYER_CONTRACTS_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Cache-Control': 'no-store' } });
       }
       try {
@@ -296,7 +296,7 @@ export default {
 
     // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint
     if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
         const body = await request.json();
         const discovery = new NetworkDiscovery();
@@ -316,7 +316,7 @@ export default {
 
     // Route: External Agent Interoperability Protocol (Google A2A / Meta / Open Protocols)
     if (path === '/api/v25/a2a/interop' && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
         const body = await request.json();
         const discovery = new NetworkDiscovery();
@@ -354,7 +354,7 @@ export default {
     }
 
     if (path === '/api/v25/sentinel/health' && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
       const report = await sentinel.runHealthCheckAndSelfHeal();
       return new Response(JSON.stringify(report), {
@@ -394,7 +394,7 @@ export default {
     // Green-API instance at this worker (the settings step Lovable performed),
     // so incoming WhatsApp messages are delivered here without console clicks.
     if (path === '/api/v25/webhook/greenapi/setup' && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       if (!env?.GREEN_API_WEBHOOK_TOKEN || env.GREEN_API_WEBHOOK_TOKEN.length < 24) return new Response(JSON.stringify({ success: false, error: 'GREEN_API_WEBHOOK_TOKEN must be configured (minimum 24 characters).' }), { status: 503 });
       const instanceId = env?.GREEN_API_INSTANCE_ID;
       const token = env?.GREEN_API_TOKEN;
