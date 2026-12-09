@@ -598,5 +598,5 @@ test('Google Drive folder creation verification requests and checks the folder M
   assert.equal(submission.action,'createFolder');
   assert.equal(verified.verified,true);
   assert.equal(verified.evidence.mimeType,'application/vnd.google-apps.folder');
-  assert.match(calls[1].url,/fields=id%2Cname%2CmimeType%2CwebViewLink/);
+  assert.match(calls[1].url,/fields=id,name,mimeType,webViewLink/);
 });
