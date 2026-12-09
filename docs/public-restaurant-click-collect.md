@@ -17,29 +17,29 @@ Cloudflare Workers do not provide a persistent graphical browser. The code there
 - `CLICK_COLLECT_AUTOMATION_URL`: HTTPS endpoint for the browser worker.
 - `CLICK_COLLECT_AUTOMATION_TOKEN`: bearer token shared only between mrAI and that worker.
 
-This is an mrAI-controlled browser automation bridge, not a restaurant integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must search public sources and navigate public customer-facing pages only; it must not call private retailer APIs, bypass access controls, evade CAPTCHAs, or impersonate another person. It must block localhost, private-network and link-local destinations, re-check every redirect, and never treat search snippets or unverified social posts as proof of identity or availability.
+This is an mrAI-controlled browser automation bridge, not a retailer integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must search public sources and navigate public customer-facing pages only; it must not call private retailer APIs, bypass access controls, evade CAPTCHAs, or impersonate another person. It must block localhost, private-network and link-local destinations, re-check every redirect, and never treat search snippets or unverified social posts as proof of identity or availability.
 
 ## Request contract
 
-Every request is JSON and includes `contract: mrai.public-click-collect.v1`, `operation`, `brandId`, `brandName`, and `allowedHosts`.
+Requests use the `mrai.public-click-collect.v1` contract. Brand-specific requests include `brandId`, `brandName` and `allowedHosts`; open-world requests include `businessType:'ANY'` and `supportedCategories`.
 
 Operations:
 
 - `discover`: inputs `area`, optional `branchQuery`; output `{ ok:true, channelUrl, branch, channelType }`.
 - `catalog`: inputs `channelUrl`; output `{ ok:true, checkedAt, items:[{id,name,priceCents,available}] }`.
-- `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the restaurant actually supplies them.
+- `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the business actually supplies them.
 - `status`: inputs `channelUrl`, `orderReference`; output must include status and evidenceId.
 
 For `discover_any`, inputs include a free-text business/product query, area, requested fulfilment and supported retail categories. Success requires explicit `fulfilment:'CLICK_AND_COLLECT'`. A successful response must include `businessVerified:true`, a real `businessName`, `channelUrl`, `verifiedHost`, and `identityEvidenceId`. The channel URL host must equal or be a subdomain of `verifiedHost`. This supports independent business domains and shared ordering platforms, provided the worker proves the page belongs to the identified business. The browser worker must return `{ok:false,code}` on failure. It must not return success for a basket, a payment page, a click event, or an unaccepted order. It must preserve screenshots/receipt evidence securely and return only an evidence identifier to mrAI.
 
 ## Safety and customer journey
 
-1. Discover a chain branch or independent food business. Verify its identity from reliable public business evidence, then verify that the customer ordering page belongs to that business (including a genuine shared-platform merchant page).
+1. Discover a chain branch or independent business. Verify its identity from reliable public business evidence, then verify that the customer ordering page belongs to that business (including a genuine shared-platform merchant page).
 2. Read live branch-specific catalogue and prices. Never substitute stored sample prices.
 3. Present the complete basket and total to the customer.
 4. Obtain explicit customer approval before placing the order.
 5. Submit the collection order and require a real order reference plus evidence.
-6. Arrange a courier only after the restaurant order and payment conditions are genuinely satisfied.
+6. Arrange a courier only after the retailer order and payment conditions are genuinely satisfied.
 7. Persist the order reference, collection code, evidence identifier and subsequent status.
 
 If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or another human-only challenge appears, pause and request the customer's help or report that branch as unsupported. Never claim the order was placed.
