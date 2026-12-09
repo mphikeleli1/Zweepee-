@@ -94,31 +94,31 @@ export class DisputeResolutionEngine {
       case 'MUNICIPAL_RATES':
         resolutionAction = 'PAYAT_TRACE_RECEIPT_PROOF';
         customerMessage = `🏛️ *Municipal payment dispute:* I can help organise your bill, payment evidence and dispute details. PayAt/SwitchPay is not connected here, so no payment was made, no receipt was generated and no municipality was contacted.`;
-        /* 
+
         break;
 
       case 'TRAVEL_HOTEL_FLIGHT':
         resolutionAction = 'AMADEUS_ROOM_UPGRADE_OR_RELOCATION';
         customerMessage = `🏨 *Hotel check-in issue:* I can help prepare a complaint and organise your booking evidence. No hotel or Amadeus agent has been contacted, and no reservation change or upgrade has been made.`;
-        /* 
+
         break;
 
       case 'CAR_RENTAL':
         resolutionAction = 'DEPOSIT_HOLD_RELEASE_ESCALATION';
         customerMessage = `🚘 *Car-rental deposit issue:* I can help prepare an evidence pack and complaint. No rental company or bank has been contacted, and no deposit has been released.`;
-        /* 
+
         break;
 
       case 'EVENT_TICKETS':
         resolutionAction = 'QUICKET_BARCODE_REVALIDATION';
         customerMessage = `🎟️ *Ticket issue:* I can help organise your ticket and prepare a support request. Quicket is not connected here; no barcode has been generated or changed.`;
-        /* 
+
         break;
 
       case 'ESIM_DATA':
         resolutionAction = 'AIRALO_PROFILE_REISSUE';
         customerMessage = `📶 *eSIM issue:* I can help prepare a support request. Airalo is not connected here, and no eSIM profile or QR code has been reissued.`;
-        /* 
+
         break;
 
       case 'COURIER_LOCKER':
