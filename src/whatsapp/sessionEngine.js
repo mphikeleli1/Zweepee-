@@ -3733,12 +3733,12 @@ export class WhatsAppSessionEngine {
         return { text: dec.text };
       }
       // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\\s*(?:call|phone call)\\s+([+\\d()\\s-]+?)\\s+(?:about|for|to discuss)\\s+(.{3,240})\\s*$/i);
+      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
       if (callRequest) {
         const localNumber = normaliseZaNumber(callRequest[1]);
         const purpose = String(callRequest[2] || '').trim();
         if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\\b(?:password|otp|one[- ]time code|pin|bank account)\\b/i.test(purpose)) {
+        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
           return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
         }
         return {
