@@ -2259,6 +2259,12 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
+      if (earlyDriveSession.driveManagementDraft?.step === 'select') {
+        earlyDriveSession.driveManagementDraft.file = selected;
+        earlyDriveSession.driveManagementDraft.step = 'newName';
+        await this.saveSession(waId, earlyDriveSession);
+        return { text: `Selected *${selected.name}*. What should the new file name be?` };
+      }
       try {
         const file = await this.universalExecution.googleOAuth.getDriveFile({
           userId: waId, email: earlyDriveSession.driveFileResults.email, fileId: selected.id
@@ -2302,6 +2308,53 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
+
+    // Drive rename wizard. File selection and the final rename both require
+    // deterministic steps; the shared execution service still gates the write on YES.
+    if (intakeSession.driveManagementDraft) {
+      const draft = intakeSession.driveManagementDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.driveManagementDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Google Drive rename cancelled. Nothing was changed.' };
+      }
+      if (draft.step === 'query') {
+        try {
+          const result = await this.universalExecution.googleOAuth.listDriveFiles({
+            userId: waId, email: draft.accountEmail, query: normalisedMessage, maxResults: 10
+          });
+          intakeSession.driveFileResults = { email: draft.accountEmail, files: result.files || [] };
+          if (!result.files?.length) {
+            await this.saveSession(waId, intakeSession);
+            return { text: 'No Drive files matched that search. Send another filename or reply CANCEL.' };
+          }
+          draft.step = 'select';
+          await this.saveSession(waId, intakeSession);
+          return { text: `Which file should I rename?\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+        } catch (_) {
+          return { text: 'I could not search Drive. Nothing was changed; try another search.' };
+        }
+      }
+      if (draft.step === 'newName') {
+        const selected = draft.file;
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.rename', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, fileId: selected.id, name: normalisedMessage }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'rename file'
+          };
+          delete intakeSession.driveManagementDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📁 *Google Drive rename preview — not changed*\\n\\nAccount: ${draft.accountEmail}\\nCurrent name: ${selected.name}\\nNew name: ${normalisedMessage}\\n\\nReply *YES* to rename this exact file, or *NO* to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare that rename. The Drive file has not been changed.' };
+        }
+      }
+    }
 
     // Google Drive file creation: gather content first, then prepare an immutable
     // execution preview. The only write path is the shared explicit YES approval.
@@ -2349,6 +2402,19 @@ export class WhatsAppSessionEngine {
       intakeSession.driveWriteDraft = { step: 'name', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
+    }
+
+    if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^rename drive file[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
+      intakeSession.driveManagementDraft = { step: 'query', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
     // Gmail inbox reading is read-only; selecting/opening a message never changes
