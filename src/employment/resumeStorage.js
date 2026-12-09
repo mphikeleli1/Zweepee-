@@ -1,5 +1,5 @@
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net', 'yandexcloud.net'];
+const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net'];
 
 function trustedMediaUrl(raw) {
   try {
