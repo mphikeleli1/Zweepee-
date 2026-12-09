@@ -672,6 +672,7 @@ export default {
           const callRequest = screenResponse.phoneCall;
           const callResult = await startKrosAiOutboundCall({
             env,
+            userId: sender,
             toNumber: callRequest.toNumber,
             purpose: callRequest.purpose,
             authorized: callRequest.authorized === true,
@@ -679,6 +680,9 @@ export default {
           });
           const callMessages = {
             KROSAI_NOT_CONFIGURED: 'Your approval is recorded, but phone calling is not configured yet. No call was placed.',
+            DESTINATION_NOT_ALLOWED: 'Calls are currently restricted to approved South African numbers. This destination is not allowed; no call was placed.',
+            CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
+            DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
             KROSAI_NETWORK_ERROR: 'KrosAI could not be reached. No call was confirmed; please check before trying again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
