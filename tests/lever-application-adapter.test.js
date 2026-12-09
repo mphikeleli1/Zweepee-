@@ -20,6 +20,30 @@ const candidate = {
   }
 };
 
+test('Lever adapter blocks vacancy-required documents even when the ATS form has no file fields', async () => {
+  let calls = 0;
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () => {
+    calls++;
+    return new Response(JSON.stringify({ data: { personalInformation: [], customQuestions: [], urls: [] } }), { status: 200 });
+  });
+  const result = await adapter.submitApplication({
+    vacancy: { ...vacancy, requiredDocuments: ['CV', 'Certified qualification'] },
+    candidate: {
+      ...candidate,
+      profile: {
+        ...candidate.profile,
+        resumeObjectKey: 'private/cv.pdf',
+        resumeFileName: 'cv.pdf'
+      }
+    }
+  });
+  assert.equal(result.status, 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING');
+  assert.deepEqual(result.missing, ['Certified qualification']);
+  assert.equal(result.documentChecklist[0].status, 'AVAILABLE_CANDIDATE_DOCUMENT');
+  assert.equal(result.documentChecklist[1].status, 'MISSING_CANDIDATE_DOCUMENT');
+  assert.equal(calls, 0);
+});
+
 test('Lever adapter submits only with configured employer credentials and provider receipt', async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
