@@ -24,3 +24,10 @@ CREATE TABLE IF NOT EXISTS idempotency_events (
   updated_at INTEGER NOT NULL,
   data_json TEXT
 );
+
+CREATE TABLE IF NOT EXISTS sentinel_approvals (
+  user_id TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
