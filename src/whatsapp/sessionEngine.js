@@ -202,7 +202,7 @@ export class WhatsAppSessionEngine {
   // invented confirmations. A declared provider gap must override that payload.
   processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
-    if (!result || typeof result !== 'object') return result;
+    if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
     const providerState = String(result.fetcherOutputOrGap || '').toLowerCase();
     const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
     if (!providerUnavailable) return result;
