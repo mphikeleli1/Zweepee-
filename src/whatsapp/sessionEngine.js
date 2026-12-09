@@ -84,7 +84,7 @@ export class WhatsAppSessionEngine {
     this.scamEngine = new ScamPreventionEngine();
     this.onboardingEngine = new UserOnboardingEngine(kvUsers);
     this.disputeEngine = new DisputeResolutionEngine(db);
-    this.antiAbuse = new AntiAbuseGuardEngine();
+    this.antiAbuse = new AntiAbuseGuardEngine(db);
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
     this.a2aEngine = new A2ACommerceEngine();
     this.p2pEngine = new P2PCommerceEngine(db);
@@ -3303,7 +3303,7 @@ export class WhatsAppSessionEngine {
     }
 
     // 0. Anti-Abuse Check
-    const abuseCheck = this.antiAbuse.screenInboundMessage(waId, text);
+    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, text);
     if (abuseCheck.isBlocked) {
       return { text: abuseCheck.message };
     }
@@ -5523,7 +5523,7 @@ export class WhatsAppSessionEngine {
       session.step = 'AWAITING_P2P_LISTING_DETAILS';
       await this.saveSession(waId, session);
 
-      const velocityCheck = this.antiAbuse.validateListingVelocity(waId);
+      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
       if (!velocityCheck.allowed) {
         return { text: velocityCheck.message };
       }
