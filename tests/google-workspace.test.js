@@ -578,3 +578,25 @@ test('WhatsApp Drive editing refuses unsupported non-text files without preparin
   assert.equal(calls.prepare,0);
   assert.equal(calls.execute,0);
 });
+
+
+test('Google Drive folder creation verification requests and checks the folder MIME type', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),method:options.method || 'GET'});
+    const payload = options.method === 'POST'
+      ? {id:'folder-1',name:'Client Contracts',mimeType:'application/vnd.google-apps.folder',webViewLink:'https://drive.google.com/drive/folders/folder-1'}
+      : {id:'folder-1',name:'Client Contracts',mimeType:'application/vnd.google-apps.folder',webViewLink:'https://drive.google.com/drive/folders/folder-1'};
+    return new Response(JSON.stringify(payload),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({email:'b@example.com',name:'Client Contracts'},{
+    userId:'27820000000',action:'drive.createFolder'
+  });
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'folder-exec-1'});
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(submission.action,'createFolder');
+  assert.equal(verified.verified,true);
+  assert.equal(verified.evidence.mimeType,'application/vnd.google-apps.folder');
+  assert.match(calls[1].url,/fields=id%2Cname%2CmimeType%2CwebViewLink/);
+});
