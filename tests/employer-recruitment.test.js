@@ -7,7 +7,7 @@ test('employer recruitment credentials are issued only to verified employers and
   const env = {
     EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'a-secure-admin-token-that-is-long-enough',
     DB: { prepare: (sql) => ({ bind: (...args) => ({
-      first: async () => ({ employer_id: 'emp_acme' }),
+      first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : ({ employer_id: 'emp_acme' }),
       run: async () => { if (sql.includes('INSERT INTO employment_employer_access_tokens')) insertArgs = args; return { meta: { changes: 1 } }; }
     }) }) }
   };
@@ -30,7 +30,7 @@ test('employer applicant list is scoped to its own employer and excludes unsubmi
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
   };
   const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({
-    first: async () => sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' } : null,
+    first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : (sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' } : null),
     all: async () => { seen.push({ sql, args }); return { results: [{ application_id: 'app1', application_ref: 'MR-1', status: 'SUBMITTED', vacancy_id: 'v1', vacancy_title: 'Engineer', candidate_name: 'A Person', candidate_phone: '+27820000000', profile_json: '{"email":"a@example.com"}' }] }; },
     run: async () => ({ meta: { changes: 1 } })
   }) }) } };
@@ -47,7 +47,7 @@ test('employer status changes enforce employer ownership and legal transitions',
   const preparedSql = [];
   const token = 'mrai_emp_example-token';
   const env = { DB: {
-    prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
+    prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
     batch: async (items) => { statements.push(...items); return []; }
   } };
   const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
