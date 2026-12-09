@@ -2278,6 +2278,29 @@ export class WhatsAppSessionEngine {
             return { text: 'I could not read that file, so I cannot safely edit it. Nothing was changed.' };
           }
         }
+        if (draft.mode === 'share') {
+          draft.step = 'recipient';
+          await this.saveSession(waId, earlyDriveSession);
+          return { text: `Selected *${selected.name}*. What email address should receive access?` };
+        }
+        if (draft.mode === 'delete') {
+          try {
+            const prepared = await this.universalExecution.service.prepare({
+              userId: waId, provider: 'google-workspace', domain: 'documents',
+              action: 'drive.delete', accountId: draft.accountEmail,
+              input: { email: draft.accountEmail, fileId: selected.id, name: selected.name }
+            });
+            earlyDriveSession.pendingUniversalExecution = {
+              id: prepared.id, previewVersion: prepared.previewVersion,
+              service: 'Google Drive', action: 'move file to Trash'
+            };
+            delete earlyDriveSession.driveManagementDraft;
+            await this.saveSession(waId, earlyDriveSession);
+            return { text: `🗑️ *Google Drive deletion preview — not performed*\\n\\nFile: ${selected.name}\\nAccount: ${draft.accountEmail}\\nThis moves the file to Google Drive Trash; it is not permanent deletion. Reply YES to confirm or NO to cancel.` };
+          } catch (_) {
+            return { text: 'I could not prepare the Trash action. The file has not been changed.' };
+          }
+        }
         draft.step = 'newName';
         await this.saveSession(waId, earlyDriveSession);
         return { text: `Selected *${selected.name}*. What should the new file name be?` };
@@ -2351,6 +2374,34 @@ export class WhatsAppSessionEngine {
           return { text: `${selectionPrompt}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
         } catch (_) {
           return { text: 'I could not search Drive. Nothing was changed; try another search.' };
+        }
+      }
+      if (draft.step === 'recipient') {
+        draft.recipient = normalisedMessage.trim();
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(draft.recipient)) return { text: 'That email address does not look valid. Send the recipient email address, or CANCEL.' };
+        draft.step = 'role';
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Choose access: reply VIEW for reader, COMMENT for commenter, or EDIT for writer.' };
+      }
+      if (draft.step === 'role') {
+        const roleMap = { VIEW: 'reader', COMMENT: 'commenter', EDIT: 'writer' };
+        const role = roleMap[normalisedMessage.trim().toUpperCase()];
+        if (!role) return { text: 'Reply VIEW, COMMENT, or EDIT. No access has been granted yet.' };
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.share', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, fileId: draft.file.id, emailAddress: draft.recipient, role }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'share file'
+          };
+          delete intakeSession.driveManagementDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `🔐 *Google Drive sharing preview — not shared*\\n\\nFile: ${draft.file.name}\\nRecipient: ${draft.recipient}\\nPermission: ${role}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to grant this access, or NO to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare sharing. No access has been granted.' };
         }
       }
       if (draft.step === 'replacement') {
@@ -2468,6 +2519,22 @@ export class WhatsAppSessionEngine {
       intakeSession.driveManagementDraft = { step: 'query', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+    }
+
+    if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^share drive file[.! ]*$/i.test(normalisedMessage) ||
+        /^(delete|trash|remove) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^(delete|trash) drive file[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
+      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' : 'delete';
+      intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
     // Gmail inbox reading is read-only; selecting/opening a message never changes
