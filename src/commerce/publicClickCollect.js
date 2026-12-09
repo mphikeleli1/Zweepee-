@@ -330,9 +330,32 @@ export class AnyPublicFoodBusinessAdapter {
       evidenceId: String(result.evidenceId),
       confirmedAt: Number(result.confirmedAt) || Date.now()
     };
+
+  }
+
+  async getStatus(discovery, { orderReference } = {}) {
+    const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
+    if (!channelUrl || !discovery?.identityEvidenceId || !String(orderReference || '').trim()) {
+      return { verified: false, code: 'STATUS_LOOKUP_INPUT_INVALID' };
+    }
+    const result = await this.call('status', {
+      businessId: discovery.businessId,
+      channelUrl,
+      verifiedHost: discovery.verifiedHost,
+      identityEvidenceId: discovery.identityEvidenceId,
+      orderReference: String(orderReference)
+    });
+    if (!result.ok || !String(result.status || '').trim() || !String(result.evidenceId || '').trim()) {
+      return { verified: false, code: result.code || 'ORDER_STATUS_UNVERIFIED' };
+    }
+    return {
+      verified: true,
+      status: String(result.status),
+      collectionCode: result.collectionCode ? String(result.collectionCode) : null,
+      evidenceId: String(result.evidenceId)
+    };
   }
 }
-
 
 export class PublicClickCollectNetwork {
   constructor(options = {}) {
