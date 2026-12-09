@@ -3255,9 +3255,22 @@ export class WhatsAppSessionEngine {
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
       if (!key) return { text: 'There is no saved CV on your job profile.' };
-      if (!this.env?.USERS_KV?.delete) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
+      const resumeStores = [this.env?.RESUMES_KV, this.env?.USERS_KV].filter((store) => store?.get && store?.delete);
+      if (!resumeStores.length) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
       try {
-        await this.env.USERS_KV.delete(key);
+        let foundStoredResume = false;
+        for (const store of resumeStores) {
+          const storedResume = await store.get(key);
+          if (storedResume !== null && storedResume !== undefined) {
+            await store.delete(key);
+            foundStoredResume = true;
+          }
+        }
+        // If the dedicated namespace is not bound, a missing legacy copy cannot
+        // prove that a current RESUMES_KV object is absent. Do not claim deletion.
+        if (!foundStoredResume && !this.env?.RESUMES_KV) {
+          return { text: 'I cannot verify the private CV storage namespace right now. Your CV record has not been changed; please try again later.' };
+        }
         const nextJobProfile = { ...jobProfile };
         delete nextJobProfile.resumeObjectKey;
         delete nextJobProfile.resumeFileName;
