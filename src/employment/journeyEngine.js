@@ -35,6 +35,52 @@ export class EmploymentJourneyEngine {
     this.applicationAdapter = adapters.application || null;
   }
 
+  /**
+   * Persist the resumable, cross-destination portion of a WhatsApp session.
+   * Ephemeral UI state stays in KV; active work and task progress live in D1.
+   */
+  async saveUniversalJourneyState(phone, state = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
+    const allowed = [
+      'heavyweightJourney',
+      'pendingOrchestration',
+      'pendingDestinationClarification',
+      'activeOrchestrationTaskId',
+      'lastCompletedHeavyweightJourney'
+    ];
+    const durable = {};
+    for (const key of allowed) {
+      // Explicit nulls are meaningful: they clear a completed/cancelled journey.
+      if (Object.prototype.hasOwnProperty.call(state, key)) durable[key] = state[key] ?? null;
+    }
+    if (!Object.keys(durable).length) return { success: true, status: 'NO_DURABLE_STATE' };
+    const timestamp = now();
+    await this.db.prepare(`
+      INSERT INTO mrai_journey_state (phone_number, state_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(phone_number) DO UPDATE SET
+        state_json=excluded.state_json, updated_at=excluded.updated_at
+    `).bind(phoneNumber, JSON.stringify(durable), timestamp).run();
+    return { success: true, status: 'SAVED', updatedAt: timestamp };
+  }
+
+  async getUniversalJourneyState(phone) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', state: {} };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE', state: {} };
+    const row = await this.db.prepare(
+      'SELECT state_json, updated_at FROM mrai_journey_state WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    return {
+      success: true,
+      status: row ? 'RESTORED' : 'EMPTY',
+      state: parseJson(row?.state_json, {}),
+      updatedAt: Number(row?.updated_at) || null
+    };
+  }
+
   async upsertCandidate({ phone, name, profile = {} } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', message: 'Employment database is not connected.' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
