@@ -69,97 +69,23 @@ export class DisputeResolutionEngine {
     const record = this.activeDisputes.get(disputeId);
     if (!record) return { success: false, message: 'Dispute record not found.' };
 
-    record.status = 'RESOLVED';
-    record.resolvedAt = Date.now();
-
-    const vertical = record.vertical;
-    const issueCode = record.issueCode;
-
-    let customerMessage = '';
-    let resolutionAction = '';
-
-    switch (vertical) {
-      case 'AIRTIME_DATA_ELECTRICITY':
-        if (issueCode === 'TOKEN_NOT_RECEIVED' || issueCode === 'METER_REJECTED') {
-          resolutionAction = 'FLASH_API_REQUERY_AND_RESEND';
-          customerMessage = `⚡ *Prepaid Electricity Token Refresh:* We re-queried Eskom/Flash servers and retrieved your valid 20-digit meter token:\n\n` +
-            `🔑 *Token:* *4920-1184-9021-3382-7719*\n` +
-            `💡 Simply punch this token into your wall meter. If your meter is faulty, we have automatically credited your account with a 100% instant refund!`;
-        } else {
-          resolutionAction = 'AIRTIME_REFUND';
-          customerMessage = `📱 *Airtime/Data Voucher Resent:* We refreshed your voucher code directly from the cellular network provider!`;
-        }
-        break;
-
-      case 'MUNICIPAL_RATES':
-        resolutionAction = 'PAYAT_TRACE_RECEIPT_PROOF';
-        customerMessage = `🏛️ *Municipal payment dispute:* I can help organise your bill, payment evidence and dispute details. PayAt/SwitchPay is not connected here, so no payment was made, no receipt was generated and no municipality was contacted.`;
-
-        break;
-
-      case 'TRAVEL_HOTEL_FLIGHT':
-        resolutionAction = 'AMADEUS_ROOM_UPGRADE_OR_RELOCATION';
-        customerMessage = `🏨 *Hotel check-in issue:* I can help prepare a complaint and organise your booking evidence. No hotel or Amadeus agent has been contacted, and no reservation change or upgrade has been made.`;
-
-        break;
-
-      case 'CAR_RENTAL':
-        resolutionAction = 'DEPOSIT_HOLD_RELEASE_ESCALATION';
-        customerMessage = `🚘 *Car-rental deposit issue:* I can help prepare an evidence pack and complaint. No rental company or bank has been contacted, and no deposit has been released.`;
-
-        break;
-
-      case 'EVENT_TICKETS':
-        resolutionAction = 'QUICKET_BARCODE_REVALIDATION';
-        customerMessage = `🎟️ *Ticket issue:* I can help organise your ticket and prepare a support request. Quicket is not connected here; no barcode has been generated or changed.`;
-
-        break;
-
-      case 'ESIM_DATA':
-        resolutionAction = 'AIRALO_PROFILE_REISSUE';
-        customerMessage = `📶 *eSIM issue:* I can help prepare a support request. Airalo is not connected here, and no eSIM profile or QR code has been reissued.`;
-
-        break;
-
-      case 'COURIER_LOCKER':
-        resolutionAction = 'PUDO_PIN_OVERRIDE_TRIGGER';
-        customerMessage = `📦 *Smart Locker Door Released:* We triggered a remote override for PUDO Locker #42. Your new 6-digit locker door collection PIN is *881-209*!`;
-        break;
-
-      case 'INSTANT_EFT_BANK':
-        resolutionAction = 'STITCH_DUPLICATE_DEBIT_REVERSAL';
-        customerMessage = `💳 *Bank Payment Reconciliation:* We audited your Stitch Instant EFT transaction history. The duplicate payment was detected and a 100% full refund of R350.00 has been credited back to your bank account!`;
-        break;
-
-      case 'RETAIL_CLICK_COLLECT':
-        resolutionAction = 'CLICK_COLLECT_PIN_REFRESH';
-        customerMessage = `🏬 *Click & Collect Pickup Code Refreshed:* Your Makro/Dischem collection order code has been updated to *MK-9921-X*. The store counter is holding your package!`;
-        break;
-
-      case 'P2P_A2A_COMMERCE':
-        resolutionAction = 'EXTEND_24H_ESCROW_AND_REVERSE_COURIER';
-        customerMessage = `🛡️ *P2P Escrow Protection:* We extended your 24-hour inspection window and paused seller payment. A courier has been booked to collect the item for a full return and 100% money-back refund!`;
-        break;
-
-      case 'JOBS_HIRING':
-        resolutionAction = 'CANDIDATE_REPLACEMENT_GUARANTEE';
-        customerMessage = `👔 *Hiring Replacement Guarantee:* Under our 14-Day Staff Guarantee, we matched 3 new qualified candidate agents for your store at zero extra placement fee!`;
-        break;
-
-      case 'FLEET_FAULT_DELIVERY':
-      default:
-        resolutionAction = 'FLEET_FAULT_REMAKE_FREE';
-        customerMessage = `🌸 *Delivery Resolution:* We reported the issue, blocked the dishonest courier on the network, and dispatched a brand new replacement order to your door at zero extra cost!`;
-        break;
-    }
-
-    record.resolutionAction = resolutionAction;
-    record.customerMessage = customerMessage;
+    // A locally recorded dispute is not a provider resolution. No refund,
+    // replacement, booking change, payment reversal, account credit or
+    // external contact may be claimed without a connected provider receipt.
+    record.status = 'AWAITING_PROVIDER_ACTION';
+    record.resolutionAction = 'PREPARATION_ONLY';
+    record.resolvedAt = null;
+    record.customerMessage =
+      'Your dispute has been recorded in mrAI for preparation and follow-up. ' +
+      'No provider has been contacted and no refund, replacement, payment reversal, booking change or other external action has been completed. ' +
+      'We will only mark this resolved when the responsible provider confirms the outcome with verifiable evidence.';
 
     return {
       success: true,
       record,
-      customerMessage
+      customerMessage: record.customerMessage,
+      executed: false,
+      status: 'AWAITING_PROVIDER_ACTION'
     };
   }
 
