@@ -238,6 +238,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
   const db = {
     prepare(sql) {
       return {
+        all: async () => ({ results: [] }),
         bind(...args) {
           return {
             all: async () => {
