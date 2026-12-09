@@ -223,7 +223,7 @@ export class GoogleWorkspaceAdapter {
       const result = await googleFetch(token,`/calendar/v3/calendars/${id}/events`,{
         method:'POST',body:json(operation.event)
       },this.fetchImpl);
-      return {provider:'calendar',eventId:result.id,htmlLink:result.htmlLink};
+      return {provider:'calendar',eventId:result.id,calendarId:operation.calendarId,htmlLink:result.htmlLink};
     }
     if (operation.kind === 'docs.create') {
       const doc = await googleFetch(token,'/docs/v1/documents',{
@@ -256,7 +256,8 @@ export class GoogleWorkspaceAdapter {
       return {verified:!!result.id,evidence:{messageId:result.id,threadId:result.threadId}};
     }
     if (operationKind === 'calendar') {
-      const result = await googleFetch(token,`/calendar/v3/calendars/primary/events/${encodeURIComponent(operation.eventId)}`,{},this.fetchImpl);
+      const calendarId = encodeURIComponent(operation.calendarId || 'primary');
+      const result = await googleFetch(token,`/calendar/v3/calendars/${calendarId}/events/${encodeURIComponent(operation.eventId)}`,{},this.fetchImpl);
       return {verified:!!result.id,evidence:{eventId:result.id,htmlLink:result.htmlLink}};
     }
     if (operationKind === 'docs') {
