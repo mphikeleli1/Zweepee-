@@ -157,3 +157,57 @@ test('ambiguous provider exception is marked uncertain and cannot be auto-retrie
   assert.equal(result.retryAllowed, false);
   assert.ok(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'));
 });
+
+
+test('universal destinations feed verified, definite-failure and uncertain outcomes into self-awareness', async () => {
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const payload = { form: 'application' };
+  const hash = await hashExecutionPayload(payload);
+  const baseRow = (destination, actorId) => ({
+    execution_id: 'exec_outcome_1', actor_id: actorId, destination,
+    action: 'SUBMIT_APPLICATION', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: hash,
+    expires_at: '2026-12-10T00:00:00.000Z'
+  });
+  const approval = (actorId) => ({
+    approved: true, actorId, payloadHash: hash,
+    approvedAt: '2026-12-09T12:00:00.000Z'
+  });
+  const events = [];
+  const selfAwareness = {
+    recordOutcome: async (actorId, event) => events.push({ actorId, ...event })
+  };
+  const verified = new AgentExecutionEngine(fakeDb(baseRow('DHA', 'user_dha')), {
+    selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
+    adapters: { DHA: { execute: async () => ({
+      verified: true, completed: true,
+      evidence: {
+        providerReference: 'DHA-REC-77',
+        confirmedAt: '2026-12-09T12:00:00.000Z',
+        sourceUrl: 'https://www.dha.gov.za/receipt'
+      }
+    }) } }
+  });
+  assert.equal((await verified.executeApproved('exec_outcome_1', approval('user_dha'))).status, 'COMPLETED');
+
+  const failed = new AgentExecutionEngine(fakeDb(baseRow('NSFAS', 'user_nsfas')), {
+    selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
+    adapters: { NSFAS: { execute: async () => ({ definiteFailure: true, status: 'APPLICATION_REJECTED' }) } }
+  });
+  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'UNVERIFIED_PROVIDER_RESPONSE');
+
+  const uncertain = new AgentExecutionEngine(fakeDb(baseRow('CCMA', 'user_ccma')), {
+    selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
+    adapters: { CCMA: { execute: async () => { throw new Error('connection lost'); } } }
+  });
+  assert.equal((await uncertain.executeApproved('exec_outcome_1', approval('user_ccma'))).status, 'EXECUTION_UNCERTAIN');
+
+  assert.deepEqual(events.map((event) => event.outcome), [
+    'VERIFIED_COMPLETION', 'DEFINITE_FAILURE', 'OUTCOME_UNCERTAIN'
+  ]);
+  assert.equal(events[0].providerReference, 'DHA-REC-77');
+  assert.equal(events[0].verified, true);
+  assert.equal(events[1].providerReference, null);
+  assert.equal(events[2].providerReference, null);
+  assert.deepEqual(events.map((event) => event.destination), ['DHA', 'NSFAS', 'CCMA']);
+});
