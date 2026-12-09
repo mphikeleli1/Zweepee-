@@ -10,7 +10,7 @@ function isPublicHttps(value) {
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (BLOCKED_HOSTS.has(host) || host.endsWith('.localhost') || host.endsWith('.local')) return false;
     if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
-    if (host === '0.0.0.0' || host === '::' || host.startsWith('fc') || host.startsWith('fd')) return false;
+    if (host === '0.0.0.0' || host === '::' || (host.includes(':') && /^(fc|fd|fe80)/i.test(host))) return false;
     return true;
   } catch { return false; }
 }
@@ -72,6 +72,13 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
 
 const CATALOG_SCRIPT = `async ({ page }) => {
   const url = __URL__;
+  await page.route('**/*', async route => {
+    const requestUrl = new URL(route.request().url());
+    const host = requestUrl.hostname.toLowerCase();
+    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local');
+    if (!['https:', 'http:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
+    return route.continue();
+  });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
   const title = await page.title().catch(() => '');
   const items = await page.locator('script[type="application/ld+json"]').evaluateAll(nodes => {
