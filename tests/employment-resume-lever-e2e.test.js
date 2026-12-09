@@ -11,7 +11,7 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
   };
   const pdfBytes = new TextEncoder().encode('%PDF-1.7\nmrAI end-to-end CV fixture');
   const saved = await saveJobResume(
-    { USERS_KV: kv },
+    { RESUMES_KV: kv },
     { url: 'https://api.greenapi.com/media/candidate-cv', fileName: 'candidate-cv.pdf', mimeType: 'application/pdf' },
     '+27820001111',
     async () => new Response(pdfBytes, { status: 200 })
@@ -57,7 +57,7 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
 
   const adapter = new LeverApplicationAdapter({
     LEVER_API_KEY: 'employer-issued-test-key',
-    USERS_KV: kv
+    RESUMES_KV: kv
   }, fetchImpl);
   const result = await adapter.submitApplication({
     vacancy: {
