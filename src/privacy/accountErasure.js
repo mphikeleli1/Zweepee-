@@ -124,6 +124,7 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     }
     await env.SESSIONS_KV?.delete?.('session:' + identity);
     await env.SESSIONS_KV?.delete?.('interpretations:' + identity);
+    await env.SESSIONS_KV?.delete?.('ailog:' + identity);
   }
 
   return {
