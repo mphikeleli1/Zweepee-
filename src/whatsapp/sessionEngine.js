@@ -2375,6 +2375,35 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
+    if (intakeSession.driveFolderDraft) {
+      const draft = intakeSession.driveFolderDraft;
+      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+        delete intakeSession.driveFolderDraft;
+        await this.saveSession(waId, intakeSession);
+        return { text: 'Google Drive folder creation cancelled. Nothing was created.' };
+      }
+      if (draft.step === 'name') {
+        const name = normalisedMessage.trim();
+        if (!name || name.length > 180) return { text: 'Send a folder name between 1 and 180 characters, or CANCEL.' };
+        try {
+          const prepared = await this.universalExecution.service.prepare({
+            userId: waId, provider: 'google-workspace', domain: 'documents',
+            action: 'drive.createFolder', accountId: draft.accountEmail,
+            input: { email: draft.accountEmail, name }
+          });
+          intakeSession.pendingUniversalExecution = {
+            id: prepared.id, previewVersion: prepared.previewVersion,
+            service: 'Google Drive', action: 'create folder'
+          };
+          delete intakeSession.driveFolderDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: `📁 *Google Drive folder preview — not created*\\n\\nFolder: ${name}\\nLocation: My Drive (root)\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this folder, or NO to cancel.` };
+        } catch (_) {
+          return { text: 'I could not prepare that folder. Nothing has been created.' };
+        }
+      }
+    }
+
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
     if (intakeSession.driveManagementDraft) {
@@ -2562,6 +2591,19 @@ export class WhatsAppSessionEngine {
       intakeSession.driveManagementDraft = { step: 'query', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+    }
+
+    if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+        /^create drive folder[.! ]*$/i.test(normalisedMessage)) {
+      const oauth = this.universalExecution?.googleOAuth;
+      const service = this.universalExecution?.service;
+      if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been created.' };
+      let accounts = [];
+      try { accounts = await oauth.listAccounts(waId); } catch (_) {}
+      if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
+      intakeSession.driveFolderDraft = { step: 'name', accountEmail: accounts[0].email };
+      await this.saveSession(waId, intakeSession);
+      return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
     if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
