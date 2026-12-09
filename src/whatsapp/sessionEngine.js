@@ -4345,6 +4345,16 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // Professional career tools: deterministic outputs grounded in the saved candidate profile.
+    const careerCommand = String(text || '').trim();
+    const careerProfile = {
+      ...(userProfile.jobProfile || {}),
+      ...(userProfile.cvExtras || {}),
+      fullName: userProfile.name || userProfile.fullName,
+      phone: waId,
+      location: userProfile.jobProfile?.locationAndTransport || userProfile.address
+    };
+
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
     const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\\s+(\\d+)$/i);
@@ -4373,15 +4383,6 @@ export class WhatsAppSessionEngine {
       return { text: 'Your application-pack draft has been discarded. No application was submitted.' };
     }
 
-    // Professional career tools: deterministic outputs grounded in the saved candidate profile.
-    const careerCommand = String(text || '').trim();
-    const careerProfile = {
-      ...(userProfile.jobProfile || {}),
-      ...(userProfile.cvExtras || {}),
-      fullName: userProfile.name || userProfile.fullName,
-      phone: waId,
-      location: userProfile.jobProfile?.locationAndTransport || userProfile.address
-    };
     if (/^(my career profile|career profile|profile completeness)[\s!.?]*$/i.test(careerCommand)) {
       const report = buildProfessionalProfile(careerProfile);
       return { text: '👤 *Your career profile*\n\nCompleteness: *' + report.completeness + '%*\nTarget roles: ' + (report.profile.targetRoles.join(', ') || 'Not supplied') +
