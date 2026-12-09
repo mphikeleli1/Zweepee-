@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
+
+function setup(overrides = {}) {
+  const calls = { execute: 0, verify: 0 };
+  const adapter = {
+    async prepare(input) { return { preview: { summary: 'Review before submission' }, operation: { payload: input } }; },
+    async execute(operation, context) {
+      calls.execute++;
+      assert.equal(context.idempotencyKey, context.executionId);
+      return { providerOperationId: 'provider-123' };
+    },
+    async verify() { calls.verify++; return { verified: true, evidence: { receipt: 'receipt-123' } }; },
+    ...overrides
+  };
+  const registry = new ConnectorRegistry().register({
+    provider: 'test-provider',
+    domains: ['email', 'calendar', 'documents', 'bookings', 'applications', 'forms'],
+    adapter
+  });
+  let id = 0;
+  return {
+    calls,
+    service: new ExecutionService({
+      registry, store: new MemoryExecutionStore(), idFactory: () => 'exec-' + (++id)
+    })
+  };
+}
+
+test('prepare has no side effects; explicit approval executes and verifies', async () => {
+  const { service, calls } = setup();
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'applications',
+    action: 'submit', input: { vacancyId: 'job-1' }
+  });
+  assert.equal(item.state, EXECUTION_STATES.PREPARED);
+  assert.equal(calls.execute, 0);
+  await assert.rejects(service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: false
+  }), /EXPLICIT_APPROVAL_REQUIRED/);
+  const result = await service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: true
+  });
+  assert.equal(result.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(calls.execute, 1);
+  assert.equal(calls.verify, 1);
+  assert.deepEqual(result.evidence, { receipt: 'receipt-123' });
+});
+
+test('repeated approval does not repeat a completed provider action', async () => {
+  const { service, calls } = setup();
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'email',
+    action: 'send', input: { to: 'a@example.com' }
+  });
+  await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
+  const repeated = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
+  assert.equal(repeated.state, EXECUTION_STATES.SUCCEEDED);
+  assert.equal(calls.execute, 1);
+});
+
+test('unverified action is UNKNOWN, never SUCCESS', async () => {
+  const { service } = setup({ async verify() { return { verified: false }; } });
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'bookings',
+    action: 'book', input: { slot: 'slot-1' }
+  });
+  const result = await service.approveAndExecute({ executionId: item.id, userId: 'u1', approval: true });
+  assert.equal(result.state, EXECUTION_STATES.UNKNOWN);
+});
+
+test('users cannot inspect another user execution', async () => {
+  const { service } = setup();
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'documents',
+    action: 'create', input: { title: 'CV' }
+  });
+  await assert.rejects(service.get({ executionId: item.id, userId: 'u2' }), /EXECUTION_NOT_FOUND/);
+});
