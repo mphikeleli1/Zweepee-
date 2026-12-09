@@ -74,3 +74,13 @@ The production deployment workflow applies D1 migrations before deploying. Migra
 `0013_universal_execution_google.sql` creates the execution, OAuth-state and account
 tables. Google OAuth still requires the four Worker secrets documented in
 `google-workspace-connector.md` and a matching Google Cloud OAuth redirect URI.
+
+
+## WhatsApp Workspace actions and data protection
+
+- Calendar event creation and Google Docs creation now have guided WhatsApp collection flows.
+- Both flows show the exact event/document preview and require an explicit YES before execution.
+- Calendar date/time input requires an explicit ISO-8601 timestamp with timezone; end must be after start.
+- The durable D1 execution store encrypts previews, operations, submissions and evidence using AES-GCM.
+- A separate `EXECUTION_DATA_ENCRYPTION_KEY` is required before the execution service is enabled. It must be stored as a Cloudflare Worker secret and must not be committed to source control.
+- Google Calendar verification reads the event back from the same calendar used for creation.
