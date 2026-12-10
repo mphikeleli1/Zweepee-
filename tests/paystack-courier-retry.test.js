@@ -7,6 +7,7 @@ test('same verified Paystack event can resume courier booking after payment is a
   const order = {
     customer_total_cents: 12500,
     payment_status: 'PAID',
+    payment_split_state: 'VERIFIED',
     payment_event_id: 'evt-123',
     status: 'PAID',
     courier_booking_id: null
