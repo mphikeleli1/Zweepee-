@@ -327,7 +327,10 @@ export class LeverPublicVacancyFeed {
             const apply = new URL(applyUrl);
             validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
           } catch {}
-          if (!postingId || !title || !location || !validHosted || !validApply) {
+          // Keep provider IDs lossless: sanitising distinct IDs can collapse them
+          // onto the same D1 vacancy key and overwrite the wrong employer posting.
+          const validPostingId = /^[a-z0-9_-]{1,100}$/i.test(postingId);
+          if (!validPostingId || !title || !location || !validHosted || !validApply) {
             snapshotReliable = false;
             summary.skipped++;
             continue;
@@ -352,7 +355,7 @@ export class LeverPublicVacancyFeed {
             ? Math.round(Number(salary.max) * 100) : null;
           const description = String(posting.descriptionPlain || posting.description || '')
             .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
-          const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
+          const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId;
           if (!employerRegistered) {
             const timestamp = Date.now();
             await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=CASE WHEN employment_employers.company_verified_at IS NULL THEN excluded.company_name ELSE employment_employers.company_name END, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
