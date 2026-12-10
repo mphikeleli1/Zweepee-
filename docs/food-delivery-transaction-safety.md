@@ -46,6 +46,7 @@ This code hardens the local transaction path; it does not create missing provide
 - There is no implemented automatic refund workflow. If payment succeeds but courier booking cannot be confirmed, the order needs controlled human reconciliation and refund handling.
 - The generic courier adapter contract still needs to be proven against the actual courier partner, including whether it supports lookup/reconciliation by order ID, cancellation, and a guaranteed no-booking response.
 - There is no live end-to-end test against production Paystack, restaurant accounts, courier APIs or WhatsApp. Automated tests are not proof of provider settlement or delivery.
+- The deployed configuration includes a Cloudflare Browser Run binding. The open-world click-and-collect adapter therefore selects Browser Run first; its catalogue, checkout and order-status methods currently fail closed. KFC, McDonald's and other public-chain ordering must not be represented as operational until the DNS/IP egress boundary and a real checkout/status flow are implemented and verified. Fixed-brand automation is a separate integration and also requires its own configured endpoint/token and live tests.
 - Current baskets support distinct items from one restaurant, one unit per line. Multi-restaurant checkout, quantity editing and menu pagination are not yet implemented.
 
 ## Required migrations
