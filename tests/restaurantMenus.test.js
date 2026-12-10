@@ -508,6 +508,37 @@ test('only the registered restaurant owner can accept a pending order once', asy
 });
 
 
+test('restaurant cannot accept an order after its menu price or availability changes', async () => {
+  const writes = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('FROM restaurant_orders')
+          ? {
+              order_id: 'food-menu-change', restaurant_id: 'rest_1',
+              customer_phone: '+27821111111', quote_expires_at: Date.now() + 60000,
+              status: 'PENDING_RESTAURANT',
+              items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500 }]),
+              restaurant_status: 'ACTIVE',
+              current_items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 7500, available: true }]),
+              menu_confirmed_at: Date.now(), pickup_address: '12 Main Road',
+              current_pickup_address: '12 Main Road'
+            }
+          : { owner_phone: '+27820000000' },
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  const result = await service.decideOrder('+27820000000', 'food-menu-change', 'ACCEPTED_BY_RESTAURANT');
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'MENU_CHANGED');
+  assert.equal(result.customerPhone, '+27821111111');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].sql, /REJECTED_BY_RESTAURANT/);
+});
+
+
 test('customer can cancel only their own pending restaurant order and owner is returned for notification', async () => {
   const writes = [];
   const db = {
