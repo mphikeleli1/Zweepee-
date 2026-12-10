@@ -312,6 +312,54 @@ test('Paystack payment session refuses identical subaccounts and invalid split a
   assert.equal(mismatched, false);
 });
 
+test('a paid charge with a mismatched split is recorded but courier fulfilment is quarantined', async () => {
+  let updateSql = '';
+  let updateArgs = [];
+  const order = {
+    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING'
+  };
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        first: async () => order,
+        run: async () => { updateSql = sql; updateArgs = args; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).markPaymentSplitMismatch({
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now()
+  });
+  assert.equal(result.updated, true);
+  assert.match(updateSql, /payment_split_state='MISMATCH'/);
+  assert.match(updateSql, /courier_booking_state='UNCERTAIN'/);
+  assert.equal(updateArgs[0], '987654321');
+  assert.equal(updateArgs[4], order.payment_reference);
+  assert.equal(updateArgs[5], 13400);
+});
+
+test('a payment is marked split-verified only after exact split validation succeeds', async () => {
+  let updateSql = '';
+  const order = {
+    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING'
+  };
+  const db = {
+    prepare: sql => ({
+      bind: () => ({
+        first: async () => order,
+        run: async () => { updateSql = sql; return { meta: { changes: 1 }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).markPaymentVerified({
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now()
+  });
+  assert.equal(result.updated, true);
+  assert.match(updateSql, /payment_split_state='VERIFIED'/);
+  assert.match(updateSql, /payment_split_state='UNVERIFIED'/);
+});
+
 test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
   const service = new RestaurantMenuService({ prepare: () => { throw new Error('DB must not be called'); } });
   const input = {
