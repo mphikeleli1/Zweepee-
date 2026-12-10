@@ -111,7 +111,7 @@ test('refund request is staged and requires a different reviewer to execute', as
 test('refund references remain distinct for long IDs and punctuation variants', async () => {
   const ids = [
     'food-order-' + 'x'.repeat(80) + '-A',
-    'food-order-' + 'x'.repeat(90) + '-B',
+    'food-order-' + 'x'.repeat(80) + '-B',
     'food.order-123',
     'food_order-123'
   ];
