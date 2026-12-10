@@ -397,6 +397,54 @@ export default {
 
     // Google OAuth callback: state is single-use, short-lived and tied to the
     // WhatsApp identity that initiated the connection.
+    if ((path === '/api/v26/execution/operations/review' || path === '/api/v26/execution/operations/review/resolve') && ['GET','POST'].includes(method)) {
+      const supplied = request.headers.get('x-mrai-execution-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.EXECUTION_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      if (!env?.DB?.prepare || (method === 'POST' && typeof env.DB.batch !== 'function')) {
+        return new Response(JSON.stringify({ error: 'Execution review ledger unavailable' }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'execution-operations-review', { limit: method === 'GET' ? 6 : 10, windowMs: 60000, identity: supplied });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60 }), { status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      if (method === 'GET') {
+        const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const [universal, legacy] = await Promise.all([
+          env.DB.prepare("SELECT id AS execution_id, user_id AS actor_id, provider, domain AS destination, action, state AS status, error_code, created_at, updated_at FROM mrai_executions WHERE state='UNKNOWN' ORDER BY updated_at ASC LIMIT 100").all(),
+          env.DB.prepare("SELECT execution_id, actor_id, destination, action, status, provider_reference, created_at, updated_at FROM agent_executions WHERE status='EXECUTION_UNCERTAIN' OR (status='EXECUTING' AND updated_at<=?) ORDER BY updated_at ASC LIMIT 100").bind(staleBefore).all()
+        ]);
+        return new Response(JSON.stringify({ universal: universal.results || [], legacy: legacy.results || [], note: 'Encrypted payloads are never exposed. No item in this queue is automatically replayed.' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const body = parsed.value || {};
+      const system = String(body.system || '').trim().toUpperCase();
+      const executionId = String(body.executionId || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidenceReference = String(body.evidenceReference || '').trim();
+      if (!['UNIVERSAL','LEGACY'].includes(system) || !/^[A-Za-z0-9._:-]{8,160}$/.test(executionId) ||
+          !['COMPLETED','REJECTED'].includes(resolution) || !reviewer || reviewer.length > 120 ||
+          !evidenceReference || evidenceReference.length > 500 || /[\r\n<>]/.test(evidenceReference)) {
+        return new Response(JSON.stringify({ error: 'Valid system, executionId, resolution, reviewer and evidenceReference are required.' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const previousState = system === 'UNIVERSAL' ? 'UNKNOWN' : 'EXECUTION_UNCERTAIN';
+      const targetState = system === 'UNIVERSAL'
+        ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED')
+        : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
+      const now = new Date().toISOString();
+      const reconciliationId = crypto.randomUUID();
+      const update = system === 'UNIVERSAL'
+        ? env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(targetState, now, now, executionId)
+        : env.DB.prepare("UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status IN ('EXECUTION_UNCERTAIN','EXECUTING')").bind(targetState, evidenceReference, now, now, executionId);
+      const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) VALUES (?,?,?,?,?,?,?,?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now);
+      const results = await env.DB.batch([update, audit]);
+      if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+        return new Response(JSON.stringify({ error: 'Execution was already changed or does not exist. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      return new Response(JSON.stringify({ status: 'resolved', system, executionId, resolution: targetState, reconciliationId, reviewer, evidenceRecorded: true, warning: 'This records an operator decision only. It never replays or resubmits the external action.' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v26/google/callback' && method === 'GET') {
       const oauthError = url.searchParams.get('error');
       const state = url.searchParams.get('state');
