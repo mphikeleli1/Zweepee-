@@ -7,7 +7,7 @@ function makeDb(orderOverrides = {}) {
   const order = {
     order_id: 'food-order-123', status: 'PAID', payment_status: 'PAID',
     paid_at: Date.now(), payment_reference: 'food-payment-123',
-    customer_total_cents: 12500, courier_booking_state: 'REJECTED',
+    customer_total_cents: 12500, courier_booking_state: 'REJECTED', payment_split_state: 'VERIFIED',
     courier_booking_id: null, ...orderOverrides
   };
   let refund = null;
@@ -133,6 +133,8 @@ test('refund request is allowed only for paid orders with rejected unbooked cour
     { payment_status: 'PENDING' },
     { status: 'DELIVERED' },
     { courier_booking_state: 'UNCERTAIN' },
+    { payment_split_state: 'MISMATCH' },
+    { payment_split_state: 'UNVERIFIED' },
     { courier_booking_id: 'booking-already-exists' },
     { paid_at: Date.now() - 400 * 24 * 60 * 60 * 1000 }
   ]) {
