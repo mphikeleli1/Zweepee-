@@ -46,7 +46,7 @@ const SHARED_COUNTRY_SECOND_LEVELS = new Set([
 ]);
 
 export function isRegistrablePublicHostname(input) {
-  const host = String(input || '').toLowerCase().replace(/\\.$/, '');
+  const host = String(input || '').toLowerCase().replace(/\.$/, '');
   if (!isPublicHostname(host) || host.includes(':') || /^[0-9.]+$/.test(host)) return false;
   const labels = host.split('.');
   if (labels.length < 2 || labels.some(label =>
