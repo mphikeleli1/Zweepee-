@@ -12,13 +12,39 @@ function normalizeId(value) {
 }
 
 async function readProviderJson(response) {
-  const declared = Number(response?.headers?.get?.('content-length'));
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+  const declaredHeader = response?.headers?.get?.('content-length');
+  if (declaredHeader !== null && declaredHeader !== undefined &&
+      (!/^\\d+$/.test(String(declaredHeader)) || Number(declaredHeader) > MAX_RESPONSE_BYTES)) {
     throw new Error('PAYSTACK_SETTLEMENT_RESPONSE_TOO_LARGE');
   }
-  const raw = await response.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_RESPONSE_BYTES) {
-    throw new Error('PAYSTACK_SETTLEMENT_RESPONSE_TOO_LARGE');
+  let raw;
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_RESPONSE_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error('PAYSTACK_SETTLEMENT_RESPONSE_TOO_LARGE');
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } else {
+    raw = await response.text();
+    if (new TextEncoder().encode(raw).byteLength > MAX_RESPONSE_BYTES) {
+      throw new Error('PAYSTACK_SETTLEMENT_RESPONSE_TOO_LARGE');
+    }
   }
   let parsed;
   try { parsed = JSON.parse(raw); } catch { throw new Error('PAYSTACK_SETTLEMENT_INVALID_JSON'); }
@@ -31,6 +57,7 @@ async function readProviderJson(response) {
 async function getPaystackJson(url, secretKey, fetchImpl) {
   const response = await fetchImpl(url, {
     method: 'GET',
+    redirect: 'error',
     headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' }
   });
   const payload = await readProviderJson(response);
