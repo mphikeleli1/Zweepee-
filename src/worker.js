@@ -1771,6 +1771,73 @@ export default {
       }
     }
 
+    // Read-only check for ambiguous Paystack initialization. Never changes order state.
+    if (path === '/api/v25/food/payments/reconcile' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Payment reconciliation is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-payment-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const orderId = String(url.searchParams.get('orderId') || '').trim();
+      if (!orderId || orderId.length > 128) return new Response(JSON.stringify({
+        error: 'A valid orderId is required'
+      }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const order = await env.DB.prepare(
+        'SELECT order_id, status, payment_status, payment_initialization_state, payment_reference, customer_total_cents FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) ||
+          order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING' ||
+          !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(order.payment_reference || '')) ||
+          !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
+        return new Response(JSON.stringify({
+          status: 'not_eligible', reason: 'ORDER_NOT_IN_AMBIGUOUS_PAYMENT_INITIALIZATION_STATE'
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY);
+        const verification = await gateway.verifyFoodPayment({
+          reference: order.payment_reference,
+          expectedAmountCents: Number(order.customer_total_cents)
+        });
+        const providerConfirmed = verification.verified === true;
+        return new Response(JSON.stringify({
+          status: providerConfirmed ? 'PAYMENT_CONFIRMED_AT_PROVIDER' : 'PAYMENT_NOT_CONFIRMED_OR_MISMATCHED',
+          orderId: order.order_id, reference: order.payment_reference,
+          providerStatus: verification.status, amountCents: verification.amountCents,
+          currency: verification.currency, verified: providerConfirmed, paidAt: verification.paidAt,
+          stateChanged: false,
+          nextStep: providerConfirmed
+            ? 'A verified charge exists. Keep fulfillment quarantined until the signed webhook or a separately audited operator process records it.'
+            : 'Do not retry checkout. Check again later or escalate to support; this read-only check cannot prove that no payment session exists.'
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-payment-reconcile] provider lookup failed:', error?.message || 'unknown error');
+        return new Response(JSON.stringify({
+          status: 'provider_lookup_unavailable', orderId, stateChanged: false,
+          message: 'Paystack could not be checked safely. Keep the order locked; do not create another payment session.'
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
     if (path === '/api/v25/food/settlements/reconcile' && method === 'GET') {
       const supplied = request.headers.get('x-mrai-settlement-review-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_SETTLEMENT_REVIEW_TOKEN, supplied)) {
