@@ -15,10 +15,11 @@ export function parsePublicRestaurantRequest(text, { pendingBrandId = null, save
       : { brandId: pendingBrandId, area: '', needsArea: true, resumed: true };
   }
 
-  const request = input.match(/^(?:get me|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\s+(.+)$/i);
+  // A standalone chain name is a complete WhatsApp ordering intent.
+  const request = input.match(/^(?:(?:get me|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\s+)?(.+)$/i);
   if (!request) return null;
 
-  const remainder = request[1].trim();
+  const remainder = request[1].trim().replace(/\s+please$/i, '');
   const aliases = Object.entries(CLICK_COLLECT_BRANDS)
     .flatMap(([brandId, brand]) => (brand.aliases || [brand.name]).map(alias => ({ brandId, alias: normalise(alias) })))
     .sort((a, b) => b.alias.length - a.alias.length);
