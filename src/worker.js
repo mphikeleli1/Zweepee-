@@ -410,6 +410,47 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
+async function fulfillVerifiedFoodOrder({ restaurantOrders, order, paymentReference }) {
+  let booking = null;
+  // Payment is recorded before courier dispatch. A durable one-time claim
+  // prevents concurrent webhooks or recovery workers from booking twice.
+  // Ambiguous provider outcomes remain quarantined.
+  if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
+      await restaurantOrders.claimCourierBooking(order.order_id)) {
+    const courier = new TransportAggregator({ env: restaurantOrders.env });
+    booking = Number(order.quote_expires_at) > Date.now()
+      ? await courier.bookLiveDelivery({
+        orderId: order.order_id,
+        providerId: order.courier_provider,
+        providerQuoteId: order.courier_quote_id,
+        pickupLocation: order.pickup_address,
+        dropoffLocation: order.delivery_address,
+        items: getFoodOrderItems(order)
+      })
+      : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+    if (!booking?.success) {
+      if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
+        await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
+      } else {
+        await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+      }
+    }
+    if (booking?.success) {
+      const recorded = await restaurantOrders.recordCourierBooking({
+        orderId: order.order_id, bookingId: booking.bookingId,
+        trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+      });
+      if (!recorded.updated) {
+        const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
+        if (latestOrder?.courier_booking_id !== booking.bookingId) {
+          booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
+        }
+      }
+    }
+  }
+  return { booking };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1476,68 +1517,11 @@ export default {
             reconciliationRequired: true, reason: 'PAYSTACK_SPLIT_MISMATCH'
           });
           return new Response(JSON.stringify({
-            status: 'accepted', paymentRecorded: !!splitMismatch.updated,
-            fulfillmentStarted: false, reconciliationRequired: true,
-            reason: 'PAYSTACK_SPLIT_MISMATCH'
-          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
-        const paid = await restaurantOrders.markPaymentVerified({
-          reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
-          paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
-          actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
-          actualCourierShareCents: settlementEvidence.actualCourierShareCents,
-          actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
-          actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
-          paystackFeeCents: settlementEvidence.paystackFeeCents
+            status: 'accepted', p        const fulfillment = await fulfillVerifiedFoodOrder({
+          restaurantOrders, order, paymentReference: txId
         });
-        if (!paid.updated && !paid.duplicate) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(), `Verified charge could not be applied to the order: ${String(paid.reason || 'unknown').slice(0, 500)}`).run();
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: paid.reason });
-          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: paid.reason }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
-        const order = paid.order || foodOrder;
-        let booking = null;
-        // Payment is recorded before courier dispatch. A durable one-time claim
-        // prevents concurrent webhooks or scheduled work from booking twice.
-        // Ambiguous provider outcomes are quarantined for reconciliation.
-        if ((paid.updated || (paid.duplicate && !order.courier_booking_id)) &&
-            await restaurantOrders.claimCourierBooking(order.order_id)) {
-          const courier = new TransportAggregator({ env });
-          booking = Number(order.quote_expires_at) > Date.now()
-            ? await courier.bookLiveDelivery({
-            orderId: order.order_id,
-            providerId: order.courier_provider,
-            providerQuoteId: order.courier_quote_id,
-            pickupLocation: order.pickup_address,
-            dropoffLocation: order.delivery_address,
-            items: getFoodOrderItems(order)
-          })
-            : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
-          if (!booking?.success) {
-            if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
-              await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
-            } else {
-              await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
-            }
-          }
-          if (booking?.success) {
-            const recorded = await restaurantOrders.recordCourierBooking({
-              orderId: order.order_id, bookingId: booking.bookingId,
-              trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-            });
-            if (!recorded.updated) {
-              const latestOrder = await restaurantOrders.getOrderByPaymentReference(txId);
-              if (latestOrder?.courier_booking_id !== booking.bookingId) {
-                booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
-              }
-            }
-          }
-          // Retry only when the authenticated courier adapter explicitly proves
-          // that no booking was created. Reset the durable claim before asking
+        const booking = fulfillment.booking;
+at no booking was created. Reset the durable claim before asking
           // Paystack to redeliver this same verified payment event.
           if (isRetryableCourierBookingFailure(booking)) {
             const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
