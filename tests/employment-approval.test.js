@@ -815,3 +815,70 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.equal(result.applicationsExpired, 1);
   assert.equal(eventWrites, 1, 'the stale application must have an audit event');
 });
+
+
+test('stale onboarding consent cannot restore a revoked application mandate, but fresh YES can', async () => {
+  let existing = {
+    profile_json: JSON.stringify({ targetRole: 'Cashier', locationAndTransport: 'Soweto' }),
+    application_mandate: 0,
+    employer_outreach_consent: 0,
+    consent_version: 'employment-search-and-prepare-v2',
+    consent_at: 1000,
+    consent_revoked_at: 2000
+  };
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => {
+              if (sql.includes('SELECT profile_json, application_mandate')) return existing;
+              if (sql.includes('SELECT * FROM employment_candidates')) return { ...existing };
+              return null;
+            },
+            run: async () => {
+              if (sql.includes('INSERT INTO employment_candidates')) {
+                inserts.push(args);
+                existing = {
+                  ...existing,
+                  employer_outreach_consent: args[6],
+                  application_mandate: args[7],
+                  consent_version: args[8],
+                  consent_at: args[9],
+                  consent_revoked_at: args[10]
+                };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const stale = await engine.upsertCandidate({
+    phone: '27820000017', name: 'Candidate',
+    profile: {
+      targetRole: 'Cashier', locationAndTransport: 'Soweto',
+      applicationMandate: true, employerOutreachConsent: true,
+      consentAt: 1500, consentVersion: 'employment-search-and-prepare-v2'
+    }
+  });
+  assert.equal(stale.authorised, false);
+  assert.equal(inserts[0][6], 0, 'stale consent must not restore employer outreach permission');
+  assert.equal(inserts[0][7], 0, 'stale consent must not restore application mandate');
+  assert.equal(inserts[0][10], 2000, 'revocation timestamp must remain durable');
+
+  const fresh = await engine.upsertCandidate({
+    phone: '27820000017', name: 'Candidate',
+    profile: {
+      targetRole: 'Cashier', locationAndTransport: 'Soweto',
+      applicationMandate: true, employerOutreachConsent: false,
+      consentAt: 3000, consentVersion: 'employment-search-and-prepare-v2'
+    }
+  });
+  assert.equal(fresh.authorised, true);
+  assert.equal(inserts[1][7], 1, 'a newly timestamped explicit YES may restore the mandate');
+  assert.equal(inserts[1][10], null, 'fresh explicit consent clears the prior revocation marker');
+});
