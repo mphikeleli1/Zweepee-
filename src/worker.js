@@ -153,6 +153,40 @@ export function isValidPaystackSuccessEvent(payload) {
 
 
 
+
+async function readResponseBytesLimited(response, maxBytes) {
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      return bytes;
+    } catch {
+      try { await reader.cancel(); } catch {}
+      return null;
+    }
+  }
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.length <= maxBytes ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function extractRestaurantMenuFromImage(env, media, fetchImpl = globalThis.fetch) {
   if (!env?.AI?.run) return { ok: false, reason: 'AI vision is not configured.' };
   const mimeType = String(media?.mimeType || '').toLowerCase();
@@ -172,8 +206,8 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
     if (!response.ok) return { ok: false, reason: 'The menu photo could not be downloaded.' };
     const declaredSize = Number(response.headers.get('content-length') || 0);
     if (declaredSize > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
+    const bytes = await readResponseBytesLimited(response, 5 * 1024 * 1024);
+    if (!bytes?.length) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
