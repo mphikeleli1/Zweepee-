@@ -589,6 +589,40 @@ test('marks a courier booking retry limit as terminal only after three attempts'
   assert.match(write.sql, /courier_booking_id IS NULL/);
 });
 
+test('courier booking notices are claimed once per recipient', async () => {
+  const writes = [];
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimCourierBookingNotice('paid-order-1', 'customer'), true);
+  assert.match(writes[0].sql, /courier_booking_customer_notice_state='PROCESSING'/);
+  assert.match(writes[0].sql, /courier_booking_id IS NOT NULL/);
+  assert.equal(await service.claimCourierBookingNotice('paid-order-1', 'owner'), true);
+  assert.match(writes[1].sql, /courier_booking_owner_notice_state='PROCESSING'/);
+  assert.equal(await service.claimCourierBookingNotice('paid-order-1', 'unknown'), false);
+});
+
+test('courier booking notice completion only advances a claimed notice', async () => {
+  let write;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.finishCourierBookingNotice('paid-order-1', 'customer', 'SENT'), true);
+  assert.match(write.sql, /courier_booking_customer_notice_state=\?/);
+  assert.match(write.sql, /courier_booking_customer_notice_state='PROCESSING'/);
+  assert.equal(await service.finishCourierBookingNotice('paid-order-1', 'owner', 'PENDING'), false);
+});
+
 test('does not reapply duplicate courier status webhooks', async () => {
   const writes = [];
   const db = {
