@@ -3695,7 +3695,12 @@ Do not create another payment. Your order is not paid until Paystack confirms it
           }
           const saved = await menuService.savePaymentInitialization({
             orderId, customerPhone: waId, email, reference: payment.reference,
-            authorizationUrl: payment.authorizationUrl
+            authorizationUrl: payment.authorizationUrl,
+            restaurantSubaccount: order.paystack_subaccount_code,
+            courierSubaccount,
+            expectedRestaurantShareCents: Number(order.item_price_cents),
+            expectedCourierShareCents: Number(order.courier_amount_cents),
+            expectedPlatformShareCents: marginCents
           });
           if (!saved) {
             await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_SESSION_NOT_PERSISTED');
