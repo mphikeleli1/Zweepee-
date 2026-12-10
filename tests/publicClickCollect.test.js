@@ -65,6 +65,38 @@ test('catalog only returns identified, priced, available live menu items', async
   assert.equal(items[0].source, 'LIVE_PUBLIC_CHANNEL');
 });
 
+test('fixed-brand and open-world checkout refuse order submission without a valid idempotency key', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fixed = new PublicClickCollectAdapter('kfc', {
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const open = new AnyPublicBusinessAdapter({
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const discovery = {
+    businessId: '42', businessName: 'Example Kitchen',
+    channelUrl: 'https://orders.example-kitchen.co.za/menu',
+    verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+    fulfilment: 'CLICK_AND_COLLECT'
+  };
+  assert.equal((await fixed.placeOrder({
+    channelUrl: 'https://kfc.co.za/order', customerApprovalId: 'approval-1',
+    items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal((await fixed.placeOrder({
+    channelUrl: 'https://kfc.co.za/order', customerApprovalId: 'approval-1',
+    idempotencyKey: 'x'.repeat(129), items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal((await open.placeOrder(discovery, {
+    customerApprovalId: 'approval-1', items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal(calls, 0);
+});
+
 test('order submission requires explicit approval and verified provider evidence', async () => {
   const adapter = new PublicClickCollectAdapter('mcdonalds', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
@@ -99,6 +131,7 @@ test('order submission never reports success for unverified or rejected response
   const result = await adapter.placeOrder({
     channelUrl: 'https://hungrylion.co.za/order',
     customerApprovalId: 'approval-1',
+    idempotencyKey: 'order-hungry-lion-1',
     items: [{ id: 'meal-1', quantity: 1 }]
   });
   assert.equal(result.success, false);
