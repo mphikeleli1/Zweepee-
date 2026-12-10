@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLimited } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
@@ -658,4 +658,22 @@ test('Google Drive update verification compares the saved content, not only file
   assert.equal(verified.verified,true);
   assert.equal(verified.evidence.contentStatus,'MATCH');
   assert.ok(calls.some(call=>call.url.includes('alt=media')));
+});
+
+
+test('Google Drive response reader caps streamed text when Content-Length is absent', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('a'.repeat(200 * 1024)));
+      controller.enqueue(new TextEncoder().encode('b'.repeat(200 * 1024)));
+    }
+  });
+  const result = await readGoogleResponseTextLimited(new Response(stream), 256 * 1024);
+  assert.equal(result.truncated, true);
+  assert.equal(new TextEncoder().encode(result.text).byteLength, 256 * 1024);
+});
+
+test('Google Drive response reader preserves complete small text', async () => {
+  const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
+  assert.deepEqual(result, { text: 'verified document text', truncated: false });
 });
