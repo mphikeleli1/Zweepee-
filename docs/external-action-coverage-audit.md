@@ -32,6 +32,7 @@ The following code exists but no call site was found in the Worker/session-engin
 ## Important limits and follow-up controls
 
 1. The inbound WhatsApp action ledger tracks outbound WhatsApp sends made through the transport wrapper in the inbound handler. Scheduled food and employment notifications use their own durable outboxes and are not silently assumed to be covered by that wrapper.
+2. Whole-event WhatsApp replay is permitted only when the event has no recorded outbound action rows. If any action exists, operators must reconcile each action individually before the inbound event can be marked RETRYABLE; this prevents replaying a message after a send may already have occurred.
 2. The inbound send action key uses deterministic send order plus a request fingerprint. If a future code change reorders multiple sends in the same inbound handler, replay identity may change. Before changing send order in a handler, add explicit semantic action keys or preserve the existing order; do not assume an ordinal is stable across refactors.
 3. Google Workspace's execution record prevents mrAI from automatically repeating a write, but Google endpoints do not uniformly support idempotency keys. An `UNKNOWN` execution must be reconciled against Google before any operator-authorised new attempt.
 4. A verified provider response followed by a D1 persistence failure can leave an action in a stale processing state. Stale claims must remain visible and be reconciled against provider evidence; never reset them to pending just because the lease expired.
