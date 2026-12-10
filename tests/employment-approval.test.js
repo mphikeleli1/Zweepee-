@@ -609,3 +609,47 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events') &&
     entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
 });
+
+test('application dispatcher rechecks vacancy status and expiry in the atomic claim', async () => {
+  let adapterCalls = 0;
+  let claimSql = '';
+  let claimArgs = [];
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => ({ results: [] }),
+        bind(...args) {
+          return {
+            all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
+              application_id: 'app_stale_race', candidate_id: 'candidate_stale',
+              full_name: 'Candidate', phone_number: '27820000011',
+              profile_json: '{}', title: 'Cashier', company_name: 'Example'
+            }] } : { results: [] },
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                claimSql = sql;
+                claimArgs = args;
+                // Simulate the vacancy being closed after selection but before claim.
+                return { meta: { changes: 0 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => {
+      adapterCalls++;
+      return { success: true, submitted: true, reference: 'must-not-submit' };
+    } }
+  });
+  await engine.dispatchQueuedWork({ limit: 1 });
+  assert.match(claimSql, /employment_vacancies/);
+  assert.match(claimSql, /v\.status='ACTIVE'/);
+  assert.match(claimSql, /v\.source_verified=1/);
+  assert.match(claimSql, /v\.expires_at IS NULL OR v\.expires_at > \?/);
+  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
+});
