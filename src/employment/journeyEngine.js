@@ -851,7 +851,13 @@ export class EmploymentJourneyEngine {
             SELECT 1 FROM employment_candidates
             WHERE candidate_id=employment_applications.candidate_id AND application_mandate=1
           )
-      `).bind(claimedAt, row.application_id).run();
+          AND EXISTS (
+            SELECT 1 FROM employment_vacancies v
+            WHERE v.vacancy_id=employment_applications.vacancy_id
+              AND v.status='ACTIVE' AND v.source_verified=1
+              AND (v.expires_at IS NULL OR v.expires_at > ?)
+          )
+      `).bind(claimedAt, row.application_id, claimedAt).run();
       if (Number(claim.meta?.changes || 0) !== 1) continue;
 
       let submitted = null;
