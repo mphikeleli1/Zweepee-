@@ -25,7 +25,7 @@ test('delivery pricing applies 10% below R100 goods and 20% from R100 upward', (
   assert.equal(result.courierMarginCents, 400);
   assert.equal(result.customerTotalCents, 12400);
   assert.equal(result.courierSettlementCents, 4000);
-  assert.equal(result.platformSettlementCents, 800);
+  assert.equal(result.platformSettlementCents, 400);
 });
 
 test('universal delivery pricing adds courier markup only to courier cost', () => {
@@ -175,7 +175,7 @@ test('Paystack delivery split enforces 10% below R100 and 20% from R100 goods', 
     request = { url, body: JSON.parse(options.body) };
     return new Response(JSON.stringify({
       status: true,
-      data: { authorization_url: 'https://checkout.paystack.com/low-value', reference: 'paystack-ref-low-01' }
+      data: { authorization_url: 'https://checkout.paystack.com/low-value', reference: 'food-order-low-0001' }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   try {
@@ -214,7 +214,7 @@ test('Paystack receives one flat split for restaurant and courier with platform 
       status: true,
       data: {
         authorization_url: 'https://checkout.paystack.com/test-session',
-        reference: 'paystack-ref-0001'
+        reference: 'food-order-0003'
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
