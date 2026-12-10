@@ -153,7 +153,7 @@ test('Lever public feed rejects untrusted apply URLs', async () => {
   const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 1);
-  assert.equal(saved.length, 1, 'the cleanup sweep may run, but the untrusted vacancy must never be inserted');
+  assert.equal(saved.length, 0, 'an untrusted record makes the snapshot incomplete, so no cleanup or vacancy write is allowed');
 });
 
 test('Lever public feed attaches vacancies to an independently verified employer source link', async () => {
@@ -238,7 +238,8 @@ test('Lever feed rejects oversized provider responses before parsing', async () 
     body: { cancel: async () => { cancelled = true; } },
     json: async () => { throw new Error('must not parse oversized body'); }
   }));
-  const result = await feed.collect({ prepare() {} }, { sites: ['exampleco:Example Co'] });
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => ({ meta: { changes: 1 } }) }; } }; } };
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
   assert.equal(result.success, true);
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0].error, /2 MiB safety limit/);
