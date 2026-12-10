@@ -74,6 +74,33 @@ test('a transaction ID match with a different payment reference is quarantined',
   assert.equal(result.reason, 'TRANSACTION_ID_REFERENCE_CONFLICT');
 });
 
+test('scans later settlement pages to detect duplicate transaction inclusion', async () => {
+  let requestedPages = [];
+  const result = await fetchFoodSettlementEvidence({
+    secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
+    accountCode: 'ACCT_RESTAURANT123',
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/settlement') {
+        return response({ status: true, data: [{ id: 7001, status: 'success' }], meta: { pageCount: 1 } });
+      }
+      const page = Number(parsed.searchParams.get('page'));
+      requestedPages.push(page);
+      return response({
+        status: true,
+        data: page <= 2 ? [{
+          id: '1234567890123456', reference: order.payment_reference, status: 'success', currency: 'ZAR'
+        }] : [],
+        meta: { pageCount: 2 }
+      });
+    }
+  });
+  assert.deepEqual(requestedPages, [1, 2]);
+  assert.equal(result.state, 'UNKNOWN');
+  assert.equal(result.reason, 'DUPLICATE_SETTLEMENT_TRANSACTION_MATCH');
+  assert.equal(result.matches.length, 2);
+});
+
 test('pending and failed payout records are never reported as settled', async () => {
   const pending = await fetchFoodSettlementEvidence({
     secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
