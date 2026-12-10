@@ -482,7 +482,14 @@ test('only the registered restaurant owner can accept a pending order once', asy
     prepare: (sql) => ({
       bind: (...args) => ({
         first: async () => sql.includes('FROM restaurant_orders')
-          ? { order_id: 'food-12345678', restaurant_id: 'rest_1', customer_phone: '+27821111111', quote_expires_at: Date.now() + 60000, status: 'PENDING_RESTAURANT' }
+          ? {
+              order_id: 'food-12345678', restaurant_id: 'rest_1',
+              customer_phone: '+27821111111', quote_expires_at: Date.now() + 60000,
+              status: 'PENDING_RESTAURANT', items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500 }]),
+              restaurant_status: 'ACTIVE', current_items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500, available: true }]),
+              menu_confirmed_at: Date.now(), pickup_address: '12 Main Road, Sandton',
+              current_pickup_address: '12 Main Road, Sandton'
+            }
           : { owner_phone: '+27820000000' },
         run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
       })
