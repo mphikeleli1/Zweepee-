@@ -3644,8 +3644,22 @@ export class WhatsAppSessionEngine {
         const email = paymentMatch[2].toLowerCase();
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
+        if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
+          return { text: `💳 *Your payment link is ready*
+
+Order: *${orderId}*
+Total: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*
+
+Pay securely using this existing Paystack link:
+${order.payment_authorization_url}
+
+Do not create another payment. Your order is not paid until Paystack confirms it.` };
+        }
+        if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
+          return { text: 'Payment setup is already in progress or needs reconciliation. I will not create another payment session and risk duplicate payment attempts. Please contact support with order ' + orderId + '.' };
+        }
         if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
-          return { text: 'This order is not ready for payment, or a payment link has already been created. Ask me for the order status if needed.' };
+          return { text: 'This order is not ready for payment. Ask me for the order status if needed.' };
         }
         if (Number(order.quote_expires_at) <= Date.now()) {
           return { text: 'The delivery quote has expired. Please place the order again so I can get a fresh courier quote.' };
@@ -3655,6 +3669,14 @@ export class WhatsAppSessionEngine {
           return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
         }
         const marginCents = Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents);
+        const claimed = await menuService.claimPaymentInitialization(orderId, waId);
+        if (!claimed) {
+          const latest = await menuService.getCustomerOrder(orderId, waId);
+          if (latest?.payment_initialization_state === 'READY' && latest.payment_authorization_url) {
+            return { text: 'Your existing payment link is ready. Use that link; I will not create another one.' };
+          }
+          return { text: 'Payment setup has already been claimed or needs reconciliation. I will not start a second payment session.' };
+        }
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
             email,
@@ -3676,8 +3698,9 @@ export class WhatsAppSessionEngine {
             text: `💳 *Your restaurant order is ready for payment*\n\nOrder: *${orderId}*\nTotal: *R${(payment.amountCents / 100).toFixed(2)}*\n\nPay securely using this Paystack link:\n${payment.authorizationUrl}\n\nYour order is not paid until Paystack confirms it. I will update you after verification.`
           };
         } catch (error) {
+          await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN');
           console.error('[food-order-payment] initialization failed:', error?.message || 'unknown');
-          return { text: 'I could not create a secure payment link. No payment was taken. Please try again later.' };
+          return { text: 'I could not confirm whether Paystack created the payment session. I have locked this order against creating a duplicate session. Please contact support before trying again.' };
         }
       }
     }
