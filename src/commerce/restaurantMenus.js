@@ -550,7 +550,10 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_DECISION' };
     }
     const row = await this.db.prepare(
-      `SELECT o.*, m.paystack_subaccount_code FROM restaurant_orders o
+      `SELECT o.*, m.paystack_subaccount_code, m.status AS restaurant_status,
+              m.items_json AS current_items_json, m.confirmed_at AS menu_confirmed_at,
+              m.pickup_address AS current_pickup_address
+       FROM restaurant_orders o
        JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
        WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
     ).bind(String(orderId)).first();
@@ -565,6 +568,29 @@ export class RestaurantMenuService {
       await this.db.prepare("UPDATE restaurant_orders SET status='EXPIRED', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT'")
         .bind(Date.now(), String(orderId)).run();
       return { updated: false, reason: 'QUOTE_EXPIRED', customerPhone: row.customer_phone };
+    }
+    if (decision === 'ACCEPTED_BY_RESTAURANT') {
+      let currentItems;
+      try { currentItems = JSON.parse(row.current_items_json || '[]'); } catch { currentItems = null; }
+      let orderedItems;
+      try { orderedItems = JSON.parse(row.items_json || '[]'); } catch { orderedItems = null; }
+      const menuFresh = Number.isFinite(Number(row.menu_confirmed_at)) &&
+        Number(row.menu_confirmed_at) > 0 &&
+        Date.now() - Number(row.menu_confirmed_at) <= MAX_MENU_AGE_MS;
+      const menuStillMatches = row.restaurant_status === 'ACTIVE' &&
+        String(row.current_pickup_address || '') === String(row.pickup_address || '') &&
+        menuFresh && Array.isArray(currentItems) && Array.isArray(orderedItems) &&
+        orderedItems.length > 0 && orderedItems.every(item => currentItems.some(current =>
+          (String(current?.id || '') === String(item.id || '') ||
+            `${row.restaurant_id}_${String(current?.id || '')}` === String(item.id || '')) &&
+          String(current?.name || '').trim() === String(item.name || '').trim() &&
+          Number(current?.priceCents) === Number(item.priceCents) &&
+          current?.available !== false));
+      if (!menuStillMatches) {
+        await this.db.prepare("UPDATE restaurant_orders SET status='REJECTED_BY_RESTAURANT', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?")
+          .bind(Date.now(), String(orderId), Date.now()).run();
+        return { updated: false, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
+      }
     }
     const result = await this.db.prepare(
       "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
