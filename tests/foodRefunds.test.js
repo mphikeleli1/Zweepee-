@@ -15,49 +15,57 @@ function makeDb(orderOverrides = {}) {
   let refund = null;
   const db = {
     prepare(sql) {
-      return {
-        bind(...args) {
-          return {
-            first: async () => {
-              if (sql.includes('FROM restaurant_orders')) return order;
-              if (sql.includes('FROM food_refunds')) return refund;
-              return null;
-            },
-            run: async () => {
-              if (sql.includes('INSERT OR IGNORE INTO food_refunds')) {
-                if (refund) return { meta: { changes: 0 } };
-                refund = {
-                  order_id: args[0], payment_reference: args[1], refund_reference: args[2],
-                  amount_cents: args[3], currency: 'ZAR', status: 'PROCESSING',
-                  approved_by: args[4], reviewed_by: args[5], approval_reason: args[6],
-                  split_recovery_reference: args[7], created_at: args[8], updated_at: args[9],
-                  paystack_refund_id: null, paystack_refund_reference: null
-                };
+      return { bind(...args) {
+        return {
+          first: async () => sql.includes('FROM restaurant_orders') ? order :
+            sql.includes('FROM food_refunds') ? refund : null,
+          run: async () => {
+            if (sql.includes('INSERT OR IGNORE INTO food_refunds')) {
+              if (refund) return { meta: { changes: 0 } };
+              refund = {
+                order_id: args[0], payment_reference: args[1], refund_reference: args[2],
+                amount_cents: args[3], currency: 'ZAR', status: 'PROCESSING',
+                approved_by: args[4], reviewed_by: args[5], approval_reason: args[6],
+                split_recovery_reference: args[7], created_at: args[8], updated_at: args[9],
+                paystack_refund_id: null, paystack_refund_reference: null
+              };
+              return { meta: { changes: 1 } };
+            }
+            if (!sql.includes('UPDATE food_refunds') || !refund) return { meta: { changes: 0 } };
+            if (sql.includes("SET status='UNCERTAIN'")) {
+              if (refund.status !== 'PROCESSING' || refund.paystack_refund_id) return { meta: { changes: 0 } };
+              refund.status = 'UNCERTAIN';
+              refund.error_code = args[0];
+              return { meta: { changes: 1 } };
+            }
+            if (sql.includes('SET status=?, paystack_refund_id')) {
+              if (refund.status !== 'PROCESSING' || refund.paystack_refund_id ||
+                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+              refund.status = args[0];
+              refund.paystack_refund_id = args[1];
+              refund.paystack_refund_reference = args[2];
+              return { meta: { changes: 1 } };
+            }
+            if (sql.includes('SET status=?, paystack_refund_reference')) {
+              const event = args[6], suppliedReference = args[7];
+              if (args[4] !== refund.payment_reference || Number(args[5]) !== refund.amount_cents) return { meta: { changes: 0 } };
+              if (event === 'refund.pending' && suppliedReference === '') {
+                if (!['PROCESSING','PENDING','UNCERTAIN'].includes(refund.status)) return { meta: { changes: 0 } };
+                refund.status = args[0];
                 return { meta: { changes: 1 } };
               }
-              if (sql.includes('UPDATE food_refunds')) {
-                if (!refund) return { meta: { changes: 0 } };
-                if (sql.includes("status='PROCESSING' AND paystack_refund_id IS NULL")) {
-                  if (refund.status !== 'PROCESSING' || refund.paystack_refund_id) return { meta: { changes: 0 } };
-                  refund.status = args[0];
-                  refund.paystack_refund_id = args[1];
-                  refund.paystack_refund_reference = args[2];
-                  return { meta: { changes: 1 } };
-                }
-                if (sql.includes("status='PROCESSING' AND paystack_refund_id IS NULL")) return { meta: { changes: 0 } };
-                if (sql.includes("status='PROCESSING'")) {
-                  if (refund.status !== 'PROCESSING' || refund.paystack_refund_id) return { meta: { changes: 0 } };
-                  refund.status = 'UNCERTAIN';
-                  refund.error_code = args[0];
-                  return { meta: { changes: 1 } };
-                }
+              if (suppliedReference !== refund.refund_reference ||
+                  !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
-              return { meta: { changes: 0 } };
+              refund.status = args[0];
+              refund.paystack_refund_reference = suppliedReference;
+              return { meta: { changes: 1 } };
             }
-          };
-        }
-      };
+            return { meta: { changes: 0 } };
+          }
+        };
+      }};
     }
   };
   return { db, getRefund: () => refund };
@@ -104,18 +112,41 @@ test('one order can claim only one refund submission', async () => {
   assert.equal(second.refund.refund_reference, first.refund.refund_reference);
 });
 
-test('refund submission stores provider ID and status once', async () => {
+test('refund submission stores provider ID and only accepts the reserved reference', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
   await service.claimApprovedRefund(approval);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: 'paystack-refund-123'
+    status: 'pending', refundId: 98765, refundReference: 'wrong-reference'
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   }), true);
   assert.equal(getRefund().status, 'PENDING');
   assert.equal(getRefund().paystack_refund_id, 98765);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: 'paystack-refund-123'
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   }), false);
+});
+
+test('refund webhooks require the exact unique refund reference after pending', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await service.claimApprovedRefund(approval);
+  await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+  const wrong = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: 'some-other-refund', amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(wrong.updated, false);
+  const right = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(right.updated, true);
+  assert.equal(getRefund().status, 'PROCESSED');
 });
 
 test('ambiguous refund submission is quarantined and cannot be claimed again', async () => {
