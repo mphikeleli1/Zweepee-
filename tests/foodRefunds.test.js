@@ -45,7 +45,7 @@ function makeDb(orderOverrides = {}) {
               refund.error_code = args[0];
               return { meta: { changes: 1 } };
             }
-            if (sql.includes('SET status=?, paystack_refund_id')) {
+            if (sql.includes('paystack_refund_id=?, paystack_refund_reference=?')) {
               if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED'].includes(refund.status) ||
                   refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
