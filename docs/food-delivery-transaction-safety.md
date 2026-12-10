@@ -20,6 +20,7 @@ This document describes the food-delivery path currently implemented in mrAI. It
 3. Paystack initialization has a durable single-use claim. A repeated command reuses a saved checkout URL or refuses to create another session. An interrupted/ambiguous initialization is quarantined.
 4. The Paystack webhook must have a valid signature and exact reference, amount, ZAR currency, successful status and event ID. A verified mismatch is placed in the reconciliation table.
 5. The restaurant and courier split is computed from the verified goods subtotal, courier quote and tiered margin. Paystack's returned reference and checkout host are checked; provider response bodies are bounded.
+6. The exact restaurant and courier subaccount codes and expected flat shares are persisted with the payment session. The signed `charge.success` event must confirm the same formula, both actual subaccount credits, and the platform remainder plus Paystack fee. A missing or mismatched split records the charge as paid, quarantines fulfillment, and opens reconciliation; it never books a courier.
 
 ## Courier booking
 
