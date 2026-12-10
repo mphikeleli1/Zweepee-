@@ -49,6 +49,38 @@ async function constantTimeSecretMatch(expected, supplied) {
   return diff === 0;
 }
 
+export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
+  if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    return { ok: false, code: 'INVALID_JSON_BODY' };
+  }
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, code: Number(declared) > maxBytes ? 'BODY_TOO_LARGE' : 'INVALID_CONTENT_LENGTH' };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, code: 'BODY_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, code: 'INVALID_JSON_BODY' };
+  }
+}
+
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
   const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
   if (!match) return false;
@@ -317,7 +349,12 @@ export default {
     if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
       if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 256 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const discovery = new NetworkDiscovery();
         const matching = new AgentMatchingEngine(discovery);
         const p2p = new P2PCommerceEngine(env?.DB);
@@ -337,7 +374,12 @@ export default {
     if (path === '/api/v25/a2a/interop' && method === 'POST') {
       if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 256 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const discovery = new NetworkDiscovery();
         const matching = new AgentMatchingEngine(discovery);
         const interop = new ExternalAgentInteropAdapter(matching);
@@ -358,7 +400,12 @@ export default {
         });
       }
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 64 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ success: false, status: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const engine = new AgentExecutionEngine(env?.DB);
         const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
         const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
