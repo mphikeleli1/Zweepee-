@@ -1807,17 +1807,74 @@ export default {
         WHERE restaurant_notification_state='PROCESSING'
           AND restaurant_notification_attempted_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
+
+      // Shared adapters must exist before any notification loop uses them.
+      const menuService = new RestaurantMenuService(env.DB);
+      const courier = new TransportAggregator({ env });
+      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+
+      // Expire only unpaid orders for which no Paystack initialization is in
+      // flight or uncertain. A possibly-created checkout is never invalidated
+      // locally because the customer may still complete payment remotely.
+      await menuService.expireUnpaidOrders(now);
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET food_expiry_customer_notice_state='UNCERTAIN',
+            food_expiry_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE food_expiry_customer_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET food_expiry_owner_notice_state='UNCERTAIN',
+            food_expiry_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE food_expiry_owner_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+
+      const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.food_expiry_customer_notice_state, o.food_expiry_owner_notice_state, m.owner_phone
+        FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.status='EXPIRED' AND o.payment_status='NOT_STARTED'
+          AND (o.food_expiry_customer_notice_state='PENDING' OR o.food_expiry_owner_notice_state='PENDING')
+        ORDER BY o.quote_expires_at ASC LIMIT 20`).all();
+      for (const order of expiredFoodOrders.results || []) {
+        if (order.food_expiry_customer_notice_state === 'PENDING' &&
+            await menuService.claimFoodExpiryNotice(order.order_id, 'customer')) {
+          try {
+            await whatsapp.sendMessage(order.customer_phone, { text:
+              `⌛ *Food order expired — no payment taken*\\n\\nOrder: *${order.order_id}*\\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.` });
+            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-expiry] customer notice uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (order.food_expiry_owner_notice_state === 'PENDING' &&
+            await menuService.claimFoodExpiryNotice(order.order_id, 'owner')) {
+          if (!order.owner_phone) {
+            await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+          } else {
+            try {
+              await whatsapp.sendMessage(order.owner_phone, { text:
+                `⌛ *Food order expired — do not prepare*\\n\\nOrder: *${order.order_id}*\\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.` });
+              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'SENT');
+            } catch (error) {
+              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-expiry] restaurant notice uncertain:', error?.message || 'unknown');
+            }
+          }
+        }
+      }
+
       const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
         m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
-        ORDER BY o.created_at ASC LIMIT 20`).all();
+          AND o.quote_expires_at>?
+        ORDER BY o.created_at ASC LIMIT 20`).bind(now).all();
       for (const notice of pendingRestaurantNotices.results || []) {
         const claim = await env.DB.prepare(`UPDATE restaurant_orders
           SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
-          WHERE order_id=? AND restaurant_notification_state='PENDING'`)
-          .bind(Date.now(), Date.now(), notice.order_id).run();
+          WHERE order_id=? AND restaurant_notification_state='PENDING' AND quote_expires_at>?`)
+          .bind(Date.now(), Date.now(), notice.order_id, Date.now()).run();
         if (Number(claim?.meta?.changes || 0) !== 1) continue;
         try {
           const exists = typeof whatsapp.checkWhatsapp === 'function' ? await whatsapp.checkWhatsapp(notice.owner_phone) : null;
@@ -1855,9 +1912,6 @@ export default {
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
           AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
-      const menuService = new RestaurantMenuService(env.DB);
-      const courier = new TransportAggregator({ env });
-      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
