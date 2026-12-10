@@ -246,36 +246,11 @@ export class CloudflareBrowserRunBridge {
     });
   }
 
-  async catalog({ channelUrl, verifiedHost }) {
-    if (!isPublicHttps(channelUrl)) return { ok: false, code: 'UNSAFE_PUBLIC_URL' };
-    const host = new URL(channelUrl).hostname.toLowerCase();
-    const allowed = String(verifiedHost || '').toLowerCase();
-    if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
-    if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    const normalizedUrl = new URL(channelUrl);
-    const identity = `${allowed}|${normalizedUrl.toString()}`;
-    const cached = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
-    if (cached) return { ...cached, cacheHit: true };
-    return this.withSingleFlight('catalog:' + identity, async () => {
-      const secondLook = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
-      if (secondLook) return { ...secondLook, cacheHit: true };
-      // Browser Run enforces hostname allowlists before outbound navigation. Keep
-      // the session restricted to the verified business host and its subdomains.
-      const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
-      if (!result.ok) return result;
-      const items = Array.isArray(result.result?.items) ? result.result.items : [];
-      const response = {
-        ok: true,
-        title: String(result.result?.title || '').slice(0, 160),
-        url: String(result.result?.url || channelUrl),
-        items: items.filter(item => item && typeof item.id === 'string' &&
-          typeof item.name === 'string' && Number.isSafeInteger(item.priceCents) &&
-          item.priceCents > 0 && item.available === true && item.currency === 'ZAR').slice(0, 80),
-        checkedAt: Number(result.result?.checkedAt) || Date.now()
-      };
-      await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
-      return { ...response, cacheHit: false };
-    });
+  async catalog() {
+    // Hostname allowlists do not pin DNS answers or prove public-IP egress.
+    // Do not navigate to retailer-controlled pages until that network boundary
+    // is independently enforced and covered by integration tests.
+    return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
   }
 
   async placeOrder() {
