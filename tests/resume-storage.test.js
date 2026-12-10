@@ -112,3 +112,15 @@ test('PDF extraction stops when a compressed stream expands beyond its limit', a
   ]);
   assert.equal(await extractPdfText(new Uint8Array(pdfBytes)), '');
 });
+
+test('refuses to store a CV without a valid owner identity', async () => {
+  let fetches = 0;
+  let writes = 0;
+  const env = { RESUMES_KV: { put: async () => { writes++; } } };
+  const result = await saveJobResume(env, {
+    url: 'https://api.greenapi.com/cv', fileName: 'cv.pdf'
+  }, '', async () => { fetches++; return new Response(pdf); });
+  assert.equal(result.status, 'RESUME_OWNER_REQUIRED');
+  assert.equal(fetches, 0);
+  assert.equal(writes, 0);
+});
