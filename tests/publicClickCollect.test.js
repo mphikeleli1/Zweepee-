@@ -320,8 +320,8 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
   // Discovery only reads Google results; it must not navigate to arbitrary
   // result hosts. Catalogue navigation is protected by Browser Run's hostname
   // allowlist and the in-page URL guard.
-  assert.match(scripts[0], /google\\.com\\/search/);
-  assert.doesNotMatch(scripts[0], /page\\.goto\\(target/);
+  assert.ok(scripts[0].includes('google.com/search'));
+  assert.equal(scripts[0].includes('page.goto(target'), false);
   assert.match(scripts[1], /isSafeRequestUrl/);
   assert.match(scripts[1], /metadata\\.google\\.internal/);
   assert.match(scripts[1], /!\\['https:', 'data:', 'blob:'\\]/);
