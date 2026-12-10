@@ -142,14 +142,26 @@ export class FoodRefundService {
         String(row.currency).toUpperCase() !== 'ZAR') {
       return { updated: false, reason: 'REFUND_RECORD_MISMATCH' };
     }
-    if (row.status === 'PROCESSED') return { updated: false, duplicate: true, reason: 'ALREADY_PROCESSED' };
+    const allowedCurrentStatuses = {
+      PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+      UNCERTAIN: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+      PENDING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
+      NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'NEEDS_ATTENTION'],
+      FAILED: [],
+      PROCESSED: []
+    }[status] || [];
+    if (!allowedCurrentStatuses.includes(String(row.status))) {
+      return { updated: false, duplicate: row.status === status,
+        reason: row.status === 'PROCESSED' ? 'ALREADY_PROCESSED' : 'REFUND_STATUS_REGRESSION' };
+    }
+    const statusPlaceholders = allowedCurrentStatuses.map(() => '?').join(',');
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN
-        ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')`)
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN (${statusPlaceholders})`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
-        Date.now(), clean(orderId), clean(provider.refundReference), Number(provider.amountCents)).run();
+        Date.now(), clean(orderId), clean(provider.refundReference), Number(provider.amountCents),
+        ...allowedCurrentStatuses).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'RECONCILED' : 'NO_STATE_CHANGE' };
   }
