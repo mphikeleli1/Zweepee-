@@ -2,6 +2,38 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 
+async function readJsonBodyLimited(request, maxBytes = 32 * 1024) {
+  if (!request?.body) return { ok: false, status: 400 };
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, status: Number(declared) > maxBytes ? 413 : 400 };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: 400 };
+    return { ok: true, body };
+  } catch {
+    return { ok: false, status: 400 };
+  }
+}
+
+
 async function cryptoKey(secret) {
   if (!secret || secret.length < 32) throw new Error('Encryption secret is too short');
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
@@ -40,10 +72,11 @@ export async function submitEmployerRegistration({ request, env }) {
   if (!env?.DB?.prepare || !env?.USERS_KV?.put) {
     return { status: 503, body: { success: false, status: 'EMPLOYER_REGISTRATION_NOT_CONFIGURED' } };
   }
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const companyName = clean(body?.companyName);
   const contactName = clean(body?.contactName);
   const email = clean(body?.contactEmail).toLowerCase();
@@ -106,10 +139,11 @@ export async function reviewEmployerRegistration({ request, env }) {
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const requestId = clean(body?.requestId);
   const action = clean(body?.action).toLowerCase();
   if (!/^employer_reg_[a-zA-Z0-9-]{20,60}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
@@ -220,10 +254,11 @@ export async function linkEmployerVacancySource({ request, env }) {
   const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const action = clean(body?.action).toLowerCase();
   const provider = clean(body?.provider).toUpperCase();
   const sourceAccountId = clean(body?.sourceAccountId).toLowerCase();
@@ -314,10 +349,11 @@ export async function reviewLeverEmployerVerification({ request, env }) {
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const employerId = clean(body?.employerId);
   const action = clean(body?.action).toLowerCase();
   if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || !['verify', 'revoke'].includes(action)) {
@@ -375,10 +411,11 @@ export async function provisionLeverEmployerCredential({ request, env, fetchImpl
   if (encryptionSecret.length < 32 || !env?.USERS_KV?.put || !env?.DB?.prepare) {
     return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_STORAGE_NOT_CONFIGURED' } };
   }
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const employerId = clean(body?.employerId);
   const apiKey = clean(body?.apiKey);
   if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || apiKey.length < 16 || apiKey.length > 500) {
