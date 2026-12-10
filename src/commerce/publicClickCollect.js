@@ -1,5 +1,5 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
-import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
+import { isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
 // High-priority South African chains. These are discovery targets, NOT claims of live
 // ordering support. The browser must verify the actual brand, branch, customer channel,
