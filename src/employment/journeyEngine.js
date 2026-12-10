@@ -763,10 +763,40 @@ export class EmploymentJourneyEngine {
     } catch (_) { /* provider outcome remains authoritative */ }
   }
 
+  async reconcileStaleSubmissions({ staleAfterMs = 5 * 60 * 1000, limit = 100 } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', reconciled: 0 };
+    const cutoff = now() - Math.max(60 * 1000, Number(staleAfterMs) || 5 * 60 * 1000);
+    const rows = await this.db.prepare(`
+      SELECT application_id, updated_at
+      FROM employment_applications
+      WHERE status='SUBMITTING' AND updated_at<?
+      ORDER BY updated_at ASC LIMIT ?
+    `).bind(cutoff, Math.min(500, Math.max(1, Number(limit) || 100))).all();
+    let reconciled = 0;
+    for (const row of rows.results || []) {
+      const timestamp = now();
+      const updated = await this.db.prepare(`
+        UPDATE employment_applications
+        SET status='SUBMISSION_UNCERTAIN', updated_at=?
+        WHERE application_id=? AND status='SUBMITTING' AND updated_at=?
+      `).bind(timestamp, row.application_id, row.updated_at).run();
+      if (Number(updated.meta?.changes || 0) !== 1) continue;
+      await this.recordApplicationEvent(
+        row.application_id,
+        'SUBMISSION_UNCERTAIN',
+        'The worker stopped while this application was SUBMITTING. Provider acceptance is unknown; reconcile with the employer before any further submission.',
+        null
+      );
+      reconciled++;
+    }
+    return { success: true, reconciled };
+  }
+
   async dispatchQueuedWork({ limit = 20, applicationId = null, notifyCandidate = false } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const staleSubmissions = await this.reconcileStaleSubmissions();
     const refreshed = await this.refreshAuthorisedCampaigns();
-    const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
+    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
       FROM employment_outreach o
