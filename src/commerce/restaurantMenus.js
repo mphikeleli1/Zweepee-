@@ -161,6 +161,19 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  // Re-open only when the trusted courier adapter explicitly proves that no
+  // booking was created. Ambiguous outcomes must remain quarantined.
+  async releaseCourierBookingForSafeRetry(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='NOT_STARTED', courier_booking_attempted_at=NULL,
+          courier_booking_error='PROVIDER_CONFIRMED_NO_BOOKING_RETRYABLE', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND courier_booking_id IS NULL AND courier_booking_state IN ('PROCESSING','UNCERTAIN')`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async recordCourierBooking({ orderId, bookingId, trackingUrl, etaMinutes }) {
     if (!this.db || !String(bookingId || '').trim() || !Number.isSafeInteger(etaMinutes) || etaMinutes <= 0) {
       return { updated: false, reason: 'INVALID_BOOKING' };
