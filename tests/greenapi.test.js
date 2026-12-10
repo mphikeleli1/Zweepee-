@@ -113,7 +113,7 @@ test('Green-API sends the branded first welcome as an image with caption', async
     chatId: '27820001111@c.us',
     urlFile: 'https://mrai.example.test/assets/mrai-logo.jpg',
     fileName: 'mrai-logo.jpg',
-    caption: 'Welcome to *mrAI™*\\n\\n— mrAI™'
+    caption: 'Welcome to *mrAI™*\n\n— mrAI™'
   });
 });
 
