@@ -216,6 +216,8 @@ export function parseGreenApiIncoming(body) {
     buttonPayload,
     locationObj
   };
+  const messageId = firstString(envelope.idMessage, messageData.idMessage);
+  if (messageId) parsed.messageId = messageId.slice(0, 256);
   if (audio) parsed.audio = audio;
   if (unsupportedMedia) parsed.unsupportedMedia = unsupportedMedia;
   if (media) parsed.media = media;
