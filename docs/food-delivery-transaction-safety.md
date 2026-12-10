@@ -54,6 +54,13 @@ The Idempotency-Key is sent as the order ID, but mrAI does not assume that a gen
 - The live webhook claims before sending. The scheduled worker can recover a notice left PENDING if the original request died before dispatch.
 - Stale PROCESSING notices become UNCERTAIN rather than being sent again. This avoids duplicate order requests after an ambiguous WhatsApp send.
 
+## Operational review queue
+
+- The authenticated, read-only endpoint `GET /api/v25/food/operations/review` lists uncertain food-order notifications, uncertain courier outcomes, and uncertain/stale WhatsApp inbound events. It returns order/event status and recorded error codes, not customer phone numbers or message bodies.
+- It requires a separate high-entropy `FOOD_OPERATIONS_REVIEW_TOKEN` in the `x-mrai-food-operations-token` header and applies a persistent D1 limit of six requests per minute per source IP and review credential. If rate limiting or D1 is unavailable, the request fails closed.
+- The endpoint is deliberately read-only. It never resends a WhatsApp message, replays an inbound event, books a courier, changes an order, or issues a refund. An operator must verify provider evidence and resolve the underlying order through a separately controlled process.
+- This is visibility and triage, not automated recovery. An UNCERTAIN inbound event cannot safely be replayed until its action ledger can prove which side effects already occurred.
+
 ## Explicit launch blockers
 
 This code hardens the local transaction path; it does not create missing provider capabilities.
