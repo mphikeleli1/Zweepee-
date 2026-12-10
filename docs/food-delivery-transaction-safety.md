@@ -22,7 +22,17 @@ This document describes the food-delivery path currently implemented in mrAI. It
 5. The restaurant and courier split is computed from the verified goods subtotal, courier quote and tiered margin. Paystack's returned reference and checkout host are checked; provider response bodies are bounded.
 6. The exact restaurant and courier subaccount codes and expected flat shares are persisted with the payment session. The signed `charge.success` event must confirm the same formula, both actual subaccount credits, and the exact platform remainder (`integration + paystack`). A mismatch records the charge as paid, quarantines fulfillment, and opens reconciliation; it never books a courier.
 7. On a verified charge, mrAI persists the provider-reported restaurant credit, courier credit, integration share, Paystack share and transaction fee in integer cents. The Paystack transaction fee is recorded separately from the platform split; it is never silently deducted from restaurant or courier entitlements. If the signed event does not contain a valid non-negative `fees` value, fee state is `UNKNOWN`, not zero, and finance reconciliation remains outstanding.
-- `payment_split_state='VERIFIED'` means the signed Paystack event matched the configured split and its reported allocations. It is not proof that funds have reached the restaurant's or courier's bank account. Bank payout/settlement statements are not currently connected, so final cash settlement still requires external reconciliation.
+- `payment_split_state='VERIFIED'` means Paystack-verified evidence matched the configured split and its reported allocations. It is not proof that funds have reached the restaurant's or courier's bank account. Bank payout/settlement statements are not currently connected, so final cash settlement still requires external reconciliation.
+
+## Ambiguous Paystack initialization recovery
+
+- `GET /api/v25/food/payments/reconcile?orderId=...` remains read-only. It independently verifies the saved reference and exact amount with Paystack but does not change order state.
+- `POST /api/v25/food/payments/reconcile/evidence` is the audited recovery action. It requires `FOOD_OPERATIONS_REVIEW_TOKEN`, a reviewer identity and an evidence reference. The Worker performs a fresh Paystack verification against the exact saved reference, amount and ZAR currency; it never trusts payment facts supplied by the operator.
+- Signed webhook handling and operator recovery call the same `settleVerifiedFoodOrder` coordinator. It validates the exact saved split, records provider transaction evidence, applies the payment with the order's compare-and-set guard, and then uses the same durable one-time courier claim and order-ID provider idempotency key.
+- The Paystack transaction ID is stored separately from the source-scoped idempotency key: webhook deliveries use `CHARGE_<transactionId>`; operator recovery uses `VERIFY_<transactionId>`. A late webhook after operator recovery recognises the same verified transaction, and an operator retry after a webhook does the same. Neither path can create a second courier claim.
+- Missing or mismatched split evidence records the verified charge as paid-but-quarantined and never starts courier booking. Courier timeouts, ambiguous acknowledgements and persistence failures remain quarantined. A retry is released only when the courier adapter explicitly proves no booking was created; the three-attempt cap remains in force.
+- Operator actions write a durable `FOOD_ORDER` reconciliation audit row with reviewer and evidence reference. Duplicate recovery uses a deterministic transaction-scoped audit identity, so repeated requests do not create duplicate audit entries.
+
 
 ## Paystack settlement reconciliation
 
@@ -84,4 +94,4 @@ This code hardens the local transaction path; it does not create missing provide
 
 ## Required migrations
 
-Apply migrations 0027_food_courier_booking_safety.sql through 0038_food_courier_failure_notices.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
+Apply migrations 0027_food_courier_booking_safety.sql through 0044_execution_operations_reconciliation.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
