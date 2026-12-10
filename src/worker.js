@@ -19,7 +19,7 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { withWhatsAppSessionLock } from './whatsapp/sessionLock.js';
-import { createInboundActionTrackedTransport } from './whatsapp/inboundActionLedger.js';
+import { createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
@@ -2138,7 +2138,7 @@ export default {
           const existingActions = await env.DB.prepare(`SELECT COUNT(*) AS total
             FROM whatsapp_inbound_actions WHERE provider=? AND message_id=?`)
             .bind(parts[0],parts[1]).first();
-          if (Number(existingActions?.total || 0) > 0) {
+          if (!isInboundEventReplaySafe(Number(existingActions?.total))) {
             return new Response(JSON.stringify({ error: 'Inbound event has recorded side effects. Resolve each action first; whole-event retry is blocked.' }), {
               status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
             });
