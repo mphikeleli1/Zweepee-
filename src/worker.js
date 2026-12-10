@@ -19,6 +19,7 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { withWhatsAppSessionLock } from './whatsapp/sessionLock.js';
+import { createInboundActionTrackedTransport } from './whatsapp/inboundActionLedger.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
@@ -860,7 +861,7 @@ export default {
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
-          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          const earlyTransport = createInboundActionTrackedTransport(new WhatsAppTransportAdapter(providerType, env), env?.DB, providerType, inboundMessageId);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
             inboundPhase = 'SIDE_EFFECT';
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
@@ -889,7 +890,7 @@ export default {
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
-        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        const transportAdapter = createInboundActionTrackedTransport(new WhatsAppTransportAdapter(providerType, env), env?.DB, providerType, inboundMessageId);
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
