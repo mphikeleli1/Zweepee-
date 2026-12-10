@@ -31,6 +31,7 @@ test('same payment event remains recognised after courier booking is recorded', 
   const order = {
     customer_total_cents: 12500,
     payment_status: 'PAID',
+    payment_split_state: 'VERIFIED',
     payment_event_id: 'evt-123',
     status: 'COURIER_BOOKED',
     courier_booking_id: 'booking-1'
