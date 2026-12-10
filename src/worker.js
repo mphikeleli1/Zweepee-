@@ -1179,6 +1179,28 @@ export default {
       const restaurantOrders = new RestaurantMenuService(env?.DB);
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
+        if (!isValidFoodSplitPayment(foodOrder, payload.data)) {
+          const splitMismatch = await restaurantOrders.markPaymentSplitMismatch({
+            reference: txId, amountCents, eventId: String(eventId),
+            paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+          });
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(),
+              Date.now(), 'Verified charge had a missing or mismatched restaurant/courier split; fulfillment quarantined')
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: true, paymentRecorded: !!splitMismatch.updated,
+            reconciliationRequired: true, reason: 'PAYSTACK_SPLIT_MISMATCH'
+          });
+          return new Response(JSON.stringify({
+            status: 'accepted', paymentRecorded: !!splitMismatch.updated,
+            fulfillmentStarted: false, reconciliationRequired: true,
+            reason: 'PAYSTACK_SPLIT_MISMATCH'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
         const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
             (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
