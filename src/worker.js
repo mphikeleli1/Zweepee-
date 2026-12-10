@@ -1878,11 +1878,11 @@ export default {
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
       await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_customer_notice_state='UNCERTAIN', updated_at=?
+        SET courier_booking_customer_notice_state='UNCERTAIN', courier_booking_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_booking_customer_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
       await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_owner_notice_state='UNCERTAIN', updated_at=?
+        SET courier_booking_owner_notice_state='UNCERTAIN', courier_booking_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
       const pendingBookingNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
