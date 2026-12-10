@@ -1,3 +1,38 @@
+async function readPaystackJsonLimited(response, maxBytes = 16 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('Paystack response exceeds the permitted size.');
+  if (!response?.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error('Paystack response exceeds the permitted size.');
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid Paystack response.');
+    return parsed;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Paystack response exceeds the permitted size.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const parsed = JSON.parse(new TextDecoder().decode(bytes));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid Paystack response.');
+  return parsed;
+}
+
 export class PaystackPaymentGateway {
   constructor(secretKey) {
     this.secretKey = secretKey || 'sk_test_mock_paystack_key';
@@ -107,8 +142,12 @@ export class PaystackPaymentGateway {
       },
       body: JSON.stringify(payload)
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.status !== true || !result.data?.authorization_url || !result.data?.reference) {
+    const result = await readPaystackJsonLimited(response);
+    let authorization;
+    try { authorization = new URL(result?.data?.authorization_url); } catch {}
+    if (!response.ok || result.status !== true || authorization?.protocol !== 'https:' ||
+        authorization?.hostname !== 'checkout.paystack.com' || authorization.username || authorization.password ||
+        String(result.data?.reference || '') !== String(reference)) {
       throw new Error(result.message || `Paystack initialization failed (HTTP ${response.status}).`);
     }
     return {
@@ -148,7 +187,7 @@ export class PaystackPaymentGateway {
         ...(phone ? { primary_contact_phone: phone } : {})
       })
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readPaystackJsonLimited(response);
     if (!response.ok || result.status !== true || !result.data?.subaccount_code) {
       throw new Error(result.message || `Paystack subaccount registration failed (HTTP ${response.status}).`);
     }
@@ -174,13 +213,14 @@ export class PaystackPaymentGateway {
     const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       headers: { Authorization: `Bearer ${this.secretKey}` }
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readPaystackJsonLimited(response);
     const data = result.data || {};
     if (!response.ok || result.status !== true) {
       throw new Error(result.message || `Paystack verification failed (HTTP ${response.status}).`);
     }
     return {
       verified: data.status === 'success' &&
+        String(data.reference || '') === String(reference) &&
         Number(data.amount) === Number(expectedAmountCents) &&
         String(data.currency || '').toUpperCase() === 'ZAR',
       reference: data.reference,
