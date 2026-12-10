@@ -1072,7 +1072,7 @@ export default {
             });
             if (!saved.success) {
               employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
-            } else if (onboardingState.data?.applicationMandate === true) {
+            } else if (saved.authorised === true) {
               const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
@@ -1102,7 +1102,7 @@ export default {
                 });
                 if (!saved.success) {
                   employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
-                } else if (stepResult.candidateProfile.applicationMandate === true) {
+                } else if (saved.authorised === true) {
                   const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
                   const pending = await employment.getPendingApplications(sender, { limit: 5 });
                   employmentReply = queued.status === 'NO_MATCHING_VACANCIES'
