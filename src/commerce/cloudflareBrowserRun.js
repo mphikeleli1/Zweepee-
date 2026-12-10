@@ -97,7 +97,7 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
   const query = __QUERY__;
   const area = __AREA__;
   const searchUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query + ' click and collect ' + area + ' South Africa');
-  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
   const candidates = await page.locator('a[href^="http"]').evaluateAll(anchors => anchors.map(a => ({
     url: a.href, title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
     context: (a.parentElement?.parentElement?.innerText || '').trim().slice(0, 700)
@@ -113,7 +113,7 @@ const CATALOG_SCRIPT = `async ({ page }) => {
     if (!isSafeRequestUrl(route.request().url(), allowedHost)) return route.abort();
     return route.continue();
   });
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
   const title = await page.title().catch(() => '');
   const items = await page.locator('script[type="application/ld+json"]').evaluateAll(nodes => {
     const out = [];
@@ -200,7 +200,7 @@ export class CloudflareBrowserRunBridge {
       const response = await this.browser.script(code, {
         sessionId: session.sessionId,
         library: 'playwright',
-        timeout: 25000
+        timeout: 20000
       });
       const body = await response.json().catch(() => ({}));
       return response.ok && body?.success === true
