@@ -199,7 +199,11 @@ export class AdzunaSouthAfricaFeed {
         });
         if (!response.ok) throw new Error('Adzuna HTTP ' + response.status);
         const payload = await readJsonLimited(response);
-        const ads = Array.isArray(payload?.results) ? payload.results : [];
+        // A provider error/schema change is not a successful empty search.
+        if (!payload || !Array.isArray(payload.results)) {
+          throw new Error('Adzuna response did not contain a results array');
+        }
+        const ads = payload.results;
         for (const ad of ads) {
           const title = String(ad?.title || '').trim();
           const company = String(ad?.company?.display_name || '').trim();
@@ -211,7 +215,13 @@ export class AdzunaSouthAfricaFeed {
             summary.skipped++;
             continue;
           }
-          const vacancyId = 'adzuna_za_' + sourceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+          // Never rewrite provider IDs: sanitising can collapse different jobs
+          // onto one primary key and silently overwrite a real vacancy.
+          if (!/^[a-z0-9_-]{1,100}$/i.test(sourceId)) {
+            summary.skipped++;
+            continue;
+          }
+          const vacancyId = 'adzuna_za_' + sourceId;
           if (seenVacancies.has(vacancyId)) { summary.skipped++; continue; }
           seenVacancies.add(vacancyId);
           const expiresAt = Number.isFinite(postedAt) ? postedAt + (30 * 86400000) : Date.now() + (30 * 86400000);
