@@ -459,11 +459,21 @@ export class PublicClickCollectNetwork {
 
   async discoverAnyBusiness(params = {}) { return this.anyPublicBusiness.discover(params); }
 
-  async discoverAll({ area, branchQuery } = {}) {
-    return Promise.all([...this.adapters.values()].map(async adapter => ({
-      brandId: adapter.brandId,
-      brandName: adapter.brand.name,
-      ...(await adapter.discover({ area, branchQuery }))
-    })));
+  async discoverAll({ area, branchQuery, brandIds = [] } = {}) {
+    // Broad fan-out across every configured retailer is expensive and usually
+    // unnecessary. Callers must name brands; cap and run them sequentially.
+    if (!Array.isArray(brandIds) || brandIds.length === 0) return [];
+    const selected = [...new Set(brandIds.map(id => String(id || '').trim()).filter(Boolean))]
+      .filter(id => this.adapters.has(id)).slice(0, 3);
+    const results = [];
+    for (const brandId of selected) {
+      const adapter = this.adapters.get(brandId);
+      results.push({
+        brandId: adapter.brandId,
+        brandName: adapter.brand.name,
+        ...(await adapter.discover({ area, branchQuery }))
+      });
+    }
+    return results;
   }
 }
