@@ -343,9 +343,10 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
   assert.equal(updateArgs[3], 151);
   assert.equal(updateArgs[4], 325);
   assert.equal(updateArgs[5], 'REPORTED');
-  assert.equal(updateArgs[6], '987654321');
-  assert.equal(updateArgs[10], order.payment_reference);
-  assert.equal(updateArgs[11], 13400);
+  assert.equal(updateArgs[6], '123456789');
+  assert.equal(updateArgs[7], '987654321');
+  assert.equal(updateArgs[11], order.payment_reference);
+  assert.equal(updateArgs[12], 13400);
 });
 
 test('a payment is marked split-verified only after exact split validation succeeds', async () => {
@@ -383,6 +384,7 @@ test('a payment is marked split-verified only after exact split validation succe
   assert.ok(updateArgs.includes(150));
   assert.ok(updateArgs.includes(325));
   assert.ok(updateArgs.includes('REPORTED'));
+  assert.ok(updateArgs.includes('123456789'));
 });
 
 test('refuses to mark a payment verified when persisted settlement shares differ', async () => {
@@ -406,6 +408,34 @@ test('refuses to mark a payment verified when persisted settlement shares differ
   });
   assert.equal(result.updated, false);
   assert.equal(result.reason, 'SETTLEMENT_SPLIT_MISMATCH');
+  assert.equal(writes, 0);
+});
+
+test('rejects unsafe or malformed Paystack transaction IDs before writing payment evidence', async () => {
+  let writes = 0;
+  const order = {
+    order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
+    customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
+    expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
+    expected_platform_share_cents: 400
+  };
+  const db = {
+    prepare: () => ({ bind: () => ({
+      first: async () => order,
+      run: async () => { writes++; return { meta: { changes: 1 } }; }
+    }) })
+  };
+  const service = new RestaurantMenuService(db);
+  const base = {
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321',
+    actualRestaurantShareCents: 9000, actualCourierShareCents: 4000,
+    actualIntegrationShareCents: 250, actualPaystackShareCents: 150
+  };
+  for (const providerTransactionId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '0', '00123', 'abc', '18446744073709551616']) {
+    const result = await service.markPaymentVerified({ ...base, providerTransactionId });
+    assert.equal(result.updated, false);
+    assert.equal(result.reason, 'INVALID_PAYMENT_SETTLEMENT');
+  }
   assert.equal(writes, 0);
 });
 
