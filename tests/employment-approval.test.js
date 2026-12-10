@@ -27,6 +27,19 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.ok(statements.some(({sql}) => sql.includes("status IN ('QUEUED', 'AWAITING_CANDIDATE_ANSWERS')")));
 });
 
+test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
+  let deleted = null;
+  const kv = {
+    get: async () => '{not-json',
+    delete: async (key) => { deleted = key; }
+  };
+  const engine = new JobSeekerOnboardingEngine(kv);
+  const state = await engine.getOnboardingState('27820000016');
+  assert.equal(state.step, 'AWAITING_INTENT');
+  assert.deepEqual(state.data, {});
+  assert.equal(deleted, 'job_onboard:27820000016');
+});
+
 test('job-search consent does not authorise automatic CV sharing or blanket applications', async () => {
   const engine = new JobSeekerOnboardingEngine(null);
   await engine.saveOnboardingState('27820000000', {
