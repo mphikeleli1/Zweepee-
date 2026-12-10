@@ -4,7 +4,7 @@ import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/comme
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, getPaystackDuplicateWebhookResponse } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -431,4 +431,22 @@ test('courier booking treats oversized acknowledgements as uncertain, not safe t
   });
   assert.equal(result.success, false);
   assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
+
+
+test('Paystack duplicate delivery retries while the original event is still processing', async () => {
+  const response = getPaystackDuplicateWebhookResponse({
+    isDuplicate: true,
+    record: { status: 'PROCESSING' }
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('Retry-After'), '60');
+});
+
+test('Paystack completed duplicate delivery is acknowledged without reprocessing', async () => {
+  const response = getPaystackDuplicateWebhookResponse({
+    isDuplicate: true,
+    record: { status: 'COMPLETED' }
+  });
+  assert.equal(response.status, 200);
 });
