@@ -20,8 +20,12 @@ export class FoodRefundService {
     const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
       .bind(id).first();
     if (!order) return { claimed: false, reason: 'ORDER_NOT_FOUND' };
-    if (order.payment_status !== 'PAID' || !clean(order.payment_reference) ||
+    const paidAt = Number(order.paid_at);
+    const refundWindowStart = new Date();
+    refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
+    if (order.status !== 'PAID' || order.payment_status !== 'PAID' || !clean(order.payment_reference) ||
         order.courier_booking_state !== 'REJECTED' || order.courier_booking_id ||
+        !Number.isSafeInteger(paidAt) || paidAt < refundWindowStart.getTime() || paidAt > Date.now() + 60 * 1000 ||
         !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
       return { claimed: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
     }
