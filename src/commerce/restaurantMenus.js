@@ -132,17 +132,40 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
-  async claimPaymentInitialization(orderId, customerPhone) {
-    if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim()) return false;
+  async claimPaymentInitialization({
+    orderId, customerPhone, email, reference, restaurantSubaccount, courierSubaccount,
+    expectedRestaurantShareCents, expectedCourierShareCents, expectedPlatformShareCents
+  }) {
+    const restaurantShare = Number(expectedRestaurantShareCents);
+    const courierShare = Number(expectedCourierShareCents);
+    const platformShare = Number(expectedPlatformShareCents);
+    const total = restaurantShare + courierShare + platformShare;
+    if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim() ||
+        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(email || '')) ||
+        !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(reference || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
+        restaurantSubaccount === courierSubaccount ||
+        !Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
+        !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
+        !Number.isSafeInteger(platformShare) || platformShare < 0 ||
+        !Number.isSafeInteger(total) || total <= 0) return false;
+    const now = Date.now();
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET payment_initialization_state='PROCESSING', payment_initialization_error=NULL, updated_at=?
-      WHERE order_id=? AND customer_phone=? AND status='ACCEPTED_BY_RESTAURANT'
-        AND payment_status='NOT_STARTED' AND payment_initialization_state='NOT_STARTED'
-        AND quote_expires_at>?`)
-      .bind(Date.now(), String(orderId), String(customerPhone), Date.now()).run();
+      SET payment_reference=?, customer_email=?, paystack_restaurant_subaccount_code=?,
+          paystack_courier_subaccount_code=?, expected_restaurant_share_cents=?,
+          expected_courier_share_cents=?, expected_platform_share_cents=?,
+          payment_split_state='UNVERIFIED', payment_status='PENDING', status='PAYMENT_PENDING',
+          payment_initialization_state='PROCESSING', payment_initialization_error=NULL, updated_at=?
+      WHERE order_id=? AND customer_phone=? AND customer_total_cents=?
+        AND status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        AND payment_initialization_state='NOT_STARTED' AND quote_expires_at>?
+        AND payment_reference IS NULL`)
+      .bind(String(reference), String(email).toLowerCase(), String(restaurantSubaccount),
+        String(courierSubaccount), restaurantShare, courierShare, platformShare, now,
+        String(orderId), String(customerPhone), total, now).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
-
   async markPaymentInitializationUncertain(orderId, reason = 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN') {
     if (!this.db || !String(orderId || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_orders
@@ -175,17 +198,17 @@ export class RestaurantMenuService {
       throw new TypeError('Paystack split shares exceed the supported amount.');
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET customer_email=?, payment_reference=?, payment_authorization_url=?,
-          paystack_restaurant_subaccount_code=?, paystack_courier_subaccount_code=?,
-          expected_restaurant_share_cents=?, expected_courier_share_cents=?,
-          expected_platform_share_cents=?, payment_split_state='UNVERIFIED',
-          payment_initialization_state='READY', payment_status='PENDING', status='PAYMENT_PENDING', updated_at=?
+      SET payment_authorization_url=?, payment_initialization_state='READY', updated_at=?
       WHERE order_id=? AND customer_phone=? AND customer_total_cents=?
-        AND status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
-        AND payment_initialization_state='PROCESSING' AND quote_expires_at>?`)
-      .bind(String(email).toLowerCase(), String(reference), String(authorizationUrl),
-        String(restaurantSubaccount), String(courierSubaccount), restaurantShare, courierShare,
-        platformShare, Date.now(), String(orderId), String(customerPhone), total, Date.now()).run();
+        AND payment_reference=? AND customer_email=?
+        AND paystack_restaurant_subaccount_code=? AND paystack_courier_subaccount_code=?
+        AND expected_restaurant_share_cents=? AND expected_courier_share_cents=?
+        AND expected_platform_share_cents=? AND status='PAYMENT_PENDING'
+        AND payment_status='PENDING' AND payment_split_state='UNVERIFIED'
+        AND payment_initialization_state='PROCESSING'`)
+      .bind(String(authorizationUrl), Date.now(), String(orderId), String(customerPhone), total,
+        String(reference), String(email).toLowerCase(), String(restaurantSubaccount),
+        String(courierSubaccount), restaurantShare, courierShare, platformShare).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
