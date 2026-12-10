@@ -70,6 +70,40 @@ export class FoodRefundService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  async getRefundByOrder(orderId) {
+    if (!this.db || !clean(orderId)) return null;
+    return this.db.prepare('SELECT * FROM food_refunds WHERE order_id=? LIMIT 1')
+      .bind(clean(orderId)).first();
+  }
+
+  async reconcileSubmission(orderId, provider) {
+    const status = String(provider?.status || '').toUpperCase().replace('-', '_');
+    if (!this.db || !REFUND_STATUSES.has(status) ||
+        !Number.isSafeInteger(Number(provider?.refundId)) || Number(provider.refundId) <= 0 ||
+        !clean(provider?.refundReference) ||
+        !Number.isSafeInteger(Number(provider?.amountCents)) || Number(provider.amountCents) <= 0 ||
+        String(provider?.currency || '').toUpperCase() !== 'ZAR') {
+      return { updated: false, reason: 'INVALID_PROVIDER_REFUND_RECORD' };
+    }
+    const row = await this.getRefundByOrder(orderId);
+    if (!row) return { updated: false, reason: 'REFUND_NOT_FOUND' };
+    if (String(row.refund_reference) !== clean(provider.refundReference) ||
+        Number(row.amount_cents) !== Number(provider.amountCents) ||
+        String(row.currency).toUpperCase() !== 'ZAR') {
+      return { updated: false, reason: 'REFUND_RECORD_MISMATCH' };
+    }
+    if (row.status === 'PROCESSED') return { updated: false, duplicate: true, reason: 'ALREADY_PROCESSED' };
+    const result = await this.db.prepare(`UPDATE food_refunds
+      SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
+          error_code=NULL, updated_at=?
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN
+        ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')`)
+      .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
+        Date.now(), clean(orderId), clean(provider.refundReference), Number(provider.amountCents)).run();
+    return { updated: Number(result?.meta?.changes || 0) === 1,
+      reason: Number(result?.meta?.changes || 0) === 1 ? 'RECONCILED' : 'NO_STATE_CHANGE' };
+  }
+
   async markSubmissionUncertain(orderId, reason = 'PAYSTACK_REFUND_SUBMISSION_OUTCOME_UNKNOWN') {
     if (!this.db || !clean(orderId)) return false;
     const result = await this.db.prepare(`UPDATE food_refunds
