@@ -3,6 +3,17 @@ const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
 const searchTokens = (value) => String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(token => token && !SEARCH_FILLER.has(token));
 
+function normalizePaystackTransactionId(value) {
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value <= 0) return null;
+    return String(value);
+  }
+  const id = String(value ?? '').trim();
+  if (!/^[1-9][0-9]{0,19}$/.test(id)) return null;
+  try { return BigInt(id) <= 18446744073709551615n ? id : null; }
+  catch { return null; }
+}
+
 export function parseRestaurantMenu(text) {
   const items = [];
   for (const line of String(text || '').split(/[\n;]+/)) {
@@ -49,18 +60,155 @@ export class RestaurantMenuService {
       .bind(String(orderId), String(customerPhone)).first();
   }
 
-  async savePaymentInitialization({ orderId, customerPhone, email, reference, authorizationUrl }) {
+  async claimRestaurantOrderNotification(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
+      WHERE order_id=? AND restaurant_notification_state='PENDING'`)
+      .bind(Date.now(), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishRestaurantOrderNotification(orderId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state)) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET restaurant_notification_state=?, restaurant_notification_error=?, updated_at=?
+      WHERE order_id=? AND restaurant_notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async expireUnpaidOrders(now = Date.now()) {
+    if (!this.db || !Number.isSafeInteger(Number(now)) || Number(now) <= 0) return 0;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET status='EXPIRED',
+          restaurant_notification_state=CASE WHEN restaurant_notification_state='PENDING' THEN 'REJECTED' ELSE restaurant_notification_state END,
+          restaurant_notification_error=CASE WHEN restaurant_notification_state='PENDING'
+            THEN 'ORDER_EXPIRED_BEFORE_RESTAURANT_NOTIFICATION' ELSE restaurant_notification_error END,
+          food_expiry_customer_notice_state='PENDING',
+          food_expiry_owner_notice_state='PENDING',
+          updated_at=?
+      WHERE order_id IN (
+        SELECT order_id FROM restaurant_orders
+        WHERE status IN ('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT')
+          AND payment_status='NOT_STARTED'
+          AND payment_initialization_state='NOT_STARTED'
+          AND quote_expires_at<=?
+        ORDER BY quote_expires_at ASC LIMIT 100
+      )
+        AND status IN ('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT')
+        AND payment_status='NOT_STARTED'
+        AND payment_initialization_state='NOT_STARTED'
+        AND quote_expires_at<=?`)
+      .bind(Number(now), Number(now), Number(now)).run();
+    return Number(result?.meta?.changes || 0);
+  }
+
+  async claimFoodExpiryNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'food_expiry_customer_notice_state'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const now = Date.now();
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', updated_at=?
+      WHERE order_id=?
+        AND ((status='EXPIRED' AND payment_status='NOT_STARTED')
+          OR (status='PAYMENT_PENDING' AND payment_status='PENDING' AND quote_expires_at<=?))
+        AND ${column}='PENDING'`)
+      .bind(now, String(orderId), now).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishFoodExpiryNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'food_expiry_customer_notice_state'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_state' : null;
+    const errorColumn = recipient === 'customer' ? 'food_expiry_customer_notice_error'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_error' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, ${errorColumn}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async claimPaymentInitialization({
+    orderId, customerPhone, email, reference, restaurantSubaccount, courierSubaccount,
+    expectedRestaurantShareCents, expectedCourierShareCents, expectedPlatformShareCents
+  }) {
+    const restaurantShare = Number(expectedRestaurantShareCents);
+    const courierShare = Number(expectedCourierShareCents);
+    const platformShare = Number(expectedPlatformShareCents);
+    const total = restaurantShare + courierShare + platformShare;
+    if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim() ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
+        !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(reference || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
+        restaurantSubaccount === courierSubaccount ||
+        !Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
+        !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
+        !Number.isSafeInteger(platformShare) || platformShare < 0 ||
+        !Number.isSafeInteger(total) || total <= 0) return false;
+    const now = Date.now();
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_reference=?, customer_email=?, paystack_restaurant_subaccount_code=?,
+          paystack_courier_subaccount_code=?, expected_restaurant_share_cents=?,
+          expected_courier_share_cents=?, expected_platform_share_cents=?,
+          payment_split_state='UNVERIFIED', payment_status='PENDING', status='PAYMENT_PENDING',
+          payment_initialization_state='PROCESSING', payment_initialization_error=NULL, updated_at=?
+      WHERE order_id=? AND customer_phone=? AND customer_total_cents=?
+        AND status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        AND payment_initialization_state='NOT_STARTED' AND quote_expires_at>?
+        AND payment_reference IS NULL`)
+      .bind(String(reference), String(email).toLowerCase(), String(restaurantSubaccount),
+        String(courierSubaccount), restaurantShare, courierShare, platformShare, now,
+        String(orderId), String(customerPhone), total, now).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+  async markPaymentInitializationUncertain(orderId, reason = 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_initialization_state='UNCERTAIN', payment_initialization_error=?, updated_at=?
+      WHERE order_id=? AND payment_initialization_state='PROCESSING'`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async savePaymentInitialization({
+    orderId, customerPhone, email, reference, authorizationUrl,
+    restaurantSubaccount, courierSubaccount,
+    expectedRestaurantShareCents, expectedCourierShareCents, expectedPlatformShareCents
+  }) {
+    const restaurantShare = Number(expectedRestaurantShareCents);
+    const courierShare = Number(expectedCourierShareCents);
+    const platformShare = Number(expectedPlatformShareCents);
     if (!this.db || !/^https:\/\/checkout\.paystack\.com\//i.test(String(authorizationUrl || '')) ||
-        !String(reference || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''))) {
-      throw new TypeError('A valid Paystack checkout URL, reference and customer email are required.');
+        !String(reference || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
+        !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
+        restaurantSubaccount === courierSubaccount ||
+        !Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
+        !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
+        !Number.isSafeInteger(platformShare) || platformShare < 0) {
+      throw new TypeError('Valid Paystack subaccounts and exact integer split shares are required.');
+    }
+    const total = restaurantShare + courierShare + platformShare;
+    if (!Number.isSafeInteger(total) || total <= 0) {
+      throw new TypeError('Paystack split shares exceed the supported amount.');
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET customer_email=?, payment_reference=?, payment_authorization_url=?,
-          payment_status='PENDING', status='PAYMENT_PENDING', updated_at=?
-      WHERE order_id=? AND customer_phone=? AND status='ACCEPTED_BY_RESTAURANT'
-        AND payment_status='NOT_STARTED' AND quote_expires_at>?`)
-      .bind(String(email).toLowerCase(), String(reference), String(authorizationUrl), Date.now(),
-        String(orderId), String(customerPhone), Date.now()).run();
+      SET payment_authorization_url=?, payment_initialization_state='READY', updated_at=?
+      WHERE order_id=? AND customer_phone=? AND customer_total_cents=?
+        AND payment_reference=? AND customer_email=?
+        AND paystack_restaurant_subaccount_code=? AND paystack_courier_subaccount_code=?
+        AND expected_restaurant_share_cents=? AND expected_courier_share_cents=?
+        AND expected_platform_share_cents=? AND status='PAYMENT_PENDING'
+        AND payment_status='PENDING' AND payment_split_state='UNVERIFIED'
+        AND payment_initialization_state='PROCESSING' AND quote_expires_at>?`)
+      .bind(String(authorizationUrl), Date.now(), String(orderId), String(customerPhone), total,
+        String(reference), String(email).toLowerCase(), String(restaurantSubaccount),
+        String(courierSubaccount), restaurantShare, courierShare, platformShare, Date.now()).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
@@ -72,13 +220,32 @@ export class RestaurantMenuService {
       .bind(String(reference)).first();
   }
 
-  async markPaymentVerified({ reference, amountCents, eventId, paidAt = Date.now() }) {
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
-      return { updated: false, reason: 'INVALID_PAYMENT' };
+  async markPaymentVerified({ reference, amountCents, eventId, providerTransactionId, paidAt = Date.now(),
+    actualRestaurantShareCents, actualCourierShareCents, actualIntegrationShareCents,
+    actualPaystackShareCents, paystackFeeCents = null }) {
+    const actualRestaurant = Number(actualRestaurantShareCents);
+    const actualCourier = Number(actualCourierShareCents);
+    const actualIntegration = Number(actualIntegrationShareCents);
+    const actualPaystack = Number(actualPaystackShareCents);
+    const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
+    const transactionId = normalizePaystackTransactionId(providerTransactionId);
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId ||
+        !Number.isSafeInteger(actualRestaurant) || actualRestaurant <= 0 ||
+        !Number.isSafeInteger(actualCourier) || actualCourier <= 0 ||
+        !Number.isSafeInteger(actualIntegration) || actualIntegration < 0 ||
+        !Number.isSafeInteger(actualPaystack) || actualPaystack < 0 ||
+        (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))) {
+      return { updated: false, reason: 'INVALID_PAYMENT_SETTLEMENT' };
     }
     const row = await this.getOrderByPaymentReference(reference);
     if (!row) return { updated: false, reason: 'ORDER_NOT_FOUND' };
     if (Number(row.customer_total_cents) !== Number(amountCents)) return { updated: false, reason: 'AMOUNT_MISMATCH' };
+    if (actualRestaurant !== Number(row.expected_restaurant_share_cents) ||
+        actualCourier !== Number(row.expected_courier_share_cents) ||
+        actualIntegration + actualPaystack !== Number(row.expected_platform_share_cents) ||
+        actualRestaurant + actualCourier + actualIntegration + actualPaystack !== Number(amountCents)) {
+      return { updated: false, reason: 'SETTLEMENT_SPLIT_MISMATCH' };
+    }
     if (row.payment_status === 'PAID' || row.status === 'PAID' || row.status === 'COURIER_BOOKED' || row.status === 'DELIVERED') {
       return { updated: false, duplicate: true, reason: 'ALREADY_PAID', order: row };
     }
@@ -86,12 +253,130 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'ORDER_NOT_PAYABLE' };
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET payment_status='PAID', payment_event_id=?, paid_at=?, status='PAID', updated_at=?
+      SET payment_status='PAID', payment_split_state='VERIFIED',
+          actual_restaurant_share_cents=?, actual_courier_share_cents=?,
+          actual_integration_share_cents=?, actual_paystack_share_cents=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?, settlement_reconciliation_state=?,
+          payment_event_id=?, paid_at=?, status='PAID', updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
-        AND payment_status='PENDING' AND customer_total_cents=?`)
-      .bind(String(eventId), Number(paidAt), Date.now(), row.order_id, String(reference), Number(amountCents)).run();
+        AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
+      .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, transactionId ? 'NOT_CHECKED' : 'UNKNOWN',
+        String(eventId), Number(paidAt), Date.now(),
+        row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, duplicate: true, reason: 'PAYMENT_RACE' };
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
+  }
+
+  async markPaymentSplitMismatch({ reference, amountCents, eventId, providerTransactionId, paidAt = Date.now(),
+    actualRestaurantShareCents = null, actualCourierShareCents = null,
+    actualIntegrationShareCents = null, actualPaystackShareCents = null, paystackFeeCents = null }) {
+    const observed = value => value === null || value === undefined || value === ''
+      ? null : Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const actualRestaurant = observed(actualRestaurantShareCents);
+    const actualCourier = observed(actualCourierShareCents);
+    const actualIntegration = observed(actualIntegrationShareCents);
+    const actualPaystack = observed(actualPaystackShareCents);
+    const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : observed(paystackFeeCents);
+    const transactionId = normalizePaystackTransactionId(providerTransactionId);
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
+      return { updated: false, reason: 'INVALID_PAYMENT' };
+    }
+    const row = await this.getOrderByPaymentReference(reference);
+    if (!row) return { updated: false, reason: 'ORDER_NOT_FOUND' };
+    if (Number(row.customer_total_cents) !== Number(amountCents)) {
+      return { updated: false, reason: 'AMOUNT_MISMATCH' };
+    }
+    if (row.payment_status !== 'PENDING' || row.status !== 'PAYMENT_PENDING') {
+      return { updated: false, reason: 'ORDER_NOT_PAYABLE' };
+    }
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_status='PAID', payment_split_state='MISMATCH',
+          actual_restaurant_share_cents=?, actual_courier_share_cents=?,
+          actual_integration_share_cents=?, actual_paystack_share_cents=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?, settlement_reconciliation_state=?,
+          payment_event_id=?, paid_at=?, status='PAID',
+          courier_booking_state='UNCERTAIN',
+          courier_booking_error='PAYSTACK_SPLIT_MISMATCH',
+          updated_at=?
+      WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
+        AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
+      .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, transactionId ? 'NOT_CHECKED' : 'UNKNOWN',
+        String(eventId), Number(paidAt), Date.now(),
+        row.order_id, String(reference), Number(amountCents)).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: 'PAYMENT_RACE' };
+    }
+    return { updated: true, order: { ...row, payment_status: 'PAID',
+      payment_split_state: 'MISMATCH', status: 'PAID',
+      courier_booking_state: 'UNCERTAIN' } };
+  }
+
+  async claimCourierBooking(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const now = Date.now();
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?,
+          courier_booking_attempt_count=courier_booking_attempt_count+1, updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
+        AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
+        AND courier_booking_attempt_count < 3`)
+      .bind(now, now, String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async getCourierBookingAttemptCount(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return null;
+    const row = await this.db.prepare('SELECT courier_booking_attempt_count FROM restaurant_orders WHERE order_id=? LIMIT 1')
+      .bind(String(orderId)).first();
+    const count = Number(row?.courier_booking_attempt_count);
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+
+  async markCourierBookingRetryExhausted(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='REJECTED', courier_booking_error='COURIER_RETRY_LIMIT_REACHED', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+        AND courier_booking_state='PROCESSING' AND courier_booking_attempt_count >= 3`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markCourierBookingUncertain(orderId, reason = 'PROVIDER_OUTCOME_UNKNOWN') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='UNCERTAIN', courier_booking_error=?, updated_at=?
+      WHERE order_id=? AND courier_booking_state='PROCESSING' AND courier_booking_id IS NULL`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markCourierBookingRejected(orderId, reason = 'PROVIDER_REJECTED') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='REJECTED', courier_booking_error=?, updated_at=?
+      WHERE order_id=? AND courier_booking_state='PROCESSING' AND courier_booking_id IS NULL`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  // Re-open only when the trusted courier adapter explicitly proves that no
+  // booking was created. Ambiguous outcomes must remain quarantined.
+  async releaseCourierBookingForSafeRetry(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='NOT_STARTED', courier_booking_attempted_at=NULL,
+          courier_booking_error='PROVIDER_CONFIRMED_NO_BOOKING_RETRYABLE', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
+        AND courier_booking_id IS NULL AND courier_booking_state IN ('PROCESSING','UNCERTAIN')
+        AND courier_booking_attempt_count < 3`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   async recordCourierBooking({ orderId, bookingId, trackingUrl, etaMinutes }) {
@@ -101,10 +386,59 @@ export class RestaurantMenuService {
     const safeTracking = /^https:\/\//i.test(String(trackingUrl || '')) ? String(trackingUrl) : null;
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
-          delivery_status='BOOKED', status='COURIER_BOOKED', updated_at=?
-      WHERE order_id=? AND status='PAID' AND payment_status='PAID' AND courier_booking_id IS NULL`)
+          delivery_status='BOOKED', courier_booking_state='BOOKED', courier_booking_error=NULL,
+          status='COURIER_BOOKED', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
+        AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
       .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1 };
+  }
+
+  async claimCourierBookingNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'courier_booking_customer_notice_state'
+      : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', ${recipient === 'customer' ? 'courier_booking_customer_notice_error' : 'courier_booking_owner_notice_error'}=NULL, updated_at=?
+      WHERE order_id=? AND courier_booking_id IS NOT NULL AND ${column}='PENDING'`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishCourierBookingNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'courier_booking_customer_notice_state'
+      : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, ${recipient === 'customer' ? 'courier_booking_customer_notice_error' : 'courier_booking_owner_notice_error'}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async claimCourierFailureNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'courier_failure_customer_notice_state'
+      : recipient === 'owner' ? 'courier_failure_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const errorColumn = recipient === 'customer' ? 'courier_failure_customer_notice_error' : 'courier_failure_owner_notice_error';
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', ${errorColumn}=NULL, updated_at=?
+      WHERE order_id=? AND courier_booking_state IN ('REJECTED','UNCERTAIN') AND ${column}='PENDING'`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishCourierFailureNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'courier_failure_customer_notice_state'
+      : recipient === 'owner' ? 'courier_failure_owner_notice_state' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const errorColumn = recipient === 'customer' ? 'courier_failure_customer_notice_error' : 'courier_failure_owner_notice_error';
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, ${errorColumn}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   async updateCourierStatus({ bookingId, status }) {
@@ -115,7 +449,10 @@ export class RestaurantMenuService {
       .bind(String(bookingId)).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     const current = allowed[String(row.delivery_status || '').toUpperCase()] || 0;
-    if (allowed[normalized] < current || row.delivery_status === 'DELIVERED') return { updated: false, reason: 'STATUS_REGRESSION' };
+    if (row.delivery_status === 'DELIVERED' || allowed[normalized] < current) {
+      return { updated: false, reason: 'STATUS_REGRESSION' };
+    }
+    if (allowed[normalized] === current) return { updated: false, reason: 'DUPLICATE_STATUS' };
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
       WHERE courier_booking_id=? AND delivery_status=?`)
@@ -139,46 +476,56 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) > 0;
   }
 
-  async updateItemAvailability(ownerPhone, itemQuery, available) {
+  async updateMenuItem(ownerPhone, itemQuery, mutate) {
     if (!this.db) return { updated: false, itemName: null };
-    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
-      .bind(String(ownerPhone)).first();
-    if (!row) return { updated: false, itemName: null };
-    let items = [];
-    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, itemName: null }; }
+    const owner = String(ownerPhone || '').trim();
     const query = String(itemQuery || '').toLowerCase().trim();
-    if (!query) return { updated: false, ambiguous: false, itemName: null };
-    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
-    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
-    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-    const item = matches[0];
-    item.available = available;
-    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, updated_at=? WHERE owner_phone=?')
-      .bind(JSON.stringify(items), Date.now(), String(ownerPhone)).run();
-    return { updated: true, ambiguous: false, itemName: item.name };
+    if (!owner || !query) return { updated: false, ambiguous: false, itemName: null };
+    // Optimistic compare-and-set: never overwrite another owner's concurrent
+    // price/stock edit with a stale JSON snapshot.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const row = await this.db.prepare(
+        'SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1'
+      ).bind(owner).first();
+      if (!row) return { updated: false, itemName: null };
+      const original = String(row.items_json || '[]');
+      let items;
+      try { items = JSON.parse(original); } catch { return { updated: false, itemName: null }; }
+      if (!Array.isArray(items)) return { updated: false, itemName: null };
+      const exact = items.filter(entry => String(entry?.name || '').toLowerCase() === query);
+      const matches = exact.length ? exact : items.filter(entry =>
+        String(entry?.name || '').toLowerCase().includes(query) && query.length >= 3);
+      if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
+      const item = matches[0];
+      const extra = mutate(item);
+      const updatedJson = JSON.stringify(items);
+      const now = Date.now();
+      const result = await this.db.prepare(
+        'UPDATE restaurant_menus SET items_json=?, confirmed_at=COALESCE(?, confirmed_at), updated_at=? WHERE owner_phone=? AND items_json=?'
+      ).bind(updatedJson, extra.confirmedAt ?? null, now, owner, original).run();
+      if (Number(result?.meta?.changes || 0) === 1) {
+        return { updated: true, ambiguous: false, itemName: item.name, ...extra };
+      }
+    }
+    return { updated: false, ambiguous: false, conflict: true, reason: 'CONCURRENT_MENU_UPDATE' };
+  }
+
+  async updateItemAvailability(ownerPhone, itemQuery, available) {
+    if (typeof available !== 'boolean') throw new TypeError('Availability must be an explicit boolean.');
+    return this.updateMenuItem(ownerPhone, itemQuery, item => {
+      item.available = available;
+      return {};
+    });
   }
 
   async updateItemPrice(ownerPhone, itemQuery, priceCents) {
-    if (!this.db) return { updated: false, ambiguous: false, itemName: null };
     if (!Number.isSafeInteger(priceCents) || priceCents <= 0 || priceCents > 10000000) {
       throw new TypeError('A valid positive price in cents is required.');
     }
-    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
-      .bind(String(ownerPhone)).first();
-    if (!row) return { updated: false, ambiguous: false, itemName: null };
-    let items = [];
-    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, ambiguous: false, itemName: null }; }
-    const query = String(itemQuery || '').toLowerCase().trim();
-    if (!query) return { updated: false, ambiguous: false, itemName: null };
-    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
-    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
-    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-    const item = matches[0];
-    item.priceCents = priceCents;
-    const now = Date.now();
-    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, confirmed_at=?, updated_at=? WHERE owner_phone=?')
-      .bind(JSON.stringify(items), now, now, String(ownerPhone)).run();
-    return { updated: true, ambiguous: false, itemName: item.name, priceCents, confirmedAt: now };
+    return this.updateMenuItem(ownerPhone, itemQuery, item => {
+      item.priceCents = priceCents;
+      return { priceCents, confirmedAt: Date.now() };
+    });
   }
 
   async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
@@ -202,34 +549,76 @@ export class RestaurantMenuService {
 
   async createPendingOrder(order) {
     if (!this.db) throw new Error('Restaurant order storage is not configured.');
-    const required = ['orderId', 'transactionId', 'customerPhone', 'restaurantId', 'itemName', 'deliveryAddress', 'pickupAddress'];
-    if (required.some(key => !String(order?.[key] || '').trim()) ||
-        !Number.isSafeInteger(order.itemPriceCents) || order.itemPriceCents <= 0 ||
+    const items = Array.isArray(order?.items) ? order.items : [{
+      id: 'legacy-single-item', name: order?.itemName, priceCents: order?.itemPriceCents, quantity: 1
+    }];
+    const validItems = items.length > 0 && items.length <= 20 && items.every(item =>
+      String(item?.name || '').trim().length > 0 &&
+      Number.isSafeInteger(item?.priceCents) && item.priceCents > 0 &&
+      (item?.quantity === undefined || item.quantity === 1));
+    const itemSubtotalCents = validItems ? items.reduce((sum, item) => sum + item.priceCents, 0) : 0;
+    if (!String(order?.orderId || '').trim() || !String(order?.transactionId || '').trim() ||
+        !String(order?.customerPhone || '').trim() || !String(order?.restaurantId || '').trim() ||
+        !String(order?.deliveryAddress || '').trim() || !String(order?.pickupAddress || '').trim() ||
+        !String(order?.courierProvider || '').trim() || !String(order?.courierQuoteId || '').trim() ||
+        !validItems || !Number.isSafeInteger(itemSubtotalCents) || itemSubtotalCents <= 0 ||
+        Number(order.itemPriceCents) !== itemSubtotalCents ||
         !Number.isSafeInteger(order.courierAmountCents) || order.courierAmountCents <= 0 ||
-        !Number.isSafeInteger(order.customerTotalCents) || order.customerTotalCents <= 0 ||
+        !Number.isSafeInteger(order.customerTotalCents) ||
+        order.customerTotalCents !== itemSubtotalCents + order.courierAmountCents +
+          Math.round(order.courierAmountCents * (itemSubtotalCents < 10000 ? 10 : 20) / 100) ||
         !Number.isFinite(Number(order.quoteExpiresAt)) || Number(order.quoteExpiresAt) <= Date.now()) {
-      throw new TypeError('A complete order and unexpired live courier quote are required.');
+      throw new TypeError('A complete one-restaurant basket and unexpired live courier quote are required.');
     }
     const restaurant = await this.db.prepare(
-      "SELECT owner_phone, restaurant_name, status FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
+      "SELECT owner_phone, restaurant_name, status, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
     ).bind(String(order.restaurantId)).first();
     if (!restaurant || restaurant.status !== 'ACTIVE' || !restaurant.owner_phone) {
       throw new Error('The restaurant is not active or has no authorised WhatsApp contact.');
     }
+    if (String(restaurant.pickup_address || '') !== String(order.pickupAddress) ||
+        !Number.isFinite(Number(restaurant.confirmed_at)) ||
+        Date.now() - Number(restaurant.confirmed_at) > MAX_MENU_AGE_MS) {
+      throw new Error('The restaurant address or menu confirmation is stale. A fresh quote is required.');
+    }
+    let currentMenu;
+    try { currentMenu = JSON.parse(restaurant.items_json || '[]'); } catch { currentMenu = null; }
+    if (!Array.isArray(currentMenu) || !items.every(item => currentMenu.some(current =>
+      (String(current?.id || '') === String(item.id || '') || `${order.restaurantId}_${String(current?.id || '')}` === String(item.id || '')) &&
+      String(current?.name || '').trim() === String(item.name).trim() &&
+      Number(current?.priceCents) === item.priceCents && current?.available !== false))) {
+      throw new Error('One or more restaurant items changed or became unavailable. A fresh basket is required.');
+    }
     const now = Date.now();
     const insertResult = await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
       (order_id, transaction_id, customer_phone, restaurant_id, restaurant_name, item_name,
-       item_price_cents, delivery_address, pickup_address, courier_provider, courier_quote_id,
+       item_price_cents, items_json, delivery_address, pickup_address, courier_provider, courier_quote_id,
        courier_amount_cents, customer_total_cents, quote_expires_at, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
       .bind(order.orderId, order.transactionId, order.customerPhone, order.restaurantId,
-        restaurant.restaurant_name, order.itemName, order.itemPriceCents, order.deliveryAddress,
-        order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
+        restaurant.restaurant_name, items.map(item => item.name).join(', ').slice(0, 1000), itemSubtotalCents,
+        JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))),
+        order.deliveryAddress, order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
         order.courierAmountCents, order.customerTotalCents, Number(order.quoteExpiresAt), now, now).run();
     const saved = await this.db.prepare(
       'SELECT * FROM restaurant_orders WHERE transaction_id=? LIMIT 1'
     ).bind(order.transactionId).first();
     if (!saved) throw new Error('The restaurant order could not be saved.');
+    if (String(saved.order_id) !== String(order.orderId) ||
+        String(saved.transaction_id) !== String(order.transactionId) ||
+        String(saved.customer_phone) !== String(order.customerPhone) ||
+        String(saved.restaurant_id) !== String(order.restaurantId) ||
+        Number(saved.item_price_cents) !== itemSubtotalCents ||
+        String(saved.items_json || '') !== JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))) ||
+        String(saved.delivery_address) !== String(order.deliveryAddress) ||
+        String(saved.pickup_address) !== String(order.pickupAddress) ||
+        String(saved.courier_provider || '') !== String(order.courierProvider || '') ||
+        String(saved.courier_quote_id || '') !== String(order.courierQuoteId || '') ||
+        Number(saved.courier_amount_cents) !== Number(order.courierAmountCents) ||
+        Number(saved.customer_total_cents) !== Number(order.customerTotalCents) ||
+        Number(saved.quote_expires_at) !== Number(order.quoteExpiresAt)) {
+      throw new Error('The transaction ID is already bound to a different customer order.');
+    }
     return { ...saved, ownerPhone: restaurant.owner_phone, created: Number(insertResult?.meta?.changes || 0) === 1 };
   }
 
@@ -238,7 +627,10 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_DECISION' };
     }
     const row = await this.db.prepare(
-      `SELECT o.*, m.paystack_subaccount_code FROM restaurant_orders o
+      `SELECT o.*, m.paystack_subaccount_code, m.status AS restaurant_status,
+              m.items_json AS current_items_json, m.confirmed_at AS menu_confirmed_at,
+              m.pickup_address AS current_pickup_address
+       FROM restaurant_orders o
        JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
        WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
     ).bind(String(orderId)).first();
@@ -250,13 +642,53 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'NOT_AUTHORISED' };
     }
     if (Number(row.quote_expires_at) <= Date.now()) {
-      await this.db.prepare("UPDATE restaurant_orders SET status='EXPIRED', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT'")
+      await this.db.prepare(`UPDATE restaurant_orders
+        SET status='EXPIRED',
+            food_expiry_customer_notice_state='PENDING',
+            food_expiry_owner_notice_state='PENDING',
+            updated_at=?
+        WHERE order_id=? AND status='PENDING_RESTAURANT'`)
         .bind(Date.now(), String(orderId)).run();
       return { updated: false, reason: 'QUOTE_EXPIRED', customerPhone: row.customer_phone };
     }
-    const result = await this.db.prepare(
-      "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
-    ).bind(decision, Date.now(), String(orderId), Date.now()).run();
+    if (decision === 'ACCEPTED_BY_RESTAURANT') {
+      let currentItems;
+      try { currentItems = JSON.parse(row.current_items_json || '[]'); } catch { currentItems = null; }
+      let orderedItems;
+      try { orderedItems = JSON.parse(row.items_json || '[]'); } catch { orderedItems = null; }
+      const menuFresh = Number.isFinite(Number(row.menu_confirmed_at)) &&
+        Number(row.menu_confirmed_at) > 0 &&
+        Date.now() - Number(row.menu_confirmed_at) <= MAX_MENU_AGE_MS;
+      const menuStillMatches = row.restaurant_status === 'ACTIVE' &&
+        String(row.current_pickup_address || '') === String(row.pickup_address || '') &&
+        menuFresh && Array.isArray(currentItems) && Array.isArray(orderedItems) &&
+        orderedItems.length > 0 && orderedItems.every(item => currentItems.some(current =>
+          (String(current?.id || '') === String(item.id || '') ||
+            `${row.restaurant_id}_${String(current?.id || '')}` === String(item.id || '')) &&
+          String(current?.name || '').trim() === String(item.name || '').trim() &&
+          Number(current?.priceCents) === Number(item.priceCents) &&
+          current?.available !== false));
+      if (!menuStillMatches) {
+        await this.db.prepare("UPDATE restaurant_orders SET status='REJECTED_BY_RESTAURANT', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?")
+          .bind(Date.now(), String(orderId), Date.now()).run();
+        return { updated: false, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
+      }
+    }
+    const result = decision === 'ACCEPTED_BY_RESTAURANT'
+      ? await this.db.prepare(`UPDATE restaurant_orders SET status=?, updated_at=?
+          WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?
+            AND EXISTS (
+              SELECT 1 FROM restaurant_menus m
+              WHERE m.restaurant_id=restaurant_orders.restaurant_id
+                AND m.status='ACTIVE' AND m.items_json=? AND m.confirmed_at=?
+                AND m.pickup_address=?
+            )`)
+          .bind(decision, Date.now(), String(orderId), Date.now(),
+            String(row.current_items_json), Number(row.menu_confirmed_at),
+            String(row.current_pickup_address || '')).run()
+      : await this.db.prepare(
+          "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
+        ).bind(decision, Date.now(), String(orderId), Date.now()).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, reason: 'ALREADY_DECIDED' };
     return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
   }

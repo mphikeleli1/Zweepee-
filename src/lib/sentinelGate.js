@@ -32,10 +32,14 @@ export async function audit(kv, waId, entry) {
   await put(kv, logKey(waId), JSON.stringify(log.slice(-50)));
 }
 
-export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now()) {
-  const payload = { action, ref, to, text };
+export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now(), db = null) {
+  const payload = { action, ref, to, text, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
-  await put(kv, aKey(waId), JSON.stringify(rec));
+  if (db?.prepare) {
+    await db.prepare('INSERT INTO sentinel_approvals (user_id, payload_json, payload_hash, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET payload_json = excluded.payload_json, payload_hash = excluded.payload_hash, expires_at = excluded.expires_at').bind(String(waId), JSON.stringify(payload), rec.hash, rec.expires).run();
+  } else {
+    await put(kv, aKey(waId), JSON.stringify(rec));
+  }
   await audit(kv, waId, { event: 'requested', action, ref, to });
   if (action === 'PLACE_PHONE_CALL') {
     return [
@@ -57,14 +61,25 @@ export const isYes = (t) => /^\s*(yes|y|yes send|yes please|confirm|approve|send
 export const isNo = (t) => /^\s*(no|n|nope|cancel|stop|don'?t send|do not send)\s*[.!]?\s*$/i.test(t);
 
 /** Returns null when there is nothing pending or the message is not a yes/no. */
-export async function decide(kv, waId, text, { viaVoice = false, now = Date.now() } = {}) {
+export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(), db = null } = {}) {
   const yes = isYes(text); const no = isNo(text);
   if (!yes && !no) return null;
   let rec = null;
-  try { rec = JSON.parse((await get(kv, aKey(waId))) || 'null'); } catch { rec = null; }
+  if (db?.prepare) {
+    if (yes && viaVoice) {
+      const pending = await db.prepare('SELECT payload_json, payload_hash, expires_at FROM sentinel_approvals WHERE user_id = ?').bind(String(waId)).first();
+      if (!pending) return null;
+      return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
+    }
+    // DELETE ... RETURNING is a single atomic consume: only one concurrent YES can win.
+    const consumed = await db.prepare('DELETE FROM sentinel_approvals WHERE user_id = ? RETURNING payload_json, payload_hash, expires_at').bind(String(waId)).first();
+    if (consumed) rec = { payload: JSON.parse(consumed.payload_json), hash: consumed.payload_hash, expires: Number(consumed.expires_at) };
+  } else {
+    try { rec = JSON.parse((await get(kv, aKey(waId))) || 'null'); } catch { rec = null; }
+    if (rec && !(yes && viaVoice)) await del(kv, aKey(waId));
+  }
   if (!rec) return null;
   if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
-  await del(kv, aKey(waId)); // single use: gone before anything is released
   if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
   if (now > rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
   if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }

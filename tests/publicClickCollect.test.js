@@ -2,6 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLICK_COLLECT_BRANDS, AnyPublicBusinessAdapter, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
 
+test('national chain discovery explicitly prioritises major food, grocery, pharmacy and retail groups', async () => {
+  const { NATIONAL_CHAIN_TARGETS } = await import('../src/commerce/publicClickCollect.js');
+  for (const name of [
+    'KFC', "McDonald's", 'Steers', "Nando's", 'Debonairs Pizza', 'Burger King',
+    'Hungry Lion', 'Chicken Licken', 'Fishaways', 'Dis-Chem', 'Clicks',
+    'Shoprite', 'Checkers', 'Pick n Pay', 'Woolworths', 'SPAR', 'Boxer Superstores'
+  ]) assert.ok(NATIONAL_CHAIN_TARGETS.includes(name), name);
+
+  let request;
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessName: 'Dis-Chem',
+        channelUrl: 'https://orders.example-pharmacy.co.za/collect',
+        verifiedHost: 'example-pharmacy.co.za', identityEvidenceId: 'proof',
+        fulfilment: 'CLICK_AND_COLLECT'
+      }));
+    }
+  });
+  await adapter.discover({ query: 'Dis-Chem', area: 'Sandton' });
+  assert.ok(request.priorityChains.includes('Dis-Chem'));
+  assert.ok(request.priorityChains.includes('Chicken Licken'));
+});
+
+test('KFC has a verified official ordering handoff when mrAI automation is unavailable', () => {
+  assert.equal(CLICK_COLLECT_BRANDS.kfc.orderUrl, 'https://order.kfc.co.za');
+});
+
 test('broad South African restaurant categories are registered without restaurant API credentials', () => {
   assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
   assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Pizza'));
@@ -48,47 +78,175 @@ test('adapter sends a generic public customer checkout task, not a restaurant AP
   assert.equal(request.body.operation, 'discover');
 });
 
-test('catalog only returns identified, priced, available live menu items', async () => {
+test('fixed-brand catalogue stays disabled even when legacy automation is configured', async () => {
+  let calls = 0;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
+  });
+  assert.deepEqual(await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+  assert.equal(calls, 0);
+});
+
+test('public checkout rejects oversized baskets, duplicate lines and excessive quantities', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fixed = new PublicClickCollectAdapter('kfc', {
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const open = new AnyPublicBusinessAdapter({
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const discovery = {
+    businessId: '42', businessName: 'Example Kitchen',
+    channelUrl: 'https://orders.example-kitchen.co.za/menu',
+    verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+    fulfilment: 'CLICK_AND_COLLECT'
+  };
+  const common = { customerApprovalId: 'approval-1', idempotencyKey: 'order-1' };
+  const invalidBaskets = [
+    Array.from({ length: 21 }, (_, i) => ({ id: 'item-' + i, quantity: 1 })),
+    [{ id: 'item-1', quantity: 21 }],
+    [{ id: 'item-1', quantity: 1 }, { id: 'item-1', quantity: 2 }]
+  ];
+  for (const items of invalidBaskets) {
+    assert.equal((await fixed.placeOrder({
+      ...common, channelUrl: 'https://kfc.co.za/order', items
+    })).code, 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED');
+    assert.equal((await open.placeOrder(discovery, { ...common, items })).code, 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED');
+  }
+  assert.equal(calls, 0);
+});
+
+test('fixed-brand and open-world checkout refuse order submission without a valid idempotency key', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fixed = new PublicClickCollectAdapter('kfc', {
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const open = new AnyPublicBusinessAdapter({
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const discovery = {
+    businessId: '42', businessName: 'Example Kitchen',
+    channelUrl: 'https://orders.example-kitchen.co.za/menu',
+    verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+    fulfilment: 'CLICK_AND_COLLECT'
+  };
+  assert.equal((await fixed.placeOrder({
+    channelUrl: 'https://kfc.co.za/order', customerApprovalId: 'approval-1',
+    items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal((await fixed.placeOrder({
+    channelUrl: 'https://kfc.co.za/order', customerApprovalId: 'approval-1',
+    idempotencyKey: 'x'.repeat(129), items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal((await open.placeOrder(discovery, {
+    customerApprovalId: 'approval-1', items: [{ id: 'meal-1', quantity: 1 }]
+  })).code, 'IDEMPOTENCY_KEY_REQUIRED');
+  assert.equal(calls, 0);
+});
+
+test('fixed-brand and open-world adapters bound untrusted automation response bodies', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const oversized = () => new Response(' '.repeat(300 * 1024), {
+    status: 200, headers: { 'Content-Length': String(300 * 1024) }
+  });
+  const fixed = new PublicClickCollectAdapter('kfc', { env, fetchImpl: async () => oversized() });
+  const open = new AnyPublicBusinessAdapter({ env, fetchImpl: async () => oversized() });
+  assert.equal((await fixed.discover({ area: 'Sandton' })).code, 'PUBLIC_CHECKOUT_RESPONSE_INVALID');
+  assert.equal((await open.discover({ query: 'restaurant', area: 'Sandton' })).code, 'PUBLIC_CHECKOUT_RESPONSE_INVALID');
+});
+
+test('fixed-brand and open-world catalogues reject missing, stale and future price timestamps', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const checkedAt of [undefined, 1, Date.now() + 10 * 60 * 1000]) {
+    const fixed = new PublicClickCollectAdapter('kfc', {
+      env,
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, checkedAt,
+        items: [{ id: 'meal-1', name: 'Meal', priceCents: 9990, available: true }]
+      }))
+    });
+    assert.deepEqual(await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+
+    const open = new AnyPublicBusinessAdapter({
+      env,
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, checkedAt,
+        items: [{ id: 'meal-1', name: 'Meal', priceCents: 9990, available: true }]
+      }))
+    });
+    assert.deepEqual(await open.fetchCatalog({
+      businessId: '42', businessName: 'Example Kitchen', area: 'Sandton',
+      channelUrl: 'https://orders.example-kitchen.co.za/menu',
+      verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+      category: 'Food'
+    }), []);
+  }
+});
+
+test('fixed and open-world adapters never invoke legacy automation for retailer catalogues', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fetchImpl = async () => { calls++; return new Response(JSON.stringify({ ok: true, items: [] })); };
+  const fixed = new PublicClickCollectAdapter('kfc', { env, fetchImpl });
+  const open = new AnyPublicBusinessAdapter({ env, fetchImpl });
+  assert.deepEqual(await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+  assert.deepEqual(await open.fetchCatalog({
+    businessId: 'biz-1', businessName: 'Example Shop', area: 'Sandton',
+    channelUrl: 'https://shop.example.co.za/menu', verifiedHost: 'example.co.za',
+    identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
+  }), []);
+  const fixedDirect = await fixed.call('catalog', { channelUrl: 'https://kfc.co.za/order' });
+  const openDirect = await open.call('catalog', { channelUrl: 'https://shop.example.co.za/menu' });
+  assert.equal(fixedDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(openDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(calls, 0);
+});
+
+test('fixed-brand automatic checkout remains disabled until end-to-end verification', async () => {
+  let calls = 0;
+  const adapter = new PublicClickCollectAdapter('mcdonalds', {
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, orderReference: 'MCD-123', status: 'ACCEPTED', evidenceId: 'proof' })); }
+  });
+  const result = await adapter.placeOrder({
+    channelUrl: 'https://mcdonalds.co.za/order', customerApprovalId: 'approval-1',
+    idempotencyKey: 'order-1', items: [{ id: 'meal-1', quantity: 1 }]
+  });
+  assert.deepEqual(result, { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' });
+  assert.equal(calls, 0);
+});test('fixed-brand checkout requires durable provider evidence before reporting success', async () => {
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, items: [
-        { id: 'a', name: 'Burger meal', priceCents: 8990, available: true },
-        { id: 'b', name: 'Unknown price', available: true },
-        { id: 'c', name: 'Sold out', priceCents: 5000, available: false }
-      ]
+      ok: true, orderReference: 'KFC-123', status: 'ACCEPTED'
     }))
   });
-  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
-  assert.equal(items.length, 1);
-  assert.equal(items[0].priceCents, 8990);
-  assert.equal(items[0].source, 'LIVE_PUBLIC_CHANNEL');
-});
-
-test('order submission requires explicit approval and verified provider evidence', async () => {
-  const adapter = new PublicClickCollectAdapter('mcdonalds', {
-    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async (url, options) => {
-      const body = JSON.parse(options.body);
-      assert.equal(body.fulfilment, 'CLICK_AND_COLLECT');
-      return new Response(JSON.stringify({
-        ok: true, orderReference: 'MCD-123', status: 'ACCEPTED',
-        collectionCode: '4821', evidenceId: 'receipt-proof-1',
-        receiptUrl: 'https://mcdonalds.co.za/receipt/123'
-      }));
-    }
-  });
-  const rejected = await adapter.placeOrder({ channelUrl: 'https://mcdonalds.co.za/order', items: [] });
-  assert.equal(rejected.success, false);
-  const placed = await adapter.placeOrder({
-    channelUrl: 'https://mcdonalds.co.za/order',
+  const result = await adapter.placeOrder({
+    channelUrl: 'https://kfc.co.za/order',
     customerApprovalId: 'approval-1',
-    idempotencyKey: 'order-1',
+    idempotencyKey: 'kfc-order-123',
     items: [{ id: 'meal-1', quantity: 1 }]
   });
-  assert.equal(placed.success, true);
-  assert.equal(placed.collectionCode, '4821');
-  assert.equal(placed.evidenceId, 'receipt-proof-1');
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
 });
 
 test('order submission never reports success for unverified or rejected responses', async () => {
@@ -99,17 +257,29 @@ test('order submission never reports success for unverified or rejected response
   const result = await adapter.placeOrder({
     channelUrl: 'https://hungrylion.co.za/order',
     customerApprovalId: 'approval-1',
+    idempotencyKey: 'order-hungry-lion-1',
     items: [{ id: 'meal-1', quantity: 1 }]
   });
   assert.equal(result.success, false);
-  assert.equal(result.code, 'ORDER_CONFIRMATION_NOT_VERIFIED');
+  assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
 });
 
-test('network discovery attempts all supported chains independently', async () => {
+test('network discovery requires explicit brands and caps sequential fan-out at three', async () => {
   const network = new PublicClickCollectNetwork();
-  const results = await network.discoverAll({ area: 'Johannesburg' });
-  assert.equal(results.length, Object.keys(CLICK_COLLECT_BRANDS).length);
-  assert.ok(results.every(result => result.available === false));
+  let calls = 0;
+  for (const adapter of network.adapters.values()) {
+    const original = adapter.discover.bind(adapter);
+    adapter.discover = async (...args) => { calls++; return original(...args); };
+  }
+  assert.deepEqual(await network.discoverAll({ area: 'Johannesburg' }), []);
+  assert.equal(calls, 0);
+  const results = await network.discoverAll({
+    area: 'Johannesburg',
+    brandIds: ['kfc', 'steers', 'nandos', 'mcdonalds', 'kfc']
+  });
+  assert.equal(results.length, 3);
+  assert.equal(calls, 3);
+  assert.deepEqual(results.map(result => result.brandId), ['kfc', 'steers', 'nandos']);
 });
 
 
@@ -158,35 +328,26 @@ test('open-world discovery rejects unverified identities and unrelated channel h
   assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
 });
 
-test('open-world catalog exposes only live available items with verified prices', async () => {
+test('open-world catalogue stays disabled even when legacy automation is configured', async () => {
+  let calls = 0;
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, checkedAt: 123,
-      items: [
-        { id: '1', name: 'Bouquet of roses', priceCents: 12500, available: true },
-        { id: '2', name: 'Unknown price', available: true },
-        { id: '3', name: 'Sold out prawns', priceCents: 20000, available: false }
-      ]
-    }))
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
   });
-  const items = await adapter.fetchCatalog({
+  assert.deepEqual(await adapter.fetchCatalog({
     businessId: '42', businessName: 'Mama Zanele Seafood', area: 'Berea',
     channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
-    category: 'Seafood'
-  });
-  assert.equal(items.length, 1);
-  assert.equal(items[0].name, 'Bouquet of roses');
-  assert.equal(items[0].storeName, 'Mama Zanele Seafood');
+    fulfilment: 'CLICK_AND_COLLECT'
+  }), []);
+  assert.equal(calls, 0);
 });
 
-test('open-world order requires explicit customer approval and durable real order evidence', async () => {
+test('open-world automatic checkout remains disabled until end-to-end verification', async () => {
+  let calls = 0;
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, orderReference: 'MZ-1042', status: 'ACCEPTED', evidenceId: 'receipt-proof'
-    }))
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, orderReference: 'MZ-1042', status: 'ACCEPTED', evidenceId: 'proof' })); }
   });
   const discovery = {
     businessId: '42', businessName: 'Mama Zanele Seafood',
@@ -194,18 +355,13 @@ test('open-world order requires explicit customer approval and durable real orde
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
     fulfilment: 'CLICK_AND_COLLECT'
   };
-  assert.equal((await adapter.placeOrder(discovery, { items: [{ id: '1', quantity: 1 }] })).success, false);
-  const placed = await adapter.placeOrder(discovery, {
-    customerApprovalId: 'approved-by-customer',
-    idempotencyKey: 'order-42',
+  const result = await adapter.placeOrder(discovery, {
+    customerApprovalId: 'approved-by-customer', idempotencyKey: 'order-42',
     items: [{ id: '1', quantity: 1 }]
   });
-  assert.equal(placed.success, true);
-  assert.equal(placed.orderReference, 'MZ-1042');
-});
-
-
-test('universal discovery supports pharmacy, flowers and pet retail with collection only', async () => {
+  assert.deepEqual(result, { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' });
+  assert.equal(calls, 0);
+});test('universal discovery supports pharmacy, flowers and pet retail with collection only', async () => {
   let request;
   const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
@@ -247,11 +403,13 @@ test('Cloudflare Browser Run binding is used without an external browser token',
   let closed = false;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: {
+      acquire: async options => {
+        assert.deepEqual(options.guardrails, { allowedDomains: ['google.com', '*.google.com'] });
+        return { sessionId: 'browser-session-test' };
+      },
       script: async (code, options) => {
-        invoked = code.includes('google.com/search') && options.library === 'playwright';
-        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 123 } }), {
-          headers: { 'cf-browser-session-id': 'browser-session-test' }
-        });
+        invoked = code.includes('google.com/search') && options.library === 'playwright' && options.sessionId === 'browser-session-test';
+        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 123 } }));
       },
       closeSession: async id => { closed = id === 'browser-session-test'; }
     }
@@ -269,4 +427,168 @@ test('Cloudflare Browser Run refuses unverified automatic checkout', async () =>
   const result = await bridge.placeOrder({});
   assert.equal(result.ok, false);
   assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
+});
+
+
+test('browser-run URL validation rejects private, loopback, link-local and reserved network targets', async () => {
+  const { isPublicHttps } = await import('../src/commerce/cloudflareBrowserRun.js');
+  for (const value of [
+    'https://localhost/', 'https://service.local/', 'https://service.internal/',
+    'https://127.0.0.1/', 'https://127.1/', 'https://0x7f000001/',
+    'https://10.0.0.1/', 'https://172.16.0.1/', 'https://192.168.1.1/', 'https://192.0.2.1/',
+    'https://169.254.169.254/latest/meta-data/', 'https://100.64.0.1/',
+    'https://224.0.0.1/', 'https://198.18.0.1/', 'https://198.51.100.8/', 'https://192.88.99.1/', 'https://203.0.113.8/',
+    'https://[::1]/', 'https://[::]/', 'https://[fc00::1]/',
+    'https://[fe80::1]/', 'https://[ff02::1]/', 'https://[2001:db8::1]/', 'https://[2001:10::1]/', 'https://[2001:20::1]/', 'https://[3fff::1]/', 'https://[2002:0808:0808::1]/',
+    'https://user:pass@example.com/', 'http://example.com/', 'https://example.com:8443/'
+  ]) assert.equal(isPublicHttps(value), false, value);
+  assert.equal(isPublicHttps('https://example.co.za/path'), true);
+  assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
+});
+
+test('browser-run retailer catalogue navigation remains disabled until DNS/IP egress is verified', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({
+    channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('browser-run retailer catalogue does not acquire a browser for unsafe roots either', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('browser-run catalogue fail-closed behavior also covers public-suffix inputs', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('open-world discovery rejects a public suffix presented as a verified business domain', async () => {
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, businessVerified: true, businessName: 'Unverified Store',
+      channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za',
+      identityEvidenceId: 'proof', fulfilment: 'CLICK_AND_COLLECT'
+    }))
+  });
+  const result = await adapter.discover({ query: 'store', area: 'Johannesburg' });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
+});
+
+
+test('fixed-brand and open-world discovery reject credentialed and nonstandard-port customer URLs', async () => {
+  const credentialed = new URL('https://kfc.co.za/order');
+  credentialed.username = 'demo';
+  credentialed.password = 'test';
+  for (const channelUrl of [credentialed.toString(), 'https://kfc.co.za:8443/order']) {
+    const fixed = new PublicClickCollectAdapter('kfc', {
+      env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+      fetchImpl: async () => new Response(JSON.stringify({ ok: true, channelUrl }))
+    });
+    assert.equal((await fixed.discover({ area: 'Sandton' })).code, 'UNVERIFIED_CUSTOMER_CHANNEL');
+
+    const open = new AnyPublicBusinessAdapter({
+      env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessName: 'Test Store', channelUrl,
+        verifiedHost: 'kfc.co.za', identityEvidenceId: 'proof', fulfilment: 'CLICK_AND_COLLECT'
+      }))
+    });
+    assert.equal((await open.discover({ query: 'store', area: 'Sandton' })).code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
+  }
+});
+
+
+test('public HTTPS URL guard rejects embedded credentials and nonstandard ports', async () => {
+  const { isPublicHttps } = await import('../src/commerce/cloudflareBrowserRun.js');
+  const credentialed = new URL('https://kfc.co.za/order');
+  credentialed.username = 'demo';
+  credentialed.password = 'test';
+  assert.equal(isPublicHttps(credentialed.toString()), false);
+  assert.equal(isPublicHttps('https://kfc.co.za:8443/order'), false);
+  assert.equal(isPublicHttps('https://kfc.co.za/order'), true);
+});
+
+
+test('registrable host validation rejects unlisted shared public suffixes and hosting roots', async () => {
+  const { isRegistrablePublicHostname } = await import('../src/commerce/cloudflareBrowserRun.js');
+  for (const host of ['com.mx', 'co.ke', 'gov.uk', 'github.io', 'workers.dev', 'myshopify.com']) {
+    assert.equal(isRegistrablePublicHostname(host), false, host);
+  }
+  for (const host of ['example.com', 'example.com.', 'shop.example.com', 'example.com.mx', 'store.github.io']) {
+    assert.equal(isRegistrablePublicHostname(host), true, host);
+  }
+});
+
+test('fixed-chain adapters stay fail-closed without verified retailer egress or approved automation', async () => {
+  let acquired = 0;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { BROWSER: {
+      acquire: async () => { acquired++; throw new Error('must remain unused'); },
+      script: async () => { throw new Error('must remain unused'); }
+    } }
+  });
+  assert.equal(adapter.isConfigured(), false);
+  const result = await adapter.discover({ area: 'Sandton' });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED');
+  assert.equal(acquired, 0);
+});;
+
+test('fixed-chain and open-world automation requests reject redirects and carry a bounded timeout', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const adapter of [
+    new PublicClickCollectAdapter('kfc', { env, fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(options.signal.aborted, false);
+      return new Response(JSON.stringify({ ok: true }));
+    }}),
+    new AnyPublicBusinessAdapter({ env, fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(options.signal.aborted, false);
+      return new Response(JSON.stringify({ ok: true }));
+    }})
+  ]) {
+    const result = await adapter.call('health_check');
+    assert.equal(result.ok, true);
+  }
+});
+
+test('fixed-chain and open-world automation network failures return controlled errors', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const adapter of [
+    new PublicClickCollectAdapter('kfc', { env, fetchImpl: async () => { throw new Error('network down'); } }),
+    new AnyPublicBusinessAdapter({ env, fetchImpl: async () => { throw new Error('network down'); } })
+  ]) {
+    const result = await adapter.call('health_check');
+    assert.deepEqual(result, { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' });
+  }
 });

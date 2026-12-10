@@ -6,8 +6,11 @@ export function randsToCents(rands) {
   }
   if (typeof rands === 'string') {
     const cleaned = rands.replace(/R\s?/gi, '').replace(/,/g, '').trim();
-    const parsed = parseFloat(cleaned);
-    if (isNaN(parsed) || !isFinite(parsed)) return 0;
+    // Accept only a complete rand amount; parseFloat silently accepts junk (12abc)
+    // and exponent notation (1e6), which is unsafe for payment/pricing inputs.
+    if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return 0;
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed) || parsed > Number.MAX_SAFE_INTEGER / 100) return 0;
     return Math.round(parsed * 100);
   }
   return 0;

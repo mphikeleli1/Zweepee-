@@ -144,3 +144,14 @@ test('Green-API real PDF file payload is passed through for supported-type feedb
   assert.equal(parsed.media.mimeType, 'application/pdf');
   assert.equal(parsed.unsupportedMedia, undefined);
 });
+
+
+test('Green-API parser preserves the provider message ID for retry deduplication', () => {
+  const parsed = parseGreenApiIncoming({
+    typeWebhook: 'incomingMessageReceived',
+    idMessage: 'provider-message-123',
+    senderData: { chatId: '27820001111@c.us' },
+    messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Create an invoice' } }
+  });
+  assert.equal(parsed.messageId, 'provider-message-123');
+});

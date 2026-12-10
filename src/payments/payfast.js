@@ -1,70 +1,50 @@
 export class PayFastPaymentGateway {
   constructor(merchantId, merchantKey, passphrase) {
-    this.merchantId = merchantId || '10000100';
-    this.merchantKey = merchantKey || '46f0cd694581a';
+    this.merchantId = merchantId || '';
+    this.merchantKey = merchantKey || '';
     this.passphrase = passphrase || '';
-    this.zeroFeeThresholdCents = 300000; // R3,000.00 zero-fee PayFast Instant EFT threshold
+    this.zeroFeeThresholdCents = 300000;
   }
 
   isInstantZeroFeePayFastEligible(amountCents) {
-    return amountCents > 0 && amountCents <= this.zeroFeeThresholdCents;
+    return Number.isSafeInteger(amountCents) && amountCents > 0 &&
+      amountCents <= this.zeroFeeThresholdCents;
   }
 
   verifyWebhookSignature(payload = {}) {
-    if (!payload || Object.keys(payload).length === 0) return false;
-    if (this.merchantId === '10000100') return true;
-
-    if (payload.merchant_id && payload.merchant_id !== this.merchantId) {
-      return false;
-    }
-
-    return true;
+    // Fail closed until complete ITN signature, source, amount and server
+    // validation are implemented together.
+    return false;
   }
 
-  async createPaymentSession({ transactionId, amountCents, returnUrl, cancelUrl, paymentMethod = 'eft' }) {
-    const rands = (amountCents / 100).toFixed(2);
-    const isZeroFeeEligible = this.isInstantZeroFeePayFastEligible(amountCents);
-
-    const paymentUrl = `https://www.payfast.co.za/eng/process?cmd=_paynow&receiver=${this.merchantId}&item_name=myAI_Order_${transactionId}&amount=${rands}&payment_method=${paymentMethod}&custom_str1=${isZeroFeeEligible ? 'INSTANT_EFT_ZERO_FEE' : 'STANDARD'}`;
-
+  async createPaymentSession() {
+    // PayFast's custom checkout requires a signed POST form in the documented
+    // field order. Returning a query-string URL here is not a valid substitute.
     return {
-      success: true,
-      transactionId,
-      authorizationUrl: paymentUrl,
-      amountCents,
-      isZeroFeeInstantEFT: isZeroFeeEligible,
-      paymentProcessingFeeCents: isZeroFeeEligible ? 0 : 250,
-      status: 'PENDING',
-      message: isZeroFeeEligible
-        ? '🎉 PayFast Instant EFT selected (R0 payment fee for amounts up to R3,000.00!)'
-        : 'PayFast standard payment session created.'
-    };
-  }
-
-  async createConciergePaymentUrl({ sessionRef, amountCents = 0, paymentMethod = 'eft', notifyUrl = 'https://myai.co.za/api/v25/webhook/payfast' }) {
-    const rands = (amountCents / 100).toFixed(2);
-    const mPaymentId = `payfast_concierge_${sessionRef}_${Date.now()}`;
-    const paymentUrl = `https://www.payfast.co.za/eng/process?cmd=_paynow&receiver=${this.merchantId}&item_name=mrAI_Concierge_Service_Flight_Booking&amount=${rands}&m_payment_id=${mPaymentId}&notify_url=${encodeURIComponent(notifyUrl)}&payment_method=${paymentMethod}`;
-
-    return {
-      success: true,
+      success: false,
       gateway: 'PAYFAST',
-      reference: mPaymentId,
-      authorizationUrl: paymentUrl,
-      amountCents,
-      status: 'PENDING'
+      status: 'CHECKOUT_NOT_IMPLEMENTED',
+      message: 'No PayFast checkout was created. Signed hosted-checkout form submission is not implemented.'
     };
   }
 
-  async processRefund({ reference, amountCents = 35000, reason = 'Airline system error' }) {
+  async createConciergePaymentUrl() {
     return {
-      success: true,
-      refundId: `rf_pfst_${Date.now()}`,
+      success: false,
+      gateway: 'PAYFAST',
+      status: 'CHECKOUT_NOT_IMPLEMENTED',
+      message: 'No PayFast payment URL was created. Signed hosted-checkout form submission is not implemented.'
+    };
+  }
+
+  async processRefund({ reference, amountCents = 0, reason = 'Refund requested' }) {
+    return {
+      success: false,
+      status: 'REFUND_NOT_IMPLEMENTED',
       reference,
       amountCents,
-      status: 'REFUNDED',
       reason,
-      refundedAt: new Date().toISOString()
+      message: 'No refund was issued. A verified payment-provider refund integration is required.'
     };
   }
 }

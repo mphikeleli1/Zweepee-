@@ -89,6 +89,10 @@ test('2. Double-Entry Ledger Balancing & Minor Units Formatting', async () => {
   const ledger = new DoubleEntryLedger();
 
   assert.equal(randsToCents('R 1,250.50'), 125050);
+  assert.equal(randsToCents('12abc'), 0, 'Reject trailing non-numeric characters');
+  assert.equal(randsToCents('1e6'), 0, 'Reject exponent notation');
+  assert.equal(randsToCents('R12.34'), 1234);
+  assert.equal(randsToCents('R12.345'), 0, 'Reject more than two decimal places');
   assert.equal(centsToRandsFormatted(125050), 'R1,250.50');
 
   const result = await ledger.recordTransaction({
@@ -263,7 +267,7 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   assert.equal(paystackValid, false);
 
   const payfast = new PayFastPaymentGateway('10000100');
-  assert.equal(payfast.verifyWebhookSignature({ merchant_id: '10000100' }), true);
+  assert.equal(payfast.verifyWebhookSignature({ merchant_id: '10000100' }), false);
 });
 
 test('11. Sentinel Self-Healing & Jargon-Free Owner Notification', async () => {
@@ -385,18 +389,18 @@ test('16. Fleet Fault Rider Theft Claim', async () => {
   assert.ok(result.ownerNotice.includes('Rider rider_pingo_99 on Pingo stole order'));
 });
 
-test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', () => {
+test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
-  const profanityCheck = antiAbuse.screenInboundMessage('usr_troll_1', 'You are a poes');
+  const profanityCheck = await antiAbuse.screenInboundMessage('usr_troll_1', 'You are a poes');
   assert.equal(profanityCheck.isBlocked, true);
   assert.ok(profanityCheck.message.includes('keep our conversation friendly'));
 
   for (let i = 0; i < 10; i++) {
-    antiAbuse.screenInboundMessage('usr_spam_1', 'hello');
+    await antiAbuse.screenInboundMessage('usr_spam_1', 'hello');
   }
 
-  const rateCheck = antiAbuse.screenInboundMessage('usr_spam_1', 'hello 11th time');
+  const rateCheck = await antiAbuse.screenInboundMessage('usr_spam_1', 'hello 11th time');
   assert.equal(rateCheck.isBlocked, true);
   assert.ok(rateCheck.message.includes('break'));
 });
@@ -795,53 +799,49 @@ test('31. Declared South African providers fail closed until real adapters are c
   assert.ok(saStack.listIntegrationStatuses().every((item) => item.status === 'DECLARED_NOT_CONNECTED'));
 });
 
-test('32. PayFast Instant EFT Zero Fee Waiver Threshold (<= R3,000.00)', async () => {
-  const payfast = new PayFastPaymentGateway('10000100');
+test('32. PayFast fails closed until signed hosted checkout is implemented', async () => {
+  const payfast = new PayFastPaymentGateway('10000100', 'merchant-key', 'passphrase');
 
-  // R3,000.00 = 300,000 cents
   assert.equal(payfast.isInstantZeroFeePayFastEligible(300000), true);
   assert.equal(payfast.isInstantZeroFeePayFastEligible(300001), false);
+  assert.equal(payfast.isInstantZeroFeePayFastEligible(-1), false);
+  assert.equal(payfast.isInstantZeroFeePayFastEligible(1.5), false);
 
-  const zeroFeeSession = await payfast.createPaymentSession({
+  const checkout = await payfast.createPaymentSession({
     transactionId: 'tx_eft_zero',
     amountCents: 150000,
     paymentMethod: 'eft'
   });
+  assert.equal(checkout.success, false);
+  assert.equal(checkout.status, 'CHECKOUT_NOT_IMPLEMENTED');
+  assert.equal(checkout.authorizationUrl, undefined);
 
-  assert.equal(zeroFeeSession.isZeroFeeInstantEFT, true);
-  assert.equal(zeroFeeSession.paymentProcessingFeeCents, 0);
-
-  const standardFeeSession = await payfast.createPaymentSession({
-    transactionId: 'tx_eft_standard',
-    amountCents: 350000,
-    paymentMethod: 'eft'
+  const concierge = await payfast.createConciergePaymentUrl({
+    sessionRef: 'session_123',
+    amountCents: 10000
   });
+  assert.equal(concierge.success, false);
+  assert.equal(concierge.status, 'CHECKOUT_NOT_IMPLEMENTED');
 
-  assert.equal(standardFeeSession.isZeroFeeInstantEFT, false);
-  assert.equal(standardFeeSession.paymentProcessingFeeCents, 250);
-
-  // Test Pricing Engine Integration
   const pricingZero = calculatePricing({
     intentMode: 'BUY_PLUS_DELIVER',
-    goodsSubtotalCents: 10000, // R100
-    rawTransportQuoteCents: 5000, // R50
-    isPayFastInstantEFT: true,
-    config: DEFAULT_PRICING_CONFIG
-  });
-
-  assert.equal(pricingZero.isZeroFeeInstantEFT, true);
-  assert.equal(pricingZero.paymentFeeCents, 0, 'PayFast Instant EFT for order under R3000 must waive payment fee');
-
-  const pricingStandard = calculatePricing({
-    intentMode: 'BUY_PLUS_DELIVER',
-    goodsSubtotalCents: 350000, // R3,500
+    goodsSubtotalCents: 10000,
     rawTransportQuoteCents: 5000,
     isPayFastInstantEFT: true,
     config: DEFAULT_PRICING_CONFIG
   });
+  assert.equal(pricingZero.isZeroFeeInstantEFT, true);
+  assert.equal(pricingZero.paymentFeeCents, 0);
 
+  const pricingStandard = calculatePricing({
+    intentMode: 'BUY_PLUS_DELIVER',
+    goodsSubtotalCents: 350000,
+    rawTransportQuoteCents: 5000,
+    isPayFastInstantEFT: true,
+    config: DEFAULT_PRICING_CONFIG
+  });
   assert.equal(pricingStandard.isZeroFeeInstantEFT, false);
-  assert.equal(pricingStandard.paymentFeeCents, 250, 'PayFast Instant EFT for order over R3000 must charge R2.50 standard payment fee');
+  assert.equal(pricingStandard.paymentFeeCents, 250);
 });
 
 test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
@@ -1041,13 +1041,13 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   const antiAbuse = new AntiAbuseGuardEngine();
 
-  // 1. RSA ID Age Gate Check (Adult: 9505125800088 -> Born May 12, 1995 -> 29 years old)
-  const adultCheck = antiAbuse.verifyAgeGate('9505125800088');
+  // 1. RSA ID Age Gate Check (Adult: 9505125800085 -> Born May 12, 1995 -> 29 years old)
+  const adultCheck = antiAbuse.verifyAgeGate('9505125800085');
   assert.equal(adultCheck.isAdult, true);
   assert.ok(adultCheck.age >= 18);
 
-  // Minor: 1005125800088 -> Born May 12, 2010 -> 14 years old
-  const minorCheck = antiAbuse.verifyAgeGate('1005125800088');
+  // Minor: 1005125800084 -> Born May 12, 2010 -> 14 years old
+  const minorCheck = antiAbuse.verifyAgeGate('1005125800084');
   assert.equal(minorCheck.isAdult, false);
   assert.ok(minorCheck.reason.includes('failed'));
 
@@ -1266,7 +1266,7 @@ test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', asyn
   assert.ok(ageGateScreen.text.includes('Beer'));
 
   // User submits valid adult RSA ID (29 years old)
-  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800088');
+  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800085');
   assert.match(checkoutScreen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
   assert.doesNotMatch(checkoutScreen.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });

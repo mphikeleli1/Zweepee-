@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth } from '../src/integrations/googleWorkspace.js';
+import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLimited } from '../src/integrations/googleWorkspace.js';
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
@@ -16,6 +16,9 @@ function mockGoogleFetch() {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url: String(url), options });
+    if (String(url).includes('alt=media')) {
+      return new Response('Hello',{status:200,headers:{'Content-Type':'text/plain'}});
+    }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
     else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
@@ -25,7 +28,7 @@ function mockGoogleFetch() {
     else if (String(url).includes('/docs/v1/documents/doc-1:batchUpdate')) payload = { replies:[] };
     else if (String(url).includes('/docs/v1/documents/doc-1')) payload = { documentId:'doc-1', title:'CV' };
     else if (String(url).includes('/upload/drive/v3/files')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
-    else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', webViewLink:'https://drive.google.com/file/d/file-1' };
+    else if (String(url).includes('/drive/v3/files/file-1')) payload = { id:'file-1', name:'cover-letter.txt', mimeType:'text/plain', webViewLink:'https://drive.google.com/file/d/file-1' };
     else return new Response(JSON.stringify({ error:{ message:'Unexpected mocked Google request: '+url } }), { status:500 });
     return new Response(JSON.stringify(payload), { status:200, headers:{'Content-Type':'application/json'} });
   };
@@ -599,4 +602,78 @@ test('Google Drive folder creation verification requests and checks the folder M
   assert.equal(verified.verified,true);
   assert.equal(verified.evidence.mimeType,'application/vnd.google-apps.folder');
   assert.match(calls[1].url,/fields=id,name,mimeType,webViewLink/);
+});
+
+test('Google Drive rejects unsafe folder IDs before constructing a Drive query', async () => {
+  const calls = [];
+  const adapter = new GoogleWorkspaceAdapter({
+    oauth: mockOAuth(),
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({files:[]}),{status:200,headers:{'Content-Type':'application/json'}});
+    }
+  });
+  await assert.rejects(
+    adapter.listDriveFiles({userId:'27820000000',email:'b@example.com',folderId:"abc' or '1'='1"}),
+    /Invalid Google Drive folder ID/
+  );
+  assert.equal(calls.length,0);
+});
+
+
+test('Google Drive multipart uploads use actual CRLF separators', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({ oauth:mockOAuth(), fetchImpl });
+  const prepared = await adapter.prepare({
+    email:'b@example.com',name:'proof.txt',mimeType:'text/plain',content:'hello'
+  },{userId:'27820000000',action:'drive.create'});
+  await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'drive-crlf-1'});
+  const upload = calls.find(call => call.url.includes('/upload/drive/v3/files'));
+  assert.ok(upload);
+  assert.ok(upload.options.body.includes('\r\n'));
+  assert.equal(upload.options.body.includes('\\r\\n'),false);
+});
+
+
+test('Google Drive update verification compares the saved content, not only file existence', async () => {
+  const calls = [];
+  const expectedContent = 'Updated contract terms.';
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({url:String(url),options});
+    if (String(url).includes('alt=media')) {
+      return new Response(expectedContent,{status:200,headers:{'Content-Type':'text/plain'}});
+    }
+    return new Response(JSON.stringify({
+      id:'file-update-1',name:'contract.txt',mimeType:'text/plain',
+      webViewLink:'https://drive.google.com/file/d/file-update-1'
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',fileId:'file-update-1',name:'contract.txt',
+    mimeType:'text/plain',content:expectedContent
+  },{userId:'27820000000',action:'drive.update'});
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',idempotencyKey:'drive-update-1'});
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
+  assert.equal(verified.evidence.contentStatus,'MATCH');
+  assert.ok(calls.some(call=>call.url.includes('alt=media')));
+});
+
+
+test('Google Drive response reader caps streamed text when Content-Length is absent', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('a'.repeat(200 * 1024)));
+      controller.enqueue(new TextEncoder().encode('b'.repeat(200 * 1024)));
+    }
+  });
+  const result = await readGoogleResponseTextLimited(new Response(stream), 256 * 1024);
+  assert.equal(result.truncated, true);
+  assert.equal(new TextEncoder().encode(result.text).byteLength, 256 * 1024);
+});
+
+test('Google Drive response reader preserves complete small text', async () => {
+  const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
+  assert.deepEqual(result, { text: 'verified document text', truncated: false });
 });

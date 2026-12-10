@@ -4,7 +4,7 @@ import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/comme
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -16,16 +16,16 @@ test('food delivery pricing applies 20 percent only to courier cost', () => {
   assert.equal(result.platformSettlementCents, 800);
 });
 
-test('delivery pricing always adds 20% to courier quote regardless of goods subtotal', () => {
+test('delivery pricing applies 10% below R100 goods and 20% from R100 upward', () => {
   const result = calculateFoodDeliveryPrice({
     foodSubtotalCents: 8000,
     courierQuoteCents: 4000
   });
-  assert.equal(result.marginRatePercent, 20);
-  assert.equal(result.courierMarginCents, 800);
-  assert.equal(result.customerTotalCents, 12800);
+  assert.equal(result.marginRatePercent, 10);
+  assert.equal(result.courierMarginCents, 400);
+  assert.equal(result.customerTotalCents, 12400);
   assert.equal(result.courierSettlementCents, 4000);
-  assert.equal(result.platformSettlementCents, 800);
+  assert.equal(result.platformSettlementCents, 400);
 });
 
 test('universal delivery pricing adds courier markup only to courier cost', () => {
@@ -72,6 +72,8 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
     items: [{ category: 'Food' }]
   });
   assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+  assert.equal(request.options.redirect, 'error');
+  assert.ok(request.options.signal instanceof AbortSignal);
   assert.equal(request.body.currency, 'ZAR');
   assert.equal(result.cheapestQuote.isLive, true);
   assert.equal(result.cheapestQuote.providerQuoteId, 'q-123');
@@ -167,7 +169,7 @@ test('food split payment requires a distinct payout account for each partner', a
   }), /Distinct restaurant and courier/);
 });
 
-test('Paystack delivery split enforces 20% of courier quote even below R100 goods', async () => {
+test('Paystack delivery split enforces 10% below R100 and 20% from R100 goods', async () => {
   const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
   const originalFetch = globalThis.fetch;
   let request;
@@ -175,7 +177,7 @@ test('Paystack delivery split enforces 20% of courier quote even below R100 good
     request = { url, body: JSON.parse(options.body) };
     return new Response(JSON.stringify({
       status: true,
-      data: { authorization_url: 'https://checkout.paystack.com/low-value', reference: 'paystack-ref-low-01' }
+      data: { authorization_url: 'https://checkout.paystack.com/low-value', reference: 'food-order-low-0001' }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   try {
@@ -184,21 +186,21 @@ test('Paystack delivery split enforces 20% of courier quote even below R100 good
       reference: 'food-order-low-0001',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 800,
+      courierMarginCents: 400,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
     });
-    assert.equal(request.body.amount, 12800);
-    assert.equal(result.amountCents, 12800);
+    assert.equal(request.body.amount, 12400);
+    assert.equal(result.amountCents, 12400);
     await assert.rejects(() => gateway.initializeFoodSplitPayment({
       email: 'customer@example.com',
       reference: 'food-order-low-0002',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 400,
+      courierMarginCents: 800,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
-    }), /20% of the verified courier quote/);
+    }), /10% of the verified courier quote/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -214,7 +216,7 @@ test('Paystack receives one flat split for restaurant and courier with platform 
       status: true,
       data: {
         authorization_url: 'https://checkout.paystack.com/test-session',
-        reference: 'paystack-ref-0001'
+        reference: 'food-order-0003'
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
@@ -231,6 +233,9 @@ test('Paystack receives one flat split for restaurant and courier with platform 
     });
 
     assert.equal(request.url, 'https://api.paystack.co/transaction/initialize');
+    assert.equal(request.options.redirect, 'error');
+    assert.ok(request.options.signal instanceof AbortSignal);
+    assert.equal(request.options.signal.aborted, false);
     assert.equal(request.body.amount, 19800);
     assert.equal(request.body.currency, 'ZAR');
     assert.equal(request.body.split.type, 'flat');
@@ -241,6 +246,36 @@ test('Paystack receives one flat split for restaurant and courier with platform 
     ]);
     assert.equal(result.success, true);
     assert.equal(result.authorizationUrl, 'https://checkout.paystack.com/test-session');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Paystack payment verification uses bounded non-redirecting requests and checks exact reference, amount and currency', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      status: true,
+      data: { id: 987654321, status: 'success', reference: 'mrai-food-order-0001', amount: 12400, currency: 'ZAR', fees: 180, split: { formula: { type: 'flat', bearer_type: 'account', subaccounts: [] }, shares: { integration: 100, paystack: 100, subaccounts: [] } }, paid_at: '2026-12-10T10:00:00.000Z' }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await gateway.verifyFoodPayment({
+      reference: 'mrai-food-order-0001', expectedAmountCents: 12400
+    });
+    assert.equal(request.url, 'https://api.paystack.co/transaction/verify/mrai-food-order-0001');
+    assert.equal(request.options.redirect, 'error');
+    assert.ok(request.options.signal);
+    assert.equal(request.options.headers.Authorization, 'Bearer sk_live_unit_test_secret');
+    assert.equal(result.verified, true);
+    assert.equal(result.amountCents, 12400);
+    assert.equal(result.currency, 'ZAR');
+    assert.equal(result.transactionId, '987654321');
+    assert.equal(result.feeCents, 180);
+    assert.deepEqual(result.split.shares, { integration: 100, paystack: 100, subaccounts: [] });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -273,7 +308,13 @@ test('Paystack success event requires real reference, amount, currency, status a
     { ...valid, data: { ...valid.data, amount: 19800.5 } },
     { ...valid, data: { ...valid.data, currency: 'USD' } },
     { ...valid, data: { ...valid.data, status: 'pending' } },
-    { ...valid, data: { ...valid.data, id: undefined } }
+    { ...valid, data: { ...valid.data, id: undefined } },
+    { ...valid, data: { ...valid.data, id: '' } },
+    { ...valid, data: { ...valid.data, id: '0' } },
+    { ...valid, data: { ...valid.data, id: 0 } },
+    { ...valid, data: { ...valid.data, id: -1 } },
+    { ...valid, data: { ...valid.data, id: 1.5 } },
+    { ...valid, data: { ...valid.data, id: '12x' } }
   ]) {
     assert.equal(isValidPaystackSuccessEvent(invalid), false);
   }
@@ -326,6 +367,8 @@ test('courier booking adapter confirms only a matching provider booking', async 
     items: [{ name: 'Burger', category: 'Food', quantity: 1 }]
   });
   assert.equal(request.options.headers['Idempotency-Key'], 'food-order-123');
+  assert.equal(request.options.redirect, 'error');
+  assert.ok(request.options.signal instanceof AbortSignal);
   assert.equal(request.body.quoteId, 'quote-123');
   assert.equal(result.success, true);
   assert.equal(result.bookingId, 'booking-123');
@@ -333,7 +376,37 @@ test('courier booking adapter confirms only a matching provider booking', async 
   assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
 });
 
-test('courier booking adapter rejects mismatched or unconfirmed provider responses', async () => {
+test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      bookingCreated: false, retryable: true
+    }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-retry-1', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_SAFE_TO_RETRY');
+});
+
+test('courier booking does not retry a server error without explicit no-booking evidence', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({ message: 'temporary failure' }), { status: 503 })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-uncertain-1', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
+
+test('courier booking adapter treats mismatched or unconfirmed provider responses as uncertain', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
     fetchImpl: async () => new Response(JSON.stringify({
@@ -350,7 +423,7 @@ test('courier booking adapter rejects mismatched or unconfirmed provider respons
     items: [{ name: 'Burger' }]
   });
   assert.equal(result.success, false);
-  assert.equal(result.errorCode, 'COURIER_BOOKING_RESPONSE_INVALID');
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
 });
 
 
@@ -364,9 +437,197 @@ test('Paystack placeholder operations never fabricate payment, refund or settlem
   }), /No payment link was created/);
   await assert.rejects(() => gateway.processRefund({
     reference: 'pay-ref-test', amountCents: 10000
-  }), /No refund has been submitted or confirmed/);
+  }), /verified transaction reference, positive amount and audit notes are required/i);
   await assert.rejects(() => gateway.processSplitSettlement({
     transactionId: 'tx-test-001', merchantAmountCents: 8000,
     courierAmountCents: 1000, platformMarginCents: 1000
   }), /no settlement is claimed/i);
+});
+
+
+test('courier quote adapter rejects oversized provider responses', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response('{}', {
+      status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
+    })
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food' }]
+  });
+  assert.equal(result.cheapestQuote, null);
+  assert.equal(result.errorCode, 'COURIER_PROVIDER_UNAVAILABLE');
+});
+
+test('courier booking treats oversized acknowledgements as uncertain, not safe to retry', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response('{}', {
+      status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
+    })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-large-response', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
+
+
+test('Paystack duplicate delivery retries while the original event is still processing', async () => {
+  const response = getPaystackDuplicateWebhookResponse({
+    isDuplicate: true,
+    record: { status: 'PROCESSING' }
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('Retry-After'), '60');
+});
+
+test('Paystack completed duplicate delivery is acknowledged without reprocessing', async () => {
+  const response = getPaystackDuplicateWebhookResponse({
+    isDuplicate: true,
+    record: { status: 'COMPLETED' }
+  });
+  assert.equal(response.status, 200);
+});
+
+
+test('WhatsApp inbound duplicate is acknowledged only after durable completion', async () => {
+  const completed = getWhatsAppDuplicateInboundResponse({ record: { status: 'COMPLETED' } });
+  assert.equal(completed.status, 200);
+  const processing = getWhatsAppDuplicateInboundResponse({ record: { status: 'PROCESSING' } });
+  assert.equal(processing.status, 503);
+  const uncertain = getWhatsAppDuplicateInboundResponse({ record: { status: 'UNCERTAIN' } });
+  assert.equal(uncertain.status, 503);
+  assert.match(await uncertain.text(), /INBOUND_EVENT_REQUIRES_RECONCILIATION/);
+});
+
+
+test('Paystack food split validation requires exact saved subaccounts and every share', () => {
+  const order = {
+    paystack_restaurant_subaccount_code: 'ACCT_REST123456',
+    paystack_courier_subaccount_code: 'ACCT_COUR123456',
+    expected_restaurant_share_cents: 12000,
+    expected_courier_share_cents: 3000,
+    expected_platform_share_cents: 1000
+  };
+  const payment = {
+    amount: 16000,
+    split: {
+      formula: {
+        type: 'flat',
+        bearer_type: 'account',
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', share: 12000 },
+          { subaccount_code: 'ACCT_COUR123456', share: 3000 }
+        ]
+      },
+      shares: {
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', amount: 12000 },
+          { subaccount_code: 'ACCT_COUR123456', amount: 3000 }
+        ],
+        integration: 600,
+        paystack: 400
+      }
+    }
+  };
+
+  assert.equal(isValidFoodSplitPayment(order, payment), true);
+  assert.equal(isValidFoodSplitPayment(order, { ...payment, split: null }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: { ...payment.split, shares: { ...payment.split.shares, integration: 700 } }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: {
+      ...payment.split,
+      shares: {
+        ...payment.split.shares,
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', amount: 11999 },
+          { subaccount_code: 'ACCT_COUR123456', amount: 3001 }
+        ]
+      }
+    }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: {
+      ...payment.split,
+      formula: { ...payment.split.formula, bearer_type: 'subaccount' }
+    }
+  }), false);
+  assert.equal(isValidFoodSplitPayment({
+    ...order,
+    paystack_courier_subaccount_code: order.paystack_restaurant_subaccount_code
+  }, payment), false);
+});
+
+
+test('food payment settlement evidence is normalized identically for webhook and operator verification', async () => {
+  const { getFoodPaymentSettlementEvidence } = await import('../src/worker.js');
+  const order = {
+    paystack_restaurant_subaccount_code: 'ACCT_REST123456',
+    paystack_courier_subaccount_code: 'ACCT_COUR123456',
+    expected_restaurant_share_cents: 12000,
+    expected_courier_share_cents: 3000,
+    expected_platform_share_cents: 1000
+  };
+  const paymentData = {
+    amount: 16000, fees: 175,
+    split: {
+      formula: { type: 'flat', bearer_type: 'account', subaccounts: [
+        { subaccount_code: 'ACCT_REST123456', share: 12000 },
+        { subaccount_code: 'ACCT_COUR123456', share: 3000 }
+      ] },
+      shares: { integration: 600, paystack: 400, subaccounts: [
+        { subaccount_code: 'ACCT_REST123456', amount: 12000 },
+        { subaccount_code: 'ACCT_COUR123456', amount: 3000 }
+      ] }
+    }
+  };
+  const evidence = getFoodPaymentSettlementEvidence(order, paymentData);
+  assert.equal(evidence.splitVerified, true);
+  assert.equal(evidence.actualRestaurantShareCents, 12000);
+  assert.equal(evidence.actualCourierShareCents, 3000);
+  assert.equal(evidence.actualIntegrationShareCents, 600);
+  assert.equal(evidence.actualPaystackShareCents, 400);
+  assert.equal(evidence.paystackFeeCents, 175);
+  const invalid = getFoodPaymentSettlementEvidence(order, {
+    ...paymentData, split: { ...paymentData.split, shares: { ...paymentData.split.shares, paystack: 401 } }
+  });
+  assert.equal(invalid.splitVerified, false);
+  assert.equal(invalid.actualPaystackShareCents, 401);
+});
+
+
+test('Paystack verification rejects transaction IDs outside the provider uint64 range', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      status: true,
+      data: {
+        id: '18446744073709551616',
+        status: 'success',
+        reference: 'mrai-food-test123',
+        amount: 16000,
+        currency: 'ZAR',
+        split: null,
+        fees: 175
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+    const result = await gateway.verifyFoodPayment({
+      reference: 'mrai-food-test123', expectedAmountCents: 16000
+    });
+    assert.equal(result.verified, true);
+    assert.equal(result.transactionId, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

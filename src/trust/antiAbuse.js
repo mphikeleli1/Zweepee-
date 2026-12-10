@@ -4,7 +4,8 @@
  */
 
 export class AntiAbuseGuardEngine {
-  constructor() {
+  constructor(db = null) {
+    this.db = db;
     this.userMessageHistory = new Map(); // waId -> Array of timestamps
     this.userCooldowns = new Map(); // waId -> timestamp until cooldown ends
     this.userListingCounts = new Map(); // waId -> count of listings today
@@ -33,8 +34,23 @@ export class AntiAbuseGuardEngine {
   /**
    * Screen inbound message for profanity, trolling, or spam flooding
    */
-  screenInboundMessage(waId, text) {
+  async screenInboundMessage(waId, text) {
     const now = Date.now();
+    if (this.db?.prepare) {
+      const cooldown = await this.db.prepare('SELECT cooldown_until FROM abuse_cooldowns WHERE user_id = ?').bind(String(waId)).first();
+      if (Number(cooldown?.cooldown_until || 0) > now) {
+        const remainingMins = Math.ceil((Number(cooldown.cooldown_until) - now) / 60000);
+        return { isBlocked: true, message: `Whoops! You're sending messages a bit too fast. Please take a quick ${remainingMins}-minute break and I'll be ready to help you again!` };
+      }
+      await this.db.prepare('DELETE FROM abuse_message_events WHERE user_id = ? AND created_at <= ?').bind(String(waId), now - 30000).run();
+      await this.db.prepare('INSERT INTO abuse_message_events (user_id, created_at) VALUES (?, ?)').bind(String(waId), now).run();
+      const count = await this.db.prepare('SELECT COUNT(*) AS total FROM abuse_message_events WHERE user_id = ? AND created_at > ?').bind(String(waId), now - 30000).first();
+      if (Number(count?.total || 0) > 10) {
+        const until = now + 300000;
+        await this.db.prepare('INSERT INTO abuse_cooldowns (user_id, cooldown_until) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET cooldown_until = excluded.cooldown_until').bind(String(waId), until).run();
+        return { isBlocked: true, message: 'Whoops! You\'re sending messages a bit too fast. Please take a quick 5-minute break and I\'ll be ready to help you again!' };
+      }
+    }
 
     // 1. Check existing cooldown
     const cooldownCheck = this.isCoolingDown(waId);
@@ -94,6 +110,18 @@ export class AntiAbuseGuardEngine {
     const yearPrefix = parseInt(cleaned.substring(0, 2), 10);
     const month = parseInt(cleaned.substring(2, 4), 10);
     const day = parseInt(cleaned.substring(4, 6), 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      return { isAdult: false, age: 0, reason: 'The RSA ID birth date is invalid.' };
+    }
+    let checksum = 0;
+    let doubleDigit = false;
+    for (let i = cleaned.length - 1; i >= 0; i--) {
+      let digit = Number(cleaned[i]);
+      if (doubleDigit) { digit *= 2; if (digit > 9) digit -= 9; }
+      checksum += digit;
+      doubleDigit = !doubleDigit;
+    }
+    if (checksum % 10 !== 0) return { isAdult: false, age: 0, reason: 'The RSA ID number failed its checksum validation.' };
 
     const currentYear = new Date().getFullYear();
     const currentYearShort = currentYear % 100;
@@ -101,6 +129,7 @@ export class AntiAbuseGuardEngine {
     // Century determination (00-25 -> 2000s, 26-99 -> 1900s)
     const birthYear = yearPrefix <= currentYearShort ? (2000 + yearPrefix) : (1900 + yearPrefix);
     const birthDate = new Date(birthYear, month - 1, day);
+    if (birthDate.getFullYear() !== birthYear || birthDate.getMonth() !== month - 1 || birthDate.getDate() !== day || birthDate.getTime() > Date.now()) return { isAdult: false, age: 0, reason: 'The RSA ID birth date is invalid.' };
 
     let age = currentYear - birthYear;
     const now = new Date();
@@ -117,7 +146,14 @@ export class AntiAbuseGuardEngine {
     };
   }
 
-  validateListingVelocity(waId) {
+  async validateListingVelocity(waId) {
+    if (this.db?.prepare) {
+      const dayKey = new Date().toISOString().slice(0, 10);
+      const row = await this.db.prepare('INSERT INTO abuse_daily_listings (user_id, day_key, listing_count) VALUES (?, ?, 1) ON CONFLICT(user_id, day_key) DO UPDATE SET listing_count = listing_count + 1 RETURNING listing_count').bind(String(waId), dayKey).first();
+      const count = Number(row?.listing_count || 0);
+      if (count > 5) return { allowed: false, message: 'You\'ve created several listings today! To prevent spam, please complete your current listings before creating more.' };
+      return { allowed: true };
+    }
     const count = (this.userListingCounts.get(waId) || 0) + 1;
     this.userListingCounts.set(waId, count);
 

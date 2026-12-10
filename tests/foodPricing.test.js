@@ -29,3 +29,15 @@ test('food pricing rejects missing or invalid supplier and courier prices', () =
     courierQuoteCents: 40.5
   }), /courier quote/);
 });
+
+
+test('food delivery applies the configured tier boundary exactly at R100', () => {
+  const below = calculateFoodDeliveryPrice({ foodSubtotalCents: 9999, courierQuoteCents: 4000 });
+  const at = calculateFoodDeliveryPrice({ foodSubtotalCents: 10000, courierQuoteCents: 4000 });
+  assert.equal(below.marginRatePercent, 10);
+  assert.equal(below.courierMarginCents, 400);
+  assert.equal(below.customerTotalCents, 14399);
+  assert.equal(at.marginRatePercent, 20);
+  assert.equal(at.courierMarginCents, 800);
+  assert.equal(at.customerTotalCents, 14800);
+});

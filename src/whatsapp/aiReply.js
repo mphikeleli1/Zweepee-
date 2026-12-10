@@ -43,9 +43,9 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const childAge = Number(entities.childAge || saved.childAge);
       const childContext = Number.isInteger(childAge) && childAge > 0 && childAge < 18 ? ` for your ${childAge}-year-old` : '';
       const mealText = `${foodText} ${entities.preference || ''}`.toLowerCase();
-      const meal = /\\b(lunch|lunchtime)\\b/.test(mealText) ? 'lunch'
-        : /\\b(dinner|supper|tonight)\\b/.test(mealText) ? 'dinner'
-        : /\\b(breakfast)\\b/.test(mealText) ? 'breakfast' : '';
+      const meal = /\b(lunch|lunchtime)\b/.test(mealText) ? 'lunch'
+        : /\b(dinner|supper|tonight)\b/.test(mealText) ? 'dinner'
+        : /\b(breakfast)\b/.test(mealText) ? 'breakfast' : '';
       const preferenceValue = String(entities.preference || '').trim();
       const preference = preferenceValue && !/^(lunch|lunchtime|dinner|supper|breakfast)$/i.test(preferenceValue)
         ? ` You asked for something ${preferenceValue}.` : '';

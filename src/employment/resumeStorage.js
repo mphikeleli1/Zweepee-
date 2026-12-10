@@ -1,12 +1,12 @@
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net', 'yandexcloud.net'];
+const TRUSTED_MEDIA_HOSTS = ['greenapi.com', 'green-api.com', 'greenapi.net'];
 
 function trustedMediaUrl(raw) {
   try {
     const url = new URL(raw);
     const host = url.hostname.toLowerCase();
     const trusted = TRUSTED_MEDIA_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain));
-    return url.protocol === 'https:' && trusted ? url : null;
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && trusted ? url : null;
   } catch {
     return null;
   }
@@ -22,6 +22,36 @@ function validFileSignature(bytes, extension) {
   if (extension === 'doc') return bytes.length >= 8 && [0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1].every((v, i) => bytes[i] === v);
   if (extension === 'docx') return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
   return false;
+}
+
+const MAX_DOCX_ENTRY_BYTES = 2 * 1024 * 1024;
+const MAX_DOCX_TOTAL_BYTES = 6 * 1024 * 1024;
+const MAX_PDF_STREAM_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_TOTAL_DECOMPRESSED_BYTES = 12 * 1024 * 1024;
+
+async function decompressBounded(input, format, maxBytes) {
+  try {
+    const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream(format));
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    const output = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+    return output;
+  } catch {
+    return null;
+  }
 }
 
 
@@ -63,6 +93,7 @@ function pdfTextFromContent(source) {
 export async function extractPdfText(bytes) {
   const source = new TextDecoder('latin1').decode(bytes);
   const streams = [];
+  let totalDecodedBytes = 0;
   const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let match;
   while ((match = streamPattern.exec(source))) {
@@ -72,12 +103,13 @@ export async function extractPdfText(bytes) {
     const dictionary = source.slice(Math.max(0, match.index - 500), match.index);
     let content = rawBytes;
     if (/\/FlateDecode/.test(dictionary)) {
-      try {
-        const decompressed = await new Response(new Blob([rawBytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-        content = new Uint8Array(decompressed);
-      } catch { continue; }
+      content = await decompressBounded(rawBytes, 'deflate', MAX_PDF_STREAM_BYTES);
+      if (!content) continue;
     }
+    if (content.length > MAX_PDF_TOTAL_DECOMPRESSED_BYTES - totalDecodedBytes) break;
+    totalDecodedBytes += content.length;
     streams.push(new TextDecoder('latin1').decode(content));
+    if (totalDecodedBytes >= MAX_PDF_TOTAL_DECOMPRESSED_BYTES) break;
   }
   return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 50000);
 }
@@ -101,7 +133,7 @@ function zipEntries(bytes) {
   const entries = view.getUint16(eocd + 10, true);
   let cursor = view.getUint32(eocd + 16, true);
   const found = [];
-  for (let i = 0; i < entries && cursor + 46 <= bytes.length; i++) {
+  for (let i = 0; i < Math.min(entries, 256) && cursor + 46 <= bytes.length; i++) {
     if (view.getUint32(cursor, true) !== 0x02014b50) break;
     const method = view.getUint16(cursor + 10, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -109,22 +141,30 @@ function zipEntries(bytes) {
     const extraLength = view.getUint16(cursor + 30, true);
     const commentLength = view.getUint16(cursor + 32, true);
     const localOffset = view.getUint32(cursor + 42, true);
+    const centralEnd = cursor + 46 + nameLength + extraLength + commentLength;
+    if (centralEnd > bytes.length) break;
     const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+      cursor = centralEnd;
+      continue;
+    }
     const localNameLength = view.getUint16(localOffset + 26, true);
     const localExtraLength = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    if (dataStart > bytes.length || compressedSize > bytes.length - dataStart) {
+      cursor = centralEnd;
+      continue;
+    }
     found.push({ name, method, compressed: bytes.subarray(dataStart, dataStart + compressedSize) });
-    cursor += 46 + nameLength + extraLength + commentLength;
+    cursor = centralEnd;
   }
   return found;
 }
 
-async function inflateZipEntry(entry) {
-  if (entry.method === 0) return entry.compressed;
+async function inflateZipEntry(entry, maxBytes = MAX_DOCX_ENTRY_BYTES) {
+  if (entry.method === 0) return entry.compressed.length <= maxBytes ? entry.compressed : null;
   if (entry.method !== 8) return null;
-  try {
-    return new Uint8Array(await new Response(new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-  } catch { return null; }
+  return decompressBounded(entry.compressed, 'deflate-raw', maxBytes);
 }
 
 function decodeXmlText(xml) {
@@ -141,12 +181,15 @@ export async function extractDocxText(bytes) {
     /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(entry.name)
   );
   const texts = [];
-  for (const entry of entries) {
-    const data = await inflateZipEntry(entry);
-    if (data) {
-      const text = decodeXmlText(new TextDecoder().decode(data));
-      if (text) texts.push(text);
-    }
+  let totalBytes = 0;
+  for (const entry of entries.slice(0, 32)) {
+    const remaining = MAX_DOCX_TOTAL_BYTES - totalBytes;
+    if (remaining <= 0) break;
+    const data = await inflateZipEntry(entry, Math.min(MAX_DOCX_ENTRY_BYTES, remaining));
+    if (!data) continue;
+    totalBytes += data.byteLength;
+    const text = decodeXmlText(new TextDecoder().decode(data));
+    if (text) texts.push(text);
   }
   return texts.join('\n').slice(0, 50000);
 }
@@ -175,10 +218,11 @@ async function pdfFlateImageToPng(raw, dictionary) {
   const bits = Number(dictionary.match(/\/BitsPerComponent\s+(\d+)/)?.[1] || 0);
   const color = dictionary.match(/\/ColorSpace\s*\/(DeviceRGB|DeviceGray)\b/);
   const colors = color?.[1] === 'DeviceRGB' ? 3 : color?.[1] === 'DeviceGray' ? 1 : 0;
-  if (!width || !height || width * height > 12000000 || bits !== 8 || !colors) return null;
-  let decoded;
-  try { decoded = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
-  catch { return null; }
+  if (!width || !height || width * height > 4000000 || bits !== 8 || !colors) return null;
+  const expectedBytes = height * (width * colors + 1);
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes > MAX_PDF_STREAM_BYTES) return null;
+  const decoded = await decompressBounded(raw, 'deflate', expectedBytes);
+  if (!decoded) return null;
   const rowBytes = width * colors;
   const parms = dictionary.match(/\/DecodeParms\s*<<([\s\S]*?)>>/);
   const params = parms?.[1] || '';
@@ -327,7 +371,9 @@ async function digestHex(value) {
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
-  const store = env?.RESUMES_KV || env?.USERS_KV;
+  const ownerId = String(waId || '').trim();
+  if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
+  const store = env?.RESUMES_KV;
   if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
   if (!url) return { success: false, status: 'UNTRUSTED_MEDIA_URL' };
@@ -367,7 +413,7 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       return { success: false, status: 'RESUME_FILE_INVALID' };
     }
 
-    const ownerHash = await digestHex(String(waId || ''));
+    const ownerHash = await digestHex(ownerId);
     const key = `job-resumes/${ownerHash}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
     const contentType = extension === 'pdf' ? 'application/pdf'
       : extension === 'doc' ? 'application/msword'

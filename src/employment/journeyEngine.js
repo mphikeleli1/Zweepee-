@@ -138,20 +138,35 @@ export class EmploymentJourneyEngine {
     }
     // Absence of a consent field means "no change", not "revoke". Explicit
     // revocation is handled by revokeCandidateMandate and explicit false values.
-    const authorised = typeof profile.applicationMandate === 'boolean'
-      ? profile.applicationMandate
-      : Number(existingCandidate?.application_mandate) === 1;
-    const outreachConsent = typeof profile.employerOutreachConsent === 'boolean'
-      ? profile.employerOutreachConsent
-      : Number(existingCandidate?.employer_outreach_consent) === 1;
     const timestamp = now();
-    const consentVersion = profile.consentVersion || existingCandidate?.consent_version || null;
-    const consentAt = authorised
-      ? (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || timestamp)
-      : (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || null);
-    const consentRevokedAt = profile.applicationMandate === false && Number(existingCandidate?.application_mandate) === 1
-      ? timestamp
-      : (existingCandidate?.consent_revoked_at || null);
+    const revokedAt = Number(existingCandidate?.consent_revoked_at) || 0;
+    const suppliedConsentAt = Number(profile.consentAt) || 0;
+    // A stale KV/profile snapshot must never restore permission after revocation.
+    // Re-consent is accepted only when the candidate has just answered YES in
+    // the explicit EMPLOYMENT_MANDATE step (which stamps a newer consentAt).
+    const freshExplicitConsent = profile.applicationMandate === true &&
+      suppliedConsentAt > 0 && suppliedConsentAt > revokedAt;
+    const authorised = revokedAt > 0
+      ? (Number(existingCandidate?.application_mandate) === 1 || freshExplicitConsent)
+      : (typeof profile.applicationMandate === 'boolean'
+          ? profile.applicationMandate
+          : Number(existingCandidate?.application_mandate) === 1);
+    const outreachConsent = revokedAt > 0 && !freshExplicitConsent
+      ? false
+      : (typeof profile.employerOutreachConsent === 'boolean'
+          ? profile.employerOutreachConsent
+          : Number(existingCandidate?.employer_outreach_consent) === 1);
+    const consentVersion = freshExplicitConsent
+      ? (profile.consentVersion || 'employment-search-and-prepare-v2')
+      : (existingCandidate?.consent_version || profile.consentVersion || null);
+    const consentAt = freshExplicitConsent
+      ? suppliedConsentAt
+      : (Number(existingCandidate?.consent_at) || (authorised ? timestamp : Number(profile.consentAt) || null));
+    const consentRevokedAt = freshExplicitConsent
+      ? null
+      : (profile.applicationMandate === false && Number(existingCandidate?.application_mandate) === 1
+          ? timestamp
+          : (existingCandidate?.consent_revoked_at || null));
     await this.db.prepare(`
       INSERT INTO employment_candidates (
         candidate_id, phone_number, full_name, target_role, location, profile_json,
@@ -276,6 +291,7 @@ export class EmploymentJourneyEngine {
     const value = String(answer || '').trim();
     if (!key || !value || value.length > 1000) return { success: false, status: 'INVALID_ANSWER' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
     const candidate = await this.db.prepare(
       'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
@@ -293,7 +309,63 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
     ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
-    return { success: true, status: 'ANSWERS_SAVED' };
+
+    // Resume only the exact approved application whose required questions have
+    // all been answered. A candidate's answer never creates new approval.
+    const applicationId = String(question.applicationId || '').trim();
+    if (!applicationId) return { success: true, status: 'ANSWERS_SAVED' };
+    const pendingByApplication = profile.leverPendingApplications &&
+      typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
+      ? profile.leverPendingApplications : {};
+    const pending = pendingByApplication[applicationId];
+    if (!pending || !Array.isArray(pending.questions) || !pending.questions.length) {
+      return { success: true, status: 'ANSWERS_SAVED_NO_PENDING_APPLICATION' };
+    }
+    const answered = (item) => {
+      const mapName = item.kind === 'personal' ? 'leverPersonalInformation'
+        : item.kind === 'url' ? 'leverUrls' : 'leverAnswers';
+      const map = profile[mapName] && typeof profile[mapName] === 'object' ? profile[mapName] : {};
+      const candidates = [item.fieldId, item.fieldName, item.label, item.text]
+        .map((entry) => String(entry || '').trim()).filter(Boolean);
+      return candidates.some((alias) => typeof map[alias] === 'string' && map[alias].trim().length > 0);
+    };
+    if (!pending.questions.every(answered)) {
+      return { success: true, status: 'ANSWERS_SAVED_MORE_REQUIRED' };
+    }
+    const resumedAt = now();
+    const resumed = await this.db.prepare(`
+      UPDATE employment_applications
+      SET status='QUEUED', updated_at=?
+      WHERE application_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
+        AND approval_status='APPROVED'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.phone_number=? AND c.application_mandate=1
+        )
+        AND EXISTS (
+          SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at > ?)
+        )
+    `).bind(resumedAt, applicationId, phoneNumber, resumedAt).run();
+    if (Number(resumed.meta?.changes || 0) !== 1) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    const remaining = { ...pendingByApplication };
+    delete remaining[applicationId];
+    profile.leverPendingApplications = remaining;
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    await this.recordApplicationEvent(
+      applicationId,
+      'CANDIDATE_ANSWERS_COMPLETED',
+      'All required employer-form answers were supplied. The previously approved application returned to the submission queue.',
+      null
+    );
+    return { success: true, status: 'APPLICATION_RESUMED' };
   }
 
   async savePendingLeverQuestions(phone, pending) {
@@ -362,16 +434,30 @@ export class EmploymentJourneyEngine {
   async revokeCandidateMandate(phone) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
-    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    const candidate = await this.db.prepare('SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
     const timestamp = now();
-    await this.db.prepare(`
+    // Remove outstanding employer-form prompts as well as stopping future work.
+    // A candidate who has withdrawn must not keep being asked to complete an application.
+    const profile = parseJson(candidate.profile_json, {});
+    if (profile && typeof profile === 'object' && !Array.isArray(profile)) {
+      profile.leverPendingApplications = {};
+    }
+    const consentUpdate = await this.db.prepare(`
       UPDATE employment_candidates SET employer_outreach_consent=0, application_mandate=0,
-        consent_revoked_at=?, updated_at=? WHERE candidate_id=?
-    `).bind(timestamp, timestamp, candidate.candidate_id).run();
+        consent_revoked_at=?, updated_at=?, profile_json=?
+      WHERE candidate_id=?
+    `).bind(timestamp, timestamp, JSON.stringify(profile), candidate.candidate_id).run();
+    if (Number(consentUpdate?.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'MANDATE_REVOCATION_NOT_CONFIRMED' };
+    }
     await this.db.prepare(`UPDATE employment_outreach SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
       .bind(timestamp, candidate.candidate_id).run();
-    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+    // Applications paused for employer-form answers are still unsubmitted work.
+    // Cancel them alongside queued applications; SUBMITTING is deliberately untouched.
+    await this.db.prepare(`UPDATE employment_applications
+      SET status='CANCELLED', approval_status='REVOKED', updated_at=?
+      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
       .bind(timestamp, candidate.candidate_id).run();
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
@@ -381,7 +467,7 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const text = String(message || '').trim();
     if (!phoneNumber || !text) return { success: false, status: 'INVALID_REPLY' };
-    const reference = text.match(/\\b(MR-[A-Z0-9-]+)\\b/i)?.[1]?.toUpperCase() || null;
+    const reference = text.match(/\b(MR-[A-Z0-9-]+)\b/i)?.[1]?.toUpperCase() || null;
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.candidate_id, c.full_name, c.phone_number, e.company_name
       FROM employment_outreach o
@@ -601,13 +687,15 @@ export class EmploymentJourneyEngine {
       const result = await this.db.prepare(`
         INSERT INTO employment_applications
           (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?)
+        SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+        FROM employment_candidates
+        WHERE candidate_id = ? AND application_mandate = 1
         ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
           application_ref=excluded.application_ref,
           status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
           updated_at=excluded.updated_at
         WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
-      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, candidateId, vacancy.vacancy_id, now(), now()).run();
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
       queued += Number(result.meta?.changes || 0);
     }
     return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };
@@ -658,7 +746,18 @@ export class EmploymentJourneyEngine {
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
-    `).bind(approvedAt, approvedAt, row.application_id).run();
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.phone_number=? AND c.application_mandate=1
+        )
+        AND EXISTS (
+          SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at > ?)
+        )
+    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
@@ -763,10 +862,40 @@ export class EmploymentJourneyEngine {
     } catch (_) { /* provider outcome remains authoritative */ }
   }
 
+  async reconcileStaleSubmissions({ staleAfterMs = 5 * 60 * 1000, limit = 100 } = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', reconciled: 0 };
+    const cutoff = now() - Math.max(60 * 1000, Number(staleAfterMs) || 5 * 60 * 1000);
+    const rows = await this.db.prepare(`
+      SELECT application_id, updated_at
+      FROM employment_applications
+      WHERE status='SUBMITTING' AND updated_at<?
+      ORDER BY updated_at ASC LIMIT ?
+    `).bind(cutoff, Math.min(500, Math.max(1, Number(limit) || 100))).all();
+    let reconciled = 0;
+    for (const row of rows.results || []) {
+      const timestamp = now();
+      const updated = await this.db.prepare(`
+        UPDATE employment_applications
+        SET status='SUBMISSION_UNCERTAIN', updated_at=?
+        WHERE application_id=? AND status='SUBMITTING' AND updated_at=?
+      `).bind(timestamp, row.application_id, row.updated_at).run();
+      if (Number(updated.meta?.changes || 0) !== 1) continue;
+      await this.recordApplicationEvent(
+        row.application_id,
+        'SUBMISSION_UNCERTAIN',
+        'The worker stopped while this application was SUBMITTING. Provider acceptance is unknown; reconcile with the employer before any further submission.',
+        null
+      );
+      reconciled++;
+    }
+    return { success: true, reconciled };
+  }
+
   async dispatchQueuedWork({ limit = 20, applicationId = null, notifyCandidate = false } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const staleSubmissions = await this.reconcileStaleSubmissions();
     const refreshed = await this.refreshAuthorisedCampaigns();
-    const result = { outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
+    const result = { staleSubmissionsReconciled: staleSubmissions.reconciled || 0, outreachSent: 0, applicationsSubmitted: 0, waitingForOutreachIntegration: 0, waitingForApplicationIntegration: 0, ...refreshed };
     const outreachRows = await this.db.prepare(`
       SELECT o.outreach_id, c.full_name, c.phone_number, c.profile_json, e.*
       FROM employment_outreach o
@@ -821,8 +950,39 @@ export class EmploymentJourneyEngine {
             SELECT 1 FROM employment_candidates
             WHERE candidate_id=employment_applications.candidate_id AND application_mandate=1
           )
-      `).bind(claimedAt, row.application_id).run();
-      if (Number(claim.meta?.changes || 0) !== 1) continue;
+          AND EXISTS (
+            SELECT 1 FROM employment_vacancies v
+            WHERE v.vacancy_id=employment_applications.vacancy_id
+              AND v.status='ACTIVE' AND v.source_verified=1
+              AND (v.expires_at IS NULL OR v.expires_at > ?)
+          )
+      `).bind(claimedAt, row.application_id, claimedAt).run();
+      if (Number(claim.meta?.changes || 0) !== 1) {
+        // If the vacancy went stale after selection, close this approved queue
+        // item instead of leaving it silently stranded or attempting submission.
+        const expiredAt = now();
+        const expired = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='EXPIRED', approval_status='EXPIRED', updated_at=?
+          WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+            AND EXISTS (
+              SELECT 1 FROM employment_vacancies v
+              WHERE v.vacancy_id=employment_applications.vacancy_id
+                AND (v.status <> 'ACTIVE' OR COALESCE(v.source_verified, 0) <> 1
+                  OR (v.expires_at IS NOT NULL AND v.expires_at <= ?))
+            )
+        `).bind(expiredAt, row.application_id, expiredAt).run();
+        if (Number(expired.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'EXPIRED',
+            'The vacancy became closed, unverified, or expired before the application could be submitted. No external application was sent.',
+            null
+          );
+          result.applicationsExpired = (result.applicationsExpired || 0) + 1;
+        }
+        continue;
+      }
 
       let submitted = null;
       let thrownError = false;
@@ -879,9 +1039,10 @@ export class EmploymentJourneyEngine {
         const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
         if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
             Array.isArray(submitted?.missingFields) && submitted.missingFields.length) {
-          // This is a recoverable candidate-input pause, not a failed application.
-          // Keep the explicit approval and return the row to the approved queue.
-          await this.db.prepare("UPDATE employment_applications SET status='QUEUED', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
+          // Pause outside the dispatch queue until the candidate supplies the
+          // missing answers. Re-queueing here would repeatedly call the ATS
+          // every cron cycle without any new candidate input.
+          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
             .bind(now(), row.application_id).run();
           await this.recordApplicationEvent(
             row.application_id,
@@ -889,6 +1050,28 @@ export class EmploymentJourneyEngine {
             'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
             null
           );
+          if (notifyCandidate && Number(paused.meta?.changes || 0) === 1) {
+            const firstQuestion = submitted.missingFields[0];
+            const label = firstQuestion?.label || firstQuestion?.text || firstQuestion?.fieldName || 'an additional employer question';
+            const timestamp = now();
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              VALUES (?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?)
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `The employer needs additional answers for your approved application to ${row.title} at ${row.company_name}. No application has been submitted. Please reply in WhatsApp to answer: ${label}`,
+              timestamp, timestamp
+            ).run();
+          }
+          if (Number(paused.meta?.changes || 0) === 1) {
+            await this.savePendingLeverQuestions(row.phone_number, {
+              applicationId: row.application_id,
+              questions: submitted.missingFields,
+              index: 0
+            });
+            result.applicationsAwaitingCandidateAnswers = (result.applicationsAwaitingCandidateAnswers || 0) + 1;
+          }
           result.lastApplicationStatus = failureStatus;
           result.missingFields = Array.isArray(submitted.missing) ? submitted.missing : [];
           result.missingQuestions = submitted.missingFields;

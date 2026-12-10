@@ -1,4 +1,6 @@
 import { classifyIntent } from './lib/router.js';
+import { consumeApiRateLimit } from './security/apiRateLimit.js';
+import { runScheduledTask } from './lib/scheduledJobs.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
@@ -16,7 +18,12 @@ import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { withWhatsAppSessionLock } from './whatsapp/sessionLock.js';
+import { createInboundActionTrackedTransport, isInboundEventReplaySafe } from './whatsapp/inboundActionLedger.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { FoodRefundService } from './commerce/foodRefunds.js';
+import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
+import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -29,6 +36,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { JobSeekerOnboardingEngine } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -36,16 +44,333 @@ import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmpl
 import { saveJobResume } from './employment/resumeStorage.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
+
+async function constantTimeSecretMatch(expected, supplied) {
+  if (typeof expected !== 'string' || expected.length < 24 || typeof supplied !== 'string') return false;
+  const a = new TextEncoder().encode(expected);
+  const b = new TextEncoder().encode(supplied);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
+  if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    return { ok: false, code: 'INVALID_JSON_BODY' };
+  }
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, code: Number(declared) > maxBytes ? 'BODY_TOO_LARGE' : 'INVALID_CONTENT_LENGTH' };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, code: 'BODY_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, code: 'INVALID_JSON_BODY' };
+  }
+}
+
+
+export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
+  if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    return { ok: false, code: 'INVALID_BODY' };
+  }
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, code: Number(declared) > maxBytes ? 'BODY_TOO_LARGE' : 'INVALID_CONTENT_LENGTH' };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, code: 'BODY_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { ok: true, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return { ok: false, code: 'INVALID_BODY' };
+  }
+}
+
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null) {
+  const source = String(provider || '');
+  const id = String(messageId || '').trim();
+  if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
+  if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || id.length > 256) {
+    return { claimed: false, deduplicated: true, reason: 'INVALID_EVENT_ID' };
+  }
+  if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
+  const now = Date.now();
+  const token = crypto.randomUUID();
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? JSON.stringify({
+        sender: String(payload.sender || '').slice(0, 128),
+        messageText: String(payload.messageText || '').slice(0, 12000),
+        buttonPayload: payload.buttonPayload ? String(payload.buttonPayload).slice(0, 500) : null,
+        location: payload.location && typeof payload.location === 'object'
+          ? { latitude: Number(payload.location.latitude), longitude: Number(payload.location.longitude) }
+          : null,
+        receivedAt: now
+      })
+    : null;
+  const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
+    (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
+    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
+    .bind(source, id, now, token, now, safePayload).run();
+  if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
+  const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
+    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL
+    WHERE provider=? AND message_id=? AND status='RETRYABLE'`)
+    .bind(token, now, source, id).run();
+  if (Number(reclaimed?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token, reclaimed: true };
+  await db.prepare(`UPDATE whatsapp_inbound_events
+    SET status='UNCERTAIN', processing_token=NULL, updated_at=?,
+        last_error=COALESCE(last_error, 'PROCESSING_LEASE_EXPIRED')
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND updated_at < ?`)
+    .bind(now, source, id, now - 5 * 60 * 1000).run();
+  const record = await db.prepare(`SELECT status FROM whatsapp_inbound_events
+    WHERE provider=? AND message_id=? LIMIT 1`).bind(source, id).first();
+  return { claimed: false, deduplicated: true, duplicate: true, record };
+}
+
+export function getWhatsAppDuplicateInboundResponse(lock) {
+  const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (status === 'COMPLETED') {
+    return new Response(JSON.stringify({ success: true, duplicate: true, completed: true }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  // Never acknowledge an inbound event as safely handled unless its durable
+  // completion marker exists. This keeps provider retries visible during
+  // active or crash-interrupted processing instead of silently dropping them.
+  return new Response(JSON.stringify({
+    success: false, retry: true, duplicate: true,
+    error: status === 'UNCERTAIN' ? 'INBOUND_EVENT_REQUIRES_RECONCILIATION' : 'INBOUND_EVENT_STILL_PROCESSING'
+  }), {
+    status: 503,
+    headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+  });
+}
+
+export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
+  if (!token) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
+    processing_token=NULL, completed_at=?, updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(Date.now(), Date.now(), provider, messageId, token).run();
+}
+
+export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
+  if (!token) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events SET status=?,
+    processing_token=NULL, updated_at=?, last_error=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(retryable ? 'RETRYABLE' : 'UNCERTAIN', Date.now(),
+      String(error || 'PROCESSING_FAILED').slice(0, 180), provider, messageId, token).run();
+}
+
+export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
+  const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
+  if (!match) return false;
+  return constantTimeSecretMatch(expectedToken, match[1]);
+}
+
+async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
+  if (typeof appSecret !== 'string' || !appSecret || typeof signature !== 'string' || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const hex = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+  const expected = 'sha256=' + hex;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+  return diff === 0;
+}
+
+export function extractMetaWhatsAppMessages(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
+  const messages = [];
+  for (const entry of Array.isArray(body.entry) ? body.entry : []) {
+    for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+      const batch = change?.value?.messages;
+      if (!Array.isArray(batch)) continue;
+      for (const message of batch) {
+        if (message && typeof message === 'object' && !Array.isArray(message)) messages.push(message);
+      }
+    }
+  }
+  return messages;
+}
+
+export function isRetryableCourierBookingFailure(booking) {
+  // Only an explicit provider response that guarantees no booking was created
+  // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
+  // failures are ambiguous and require reconciliation instead.
+  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
+}
+
+export function getFoodOrderItems(order) {
+  try {
+    const parsed = JSON.parse(String(order?.items_json || '[]'));
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
+      typeof item?.name === 'string' && item.name.trim() &&
+      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.quantity === 1)) {
+      return parsed.map(item => ({ name: item.name, quantity: 1, category: 'Food' }));
+    }
+  } catch {}
+  if (typeof order?.item_name === 'string' && order.item_name.trim()) {
+    return [{ name: order.item_name, quantity: 1, category: 'Food' }];
+  }
+  return [];
+}
+
+export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
+  return !!order &&
+    Number(order.customer_total_cents) === Number(amountCents) &&
+    order.payment_status === 'PAID' &&
+    order.payment_split_state === 'VERIFIED' &&
+    ((transactionId && String(order.paystack_transaction_id || '') === String(transactionId)) ||
+      String(order.payment_event_id || '') === String(eventId));
+}
+
+export function getFoodPaymentSettlementEvidence(order, paymentData) {
+  const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
+  const courierCode = String(order?.paystack_courier_subaccount_code || '');
+  const shares = paymentData?.split?.shares;
+  const subaccounts = Array.isArray(shares?.subaccounts) ? shares.subaccounts : [];
+  const credits = new Map(subaccounts.map(item =>
+    [String(item?.subaccount_code || ''), Number(item?.amount)]));
+  const fee = Number.isSafeInteger(paymentData?.fees) && paymentData.fees >= 0
+    ? paymentData.fees : null;
+  return {
+    splitVerified: isValidFoodSplitPayment(order, paymentData),
+    actualRestaurantShareCents: credits.get(restaurantCode),
+    actualCourierShareCents: credits.get(courierCode),
+    actualIntegrationShareCents: shares?.integration,
+    actualPaystackShareCents: shares?.paystack,
+    paystackFeeCents: fee
+  };
+}
+
 export function isValidPaystackSuccessEvent(payload) {
   return payload?.event === 'charge.success' &&
     typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
     Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
     String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
     payload?.data?.status === 'success' &&
-    (typeof payload?.data?.id === 'string' || Number.isSafeInteger(payload?.data?.id));
+    ((Number.isSafeInteger(payload?.data?.id) && payload.data.id > 0) ||
+      (typeof payload?.data?.id === 'string' && /^[1-9][0-9]{0,19}$/.test(payload.data.id)));
+}
+
+export function getPaystackDuplicateWebhookResponse(lock) {
+  const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (status === 'COMPLETED') {
+    return new Response('Duplicate event already completed', { status: 200 });
+  }
+  // A duplicate delivery while another invocation owns the lease is NOT
+  // proof that processing completed. Ask Paystack to retry after the lease
+  // can be reclaimed if the original Worker crashes.
+  return new Response('Payment event is still processing; retry required', {
+    status: 503,
+    headers: { 'Retry-After': '60' }
+  });
+}
+
+export function isValidFoodSplitPayment(order, paymentData) {
+  const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
+  const courierCode = String(order?.paystack_courier_subaccount_code || '');
+  const restaurantShare = Number(order?.expected_restaurant_share_cents);
+  const courierShare = Number(order?.expected_courier_share_cents);
+  const platformShare = Number(order?.expected_platform_share_cents);
+  const split = paymentData?.split;
+  const formula = split?.formula;
+  const actual = split?.shares;
+  if (!/^ACCT_[A-Za-z0-9]{6,}$/.test(restaurantCode) ||
+      !/^ACCT_[A-Za-z0-9]{6,}$/.test(courierCode) || restaurantCode === courierCode ||
+      !Number.isSafeInteger(restaurantShare) || restaurantShare <= 0 ||
+      !Number.isSafeInteger(courierShare) || courierShare <= 0 ||
+      !Number.isSafeInteger(platformShare) || platformShare < 0 ||
+      restaurantShare + courierShare + platformShare !== Number(paymentData?.amount) ||
+      formula?.type !== 'flat' || formula?.bearer_type !== 'account' ||
+      !Array.isArray(formula?.subaccounts) || formula.subaccounts.length !== 2 ||
+      !Array.isArray(actual?.subaccounts) || actual.subaccounts.length !== 2 ||
+      !Number.isSafeInteger(actual?.integration) || actual.integration < 0 ||
+      !Number.isSafeInteger(actual?.paystack) || actual.paystack < 0 ||
+      actual.integration + actual.paystack !== platformShare) return false;
+
+  const formulaShares = new Map(formula.subaccounts.map(item =>
+    [String(item?.subaccount_code || ''), Number(item?.share)]));
+  const actualShares = new Map(actual.subaccounts.map(item =>
+    [String(item?.subaccount_code || ''), Number(item?.amount)]));
+  return formulaShares.size === 2 && actualShares.size === 2 &&
+    formulaShares.get(restaurantCode) === restaurantShare &&
+    formulaShares.get(courierCode) === courierShare &&
+    actualShares.get(restaurantCode) === restaurantShare &&
+    actualShares.get(courierCode) === courierShare;
 }
 
 
+
+
+
+async function readResponseBytesLimited(response, maxBytes) {
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      return bytes;
+    } catch {
+      try { await reader.cancel(); } catch {}
+      return null;
+    }
+  }
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.length <= maxBytes ? bytes : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function extractRestaurantMenuFromImage(env, media, fetchImpl = globalThis.fetch) {
   if (!env?.AI?.run) return { ok: false, reason: 'AI vision is not configured.' };
@@ -59,15 +384,15 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   const trustedHost = host === 'greenapi.com' || host.endsWith('.greenapi.com') ||
     host === 'green-api.com' || host.endsWith('.green-api.com') ||
     host === 'greenapi.net' || host.endsWith('.greenapi.net') ||
-    host === 'yandexcloud.net' || host.endsWith('.yandexcloud.net');
+    false;
   if (url.protocol !== 'https:' || !trustedHost) return { ok: false, reason: 'The media host is not trusted.' };
   try {
     const response = await fetchImpl(url.toString(), { redirect: 'error' });
     if (!response.ok) return { ok: false, reason: 'The menu photo could not be downloaded.' };
     const declaredSize = Number(response.headers.get('content-length') || 0);
     if (declaredSize > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
+    const bytes = await readResponseBytesLimited(response, 5 * 1024 * 1024);
+    if (!bytes?.length) return { ok: false, reason: 'Please send a menu photo smaller than 5 MB.' };
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
@@ -88,6 +413,47 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
+async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
+  let booking = null;
+  // Payment is recorded before courier dispatch. A durable one-time claim
+  // prevents concurrent webhooks or recovery workers from booking twice.
+  // Ambiguous provider outcomes remain quarantined.
+  if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
+      await restaurantOrders.claimCourierBooking(order.order_id)) {
+    const courier = new TransportAggregator({ env });
+    booking = Number(order.quote_expires_at) > Date.now()
+      ? await courier.bookLiveDelivery({
+        orderId: order.order_id,
+        providerId: order.courier_provider,
+        providerQuoteId: order.courier_quote_id,
+        pickupLocation: order.pickup_address,
+        dropoffLocation: order.delivery_address,
+        items: getFoodOrderItems(order)
+      })
+      : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+    if (!booking?.success) {
+      if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
+        await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
+      } else {
+        await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+      }
+    }
+    if (booking?.success) {
+      const recorded = await restaurantOrders.recordCourierBooking({
+        orderId: order.order_id, bookingId: booking.bookingId,
+        trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
+      });
+      if (!recorded.updated) {
+        const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
+        if (latestOrder?.courier_booking_id !== booking.bookingId) {
+          booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
+        }
+      }
+    }
+  }
+  return { booking };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -96,6 +462,61 @@ export default {
 
     // Google OAuth callback: state is single-use, short-lived and tied to the
     // WhatsApp identity that initiated the connection.
+    if ((path === '/api/v26/execution/operations/review' || path === '/api/v26/execution/operations/review/resolve') && ['GET','POST'].includes(method)) {
+      const supplied = request.headers.get('x-mrai-execution-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.EXECUTION_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      if (!env?.DB?.prepare || (method === 'POST' && typeof env.DB.batch !== 'function')) {
+        return new Response(JSON.stringify({ error: 'Execution review ledger unavailable' }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'execution-operations-review', { limit: method === 'GET' ? 6 : 10, windowMs: 60000, identity: supplied });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60 }), { status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      if (method === 'GET') {
+        const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const [universal, legacy] = await Promise.all([
+          env.DB.prepare("SELECT id AS execution_id, user_id AS actor_id, provider, domain AS destination, action, state AS status, error_code, created_at, updated_at FROM mrai_executions WHERE state='UNKNOWN' ORDER BY updated_at ASC LIMIT 100").all(),
+          env.DB.prepare("SELECT execution_id, actor_id, destination, action, status, provider_reference, created_at, updated_at FROM agent_executions WHERE status='EXECUTION_UNCERTAIN' OR (status='EXECUTING' AND updated_at<=?) ORDER BY updated_at ASC LIMIT 100").bind(staleBefore).all()
+        ]);
+        return new Response(JSON.stringify({ universal: universal.results || [], legacy: legacy.results || [], note: 'Encrypted payloads are never exposed. No item in this queue is automatically replayed.' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const body = parsed.value || {};
+      const system = String(body.system || '').trim().toUpperCase();
+      const executionId = String(body.executionId || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidenceReference = String(body.evidenceReference || '').trim();
+      if (!['UNIVERSAL','LEGACY'].includes(system) || !/^[A-Za-z0-9._:-]{8,160}$/.test(executionId) ||
+          !['COMPLETED','REJECTED'].includes(resolution) || !reviewer || reviewer.length > 120 ||
+          !evidenceReference || evidenceReference.length > 500 || /[\r\n<>]/.test(evidenceReference)) {
+        return new Response(JSON.stringify({ error: 'Valid system, executionId, resolution, reviewer and evidenceReference are required.' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      let previousState = 'UNKNOWN';
+      let update;
+      const now = new Date().toISOString();
+      if (system === 'LEGACY') {
+        const legacy = await env.DB.prepare("SELECT status, updated_at FROM agent_executions WHERE execution_id=?").bind(executionId).first();
+        const staleCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        if (!legacy || (legacy.status !== 'EXECUTION_UNCERTAIN' && !(legacy.status === 'EXECUTING' && String(legacy.updated_at || '') <= staleCutoff))) {
+          return new Response(JSON.stringify({ error: 'Execution is no longer eligible for reconciliation. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        previousState = legacy.status;
+        update = env.DB.prepare("UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status=? AND updated_at=?").bind(resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evidenceReference, now, now, executionId, legacy.status, legacy.updated_at);
+      } else {
+        update = env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', now, now, executionId);
+      }
+      const targetState = system === 'UNIVERSAL' ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED') : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
+      const reconciliationId = crypto.randomUUID();
+      const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mrai_executions WHERE ?='UNIVERSAL' AND id=? AND state=? AND updated_at=?) OR EXISTS (SELECT 1 FROM agent_executions WHERE ?='LEGACY' AND execution_id=? AND status=? AND updated_at=?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now, system, executionId, targetState, now, system, executionId, targetState, now);
+      const results = await env.DB.batch([update, audit]);
+      if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+        return new Response(JSON.stringify({ error: 'Execution was already changed or does not exist. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      return new Response(JSON.stringify({ status: 'resolved', system, executionId, resolution: targetState, reconciliationId, reviewer, evidenceRecorded: true, warning: 'This records an operator decision only. It never replays or resubmits the external action.' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v26/google/callback' && method === 'GET') {
       const oauthError = url.searchParams.get('error');
       const state = url.searchParams.get('state');
@@ -245,10 +666,14 @@ export default {
       });
     }
 
-    // Route: Employer Contracts & Legal Evidence Bundles API
+    // Employer legal evidence is private. Never expose records by enumerable ID.
     if (path === '/api/v25/employer/contracts' && method === 'GET') {
+      if (!await constantTimeSecretMatch(env?.EMPLOYER_CONTRACTS_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Cache-Control': 'no-store' } });
+      }
       try {
-        const employerId = url.searchParams.get('employerId') || '27820000000';
+        const employerId = url.searchParams.get('employerId');
+        if (!employerId) return new Response(JSON.stringify({ error: 'employerId is required' }), { status: 400 });
         const contractId = url.searchParams.get('contractId');
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
@@ -264,14 +689,28 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+        return new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 });
       }
     }
 
     // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint
     if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
+      const suppliedToken = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, suppliedToken)) return new Response('Unauthorized', { status: 401 });
+      const rate = await consumeApiRateLimit(env?.DB, request, 'mcp-rpc', {
+        limit: 60, windowMs: 60 * 1000, identity: suppliedToken
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 256 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const discovery = new NetworkDiscovery();
         const matching = new AgentMatchingEngine(discovery);
         const p2p = new P2PCommerceEngine(env?.DB);
@@ -283,14 +722,28 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: err.message } }), { status: 500 });
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal server error' } }), { status: 500 });
       }
     }
 
     // Route: External Agent Interoperability Protocol (Google A2A / Meta / Open Protocols)
     if (path === '/api/v25/a2a/interop' && method === 'POST') {
+      const suppliedToken = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, suppliedToken)) return new Response('Unauthorized', { status: 401 });
+      const rate = await consumeApiRateLimit(env?.DB, request, 'a2a-interop', {
+        limit: 60, windowMs: 60 * 1000, identity: suppliedToken
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 256 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const discovery = new NetworkDiscovery();
         const matching = new AgentMatchingEngine(discovery);
         const interop = new ExternalAgentInteropAdapter(matching);
@@ -311,7 +764,12 @@ export default {
         });
       }
       try {
-        const body = await request.json();
+        const parsed = await readJsonBodyLimited(request, 64 * 1024);
+        if (!parsed.ok) return new Response(JSON.stringify({ success: false, status: parsed.code }), {
+          status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const body = parsed.value;
         const engine = new AgentExecutionEngine(env?.DB);
         const result = await engine.confirmProviderEvidence(body, env.PROVIDER_CALLBACK_SECRET);
         const status = result.success ? 200 : result.status === 'INVALID_CALLBACK_SIGNATURE' ? 401 : 409;
@@ -325,7 +783,8 @@ export default {
       }
     }
 
-    if (path === '/api/v25/sentinel/health' && method === 'GET') {
+    if (path === '/api/v25/sentinel/health' && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
       const report = await sentinel.runHealthCheckAndSelfHeal();
       return new Response(JSON.stringify(report), {
@@ -338,9 +797,9 @@ export default {
       const token = url.searchParams.get('hub.verify_token');
       const challenge = url.searchParams.get('hub.challenge');
 
-      const verifyToken = env?.VERIFY_TOKEN || 'myai_verify_token_2025';
+      const verifyToken = env?.VERIFY_TOKEN;
 
-      if (mode === 'subscribe' && token === verifyToken) {
+      if (verifyToken && verifyToken.length >= 24 && mode === 'subscribe' && token === verifyToken) {
         return new Response(challenge, { status: 200 });
       }
       return new Response('Forbidden', { status: 403 });
@@ -364,7 +823,9 @@ export default {
     // Green-API one-click webhook self-registration. Visiting this URL points the
     // Green-API instance at this worker (the settings step Lovable performed),
     // so incoming WhatsApp messages are delivered here without console clicks.
-    if (path === '/api/v25/webhook/greenapi/setup' && method === 'GET') {
+    if (path === '/api/v25/webhook/greenapi/setup' && method === 'POST') {
+      if (!await constantTimeSecretMatch(env?.SENTINEL_ADMIN_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      if (!env?.GREEN_API_WEBHOOK_TOKEN || env.GREEN_API_WEBHOOK_TOKEN.length < 24) return new Response(JSON.stringify({ success: false, error: 'GREEN_API_WEBHOOK_TOKEN must be configured (minimum 24 characters).' }), { status: 503 });
       const instanceId = env?.GREEN_API_INSTANCE_ID;
       const token = env?.GREEN_API_TOKEN;
       const apiUrl = env?.GREEN_API_URL;
@@ -380,7 +841,7 @@ export default {
       const callbackUrl = `${url.origin}/api/v25/webhook/greenapi`;
       const settings = {
         webhookUrl: callbackUrl,
-        webhookUrlToken: '',
+        webhookUrlToken: env.GREEN_API_WEBHOOK_TOKEN,
         delaySendMessagesMilliseconds: 500,
         markIncomingMessagesReaded: 'no',
         incomingWebhook: 'yes',
@@ -429,40 +890,102 @@ export default {
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
       try {
-        const body = await request.json();
-        console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
-        const greenMessage = parseGreenApiIncoming(body);
-        let sender;
-        let messageText;
-        let buttonPayload;
-        let locationObj;
+        const rawWebhook = await readTextBodyLimited(request, 1024 * 1024);
+        if (!rawWebhook.ok) return new Response(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+        const rawWebhookBody = rawWebhook.value;
         let providerType;
-
-        if (greenMessage) {
-          ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
-          providerType = 'GREEN_API';
-        } else if (body?.typeWebhook) {
-          // Green-API status/unsupported events must not be interpreted as user messages.
-          return new Response(JSON.stringify({ success: true, ignored: true }), {
-            headers: { 'Content-Type': 'application/json' }
-          });
-        } else {
-          const value = body?.entry?.[0]?.changes?.[0]?.value || {};
-          const message = value?.messages?.[0];
-          sender = message?.from;
-          messageText = message?.text?.body || '';
-          buttonPayload = message?.interactive?.button_reply?.id || null;
-          locationObj = message?.location || null;
+        if (path === '/api/v25/webhook/whatsapp') {
+          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
           providerType = 'META_WEBHOOK';
+        } else {
+          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return new Response('Invalid webhook token', { status: 401 });
+          providerType = 'GREEN_API';
+        }
+        const body = JSON.parse(rawWebhookBody);
+        const greenMessage = providerType === 'GREEN_API' ? parseGreenApiIncoming(body) : null;
+        if (providerType === 'GREEN_API' && !greenMessage) {
+          return new Response(JSON.stringify({ success: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        const metaMessages = providerType === 'META_WEBHOOK' ? extractMetaWhatsAppMessages(body) : [];
+        const inboundItems = providerType === 'GREEN_API'
+          ? [{ greenMessage, metaMessage: null }]
+          : metaMessages.map(metaMessage => ({ greenMessage: null, metaMessage }));
+        if (!inboundItems.length) {
+          return new Response(JSON.stringify({ success: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (inboundItems.length > 50) {
+          return new Response(JSON.stringify({ success: false, error: 'WEBHOOK_BATCH_TOO_LARGE' }), { status: 413, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        // Process each provider message independently and sequentially. This preserves
+        // per-message deduplication and sender-session ordering within Meta batches.
+        let processed = 0;
+        let duplicates = 0;
+        for (const inboundItem of inboundItems) {
+          const greenMessage = inboundItem.greenMessage;
+          const metaMessage = inboundItem.metaMessage;
+          let inboundEventClaim = null;
+          let inboundPhase = 'SAFE_PREPARATION';
+          let inboundProvider = providerType;
+          let inboundMessageIdForOutcome = null;
+          const inboundResponse = async (...args) => {
+            if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+            }
+            return new Response(...args);
+          };
+          let sender;
+          let messageText;
+          let buttonPayload;
+          let locationObj;
+          let inboundMessageId = null;
+          if (greenMessage) {
+            ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+            inboundMessageId = greenMessage.messageId || null;
+          } else {
+            inboundMessageId = typeof metaMessage?.id === 'string' ? metaMessage.id : null;
+            sender = metaMessage?.from;
+            messageText = metaMessage?.text?.body || '';
+            buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
+            locationObj = metaMessage?.location || null;
+          }
+          const messageResult = await (async () => {
+            try {
+        // Claim provider message IDs before transcription, OAuth actions, AI, or
+        // outbound sends. Sender locking alone does not stop provider redeliveries.
+        if (sender) {
+          try {
+            inboundProvider = providerType;
+            inboundMessageIdForOutcome = inboundMessageId;
+            const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
+              sender, messageText, buttonPayload, location: locationObj
+            });
+            inboundEventClaim = inboundClaim;
+            if (inboundClaim.reason === 'MISSING_EVENT_ID') {
+              console.error('[whatsapp-inbound-dedupe] provider message has no stable event ID');
+              return new Response(JSON.stringify({ success: false, error: 'MISSING_PROVIDER_MESSAGE_ID' }), {
+                status: 400, headers: { 'Content-Type': 'application/json' }
+              });
+            }
+            if (!inboundClaim.claimed) {
+              return getWhatsAppDuplicateInboundResponse(inboundClaim);
+            }
+          } catch (error) {
+            console.error('[whatsapp-inbound-dedupe] claim failed:', error?.message || 'unknown');
+            return await inboundResponse(JSON.stringify({ success: false, retry: true, error: 'INBOUND_DEDUPLICATION_UNAVAILABLE' }), {
+              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+            });
+          }
         }
 
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
-          const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
+          const earlyTransport = createInboundActionTrackedTransport(new WhatsAppTransportAdapter(providerType, env), env?.DB, providerType, inboundMessageId);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
+            inboundPhase = 'SIDE_EFFECT';
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
-            return new Response(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
           if (greenMessage.audio) {
             const heard = await transcribeVoiceNote(env, greenMessage.audio);
@@ -472,21 +995,23 @@ export default {
             } else {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
+              inboundPhase = 'SIDE_EFFECT';
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
-              return new Response(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
           }
         }
 
         if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
-          return new Response(JSON.stringify({ success: true, ignored: true }), {
+          return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
           });
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
-        const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        const transportAdapter = createInboundActionTrackedTransport(new WhatsAppTransportAdapter(providerType, env), env?.DB, providerType, inboundMessageId);
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
@@ -504,11 +1029,12 @@ export default {
             console.error('[google-oauth] status failed:', error?.message || 'unknown');
             await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
           }
-          return new Response(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
@@ -531,13 +1057,14 @@ export default {
             console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
             await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
           }
-          return new Response(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
-            return new Response(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
@@ -549,7 +1076,7 @@ export default {
                   ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
                   : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
-            return new Response(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
           }
           const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
           const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
@@ -574,20 +1101,159 @@ export default {
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
             : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
-          return new Response(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
             await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
-            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
           if (!extracted.ok) {
             await transportAdapter.sendMessage(sender, { text: extracted.reason });
-            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
           }
           messageText = extracted.text;
+        }
+        // Employment is a first-class WhatsApp journey. Route it before the
+        // general assistant so answers cannot be swallowed by generic chat.
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const incoming = String(messageText).trim();
+          const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const onboardingActive = hasSavedJobState && (onboardingState.step !== 'COMPLETED' || onboardingState.isPaused);
+          const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
+          let employmentReply = null;
+
+          if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const saved = await employment.upsertCandidate({
+              phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
+            });
+            if (!saved.success) {
+              employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
+            } else if (saved.authorised === true) {
+              const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
+              const pending = await employment.getPendingApplications(sender, { limit: 5 });
+              employmentReply = (pending.applications || []).length
+                ? '*Current verified job matches — your decision is required for each one:*\\n' +
+                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                : queued.status === 'NO_MATCHING_VACANCIES'
+                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
+                  : 'Your job search is refreshed. No new applications are waiting for your approval.';
+            } else {
+              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+              employmentReply = matches.vacancies.length
+                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                : 'I could not find a current verified vacancy matching your role and area. Try again later.';
+            }
+          } else if (startJobSearch || onboardingActive) {
+            if (startJobSearch && !hasSavedJobState) {
+              await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
+            }
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, startJobSearch ? '' : incoming);
+            if (stepResult.completed) {
+              const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+              if (!baseProfile.name) {
+                employmentReply = 'Your job-seeker answers are saved. First complete your basic mrAI setup by sending *hello*, so your verified profile has your name. Then send *find jobs* to finish registration.';
+              } else {
+                const saved = await employment.upsertCandidate({
+                  phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile
+                });
+                if (!saved.success) {
+                  employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
+                } else if (saved.authorised === true) {
+                  const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
+                  const pending = await employment.getPendingApplications(sender, { limit: 5 });
+                  employmentReply = queued.status === 'NO_MATCHING_VACANCIES'
+                    ? 'Your profile is registered and your application mandate is saved. I could not find a verified, current vacancy matching your role and area yet. I will not invent opportunities; send *find jobs* later to check again.'
+                    : 'Your profile is registered. Here are current verified matches. Nothing is submitted until you approve each one separately:\n' +
+                      (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
+                } else {
+                  const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
+                  employmentReply = matches.vacancies.length
+                    ? 'Your profile is saved. These are verified vacancies matching your details:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                    : 'Your profile is saved. I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.';
+                }
+              }
+            } else {
+              employmentReply = stepResult.text;
+            }
+          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+            const revoked = await employment.revokeCandidateMandate(sender);
+            if (revoked.success) {
+              if (hasSavedJobState) {
+                onboardingState.data ||= {};
+                onboardingState.data.applicationMandate = false;
+                onboardingState.data.consentAt = null;
+                onboardingState.data.consentRevokedAt = Date.now();
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              }
+              employmentReply = 'Your job-application permission has been revoked. Any applications still waiting in the queue have been cancelled. An application already being submitted to an employer may not be recallable; check *MY JOB APPLICATIONS* for its recorded status.';
+            } else {
+              employmentReply = revoked.status === 'CANDIDATE_NOT_FOUND'
+                ? 'I could not find a registered job profile to revoke.'
+                : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
+            }
+          } else if (/^enable job applications$/i.test(incoming)) {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
+              employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
+            } else {
+              onboardingState.step = 'EMPLOYMENT_MANDATE';
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+            }
+          } else {
+            const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
+            const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
+            if (approveMatch) {
+              const result = await employment.approveApplication(sender, approveMatch[2]);
+              employmentReply = result.success
+                ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
+                : result.status === 'VACANCY_STALE'
+                  ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
+                  : result.status === 'APPLICATION_NOT_FOUND'
+                    ? 'I could not find that application reference on your account. Please check the reference and try again.'
+                    : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+            } else if (declineMatch) {
+              const result = await employment.declineApplication(sender, declineMatch[2]);
+              employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
+            } else if (/^my job applications$/i.test(incoming)) {
+              const journey = await employment.getCandidateJourney(sender);
+              employmentReply = journey.success && journey.applications.length
+                ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
+                : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
+            } else {
+              const pending = await employment.getPendingLeverQuestions(sender);
+              if (pending.pending) {
+                const question = pending.pending.questions[pending.pending.index];
+                const saved = await employment.saveCandidateApplicationAnswer(sender, {
+                  ...question, applicationId: pending.pending.applicationId
+                }, incoming);
+                if (saved.status === 'APPLICATION_RESUMED') {
+                  employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
+                } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
+                  const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
+                  await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                  const nextQuestion = pending.pending.questions[nextIndex];
+                  employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
+                } else if (saved.success) {
+                  employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
+                } else {
+                  employmentReply = 'I could not safely save that answer. Please try again.';
+                }
+              }
+            }
+          }
+          if (employmentReply) {
+            await transportAdapter.sendMessage(sender, { text: employmentReply });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp', status: 'REPLIED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
@@ -613,14 +1279,16 @@ export default {
             return result;
           };
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
           const dbg = { text: formatInterpretations(entries) };
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
-          return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
-        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        let screenResponse = await withWhatsAppSessionLock(env?.DB, sender, () => sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj));
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
@@ -633,15 +1301,23 @@ export default {
           const callRequest = screenResponse.phoneCall;
           const callResult = await startKrosAiOutboundCall({
             env,
+            userId: sender,
             toNumber: callRequest.toNumber,
             purpose: callRequest.purpose,
+            actionId: callRequest.actionId,
             authorized: callRequest.authorized === true,
             metadata: { source: 'whatsapp' }
           });
           const callMessages = {
             KROSAI_NOT_CONFIGURED: 'Your approval is recorded, but phone calling is not configured yet. No call was placed.',
+            DESTINATION_NOT_ALLOWED: 'Calls are currently restricted to approved South African numbers. This destination is not allowed; no call was placed.',
+            CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
+            DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
-            KROSAI_NETWORK_ERROR: 'KrosAI could not be reached. No call was confirmed; please check before trying again.',
+            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
+            ACTION_LEDGER_UNAVAILABLE: 'Calling is paused because mrAI cannot securely record this approved action. No call was submitted.',
+            ACTION_ALREADY_ACCEPTED: 'This approved call action was already accepted by KrosAI. I will not submit it again.',
+            ACTION_ALREADY_CLAIMED: 'This approved call action has already been used or is awaiting reconciliation. I will not submit it again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
             KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
           };
@@ -654,17 +1330,38 @@ export default {
         if (Array.isArray(screenResponse.outbound)) {
           for (const o of screenResponse.outbound.slice(0, 1)) {
             let note;
+            let foodNotificationClaimed = false;
             try {
+              if (o.foodOrderId && env?.DB?.prepare) {
+                const claim = await env.DB.prepare(`UPDATE restaurant_orders
+                  SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
+                  WHERE order_id=? AND restaurant_notification_state='PENDING'`)
+                  .bind(Date.now(), Date.now(), String(o.foodOrderId)).run();
+                foodNotificationClaimed = Number(claim?.meta?.changes || 0) === 1;
+                if (!foodNotificationClaimed) {
+                  note = 'The restaurant notification is already being processed or needs reconciliation. I will not send it twice.';
+                  try { await transportAdapter.sendMessage(sender, { text: note }); } catch (_) {}
+                  continue;
+                }
+              }
               const exists = typeof transportAdapter.checkWhatsapp === 'function' ? await transportAdapter.checkWhatsapp(o.to) : null;
               if (exists === false) {
+                if (foodNotificationClaimed) await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='REJECTED', restaurant_notification_error='OWNER_NUMBER_NOT_ON_WHATSAPP', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+                  .bind(Date.now(), String(o.foodOrderId)).run();
                 note = `⚠️ +${o.to} does not appear to have WhatsApp, so I did *not* send ${o.ref || 'the message'}. Please check the number.`;
               } else {
                 const d = await transportAdapter.sendMessage(o.to, { text: o.text });
+                if (foodNotificationClaimed) await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+                  .bind(Date.now(), String(o.foodOrderId)).run();
                 note = `📤 WhatsApp accepted ${o.ref || 'the message'} for +${o.to}${d && d.messageId ? ` (message id ${d.messageId})` : ''}.${exists === null ? ' I could not confirm that the number has WhatsApp.' : ''} I cannot see if it was delivered or read, so please check with them.`;
               }
             } catch (e) {
+              if (foodNotificationClaimed) {
+                try { await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN', restaurant_notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+                  .bind(Date.now(), String(o.foodOrderId)).run(); } catch (_) {}
+              }
               console.error('[gate] outbound failed', e && e.message);
-              note = `⚠️ I could not send ${o.ref || 'that message'} to +${o.to}. Nothing was delivered.`;
+              note = `⚠️ I could not confirm delivery of ${o.ref || 'that message'} to +${o.to}. The notification is locked against duplicate sending and needs reconciliation.`;
             }
             try { await transportAdapter.sendMessage(sender, { text: note }); } catch (_) { /* ignore */ }
           }
@@ -683,20 +1380,48 @@ export default {
           if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
         }
 
-        return new Response(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
+        return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
-        });
+        })
+          } catch (err) {        console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
+        if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+          const retryable = inboundPhase === 'SAFE_PREPARATION';
+          try {
+            await failWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome,
+              inboundEventClaim.token, retryable, err?.message || 'PROCESSING_FAILED');
+          } catch (outcomeError) {
+            console.error('[whatsapp-inbound-dedupe] outcome persistence failed:', outcomeError?.message || 'unknown');
+          }
+          if (retryable) return new Response(JSON.stringify({ success: false, retry: true, error: 'WHATSAPP_PREPARATION_FAILED' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+          });
+        }
+        return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
+          }
+            })();
+          if (messageResult?.status === 503) return messageResult;
+          if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
+          else processed++;
+        }
+        return new Response(JSON.stringify({ success: true, processed, duplicates }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
-        // Always answer 200: a 500 makes Green API mark the webhook as failing
-        // and can disable deliveries entirely. Log for Worker diagnostics instead.
-        console.error(`[greenapi-webhook] failed: ${err.message}`);
-        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 200 });
+        console.error(`[whatsapp-webhook] batch failed: ${err?.message || 'unknown'}`);
+        return new Response(JSON.stringify({ success: false, error: 'Webhook batch could not be parsed safely' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
       }
     }
 
     if (path === '/api/v25/webhook/paystack' && method === 'POST') {
+      // Payment-event deduplication must be atomic and durable across Worker isolates.
+      // KV/in-memory fallbacks cannot safely arbitrate concurrent provider retries.
+      if (!env?.DB?.prepare) {
+        return new Response(JSON.stringify({ status: 'temporarily_unavailable', paymentRecorded: false, message: 'Durable payment processing is unavailable. Paystack should retry this event.' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+        });
+      }
       const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
-      const rawBody = await request.text();
+      const rawPaymentBody = await readTextBodyLimited(request, 256 * 1024);
+      if (!rawPaymentBody.ok) return new Response(rawPaymentBody.code, { status: rawPaymentBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const rawBody = rawPaymentBody.value;
       const sig = request.headers.get('x-paystack-signature');
 
       if (!await paystack.verifyWebhookSignature(rawBody, sig)) {
@@ -708,9 +1433,29 @@ export default {
         return new Response('Invalid JSON payload', { status: 400 });
       }
 
+      // Refund lifecycle events are authenticated with the same Paystack
+      // signature. They update the one-shot refund ledger; they never trigger
+      // another refund submission.
+      const eventType = payload?.event;
+      if (['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType)) {
+        const refundService = new FoodRefundService(env?.DB);
+        const result = await refundService.applyWebhook({
+          event: eventType,
+          transactionReference: payload?.data?.transaction_reference || payload?.data?.transaction?.reference,
+          refundReference: payload?.data?.refund_reference || payload?.data?.reference,
+          refundId: payload?.data?.id,
+          amountCents: Number(payload?.data?.amount),
+          currency: payload?.data?.currency
+        });
+        return new Response(JSON.stringify({
+          status: result.updated ? 'refund_status_updated' : 'refund_event_not_matched',
+          updated: result.updated,
+          reason: result.reason
+        }), { status: result.updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
+      }
+
       // Never infer a successful payment from a missing event, reference or amount.
       // Paystack sends many event types; only charge.success is a payment signal.
-      const eventType = payload?.event;
       if (eventType !== 'charge.success') {
         return new Response(JSON.stringify({ status: 'ignored', eventProcessed: eventType || null }), {
           headers: { 'Content-Type': 'application/json' }
@@ -723,76 +1468,94 @@ export default {
 
       const txId = payload.data.reference;
       const amountCents = payload.data.amount;
-      const eventId = payload.data.id;
-      if (!eventId) {
-        return new Response('Missing Paystack event id', { status: 400 });
+      // Paystack's data.id is the provider transaction ID, not a webhook event
+      // ID. Derive a source-scoped delivery key so the two identifiers never
+      // share a field or are mistaken for one another.
+      const providerTransactionId = String(payload.data.id);
+      if (!/^[1-9][0-9]{0,19}$/.test(providerTransactionId)) {
+        return new Response('Missing or invalid Paystack transaction id', { status: 400 });
       }
+      const eventId = `CHARGE_${providerTransactionId}`;
 
-      const idempotency = new IdempotencyManager(env?.SESSIONS_KV);
+      const idempotency = new IdempotencyManager(env?.DB, env?.SESSIONS_KV);
       const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
       if (lock.isDuplicate) {
-        return new Response('Duplicate event ignored', { status: 200 });
+        return getPaystackDuplicateWebhookResponse(lock);
       }
 
+      try {
       // Restaurant payments are matched to the persisted order and exact total.
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
       const restaurantOrders = new RestaurantMenuService(env?.DB);
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
+        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
-            foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING') {
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
-          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+            (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(),
+              'Verified charge did not match the pending order amount, transaction or state')
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const paid = await restaurantOrders.markPaymentVerified({
-          reference: txId, amountCents, eventId: String(eventId), paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+        const settlement = await settleVerifiedFoodOrder({
+          env, restaurantOrders, order: foodOrder,
+          paymentData: {
+            reference: txId, transactionId: providerTransactionId,
+            amountCents, currency: payload.data.currency,
+            split: payload.data.split, feeCents: payload.data.fees,
+            paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+          },
+          source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
+          getSettlementEvidence: getFoodPaymentSettlementEvidence,
+          fulfillOrder: (order, paymentReference) =>
+            fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }),
+          isRetryableCourierBookingFailure
         });
-        if (!paid.updated && !paid.duplicate) {
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reason: paid.reason });
-          return new Response(JSON.stringify({ status: 'rejected', paymentRecorded: false, reason: paid.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        if (!settlement.ok) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              `Shared settlement coordinator rejected payment: ${String(settlement.reason || 'unknown').slice(0,300)}`).run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: false, reconciliationRequired: true, reason: settlement.reason
+          });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false,
+            fulfillmentStarted: false, reconciliationRequired: true, reason: settlement.reason }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const order = paid.order || foodOrder;
-        let booking = null;
-        if (paid.updated) {
-          const courier = new TransportAggregator({ env });
-          booking = Number(order.quote_expires_at) > Date.now()
-            ? await courier.bookLiveDelivery({
-            orderId: order.order_id,
-            providerId: order.courier_provider,
-            providerQuoteId: order.courier_quote_id,
-            pickupLocation: order.pickup_address,
-            dropoffLocation: order.delivery_address,
-            items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
-          })
-            : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
-          if (booking?.success) {
-            await restaurantOrders.recordCourierBooking({
-              orderId: order.order_id, bookingId: booking.bookingId,
-              trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-            });
-          }
-          try {
-            const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-            const message = booking?.success
-              ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
-              : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
-                ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
-                : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry the courier booking.`;
-            await whatsapp.sendMessage(order.customer_phone, { text: message });
-            if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
-          } catch (notifyError) {
-            console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
-          }
+        if (settlement.retryRequired) {
+          await idempotency.release(`paystack_${eventId}`);
+          return new Response(JSON.stringify({
+            status: 'retry_required', orderId: foodOrder.order_id, paymentRecorded: true,
+            courierBooked: false, courierError: settlement.courierError
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
         }
         await idempotency.complete(`paystack_${eventId}`, {
-          processed: true, orderId: order.order_id, paymentRecorded: true,
-          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+          processed: true, orderId: foodOrder.order_id,
+          paymentRecorded: settlement.paymentRecorded,
+          courierBooked: settlement.courierBooked,
+          reconciliationRequired: settlement.reconciliationRequired,
+          courierError: settlement.courierError || null
         });
+        const followUpRequired = !settlement.splitVerified ||
+          settlement.reconciliationRequired || !settlement.courierBooked;
         return new Response(JSON.stringify({
-          status: 'success', orderId: order.order_id, paymentRecorded: true,
-          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
-        }), { headers: { 'Content-Type': 'application/json' } });
+          status: followUpRequired ? 'accepted' : 'success',
+          orderId: foodOrder.order_id,
+          paymentRecorded: settlement.paymentRecorded,
+          courierBooked: settlement.courierBooked,
+          reconciliationRequired: followUpRequired,
+          courierError: settlement.courierError || null
+        }), { status: followUpRequired ? 202 : 200,
+          headers: { 'Content-Type': 'application/json' } });
       }
 
       // Do not create generic ledger entries here: the old 70/30 split was
@@ -810,19 +1573,37 @@ export default {
         return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
       }
 
-      await idempotency.complete(`paystack_${eventId}`, { processed: true, paymentRecorded: false });
+      // A genuine successful charge with no matching internal order is not
+      // silently discarded. Persist a minimal reconciliation record before
+      // acknowledging Paystack; never call it an internally recorded payment.
+      await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+        (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at)
+        VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?)
+        ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+        .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now()).run();
+      await idempotency.complete(`paystack_${eventId}`, {
+        processed: true, paymentRecorded: false, reconciliationRequired: true
+      });
       return new Response(JSON.stringify({
         status: 'accepted',
         eventProcessed: eventType,
         paymentRecorded: false,
-        message: 'No matching order-specific payment handler is configured.'
-      }), { headers: { 'Content-Type': 'application/json' } });
+        reconciliationRequired: true,
+        message: 'Verified Paystack payment received but no matching internal order was found. It has been recorded for reconciliation.'
+      }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+      } catch (error) {
+        console.error('[paystack-webhook] processing failed; releasing event for retry:', error?.message || 'unknown');
+        try { await idempotency.release(`paystack_${eventId}`); } catch (releaseError) { console.error('[paystack-webhook] idempotency release failed:', releaseError?.message || 'unknown'); }
+        return new Response('Payment event processing failed; retry required', { status: 500 });
+      }
     }
 
     if (path === '/api/v25/webhook/payfast' && method === 'POST') {
-      const rawText = await request.text();
+      const rawPayFastBody = await readTextBodyLimited(request, 64 * 1024);
+      if (!rawPayFastBody.ok) return new Response(rawPayFastBody.code, { status: rawPayFastBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const rawText = rawPayFastBody.value;
       const params = Object.fromEntries(new URLSearchParams(rawText));
-      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID || '10000100');
+      const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID, env?.PAYFAST_MERCHANT_KEY, env?.PAYFAST_PASSPHRASE);
 
       if (!payfast.verifyWebhookSignature(params)) {
         return new Response('Invalid PayFast Signature', { status: 400 });
@@ -839,12 +1620,696 @@ export default {
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
     }
 
+    if (path === '/api/v25/food/refunds/request' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      if (approverId.length < 2) {
+        return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const authorization = request.headers.get('authorization') || '';
+      const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const refunds = new FoodRefundService(env.DB);
+      const result = await refunds.requestRefund({
+        orderId: body.orderId,
+        approvedBy: env?.FOOD_REFUNDS_APPROVER_ID,
+        reason: body.reason,
+        splitRecoveryReference: body.splitRecoveryReference
+      });
+      return new Response(JSON.stringify({
+        status: result.requested ? 'awaiting_independent_review' :
+          result.duplicate ? 'already_requested_no_execution' : 'not_requested',
+        reason: result.reason || null,
+        refundReference: result.refund?.refund_reference || null
+      }), { status: result.requested || result.duplicate ? 202 : 409,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      const reviewerId = String(env?.FOOD_REFUNDS_REVIEWER_ID || '').trim();
+      if (approverId.length < 2 || reviewerId.length < 2) {
+        return new Response(JSON.stringify({ error: 'Both refund operator identities must be configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (approverId.toLowerCase() === reviewerId.toLowerCase()) {
+        return new Response(JSON.stringify({ error: 'Refund approver and reviewer must be different operators' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const refunds = new FoodRefundService(env.DB);
+      const claim = await refunds.claimApprovedRefund({
+        orderId: body.orderId,
+        reviewedBy: env?.FOOD_REFUNDS_REVIEWER_ID
+      });
+      if (!claim.claimed) {
+        return new Response(JSON.stringify({
+          status: claim.duplicate ? 'already_claimed_no_resubmission' : 'not_submitted',
+          reason: claim.reason || null,
+          refund: claim.refund ? {
+            status: claim.refund.status,
+            refundReference: claim.refund.refund_reference,
+            providerRefundReference: claim.refund.paystack_refund_reference || null
+          } : undefined
+        }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      try {
+        const provider = await paystack.processRefund({
+          transactionReference: claim.transactionReference,
+          refundReference: claim.refund.refund_reference,
+          amountCents: claim.amountCents,
+          customerNote: 'Refund for an unfulfilled mrAI food order.',
+          merchantNote: `Order ${body.orderId}; approved by ${String(claim.refund.approved_by).slice(0, 80)}; reviewed by ${String(claim.refund.reviewed_by).slice(0, 80)}; recovery evidence ${String(claim.refund.split_recovery_reference).slice(0, 100)}; reason: ${String(claim.refund.approval_reason).slice(0, 250)}`
+        });
+        const saved = await refunds.finishSubmission(body.orderId, provider);
+        return new Response(JSON.stringify({
+          status: saved ? 'refund_submitted' : 'refund_webhook_or_persistence_race',
+          providerStatus: provider.status,
+          refundReference: provider.refundReference,
+          amountCents: provider.amountCents,
+          confirmedRefund: provider.status === 'processed'
+        }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await refunds.markSubmissionUncertain(body.orderId);
+        console.error('[food-refund] submission outcome uncertain:', error?.message || 'unknown');
+        return new Response(JSON.stringify({
+          status: 'refund_submission_uncertain',
+          message: 'Do not resubmit. Reconcile the Paystack refund by transaction reference before taking further action.'
+        }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    if (path === '/api/v25/food/refunds/reconcile' && method === 'GET') {
+      const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const orderId = url.searchParams.get('orderId') || '';
+      const refunds = new FoodRefundService(env.DB);
+      const saved = await refunds.getRefundByOrder(orderId);
+      if (!saved) return new Response(JSON.stringify({ status: 'not_found' }), { status: 404 });
+      if (saved.status === 'PROCESSED') {
+        return new Response(JSON.stringify({ status: 'already_processed', refundReference: saved.refund_reference }), {
+          status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY)
+          .getRefundByReference(saved.refund_reference);
+        if (!provider.found) {
+          return new Response(JSON.stringify({
+            status: 'not_found_at_provider',
+            message: 'No refund was found for this unique reference. Do not submit another refund automatically.'
+          }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        const result = await refunds.reconcileSubmission(orderId, provider);
+        return new Response(JSON.stringify({
+          status: result.updated ? 'reconciled' : result.reason,
+          providerStatus: provider.status,
+          refundReference: provider.refundReference,
+          amountCents: provider.amountCents
+        }), { status: result.updated || result.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-refund] read-only reconciliation failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', message: 'No new refund was submitted.' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+    }
+
+    // Read-only check for ambiguous Paystack initialization. Never changes order state.
+    if (path === '/api/v25/food/payments/reconcile' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Payment reconciliation is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-payment-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const orderId = String(url.searchParams.get('orderId') || '').trim();
+      if (!orderId || orderId.length > 128) return new Response(JSON.stringify({
+        error: 'A valid orderId is required'
+      }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const order = await env.DB.prepare(
+        'SELECT order_id, status, payment_status, payment_initialization_state, payment_reference, customer_total_cents FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) ||
+          order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING' ||
+          !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(order.payment_reference || '')) ||
+          !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
+        return new Response(JSON.stringify({
+          status: 'not_eligible', reason: 'ORDER_NOT_IN_AMBIGUOUS_PAYMENT_INITIALIZATION_STATE'
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      try {
+        const gateway = new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY);
+        const verification = await gateway.verifyFoodPayment({
+          reference: order.payment_reference,
+          expectedAmountCents: Number(order.customer_total_cents)
+        });
+        const providerConfirmed = verification.verified === true;
+        return new Response(JSON.stringify({
+          status: providerConfirmed ? 'PAYMENT_CONFIRMED_AT_PROVIDER' : 'PAYMENT_NOT_CONFIRMED_OR_MISMATCHED',
+          orderId: order.order_id, reference: order.payment_reference,
+          providerStatus: verification.status, amountCents: verification.amountCents,
+          currency: verification.currency, verified: providerConfirmed, paidAt: verification.paidAt,
+          stateChanged: false,
+          nextStep: providerConfirmed
+            ? 'A verified charge exists. Keep fulfillment quarantined until the signed webhook or a separately audited operator process records it.'
+            : 'Do not retry checkout. Check again later or escalate to support; this read-only check cannot prove that no payment session exists.'
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-payment-reconcile] provider lookup failed:', error?.message || 'unknown error');
+        return new Response(JSON.stringify({
+          status: 'provider_lookup_unavailable', orderId, stateChanged: false,
+          message: 'Paystack could not be checked safely. Keep the order locked; do not create another payment session.'
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    // Audited operator recovery uses the same settlement and fulfillment
+    // coordinator as the signed webhook after a fresh server-side Paystack verify.
+    if (path === '/api/v25/food/payments/reconcile/evidence' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Payment settlement recovery unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-payment-reconcile-evidence', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const orderId = String(body.orderId || '').trim();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence)) {
+        return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const order = await env.DB.prepare(
+        'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const ambiguousPending = ['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) &&
+        order.payment_status === 'PENDING' && order.status === 'PAYMENT_PENDING';
+      const previouslyVerified = order.payment_status === 'PAID' && order.status === 'PAID' &&
+        order.payment_split_state === 'VERIFIED' &&
+        /^[1-9][0-9]{0,19}$/.test(String(order.paystack_transaction_id || ''));
+      if ((!ambiguousPending && !previouslyVerified) ||
+          !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(order.payment_reference || '')) ||
+          !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
+        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'ORDER_NOT_IN_RECOVERABLE_PAYMENT_STATE' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
+          reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
+        });
+        const transactionId = String(verification.transactionId || '');
+        if (verification.verified !== true || !/^[1-9][0-9]{0,19}$/.test(transactionId)) {
+          return new Response(JSON.stringify({
+            status: 'provider_payment_not_verified', stateChanged: false,
+            reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_CURRENCY_OR_TRANSACTION_MISMATCH'
+          }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        if (previouslyVerified && String(order.paystack_transaction_id) !== transactionId) {
+          return new Response(JSON.stringify({ status: 'provider_transaction_conflict', stateChanged: false }), {
+            status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        const eventId = `VERIFY_${transactionId}`;
+        const settlement = await settleVerifiedFoodOrder({
+          env, restaurantOrders: new RestaurantMenuService(env.DB), order,
+          paymentData: {
+            reference: order.payment_reference, transactionId,
+            amountCents: Number(order.customer_total_cents), currency: verification.currency,
+            split: verification.split, feeCents: verification.feeCents,
+            paidAt: verification.paidAt ? Date.parse(verification.paidAt) : Date.now()
+          },
+          source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
+          getSettlementEvidence: getFoodPaymentSettlementEvidence,
+          fulfillOrder: (verifiedOrder, paymentReference) =>
+            fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference }),
+          isRetryableCourierBookingFailure
+        });
+        if (!settlement.ok) return new Response(JSON.stringify({
+          status: 'settlement_rejected', reason: settlement.reason,
+          stateChanged: false, fulfillmentStarted: false
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        if (settlement.retryRequired) return new Response(JSON.stringify({
+          status: 'payment_verified_courier_safe_retry_available',
+          orderId, providerTransactionId: transactionId,
+          paymentRecorded: true, courierBooked: false,
+          retryRequired: true, courierError: settlement.courierError,
+          evidenceRecorded: true
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+        return new Response(JSON.stringify({
+          status: settlement.splitVerified
+            ? settlement.courierBooked ? 'payment_and_courier_fulfilled' :
+              settlement.reconciliationRequired ? 'payment_verified_courier_quarantined' : 'payment_verified_fulfillment_pending'
+            : 'verified_payment_split_requires_reconciliation',
+          orderId, providerTransactionId: transactionId,
+          paymentRecorded: settlement.paymentRecorded,
+          splitVerified: settlement.splitVerified,
+          courierBooked: settlement.courierBooked,
+          courierError: settlement.courierError || null,
+          reconciliationRequired: settlement.reconciliationRequired,
+          evidenceRecorded: true, fulfillmentStarted: settlement.fulfillmentStarted
+        }), { status: settlement.reconciliationRequired || !settlement.splitVerified || !settlement.courierBooked ? 202 : 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-payment-reconcile-evidence] shared settlement failed:', error?.message || 'unknown error');
+        return new Response(JSON.stringify({
+          status: 'settlement_recovery_unavailable',
+          message: 'Payment remains locked to the verified provider reference. Retry this same recovery after checking the order; do not create another checkout.'
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    if (path === '/api/v25/food/settlements/reconcile' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-settlement-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_SETTLEMENT_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Settlement reconciliation is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-settlement-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const orderId = String(url.searchParams.get('orderId') || '').trim();
+      const accountRole = String(url.searchParams.get('account') || '').trim().toLowerCase();
+      if (!orderId || orderId.length > 128 || !['restaurant', 'courier', 'platform'].includes(accountRole)) {
+        return new Response(JSON.stringify({ error: 'A valid orderId and account (restaurant, courier or platform) are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const order = await env.DB.prepare(
+        'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const accountCode = accountRole === 'platform' ? 'none' :
+        accountRole === 'restaurant' ? order.paystack_restaurant_subaccount_code :
+          order.paystack_courier_subaccount_code;
+      if (order.payment_status !== 'PAID' || !accountCode) {
+        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'PAID_ORDER_AND_SAVED_ACCOUNT_REQUIRED' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const checkedAt = Date.now();
+      const evidence = await fetchFoodSettlementEvidence({
+        secretKey: env.PAYSTACK_SECRET_KEY, order, accountRole, accountCode
+      });
+      const accountState = evidence.scanComplete ? evidence.state : 'UNKNOWN';
+      for (const match of evidence.matches) {
+        await env.DB.prepare(`INSERT INTO food_order_settlement_evidence
+          (order_id, account_role, settlement_id, settlement_status, transaction_status,
+           transaction_id, transaction_reference, settlement_date, currency, checked_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(order_id, account_role, settlement_id) DO UPDATE SET
+            settlement_status=excluded.settlement_status,
+            transaction_status=excluded.transaction_status,
+            transaction_id=excluded.transaction_id,
+            transaction_reference=excluded.transaction_reference,
+            settlement_date=excluded.settlement_date,
+            currency=excluded.currency,
+            checked_at=excluded.checked_at`)
+          .bind(orderId, accountRole, match.settlementId, match.settlementStatus,
+            match.transactionStatus, match.transactionId, match.transactionReference,
+            match.settlementDate, match.currency, checkedAt).run();
+      }
+      await env.DB.prepare(`INSERT INTO food_order_settlement_checks
+        (order_id, account_role, account_code, state, scan_complete, match_count, checked_at, reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(order_id, account_role) DO UPDATE SET
+          account_code=excluded.account_code, state=excluded.state,
+          scan_complete=excluded.scan_complete, match_count=excluded.match_count,
+          checked_at=excluded.checked_at, reason=excluded.reason`)
+        .bind(orderId, accountRole, accountCode, accountState, evidence.scanComplete ? 1 : 0,
+          evidence.matches.length, checkedAt, evidence.reason || null).run();
+
+      const stored = await env.DB.prepare(
+        'SELECT account_role, state, scan_complete, match_count FROM food_order_settlement_checks WHERE order_id=?'
+      ).bind(orderId).all();
+      const checks = stored.results || [];
+      const byRole = new Map(checks.map(item => [item.account_role, item]));
+      const roles = ['restaurant', 'courier', 'platform'];
+      const allSettled = roles.every(role => {
+        const item = byRole.get(role);
+        return item && item.state === 'SETTLED' && Number(item.scan_complete) === 1 &&
+          Number(item.match_count) === 1;
+      });
+      const anyUnknown = checks.some(item => item.state === 'UNKNOWN' || Number(item.scan_complete) !== 1);
+      const anySettled = checks.some(item => item.state === 'SETTLED');
+      const anyFailed = checks.some(item => item.state === 'FAILED');
+      const aggregateState = allSettled ? 'SETTLED' :
+        anyUnknown ? 'UNKNOWN' :
+          anySettled ? 'PARTIALLY_SETTLED' :
+            anyFailed ? 'FAILED' :
+              checks.length ? 'PENDING' : 'NOT_CHECKED';
+      const reasons = checks.filter(item => item.state === 'UNKNOWN').map(item => item.account_role);
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET settlement_reconciliation_state=?, settlement_reconciliation_checked_at=?,
+            settlement_reconciliation_error=?
+        WHERE order_id=? AND payment_status='PAID' AND paystack_transaction_id=?`)
+        .bind(aggregateState, checkedAt, reasons.length ? `REVIEW_REQUIRED:${reasons.join(',')}` : null,
+          orderId, order.paystack_transaction_id).run();
+
+      return new Response(JSON.stringify({
+        status: aggregateState,
+        account: accountRole,
+        accountStatus: accountState,
+        scanComplete: evidence.scanComplete,
+        reason: evidence.reason || null,
+        matchedSettlements: evidence.matches.map(match => ({
+          settlementId: match.settlementId,
+          settlementStatus: match.settlementStatus,
+          transactionStatus: match.transactionStatus,
+          settlementDate: match.settlementDate
+        })),
+        checkedAt
+      }), { status: evidence.scanComplete ? 200 : 202,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (path === '/api/v25/food/operations/review/resolve' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+        return new Response(JSON.stringify({ error: 'Reconciliation ledger unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-reconcile', {
+        limit: 10, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const subjectType = String(body.subjectType || '').trim().toUpperCase();
+      const subjectId = String(body.subjectId || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!['FOOD_ORDER','WHATSAPP_INBOUND'].includes(subjectType) ||
+          !subjectId || subjectId.length > 256 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidence.length < 8 || evidence.length > 500 ||
+          (subjectType === 'FOOD_ORDER' && !['SENT','REJECTED'].includes(resolution)) ||
+          (subjectType === 'WHATSAPP_INBOUND' && !['COMPLETED','RETRYABLE'].includes(resolution))) {
+        return new Response(JSON.stringify({ error: 'Invalid reconciliation request or evidence' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const now = Date.now();
+      const reconciliationId = crypto.randomUUID();
+      let audit, update;
+      if (subjectType === 'FOOD_ORDER') {
+        audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
+          (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
+          SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
+          FROM restaurant_orders WHERE order_id=? AND (
+            restaurant_notification_state='UNCERTAIN' OR
+            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, subjectId, now - 5 * 60 * 1000);
+        update = env.DB.prepare(`UPDATE restaurant_orders SET restaurant_notification_state=?,
+          restaurant_notification_error=NULL, updated_at=?
+          WHERE order_id=? AND (restaurant_notification_state='UNCERTAIN' OR
+            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+          .bind(resolution, now, subjectId, now - 5 * 60 * 1000);
+      } else {
+        const parts = subjectId.split(':');
+        if (parts.length !== 2 || !['GREEN_API','META_WEBHOOK'].includes(parts[0]) || !parts[1]) {
+          return new Response(JSON.stringify({ error: 'Inbound subjectId must be PROVIDER:MESSAGE_ID' }), {
+            status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        if (resolution === 'RETRYABLE') {
+          const existingActions = await env.DB.prepare(`SELECT COUNT(*) AS total
+            FROM whatsapp_inbound_actions WHERE provider=? AND message_id=?`)
+            .bind(parts[0],parts[1]).first();
+          if (!isInboundEventReplaySafe(Number(existingActions?.total))) {
+            return new Response(JSON.stringify({ error: 'Inbound event has recorded side effects. Resolve each action first; whole-event retry is blocked.' }), {
+              status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+            });
+          }
+        }
+        audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
+          (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
+          SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
+          FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND (
+            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000);
+        update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
+          processing_token=NULL, updated_at=?, last_error=NULL
+          WHERE provider=? AND message_id=? AND (status='UNCERTAIN' OR
+            (status='PROCESSING' AND updated_at<?))`)
+          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000);
+      }
+      const results = await env.DB.batch([audit, update]);
+      const changed = Number(results?.[1]?.meta?.changes || 0);
+      if (changed !== 1 || Number(results?.[0]?.meta?.changes || 0) !== 1) {
+        return new Response(JSON.stringify({ error: 'Record is no longer uncertain or does not exist; refresh the review queue.' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({
+        status: 'resolved', subjectType, subjectId, resolution,
+        reconciliationId, reviewer, evidenceRecorded: true,
+        warning: resolution === 'RETRYABLE'
+          ? 'Only use this when the provider can still redeliver the original message and evidence confirms no side effect occurred.'
+          : resolution === 'REJECTED'
+            ? 'The notification is confirmed not sent. Contact the restaurant through an alternate channel; this endpoint does not resend it.'
+            : null
+      }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (path === '/api/v25/food/operations/review/action/resolve' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') return new Response(JSON.stringify({ error: 'Action ledger unavailable' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-action-resolve', {
+        limit: 10, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'Reconciliation rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const provider = String(body.provider || '').trim().toUpperCase();
+      const messageId = String(body.messageId || '').trim();
+      const actionKey = String(body.actionKey || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!['GREEN_API','META_WEBHOOK'].includes(provider) || !messageId || messageId.length > 256 ||
+          !actionKey || actionKey.length > 180 || !['COMPLETED','REJECTED'].includes(resolution) ||
+          reviewer.length < 2 || reviewer.length > 120 || evidence.length < 8 || evidence.length > 500) {
+        return new Response(JSON.stringify({ error: 'Invalid action reconciliation request or evidence' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const now = Date.now();
+      const reconciliationId = crypto.randomUUID();
+      const audit = env.DB.prepare(`INSERT INTO whatsapp_action_reconciliation_audit
+        (reconciliation_id,provider,message_id,action_key,previous_state,resolved_state,reviewer,evidence_reference,created_at)
+        SELECT ?,provider,message_id,action_key,status,?,?,?,?
+        FROM whatsapp_inbound_actions WHERE provider=? AND message_id=? AND action_key=?
+          AND status IN ('PROCESSING','UNCERTAIN')`)
+        .bind(reconciliationId,resolution,reviewer,evidence,now,provider,messageId,actionKey);
+      const update = env.DB.prepare(`UPDATE whatsapp_inbound_actions SET status=?,processing_token=NULL,
+        error_code=NULL,updated_at=?,completed_at=CASE WHEN ?='COMPLETED' THEN ? ELSE completed_at END
+        WHERE provider=? AND message_id=? AND action_key=? AND status IN ('PROCESSING','UNCERTAIN')`)
+        .bind(resolution,now,resolution,now,provider,messageId,actionKey);
+      const results = await env.DB.batch([audit,update]);
+      if (Number(results?.[0]?.meta?.changes || 0)!==1 || Number(results?.[1]?.meta?.changes || 0)!==1) {
+        return new Response(JSON.stringify({ error: 'Action is no longer unresolved or does not exist; refresh the review queue.' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({
+        status: 'resolved', provider, messageId, actionKey, resolution, reconciliationId,
+        reviewer, evidenceRecorded: true,
+        warning: resolution === 'COMPLETED'
+          ? 'This records provider evidence only. It does not resend the message.'
+          : 'This records that the action was not completed. It does not retry or resend it.'
+      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (path === '/api/v25/food/operations/review' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Operations ledger unavailable' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-review', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many review requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const staleBefore = Date.now() - 5 * 60 * 1000;
+      const [orders, inbound, actions] = await Promise.all([
+        env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
+          courier_booking_state, restaurant_notification_state, restaurant_notification_error,
+          courier_booking_customer_notice_state, courier_booking_customer_notice_error,
+          courier_booking_owner_notice_state, courier_booking_owner_notice_error,
+          courier_failure_customer_notice_state, courier_failure_customer_notice_error,
+          courier_failure_owner_notice_state, courier_failure_owner_notice_error,
+          food_expiry_customer_notice_state, food_expiry_customer_notice_error,
+          food_expiry_owner_notice_state, food_expiry_owner_notice_error, updated_at
+          FROM restaurant_orders
+          WHERE restaurant_notification_state='UNCERTAIN'
+            OR courier_booking_state='UNCERTAIN'
+            OR courier_booking_customer_notice_state='UNCERTAIN'
+            OR courier_booking_owner_notice_state='UNCERTAIN'
+            OR courier_failure_customer_notice_state='UNCERTAIN'
+            OR courier_failure_owner_notice_state='UNCERTAIN'
+            OR food_expiry_customer_notice_state='UNCERTAIN'
+            OR food_expiry_owner_notice_state='UNCERTAIN'
+            OR (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?)
+            OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
+            OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
+        env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
+          FROM whatsapp_inbound_events
+          WHERE status='UNCERTAIN'
+            OR (status='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT a.provider,a.message_id,a.action_key,a.action_type,a.status,
+          a.provider_reference,a.error_code,a.created_at,a.updated_at
+          FROM whatsapp_inbound_actions a
+          JOIN whatsapp_inbound_events e ON e.provider=a.provider AND e.message_id=a.message_id
+          WHERE a.status='UNCERTAIN'
+            OR (a.status='PROCESSING' AND a.updated_at<?)
+            OR e.status='UNCERTAIN'
+            OR (e.status='PROCESSING' AND e.updated_at<?)
+          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all()
+      ]);
+      return new Response(JSON.stringify({
+        status: 'read_only_review',
+        generatedAt: Date.now(),
+        automaticReplay: false,
+        orders: orders.results || [],
+        inboundEvents: inbound.results || [],
+        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds.'
+      }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
       const expected = env?.COURIER_WEBHOOK_TOKEN || '';
-      if (!expected || supplied !== expected) return new Response('Unauthorised', { status: 401 });
-      let body;
-      try { body = await request.json(); } catch { return new Response('Invalid JSON', { status: 400 }); }
+      if (!await constantTimeSecretMatch(expected, supplied)) return new Response('Unauthorised', { status: 401 });
+      const parsed = await readJsonBodyLimited(request, 64 * 1024);
+      if (!parsed.ok) return new Response(parsed.code, { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value;
       const orders = new RestaurantMenuService(env?.DB);
       const result = await orders.updateCourierStatus({
         bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
@@ -870,107 +2335,379 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    const factory = new AgentFactory(env?.DB);
-    const draftResult = await factory.cleanupExpiredDrafts();
-
-    const feedCollector = new SouthAfricanVacancyFeed();
-    const govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
-    // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
-    // sample would repeatedly search the same few roles and starve everyone else.
-    const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '')
-      .split(',').map((term) => term.trim()).filter(Boolean);
-    let seekerRoleTerms = [];
-    if (env?.DB) {
-      try {
-        const roleCount = await env.DB.prepare(
-          "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
-        ).first();
-        const totalRoles = Math.max(0, Number(roleCount?.total) || 0);
-        const cursorKey = 'employment:adzuna:role_cursor';
-        let cursor = Number(await env?.SESSIONS_KV?.get(cursorKey)) || 0;
-        if (cursor >= totalRoles) cursor = 0;
-        if (totalRoles > 0) {
-          const batch = await env.DB.prepare(
-            "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT 5 OFFSET ?"
-          ).bind(cursor).all();
-          seekerRoleTerms = (batch.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean);
-          if (seekerRoleTerms.length < 5 && cursor + seekerRoleTerms.length < totalRoles) {
-            const wrap = await env.DB.prepare(
-              "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT ? OFFSET 0"
-            ).bind(5 - seekerRoleTerms.length).all();
-            seekerRoleTerms = [...new Set([...seekerRoleTerms, ...(wrap.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean)])];
-          }
-          const nextCursor = cursor + Math.min(5, totalRoles - cursor);
-          await env?.SESSIONS_KV?.put(cursorKey, String(nextCursor >= totalRoles ? 0 : nextCursor));
-        } else {
-          await env?.SESSIONS_KV?.put(cursorKey, '0');
-        }
-      } catch (error) {
-        console.error('[employment-feed] seeker role lookup failed:', error?.message || 'unknown');
+    const scheduledAt = Number(event?.scheduledTime) || Date.now();
+    const runId = String(scheduledAt);
+    const tasks = [];
+    const inboundDedupeCleanupTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
+      work: async () => {
+        if (!env?.DB?.prepare) throw new Error('D1_UNAVAILABLE');
+        const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const result = await env.DB.prepare(
+          'DELETE FROM whatsapp_inbound_events WHERE received_at < ?'
+        ).bind(cutoff).run();
+        return { deleted: Number(result?.meta?.changes || 0) };
       }
-    }
-    const adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
-      .slice(0, 5);
-    if (!adzunaTerms.length) adzunaTerms.push('jobs');
-    const adzunaCollector = new AdzunaSouthAfricaFeed();
-    const adzunaResult = await adzunaCollector.collect(env?.DB, {
-      appId: env?.ADZUNA_APP_ID,
-      appKey: env?.ADZUNA_APP_KEY,
-      commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
-      searchTerms: adzunaTerms
     });
-    const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
-    const leverCollector = new LeverPublicVacancyFeed();
-    const leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
-    console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
+    tasks.push(inboundDedupeCleanupTask);
+    let draftResult = null;
+    let govPostsResult = null;
+    let seekerRoleTerms = [];
+    let adzunaTerms = ['jobs'];
+    const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '').split(',').map((term) => term.trim()).filter(Boolean);
+    let adzunaResult = null;
+    let leverResult = null;
+    let dispatchResult = null;
+    let employmentNotifications = null;
+    let healthReport = null;
 
-    // Applications remain individually approved. No adapter means no false
-    // submission claim; candidates still receive the original verified apply link.
-    const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
-    const dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
-    console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+    const draft_cleanupTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'draft_cleanup', scheduledAt, work: async () => {
+      const factory = new AgentFactory(env?.DB);
+          draftResult = await factory.cleanupExpiredDrafts();
+    } });
+    tasks.push(draft_cleanupTask);
 
-    const employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
-    console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
+    const govposts_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'govposts_feed', scheduledAt, work: async () => {
+      const feedCollector = new SouthAfricanVacancyFeed();
+          govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
+    } });
+    tasks.push(govposts_feedTask);
 
-    // Retry courier booking for orders whose Paystack payment was verified
-    // but whose courier provider was temporarily unavailable.
-    if (env?.DB) {
-      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-        restaurant_name, item_name, pickup_address, delivery_address, courier_provider, courier_quote_id
-        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND quote_expires_at>? ORDER BY paid_at ASC LIMIT 20`).bind(Date.now()).all();
+    const seeker_role_rotationTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'seeker_role_rotation', scheduledAt, work: async () => {
+      // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
+          // sample would repeatedly search the same few roles and starve everyone else.
+          seekerRoleTerms = [];
+          if (env?.DB) {
+              const roleCount = await env.DB.prepare(
+                "SELECT COUNT(DISTINCT target_role) AS total FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>''"
+              ).first();
+              const totalRoles = Math.max(0, Number(roleCount?.total) || 0);
+              const cursorKey = 'employment:adzuna:role_cursor';
+              let cursor = Number(await env?.SESSIONS_KV?.get(cursorKey)) || 0;
+              if (cursor >= totalRoles) cursor = 0;
+              if (totalRoles > 0) {
+                const batch = await env.DB.prepare(
+                  "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT 5 OFFSET ?"
+                ).bind(cursor).all();
+                seekerRoleTerms = (batch.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean);
+                if (seekerRoleTerms.length < 5 && cursor + seekerRoleTerms.length < totalRoles) {
+                  const wrap = await env.DB.prepare(
+                    "SELECT DISTINCT target_role FROM employment_candidates WHERE status='ACTIVE' AND application_mandate=1 AND target_role IS NOT NULL AND TRIM(target_role)<>'' ORDER BY target_role LIMIT ? OFFSET 0"
+                  ).bind(5 - seekerRoleTerms.length).all();
+                  seekerRoleTerms = [...new Set([...seekerRoleTerms, ...(wrap.results || []).map((row) => String(row.target_role || '').trim()).filter(Boolean)])];
+                }
+                const nextCursor = cursor + Math.min(5, totalRoles - cursor);
+                await env?.SESSIONS_KV?.put(cursorKey, String(nextCursor >= totalRoles ? 0 : nextCursor));
+              } else {
+                await env?.SESSIONS_KV?.put(cursorKey, '0');
+              }
+          }
+    } });
+    tasks.push(seeker_role_rotationTask);
+
+    const adzuna_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'adzuna_feed', scheduledAt, work: async () => {
+      adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
+            .slice(0, 5);
+          if (!adzunaTerms.length) adzunaTerms.push('jobs');
+          const adzunaCollector = new AdzunaSouthAfricaFeed();
+          adzunaResult = await adzunaCollector.collect(env?.DB, {
+            appId: env?.ADZUNA_APP_ID,
+            appKey: env?.ADZUNA_APP_KEY,
+            commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
+            searchTerms: adzunaTerms
+          });
+    } });
+    tasks.push(adzuna_feedTask);
+
+    const lever_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'lever_feed', scheduledAt, work: async () => {
+      const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
+          const leverCollector = new LeverPublicVacancyFeed();
+          leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
+          console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
+    } });
+    tasks.push(lever_feedTask);
+
+    const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
+      // Applications remain individually approved. No adapter means no false
+          // submission claim; candidates still receive the original verified apply link.
+          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
+          dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
+          console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
+      
+          employmentNotifications = await dispatchCandidateEmploymentNotifications({ db: env?.DB, env, limit: 20 });
+          console.log(`Employment candidate notifications: ${JSON.stringify(employmentNotifications)}`);
+    } });
+    tasks.push(employment_dispatchTask);
+
+    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
+      // Paid orders receive one durable courier booking attempt. Ambiguous
+      // provider outcomes are never replayed; expired quotes are escalated.
+      if (!env?.DB) throw new Error('D1_UNAVAILABLE');
+      const now = Date.now();
+      // A crash during Paystack session initialization is ambiguous. Quarantine
+      // stale claims rather than creating a second checkout session.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET payment_initialization_state='UNCERTAIN',
+            payment_initialization_error='STALE_PAYSTACK_INITIALIZATION_CLAIM',
+            updated_at=?
+        WHERE payment_initialization_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      // Recover order requests that were persisted before the WhatsApp send path
+      // ran. A stale PROCESSING claim is quarantined, never resent blindly.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET restaurant_notification_state='UNCERTAIN',
+            restaurant_notification_error='STALE_NOTIFICATION_CLAIM',
+            updated_at=?
+        WHERE restaurant_notification_state='PROCESSING'
+          AND restaurant_notification_attempted_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+
+      // Shared adapters must exist before any notification loop uses them.
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
+      const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+
+      // Expire only unpaid orders for which no Paystack initialization is in
+      // flight or uncertain. A possibly-created checkout is never invalidated
+      // locally because the customer may still complete payment remotely.
+      await menuService.expireUnpaidOrders(now);
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET food_expiry_customer_notice_state='UNCERTAIN',
+            food_expiry_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE food_expiry_customer_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET food_expiry_owner_notice_state='UNCERTAIN',
+            food_expiry_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE food_expiry_owner_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+
+      const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.food_expiry_customer_notice_state, o.food_expiry_owner_notice_state, m.owner_phone
+        FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE ((o.status='EXPIRED' AND o.payment_status='NOT_STARTED')
+            OR (o.status='PAYMENT_PENDING' AND o.payment_status='PENDING' AND o.quote_expires_at<=?))
+          AND (o.food_expiry_customer_notice_state='PENDING' OR o.food_expiry_owner_notice_state='PENDING')
+        ORDER BY o.quote_expires_at ASC LIMIT 20`).bind(now).all();
+      for (const order of expiredFoodOrders.results || []) {
+        if (order.food_expiry_customer_notice_state === 'PENDING' &&
+            await menuService.claimFoodExpiryNotice(order.order_id, 'customer')) {
+          try {
+            const message = order.payment_status === 'PENDING'
+              ? `⚠️ *Delivery quote expired — do not pay this link*\n\nOrder: *${order.order_id}*\nThe courier quote expired after the Paystack link was created. The old link may still be active; mrAI cannot cancel a checkout already created at Paystack. Do not pay using it. If you already paid, do not pay again — wait for payment confirmation and contact support.`
+              : `⌛ *Food order expired — no payment taken*\n\nOrder: *${order.order_id}*\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.`;
+            await whatsapp.sendMessage(order.customer_phone, { text: message });
+            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-expiry] customer notice uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (order.food_expiry_owner_notice_state === 'PENDING' &&
+            await menuService.claimFoodExpiryNotice(order.order_id, 'owner')) {
+          if (!order.owner_phone) {
+            await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+          } else {
+            try {
+              const message = order.payment_status === 'PENDING'
+                ? `⚠️ *Delivery quote expired — hold this order*\n\nOrder: *${order.order_id}*\nThe courier quote expired after a Paystack link was created. Payment is not yet confirmed. The old link may still be active. Do not prepare or hand over food. If payment arrives, the courier booking will need support intervention.`
+                : `⌛ *Food order expired — do not prepare*\n\nOrder: *${order.order_id}*\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.`;
+              await whatsapp.sendMessage(order.owner_phone, { text: message });
+              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'SENT');
+            } catch (error) {
+              await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-expiry] restaurant notice uncertain:', error?.message || 'unknown');
+            }
+          }
+        }
+      }
+
+      const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
+        m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
+          AND o.quote_expires_at>?
+        ORDER BY o.created_at ASC LIMIT 20`).bind(now).all();
+      for (const notice of pendingRestaurantNotices.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
+          WHERE order_id=? AND restaurant_notification_state='PENDING' AND quote_expires_at>?`)
+          .bind(Date.now(), Date.now(), notice.order_id, Date.now()).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function' ? await whatsapp.checkWhatsapp(notice.owner_phone) : null;
+          if (exists === false) {
+            await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='REJECTED', restaurant_notification_error='OWNER_NUMBER_NOT_ON_WHATSAPP', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+              .bind(Date.now(), notice.order_id).run();
+            continue;
+          }
+          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
+          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+            .bind(Date.now(), notice.order_id).run();
+        } catch (error) {
+          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN', restaurant_notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+            .bind(Date.now(), notice.order_id).run();
+          console.error('[food-order-notification] scheduled send uncertain:', error?.message || 'unknown');
+        }
+      }
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
+        WHERE status='PAID' AND courier_booking_state='PROCESSING'
+          AND courier_booking_attempted_at<? AND courier_booking_id IS NULL`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_failure_owner_notice_state='UNCERTAIN', courier_failure_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+      const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
+        item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
+        courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
+          AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
+        ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+      // A successful courier booking is persisted before WhatsApp confirmation.
+      // Claims make each recipient notice one-attempt; stale sends become
+      // UNCERTAIN instead of being duplicated after an ambiguous provider result.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_booking_customer_notice_state='UNCERTAIN', courier_booking_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_booking_customer_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_booking_owner_notice_state='UNCERTAIN', courier_booking_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
+      const pendingBookingNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.courier_booking_id, o.courier_tracking_url, o.courier_eta_minutes,
+        o.courier_booking_customer_notice_state, o.courier_booking_owner_notice_state,
+        m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.courier_booking_id IS NOT NULL
+          AND (o.courier_booking_customer_notice_state='PENDING'
+            OR o.courier_booking_owner_notice_state='PENDING')
+        ORDER BY o.updated_at ASC LIMIT 20`).all();
+      for (const notice of pendingBookingNotices.results || []) {
+        const tracking = notice.courier_tracking_url ? `\nTrack: ${notice.courier_tracking_url}` : '';
+        if (notice.courier_booking_customer_notice_state === 'PENDING' &&
+            await menuService.claimCourierBookingNotice(notice.order_id, 'customer')) {
+          try {
+            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${notice.order_id}*\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
+            await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-booking-notice] customer outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (notice.courier_booking_owner_notice_state === 'PENDING' &&
+            await menuService.claimCourierBookingNotice(notice.order_id, 'owner')) {
+          if (!notice.owner_phone) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+            continue;
+          }
+          try {
+            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment verified and courier booked for order *${notice.order_id}*. ETA: ${notice.courier_eta_minutes} minutes. Do not hand over the order until courier collection.` });
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'SENT');
+          } catch (error) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-booking-notice] restaurant outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+      }
       for (const order of pendingCourierOrders.results || []) {
+        const quoteExpired = Number(order.quote_expires_at) <= now;
+        if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
+          if (!await menuService.claimCourierBooking(order.order_id)) continue;
+          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+          order.courier_booking_state = 'REJECTED';
+        }
+        if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
+          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+            .bind(order.restaurant_id).first();
+          const customerMessage = quoteExpired
+            ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
+            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+          if (order.courier_failure_customer_notice_state === 'PENDING' &&
+              await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
+            try {
+              await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
+              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
+            } catch (error) {
+              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
+            }
+          }
+          if (order.courier_failure_owner_notice_state === 'PENDING' &&
+              await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
+            if (!owner?.owner_phone) {
+              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+            } else {
+              try {
+                await whatsapp.sendMessage(owner.owner_phone, { text: quoteExpired
+                  ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
+                  : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
+                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
+              } catch (error) {
+                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+                console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
+              }
+            }
+          }
+          continue;
+        }
+        if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
         const booking = await courier.bookLiveDelivery({
           orderId: order.order_id, providerId: order.courier_provider,
           providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
           dropoffLocation: order.delivery_address,
-          items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+          items: getFoodOrderItems(order)
         });
-        if (!booking?.success) continue;
+        if (!booking?.success) {
+          if (isRetryableCourierBookingFailure(booking)) {
+            const reset = await menuService.releaseCourierBookingForSafeRetry(order.order_id);
+            if (!reset) {
+              const attempts = await menuService.getCourierBookingAttemptCount(order.order_id);
+              if (attempts === 3) await menuService.markCourierBookingRetryExhausted(order.order_id);
+              else await menuService.markCourierBookingUncertain(order.order_id, 'SAFE_RETRY_STATE_RESET_FAILED');
+            }
+          } else if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
+            await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
+          } else {
+            await menuService.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+          }
+          continue;
+        }
         const saved = await menuService.recordCourierBooking({
           orderId: order.order_id, bookingId: booking.bookingId,
           trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
         });
-        if (!saved.updated) continue;
-        try {
-          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-          const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
-          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
-          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-            .bind(order.restaurant_id).first();
-          if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
-        } catch (error) {
-          console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
+        if (!saved.updated) {
+          // The provider may already have booked the courier. Leave PROCESSING locked
+          // for reconciliation; never submit the same delivery again automatically.
+          continue;
         }
+        // Confirmation delivery is handled only by the durable notice outbox
+        // on the next scheduled pass. Sending inline here would leave the outbox
+        // PENDING and cause duplicate WhatsApp confirmations.
       }
-    }
+    } });
+    tasks.push(courier_retryTask);
 
-    const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
-    const healthReport = await sentinel.runHealthCheckAndSelfHeal();
+    const sentinel_healthTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'sentinel_health', scheduledAt, work: async () => {
+      const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
+          healthReport = await sentinel.runHealthCheckAndSelfHeal();
+      
+          console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
+    } });
+    tasks.push(sentinel_healthTask);
 
-    console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
-  }
-};
+    console.log('[scheduled] run completed', JSON.stringify({
+      runId,
+      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      failed: tasks.filter(task => !task.success).length
+    }));
+  }};

@@ -7,7 +7,7 @@ test('employer recruitment credentials are issued only to verified employers and
   const env = {
     EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'a-secure-admin-token-that-is-long-enough',
     DB: { prepare: (sql) => ({ bind: (...args) => ({
-      first: async () => ({ employer_id: 'emp_acme' }),
+      first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : ({ employer_id: 'emp_acme' }),
       run: async () => { if (sql.includes('INSERT INTO employment_employer_access_tokens')) insertArgs = args; return { meta: { changes: 1 } }; }
     }) }) }
   };
@@ -30,7 +30,7 @@ test('employer applicant list is scoped to its own employer and excludes unsubmi
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
   };
   const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({
-    first: async () => sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' } : null,
+    first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : (sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' } : null),
     all: async () => { seen.push({ sql, args }); return { results: [{ application_id: 'app1', application_ref: 'MR-1', status: 'SUBMITTED', vacancy_id: 'v1', vacancy_title: 'Engineer', candidate_name: 'A Person', candidate_phone: '+27820000000', profile_json: '{"email":"a@example.com"}' }] }; },
     run: async () => ({ meta: { changes: 1 } })
   }) }) } };
@@ -47,8 +47,8 @@ test('employer status changes enforce employer ownership and legal transitions',
   const preparedSql = [];
   const token = 'mrai_emp_example-token';
   const env = { DB: {
-    prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
-    batch: async (items) => { statements.push(...items); return []; }
+    prepare: (sql) => { preparedSql.push(sql); return { bind: (...args) => ({ first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }), run: async () => ({ meta: { changes: 1 } }), sql, args }) }; },
+    batch: async (items) => { statements.push(...items); return [{ meta: { changes: 1 } }]; }
   } };
   const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -58,8 +58,17 @@ test('employer status changes enforce employer ownership and legal transitions',
   assert.equal(statements.length, 4);
   assert.ok(preparedSql.some((sql) => sql.includes('v.employer_id = ?')));
   assert.match(statements[1].sql, /employment_application_events/);
+  assert.match(statements[1].sql, /WHERE EXISTS/);
   assert.match(statements[2].sql, /employment_recruitment_audit/);
+  assert.match(statements[2].sql, /WHERE EXISTS/);
   assert.match(statements[3].sql, /employment_candidate_notifications/);
+
+  assert.match(statements[3].sql, /a.status_change_token = \\?/);
+  const changeToken = statements[0].args[3];
+  assert.ok(changeToken);
+  assert.equal(statements[1].args[8], changeToken);
+  assert.equal(statements[2].args[9], changeToken);
+  assert.equal(statements[3].args[6], changeToken);
 });
 
 
@@ -79,7 +88,58 @@ test('candidate application updates are delivered from a retryable WhatsApp outb
     }
   });
   assert.deepEqual(result, { sent: 1, failed: 0, skipped: 0 });
-  assert.equal(updates.length, 2);
+  assert.equal(updates.length, 3);
   assert.match(updates[0].sql, /status = 'SENDING'/);
-  assert.match(updates[1].sql, /status = 'SENT'/);
+  assert.match(updates[1].sql, /status = 'SENDING'/);
+  assert.match(updates[2].sql, /status = 'SENT'/);
+});
+
+
+test('employer admin endpoints reject oversized JSON bodies before parsing', async () => {
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'a-secure-admin-token-that-is-long-enough',
+    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ hit_count: 1 }) }) }) }
+  };
+  const response = await issueEmployerRecruitmentToken({ request: new Request('https://mrai.test', {
+    method: 'POST',
+    headers: { authorization: 'Bearer a-secure-admin-token-that-is-long-enough', 'content-type': 'application/json' },
+    body: JSON.stringify({ employerId: 'emp_acme', padding: 'x'.repeat(40 * 1024) })
+  }), env });
+  assert.equal(response.status, 413);
+  assert.equal(response.body.status, 'REQUEST_BODY_TOO_LARGE');
+});
+
+test('ambiguous WhatsApp notification send is quarantined instead of retried', async () => {
+  const updates = [];
+  const db = { prepare: (sql) => ({ bind: (...args) => ({
+    all: async () => ({ results: [{ notification_id: 'n2', application_id: 'a2', candidate_id: 'c2', message_text: 'Application update.', attempts: 0, phone_number: '+27820000000' }] }),
+    run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const result = await dispatchCandidateEmploymentNotifications({
+    db,
+    env: { GREEN_API_INSTANCE_ID: 'instance', GREEN_API_TOKEN: 'secret', GREEN_API_URL: 'https://api.green-api.com' },
+    fetchImpl: async () => new Response('provider error', { status: 500 })
+  });
+  assert.equal(result.failed, 1);
+  assert.ok(updates.some((entry) => /status = 'UNCERTAIN'/.test(entry.sql)));
+  assert.ok(updates.some((entry) => /SEND_OUTCOME_UNKNOWN/.test(entry.sql)));
+});
+
+test('concurrent employer status update returns conflict and does not claim success', async () => {
+  const token = 'mrai_emp_example-token';
+  const env = { DB: {
+    prepare: (sql) => ({ bind: () => ({
+      first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 }
+        : sql.includes('JOIN employment_employers e') ? { token_id: 'tok_1', employer_id: 'emp_acme', company_name: 'Acme' }
+          : ({ application_id: 'app1', status: 'SUBMITTED', employer_id: 'emp_acme' }),
+      run: async () => ({ meta: { changes: 1 } })
+    }) }),
+    batch: async () => [{ meta: { changes: 0 } }]
+  } };
+  const response = await updateEmployerApplicationStatus({ request: new Request('https://mrai.test', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ applicationId: 'app1', status: 'INTERVIEW_INVITED' })
+  }), env });
+  assert.equal(response.status, 409);
+  assert.equal(response.body.status, 'APPLICATION_STATUS_CHANGED_CONCURRENTLY');
 });

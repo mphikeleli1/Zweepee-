@@ -400,7 +400,7 @@ export class WhatsAppUIBuilder {
       type: 'CART_SCREEN',
       text,
       buttons: [
-        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 Select Courier' } }
+        { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 Get delivery quote' } }
       ]
     };
   }

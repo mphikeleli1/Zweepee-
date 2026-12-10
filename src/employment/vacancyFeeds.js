@@ -19,6 +19,85 @@ const tag = (xml, name) => {
   const match = xml.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + name + '>', 'i'));
   return match ? clean(match[1]) : '';
 };
+const MAX_ADZUNA_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+async function readTextLimited(response, maxBytes = 1024 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('Provider response exceeded the 1 MiB safety limit');
+  }
+  if (!response?.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error('Provider response exceeded the 1 MiB safety limit');
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Provider response exceeded the 1 MiB safety limit');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+async function readJsonLimited(response, maxBytes = MAX_ADZUNA_RESPONSE_BYTES) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('Provider response exceeded the 2 MiB safety limit');
+  }
+  let raw;
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch {}
+          throw new Error('Provider response exceeded the 2 MiB safety limit');
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch {}
+      throw error;
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } else if (typeof response?.text !== 'function' && typeof response?.json === 'function') {
+    // Lightweight test doubles may expose only json(); real Fetch responses use the bounded stream path.
+    return response.json();
+  } else {
+    raw = await response.text();
+    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+      throw new Error('Provider response exceeded the 2 MiB safety limit');
+    }
+  }
+  return JSON.parse(raw);
+}
+
 const stableId = (value) => 'govposts_' + Array.from(String(value)).reduce((h, c) => ((h * 31) + c.charCodeAt(0)) >>> 0, 2166136261).toString(36);
 
 export class SouthAfricanVacancyFeed {
@@ -35,13 +114,17 @@ export class SouthAfricanVacancyFeed {
           cf: { cacheTtl: 900, cacheEverything: true }
         });
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        const xml = await response.text();
+        const xml = await readTextLimited(response);
         if (!/<(?:rss|feed)(?:\s|>)/i.test(xml)) throw new Error('Response was not an RSS/Atom feed');
-        const entries = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]);
+        const entries = [
+          ...[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]),
+          ...[...xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi)].map(m => m[1])
+        ];
         for (const item of entries) {
           const title = tag(item, 'title');
-          const link = tag(item, 'link') || tag(item, 'guid');
-          const description = tag(item, 'description');
+          const atomLink = item.match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?\s*>/i)?.[1] || '';
+          const link = tag(item, 'link') || tag(item, 'guid') || atomLink;
+          const description = tag(item, 'description') || tag(item, 'summary') || tag(item, 'content');
           const published = tag(item, 'pubDate') || tag(item, 'published') || tag(item, 'updated');
           const postedAt = published ? Date.parse(published) : Date.now();
           if (!title || !link || !/^https:\/\//i.test(link)) { summary.skipped++; continue; }
@@ -98,7 +181,8 @@ export class AdzunaSouthAfricaFeed {
     if (!db) return { success: false, status: 'DECLARED_GAP', fetched: 0, stored: 0 };
 
     const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
-      .map((term) => String(term || '').trim()).filter(Boolean))].slice(0, Math.max(1, Math.min(10, maxTerms)));
+      .map((term) => String(term || '').trim()).filter(Boolean))]
+      .slice(0, Math.max(1, Math.min(3, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 3)));
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
     const seenVacancies = new Set();
 
@@ -109,7 +193,7 @@ export class AdzunaSouthAfricaFeed {
         url.searchParams.set('app_key', appKey);
         url.searchParams.set('what', term);
         url.searchParams.set('where', where);
-        url.searchParams.set('results_per_page', '50');
+        url.searchParams.set('results_per_page', '25');
         url.searchParams.set('max_days_old', '30');
         url.searchParams.set('content-type', 'application/json');
 
@@ -118,23 +202,41 @@ export class AdzunaSouthAfricaFeed {
           signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) throw new Error('Adzuna HTTP ' + response.status);
-        const payload = await response.json();
-        const ads = Array.isArray(payload?.results) ? payload.results : [];
+        const payload = await readJsonLimited(response);
+        // A provider error/schema change is not a successful empty search.
+        if (!payload || !Array.isArray(payload.results)) {
+          throw new Error('Adzuna response did not contain a results array');
+        }
+        const ads = payload.results;
         for (const ad of ads) {
           const title = String(ad?.title || '').trim();
           const company = String(ad?.company?.display_name || '').trim();
           const location = String(ad?.location?.display_name || '').trim();
           const link = String(ad?.redirect_url || '').trim();
           const sourceId = String(ad?.id || '').trim();
-          const postedAt = ad?.created ? Date.parse(ad.created) : Date.now();
+          const postedAt = ad?.created ? Date.parse(ad.created) : NaN;
+          const now = Date.now();
+          // Never refresh a vacancy's 30-day lifetime using a missing, invalid,
+          // stale, or implausibly future provider timestamp.
+          if (!Number.isFinite(postedAt) || postedAt > now + 24 * 60 * 60 * 1000 ||
+              postedAt < now - 30 * 86400000 || postedAt + 30 * 86400000 <= now) {
+            summary.skipped++;
+            continue;
+          }
           if (!title || !company || !location || !sourceId || !/^https:\/\//i.test(link)) {
             summary.skipped++;
             continue;
           }
-          const vacancyId = 'adzuna_za_' + sourceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+          // Never rewrite provider IDs: sanitising can collapse different jobs
+          // onto one primary key and silently overwrite a real vacancy.
+          if (!/^[a-z0-9_-]{1,100}$/i.test(sourceId)) {
+            summary.skipped++;
+            continue;
+          }
+          const vacancyId = 'adzuna_za_' + sourceId;
           if (seenVacancies.has(vacancyId)) { summary.skipped++; continue; }
           seenVacancies.add(vacancyId);
-          const expiresAt = Number.isFinite(postedAt) ? postedAt + (30 * 86400000) : Date.now() + (30 * 86400000);
+          const expiresAt = postedAt + (30 * 86400000);
           const salaryMinCents = Number.isFinite(Number(ad?.salary_min)) && ad.salary_min != null
             ? Math.round(Number(ad.salary_min) * 100) : null;
           const salaryMaxCents = Number.isFinite(Number(ad?.salary_max)) && ad.salary_max != null
@@ -159,7 +261,7 @@ export class AdzunaSouthAfricaFeed {
             vacancyId, title.slice(0, 300), company.slice(0, 200), location.slice(0, 200),
             String(ad.description || ad.description_snippet || '').slice(0, 6000),
             salaryMinCents, salaryMaxCents, link, sourceId,
-            Number.isFinite(postedAt) ? postedAt : Date.now(), expiresAt,
+            postedAt, expiresAt,
             JSON.stringify({ provider: 'Adzuna', searchTerm: term, category: ad.category?.label || null }),
             Date.now(), Date.now()
           ).run();
@@ -214,14 +316,22 @@ export class LeverPublicVacancyFeed {
         const response = await this.fetch(url.toString(), {
           headers: { Accept: 'application/json' },
           redirect: 'error',
+          // Lever postings are public and contain no credentials; short edge caching
+          // reduces repeat origin requests during retries without delaying the
+          // six-hour scheduled refresh materially.
+          cf: { cacheTtl: 900, cacheEverything: true },
           signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
-        const payload = await response.json();
+        const payload = await readJsonLimited(response);
         if (!Array.isArray(payload)) throw new Error('Lever public postings response was not an array');
-        // Only listings returned by a successful public-board snapshot stay active.
-        // This closes withdrawn jobs instead of leaving stale vacancies searchable.
+        // An empty board response is ambiguous (provider outage, transient bad snapshot,
+        // or genuinely no jobs). Never interpret it as proof that every saved job
+        // was withdrawn; that could mass-close a whole employer's active listings.
         const syncStartedAt = Date.now();
+        // Reconcile removals only when every returned record was structurally usable.
+        // A partial/malformed provider snapshot must never close jobs we could not inspect.
+        let snapshotReliable = payload.length > 0;
 
         for (const posting of payload) {
           const postingId = String(posting?.id || '').trim();
@@ -233,23 +343,53 @@ export class LeverPublicVacancyFeed {
           let validApply = false;
           try {
             const hosted = new URL(hostedUrl);
-            validHosted = hosted.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname);
+            const hostedPath = hosted.pathname.endsWith('/') ? hosted.pathname.slice(0, -1) : hosted.pathname;
+            validHosted = hosted.protocol === 'https:' &&
+              ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname) &&
+              hosted.username === '' && hosted.password === '' && hosted.port === '' &&
+              hostedPath === '/' + site.slug + '/' + postingId;
           } catch {}
           try {
             const apply = new URL(applyUrl);
-            validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
+            const applyPath = apply.pathname.endsWith('/') ? apply.pathname.slice(0, -1) : apply.pathname;
+            validApply = apply.protocol === 'https:' &&
+              ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname) &&
+              apply.username === '' && apply.password === '' && apply.port === '' &&
+              applyPath === '/' + site.slug + '/' + postingId + '/apply';
           } catch {}
-          if (!postingId || !title || !location || !validHosted || !validApply ||
-              (posting?.state && String(posting.state).toLowerCase() !== 'published')) {
+          // Keep provider IDs lossless: sanitising distinct IDs can collapse them
+          // onto the same D1 vacancy key and overwrite the wrong employer posting.
+          const validPostingId = /^[a-z0-9_-]{1,100}$/i.test(postingId);
+          if (!validPostingId || !title || !location || !validHosted || !validApply) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          // A known non-published state is evidence the posting is no longer live.
+          if (posting?.state && String(posting.state).toLowerCase() !== 'published') {
             summary.skipped++;
             continue;
           }
 
           const createdAt = Number(posting.createdAt);
-          const postedAt = Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now();
-          const closingAt = Number(posting.closingAt);
-          const expiresAt = Number.isFinite(closingAt) && closingAt > 0 ? closingAt : null;
-          if (expiresAt && expiresAt <= Date.now()) { summary.skipped++; continue; }
+          const now = Date.now();
+          // Do not invent a posting date: that could make an undated old job
+          // appear newly published and eligible for candidate applications.
+          if (!Number.isFinite(createdAt) || createdAt <= 0 || createdAt > now + 86400000) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const postedAt = createdAt;
+          const hasClosingAt = posting.closingAt != null && posting.closingAt !== '';
+          const closingAt = hasClosingAt ? Number(posting.closingAt) : null;
+          if (hasClosingAt && (!Number.isFinite(closingAt) || closingAt <= 0)) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const expiresAt = hasClosingAt ? closingAt : null;
+          if (expiresAt && expiresAt <= now) { summary.skipped++; continue; }
 
           const salary = posting.salaryRange || {};
           const currency = String(salary.currency || '').toUpperCase();
@@ -259,7 +399,7 @@ export class LeverPublicVacancyFeed {
             ? Math.round(Number(salary.max) * 100) : null;
           const description = String(posting.descriptionPlain || posting.description || '')
             .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 6000);
-          const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId.replace(/[^a-z0-9_-]/gi, '').slice(0, 100);
+          const vacancyId = 'lever_' + site.slug.toLowerCase() + '_' + postingId;
           if (!employerRegistered) {
             const timestamp = Date.now();
             await db.prepare("INSERT INTO employment_employers (employer_id, company_name, source_name, source_reference, verified_at, roles_json, locations_json, active, created_at, updated_at) VALUES (?, ?, 'Lever public job board', ?, NULL, '[]', '[]', 1, ?, ?) ON CONFLICT(employer_id) DO UPDATE SET company_name=CASE WHEN employment_employers.company_verified_at IS NULL THEN excluded.company_name ELSE employment_employers.company_name END, source_reference=excluded.source_reference, active=1, updated_at=excluded.updated_at")
@@ -299,11 +439,15 @@ export class LeverPublicVacancyFeed {
           summary.fetched++;
           summary.stored += Number(saved.meta?.changes || 0);
         }
-        await db.prepare(`
-          UPDATE employment_vacancies
-          SET status = 'CLOSED', updated_at = ?
-          WHERE source_name = ? AND status = 'ACTIVE' AND updated_at < ?
-        `).bind(Date.now(), 'Lever public job board — ' + site.slug, syncStartedAt).run();
+        // Only reconcile removals after a non-empty, structurally complete snapshot.
+        // Empty or partially malformed snapshots are not safe evidence of job removal.
+        if (snapshotReliable) {
+          await db.prepare(`
+            UPDATE employment_vacancies
+            SET status = 'CLOSED', updated_at = ?
+            WHERE source_name = ? AND status = 'ACTIVE' AND updated_at < ?
+          `).bind(Date.now(), 'Lever public job board — ' + site.slug, syncStartedAt).run();
+        }
         summary.sites++;
       } catch (error) {
         summary.errors.push({ site: site.slug, error: String(error?.message || error).slice(0, 180) });

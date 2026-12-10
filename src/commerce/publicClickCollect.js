@@ -1,8 +1,24 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
-import { CloudflareBrowserRunBridge } from './cloudflareBrowserRun.js';
+import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
+
+// High-priority South African chains. These are discovery targets, NOT claims of live
+// ordering support. The browser must verify the actual brand, branch, customer channel,
+// live catalogue and fulfilment before any offer or order is shown.
+export const NATIONAL_CHAIN_TARGETS = Object.freeze([
+  'KFC', "McDonald's", 'Steers', "Nando's", 'Debonairs Pizza', 'Burger King',
+  'Hungry Lion', 'Chicken Licken', 'Fishaways', 'Ocean Basket', 'Spur',
+  "Roman's Pizza", 'Pizza Hut', 'Panarottis', 'RocoMamas', 'Wimpy', 'Galito\'s',
+  'Pedros', 'Mochachos', 'Barcelos', 'Simply Asia', 'Kauai',
+  'Shoprite', 'Checkers', 'Checkers Hyper', 'Pick n Pay', 'Woolworths',
+  'SPAR', 'Boxer Superstores', "Food Lover's Market", 'Makro',
+  'Dis-Chem', 'Clicks', 'Medirite', 'Game', 'Builders Warehouse',
+  'Cashbuild', 'PEP', 'Ackermans', 'Mr Price', 'Jet', 'Truworths',
+  'Edgars', 'The Foschini Group', 'Incredible Connection', 'HiFi Corp',
+  'Takealot', 'Decathlon', '@Home', 'Baby City', 'Toys R Us'
+]);
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
-  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
+  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], orderUrl: 'https://order.kfc.co.za', category: 'Chicken' },
   burger_king: { name: 'Burger King', aliases: ['Burger King'], hosts: ['burgerking.co.za'], category: 'Burgers' },
   hungry_lion: { name: 'Hungry Lion', aliases: ['Hungry Lion'], hosts: ['hungrylion.co.za'], category: 'Chicken' },
   steers: { name: 'Steers', aliases: ['Steers'], hosts: ['steers.co.za'], category: 'Burgers' },
@@ -37,13 +53,62 @@ export const CLICK_COLLECT_BRANDS = Object.freeze({
 const safeHttpsUrl = (value, allowedHosts) => {
   try {
     const url = new URL(String(value || ''));
-    return url.protocol === 'https:' &&
+    return isPublicHttps(url.toString()) &&
       allowedHosts.some(host => url.hostname === host || url.hostname.endsWith('.' + host))
       ? url.toString() : null;
   } catch { return null; }
 };
 
+async function readPublicCheckoutJsonLimited(response, maxBytes = 256 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+  let body;
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    body = new TextDecoder().decode(bytes);
+  } else {
+    body = await response.text();
+    if (new TextEncoder().encode(body).byteLength > maxBytes) {
+      throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+    }
+  }
+  const parsed = JSON.parse(body);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('PUBLIC_CHECKOUT_RESPONSE_INVALID');
+  }
+  return parsed;
+}
+
 const validMoney = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
+const validIdempotencyKey = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.trim());
+const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
+const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
+  Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
+  Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
+const validPublicOrderItems = items => Array.isArray(items) && items.length > 0 && items.length <= 20 &&
+  items.every(item => typeof item?.id === 'string' && item.id.trim().length > 0 &&
+    item.id.trim().length <= 128 && Number.isSafeInteger(Number(item.quantity)) &&
+    Number(item.quantity) >= 1 && Number(item.quantity) <= 20) &&
+  new Set(items.map(item => item.id.trim())).size === items.length;
 
 export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   constructor(brandId, { env = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -54,6 +119,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     this.brand = brand;
     this.env = env;
     this.fetchImpl = fetchImpl;
+    // Retailer browsing remains disabled until the outbound DNS/IP boundary is independently verified.
+    this.browserRun = null;
   }
 
   isConfigured() {
@@ -62,6 +129,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async call(operation, payload = {}) {
+    if (operation === 'catalog') {
+      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+    }
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
@@ -70,7 +140,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     catch { return { ok: false, code: 'AUTOMATION_ENDPOINT_INVALID' }; }
     if (endpoint.protocol !== 'https:') return { ok: false, code: 'AUTOMATION_ENDPOINT_INSECURE' };
 
-    const response = await this.fetchImpl(endpoint.toString(), {
+    let response;
+    try {
+      response = await this.fetchImpl(endpoint.toString(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.env.CLICK_COLLECT_AUTOMATION_TOKEN}`,
@@ -83,9 +155,16 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
         brandName: this.brand.name,
         allowedHosts: this.brand.hosts,
         ...payload
-      })
-    });
-    const result = await response.json().catch(() => ({}));
+      }),
+      redirect: 'error',
+        signal: AbortSignal.timeout(20_000)
+      });
+    } catch {
+      return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' };
+    }
+    let result;
+    try { result = await readPublicCheckoutJsonLimited(response); }
+    catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
     if (!response.ok || result?.ok !== true) {
       return { ok: false, code: result?.code || 'PUBLIC_CHECKOUT_AUTOMATION_FAILED' };
     }
@@ -98,6 +177,10 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
     if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (this.browserRun?.isConfigured() &&
+        (result.brandVerified !== true || result.orderingChannelVisible !== true)) {
+      return { available: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
+    }
     return {
       available: true,
       brandId: this.brandId,
@@ -108,37 +191,23 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     };
   }
 
-  async fetchCatalog({ area, branchQuery, channelUrl } = {}) {
-    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
-    if (!verifiedUrl) return [];
-    const result = await this.call('catalog', { area, branchQuery, channelUrl: verifiedUrl });
-    if (!result.ok || !Array.isArray(result.items)) return [];
-    return result.items.filter(item =>
-      item && String(item.name || '').trim() && validMoney(item.priceCents) &&
-      Number(item.priceCents) <= 10000000 &&
-      item.available === true
-    ).map(item => ({
-      id: String(item.id || ''),
-      name: String(item.name).trim(),
-      priceCents: Number(item.priceCents),
-      category: 'Food',
-      storeId: this.brandId,
-      storeName: this.brand.name,
-      available: item.available !== false,
-      source: 'LIVE_PUBLIC_CHANNEL',
-      checkedAt: Number(result.checkedAt) || Date.now()
-    })).filter(item => item.id);
+  async fetchCatalog() {
+    // Retailer browsing remains disabled until DNS/IP egress is independently verified.
+    return [];
   }
 
   async placeOrder(orderData = {}) {
     const channelUrl = safeHttpsUrl(orderData.channelUrl, this.brand.hosts);
     if (!channelUrl) return { success: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!validIdempotencyKey(orderData.idempotencyKey)) {
+      return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
+    }
     if (!String(orderData.customerApprovalId || '').trim() ||
-        !Array.isArray(orderData.items) || !orderData.items.length ||
-        orderData.items.some(item => !String(item.id || '').trim() ||
-          !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1)) {
+        !validPublicOrderItems(orderData.items)) {
       return { success: false, code: 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED' };
     }
+    // Automatic retailer checkout remains disabled until the complete customer approval, payment, idempotency and evidence path is independently verified.
+    return { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
     const result = await this.call('place_order', {
       channelUrl,
       branchId: String(orderData.branchId || ''),
@@ -146,11 +215,12 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       customerApprovalId: String(orderData.customerApprovalId),
       customer: orderData.customer || {},
       fulfilment: 'CLICK_AND_COLLECT',
-      idempotencyKey: String(orderData.idempotencyKey || '')
+      idempotencyKey: orderData.idempotencyKey.trim()
     });
     if (!result.ok) return { success: false, code: result.code };
     if (!String(result.orderReference || '').trim() ||
-        !['SUBMITTED', 'ACCEPTED', 'READY_FOR_COLLECTION'].includes(result.status)) {
+        !['SUBMITTED', 'ACCEPTED', 'READY_FOR_COLLECTION'].includes(result.status) ||
+        !String(result.evidenceId || '').trim()) {
       return { success: false, code: 'ORDER_CONFIRMATION_NOT_VERIFIED' };
     }
     return {
@@ -188,7 +258,7 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   try {
     const url = new URL(String(value || ''));
     const host = String(verifiedHost || '').toLowerCase();
-    return url.protocol === 'https:' && host &&
+    return isRegistrablePublicHostname(host) && isPublicHttps(url.toString()) && host &&
       (url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host))
       ? url.toString() : null;
   } catch { return null; }
@@ -208,6 +278,9 @@ export class AnyPublicBusinessAdapter {
   }
 
   async call(operation, payload = {}) {
+    if (operation === 'catalog') {
+      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+    }
     if (this.browserRun.isConfigured()) {
       if (operation === 'discover_any') return this.browserRun.discover(payload);
       if (operation === 'catalog') return this.browserRun.catalog(payload);
@@ -221,7 +294,9 @@ export class AnyPublicBusinessAdapter {
     try { endpoint = new URL(this.env.CLICK_COLLECT_AUTOMATION_URL); }
     catch { return { ok: false, code: 'AUTOMATION_ENDPOINT_INVALID' }; }
     if (endpoint.protocol !== 'https:') return { ok: false, code: 'AUTOMATION_ENDPOINT_INSECURE' };
-    const response = await this.fetchImpl(endpoint.toString(), {
+    let response;
+    try {
+      response = await this.fetchImpl(endpoint.toString(), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + this.env.CLICK_COLLECT_AUTOMATION_TOKEN,
@@ -234,9 +309,16 @@ export class AnyPublicBusinessAdapter {
         businessType: 'ANY',
         supportedCategories: ['PHARMACY', 'HEALTH_AND_BEAUTY', 'FLOWERS', 'PET_SUPPLIES', 'GROCERIES', 'HARDWARE', 'ELECTRONICS', 'CLOTHING', 'HOME_AND_GARDEN', 'SPORTS', 'BOOKS_AND_STATIONERY', 'FOOD_AND_BEVERAGE', 'GENERAL_RETAIL'],
         ...payload
-      })
-    });
-    const result = await response.json().catch(() => ({}));
+      }),
+      redirect: 'error',
+        signal: AbortSignal.timeout(20_000)
+      });
+    } catch {
+      return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' };
+    }
+    let result;
+    try { result = await readPublicCheckoutJsonLimited(response); }
+    catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
     return response.ok && result?.ok === true
       ? result
       : { ok: false, code: result?.code || 'PUBLIC_CHECKOUT_AUTOMATION_FAILED' };
@@ -248,7 +330,8 @@ export class AnyPublicBusinessAdapter {
       query: String(query || '').trim(),
       area: String(area).trim(),
       fulfilment,
-      include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection']
+      include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection'],
+      priorityChains: NATIONAL_CHAIN_TARGETS
     });
     if (!result.ok) return { available: false, code: result.code };
     if (result.needsHumanSelection) return { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: result.candidates || [] };
@@ -277,33 +360,9 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog(discovery) {
-    const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
-    if (!channelUrl || !discovery?.identityEvidenceId) return [];
-    const result = await this.call('catalog', {
-      businessId: discovery.businessId,
-      businessName: discovery.businessName,
-      area: discovery.area,
-      channelUrl,
-      verifiedHost: discovery.verifiedHost,
-      identityEvidenceId: discovery.identityEvidenceId
-    });
-    if (!result.ok || !Array.isArray(result.items)) return [];
-    return result.items.filter(item =>
-      item && String(item.id || '').trim() && String(item.name || '').trim() &&
-      validMoney(item.priceCents) && Number(item.priceCents) <= 10000000 &&
-      item.available === true
-    ).map(item => ({
-      id: String(item.id),
-      name: String(item.name).trim(),
-      priceCents: Number(item.priceCents),
-      category: String(item.category || discovery.category || 'General Retail'),
-      storeId: String(discovery.businessId || discovery.verifiedHost),
-      storeName: discovery.businessName,
-      available: true,
-      source: 'LIVE_PUBLIC_CHANNEL',
-      checkedAt: Number(result.checkedAt) || Date.now()
-    }));
+  async fetchCatalog() {
+    // Applies to open-world retailers and legacy automation runners as well.
+    return [];
   }
 
   async placeOrder(discovery, orderData = {}) {
@@ -311,12 +370,15 @@ export class AnyPublicBusinessAdapter {
     if (!channelUrl || !discovery?.identityEvidenceId || discovery.fulfilment !== 'CLICK_AND_COLLECT') {
       return { success: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
+    if (!validIdempotencyKey(orderData.idempotencyKey)) {
+      return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
+    }
     if (!String(orderData.customerApprovalId || '').trim() ||
-        !Array.isArray(orderData.items) || !orderData.items.length ||
-        orderData.items.some(item => !String(item.id || '').trim() ||
-          !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1)) {
+        !validPublicOrderItems(orderData.items)) {
       return { success: false, code: 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED' };
     }
+    // Automatic retailer checkout remains disabled until the complete customer approval, payment, idempotency and evidence path is independently verified.
+    return { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
     const result = await this.call('place_order', {
       businessId: discovery.businessId,
       channelUrl,
@@ -326,7 +388,7 @@ export class AnyPublicBusinessAdapter {
       customerApprovalId: orderData.customerApprovalId,
       customer: orderData.customer || {},
       fulfilment: discovery.fulfilment,
-      idempotencyKey: String(orderData.idempotencyKey || '')
+      idempotencyKey: orderData.idempotencyKey.trim()
     });
     if (!result.ok) return { success: false, code: result.code };
     if (!String(result.orderReference || '').trim() ||
@@ -386,11 +448,21 @@ export class PublicClickCollectNetwork {
 
   async discoverAnyBusiness(params = {}) { return this.anyPublicBusiness.discover(params); }
 
-  async discoverAll({ area, branchQuery } = {}) {
-    return Promise.all([...this.adapters.values()].map(async adapter => ({
-      brandId: adapter.brandId,
-      brandName: adapter.brand.name,
-      ...(await adapter.discover({ area, branchQuery }))
-    })));
+  async discoverAll({ area, branchQuery, brandIds = [] } = {}) {
+    // Broad fan-out across every configured retailer is expensive and usually
+    // unnecessary. Callers must name brands; cap and run them sequentially.
+    if (!Array.isArray(brandIds) || brandIds.length === 0) return [];
+    const selected = [...new Set(brandIds.map(id => String(id || '').trim()).filter(Boolean))]
+      .filter(id => this.adapters.has(id)).slice(0, 3);
+    const results = [];
+    for (const brandId of selected) {
+      const adapter = this.adapters.get(brandId);
+      results.push({
+        brandId: adapter.brandId,
+        brandName: adapter.brand.name,
+        ...(await adapter.discover({ area, branchQuery }))
+      });
+    }
+    return results;
   }
 }

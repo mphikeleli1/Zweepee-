@@ -28,6 +28,48 @@ const b64 = (bytes) => {
 };
 const unb64 = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 
+
+export async function readGoogleResponseTextLimited(response, maxBytes = 256 * 1024) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) return { text: '', truncated: true };
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    let truncated = false;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const remaining = maxBytes - total;
+        if (value.byteLength > remaining) {
+          if (remaining > 0) chunks.push(value.subarray(0, remaining));
+          total = maxBytes;
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      return { text: new TextDecoder().decode(bytes), truncated };
+    } catch {
+      try { await reader.cancel(); } catch {}
+      return { text: '', truncated: true };
+    }
+  }
+  try {
+    const text = await response.text();
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.byteLength <= maxBytes) return { text, truncated: false };
+    return { text: new TextDecoder().decode(bytes.subarray(0, maxBytes)), truncated: true };
+  } catch {
+    return { text: '', truncated: true };
+  }
+}
+
 async function encryptionKey(secret) {
   if (!secret || secret.length < 32) throw new Error('GOOGLE_TOKEN_ENCRYPTION_KEY must be at least 32 characters.');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
@@ -80,7 +122,23 @@ async function googleFetch(accessToken, path, options = {}, fetchImpl = fetch) {
     ...options,
     headers: { Authorization: 'Bearer ' + accessToken, ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) }
   });
-  const payload = await response.json().catch(() => ({}));
+  const bounded = await readGoogleResponseTextLimited(response, 5 * 1024 * 1024);
+  if (bounded.truncated) {
+    const error = new Error('Google API response exceeded the 5 MiB safety limit.');
+    error.status = 502;
+    error.code = 'GOOGLE_API_RESPONSE_TOO_LARGE';
+    throw error;
+  }
+  let payload = {};
+  if (bounded.text) {
+    try { payload = JSON.parse(bounded.text); }
+    catch {
+      const error = new Error('Google API returned invalid JSON.');
+      error.status = 502;
+      error.code = 'GOOGLE_API_INVALID_JSON';
+      throw error;
+    }
+  }
   if (!response.ok) {
     const error = new Error(payload.error?.message || 'Google API request failed.');
     error.status = response.status;
@@ -292,7 +350,8 @@ export class GoogleWorkspaceOAuth {
     if (!row) return false;
     const tokens = await decrypt(row.encrypted_tokens,this.secret);
     if (tokens.access_token) {
-      await this.fetchImpl('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(tokens.refresh_token || tokens.access_token),{method:'POST'});
+      const response = await this.fetchImpl('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(tokens.refresh_token || tokens.access_token),{method:'POST'});
+      if (!response.ok) throw new Error('GOOGLE_TOKEN_REVOCATION_FAILED');
     }
     await this.db.prepare('DELETE FROM mrai_google_accounts WHERE user_id = ? AND email = ?')
       .bind(userId,email.toLowerCase()).run();
@@ -360,7 +419,11 @@ export class GoogleWorkspaceAdapter {
     const token = await this.oauth.getAccessToken({ userId, email });
     const limit = Math.max(1, Math.min(25, Number(maxResults) || 10));
     const clauses = ["trashed = false"];
-    if (folderId) clauses.push(`'${need(folderId,'Drive folder ID')}' in parents`);
+    if (folderId) {
+      const safeFolderId = need(folderId,'Drive folder ID');
+      if (!/^[A-Za-z0-9_-]{10,200}$/.test(safeFolderId)) throw new TypeError('Invalid Google Drive folder ID');
+      clauses.push(`'${safeFolderId}' in parents`);
+    }
     if (typeof query === 'string' && query.trim()) {
       const escaped = query.trim().slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
       clauses.push(`name contains '${escaped}'`);
@@ -417,7 +480,9 @@ export class GoogleWorkspaceAdapter {
         headers:{Authorization:'Bearer '+token}
       });
       if (!response.ok) throw new Error('GOOGLE_DRIVE_EXPORT_FAILED');
-      content = (await response.text()).slice(0,20000);
+      const preview = await readGoogleResponseTextLimited(response, 256 * 1024);
+      content = preview.text.slice(0, 20000);
+      if (preview.truncated) contentNote = 'Preview was capped for safety. Open the file in Google Drive for the complete content.';
     } else if (nativeGoogleType) {
       contentNote = 'This Google Workspace file is available by its Drive link. Inline text extraction is not supported for this file type yet.';
     } else {
@@ -427,7 +492,9 @@ export class GoogleWorkspaceAdapter {
       if (!response.ok) throw new Error('GOOGLE_DRIVE_DOWNLOAD_FAILED');
       const mime = response.headers.get('content-type') || file.mimeType || '';
       if (/^text\//i.test(mime) || /json|xml|csv/i.test(mime)) {
-        content = (await response.text()).slice(0,20000);
+        const preview = await readGoogleResponseTextLimited(response, 256 * 1024);
+        content = preview.text.slice(0, 20000);
+        if (preview.truncated) contentNote = 'Preview was capped for safety. Open the file in Google Drive for the complete content.';
       } else {
         contentNote = 'File is available in Drive but is not plain text. Open the Drive link to view or download it.';
       }
@@ -566,12 +633,16 @@ export class GoogleWorkspaceAdapter {
     if (operation.kind === 'drive.create' || operation.kind === 'drive.update') {
       const boundary = 'mrai-' + crypto.randomUUID();
       const metadata = {name:operation.name,mimeType:operation.mimeType};
-      const body = '--'+boundary+'\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n'+
-        json(metadata)+'\\r\\n--'+boundary+'\\r\\nContent-Type: '+operation.mimeType+'\\r\\n\\r\\n'+operation.content+'\\r\\n--'+boundary+'--';
+      const body = '--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+
+        json(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+operation.mimeType+'\r\n\r\n'+operation.content+'\r\n--'+boundary+'--';
       const updating = operation.kind === 'drive.update';
       const endpoint = updating ? '/upload/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?uploadType=multipart&fields=id,name,mimeType,webViewLink' : '/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink';
       const result = await googleFetch(token,endpoint,{method:updating?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body},this.fetchImpl);
-      return {provider:'drive',action:updating?'update':'create',fileId:result.id,name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink};
+      return {
+        provider:'drive',action:updating?'update':'create',fileId:result.id,
+        name:result.name,mimeType:result.mimeType,webViewLink:result.webViewLink,
+        contentHash:await oauthStateHash(operation.content)
+      };
     }
     if (operation.kind === 'drive.createFolder') {
       const metadata = {name:operation.name,mimeType:'application/vnd.google-apps.folder'};
@@ -590,7 +661,7 @@ export class GoogleWorkspaceAdapter {
       const params = new URLSearchParams({addParents:operation.folderId,fields:'id,name,parents,webViewLink'});
       if (current.parents?.length) params.set('removeParents',current.parents.join(','));
       const result = await googleFetch(token,'/drive/v3/files/'+encodeURIComponent(operation.fileId)+'?'+params.toString(),{method:'PATCH',body:json({})},this.fetchImpl);
-      return {provider:'drive',action:'move',fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      return {provider:'drive',action:'move',fileId:result.id,name:result.name,folderId:operation.folderId,webViewLink:result.webViewLink};
     }
     if (operation.kind === 'drive.share') {
       const params = new URLSearchParams({sendNotificationEmail:'true',fields:'id,type,role,emailAddress'});
@@ -626,18 +697,46 @@ export class GoogleWorkspaceAdapter {
       return {verified:result.trashed === true,evidence:{fileId:result.id,trashed:result.trashed}};
     }
     if (operationKind === 'drive') {
-      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : operation.action === 'createFolder' ? 'id,name,mimeType,webViewLink' : 'id,name,webViewLink,parents';
+      const fields = operation.action === 'share' ? 'id,name,webViewLink,permissions' : 'id,name,mimeType,webViewLink,parents';
       const result = await googleFetch(token,`/drive/v3/files/${encodeURIComponent(operation.fileId)}?fields=${fields}`,{},this.fetchImpl);
-      const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink};
+      const evidence = {fileId:result.id,name:result.name,webViewLink:result.webViewLink,mimeType:result.mimeType};
       if (operation.action === 'createFolder') {
-        evidence.mimeType = result.mimeType;
-        return {verified:result.mimeType === 'application/vnd.google-apps.folder',evidence};
+        return {verified:result.mimeType === 'application/vnd.google-apps.folder' && result.name === operation.name,evidence};
       }
       if (operation.action === 'share') {
         const match = (result.permissions || []).find(p => p.emailAddress === operation.emailAddress && p.role === operation.role);
         return {verified:!!match,evidence:{...evidence,permissionId:match?.id,emailAddress:operation.emailAddress,role:operation.role}};
       }
-      if (operation.action === 'move') evidence.parents = result.parents || [];
+      if (operation.action === 'rename') {
+        return {verified:!!result.id && result.name === operation.name,evidence};
+      }
+      if (operation.action === 'move') {
+        evidence.parents = result.parents || [];
+        return {verified:!!result.id && evidence.parents.includes(operation.folderId),evidence};
+      }
+      if (operation.action === 'create' || operation.action === 'update') {
+        const metadataMatches = !!result.id && result.name === operation.name && result.mimeType === operation.mimeType;
+        let contentMatches = false;
+        let contentStatus = 'NOT_VERIFIED';
+        if (metadataMatches && operation.contentHash) {
+          const response = await this.fetchImpl(API+`/drive/v3/files/${encodeURIComponent(operation.fileId)}?alt=media`,{
+            headers:{Authorization:'Bearer '+token}
+          });
+          if (response.ok) {
+            const actual = await readGoogleResponseTextLimited(response, 5 * 1024 * 1024);
+            if (actual.truncated) {
+              contentStatus = 'TOO_LARGE_TO_VERIFY';
+            } else {
+              contentMatches = await oauthStateHash(actual.text) === operation.contentHash;
+              contentStatus = contentMatches ? 'MATCH' : 'MISMATCH';
+            }
+          } else {
+            contentStatus = 'DOWNLOAD_FAILED';
+          }
+        }
+        evidence.contentStatus = contentStatus;
+        return {verified:metadataMatches && contentMatches,evidence};
+      }
       return {verified:!!result.id,evidence};
     }
     return {verified:false};

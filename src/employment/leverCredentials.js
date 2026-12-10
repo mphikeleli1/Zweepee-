@@ -1,6 +1,39 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
+import { consumeApiRateLimit } from '../security/apiRateLimit.js';
+
+async function readJsonBodyLimited(request, maxBytes = 32 * 1024) {
+  if (!request?.body) return { ok: false, status: 400 };
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, status: Number(declared) > maxBytes ? 413 : 400 };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: 400 };
+    return { ok: true, body };
+  } catch {
+    return { ok: false, status: 400 };
+  }
+}
+
 
 async function cryptoKey(secret) {
   if (!secret || secret.length < 32) throw new Error('Encryption secret is too short');
@@ -37,13 +70,14 @@ function constantTimeEqual(a, b) {
 }
 
 export async function submitEmployerRegistration({ request, env }) {
-  if (!env?.DB?.prepare || !env?.USERS_KV?.put) {
+  if (!env?.DB?.prepare) {
     return { status: 503, body: { success: false, status: 'EMPLOYER_REGISTRATION_NOT_CONFIGURED' } };
   }
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const companyName = clean(body?.companyName);
   const contactName = clean(body?.contactName);
   const email = clean(body?.contactEmail).toLowerCase();
@@ -68,11 +102,18 @@ export async function submitEmployerRegistration({ request, env }) {
       return { status: 400, body: { success: false, status: 'INVALID_COMPANY_WEBSITE' } };
     }
   }
-  const ip = clean(request.headers.get('cf-connecting-ip')) || 'unknown';
-  const rateKey = 'employer-registration-rate:' + btoa(unescape(encodeURIComponent(ip + '|' + email))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 100);
-  const prior = await env.USERS_KV.get(rateKey);
-  if (prior) return { status: 429, body: { success: false, status: 'REGISTRATION_RATE_LIMITED' } };
-  await env.USERS_KV.put(rateKey, '1', { expirationTtl: 3600 });
+  // D1's atomic increment protects the IP bucket across Worker isolates;
+  // the email bucket also limits repeated submissions for one contact.
+  let rate;
+  try {
+    rate = await consumeApiRateLimit(env.DB, request, 'employer-registration', {
+      limit: 5, windowMs: 60 * 60 * 1000, identity: email
+    });
+  } catch (error) {
+    console.error('[employer-registration] durable rate limit unavailable:', error?.message || 'unknown');
+    return { status: 503, body: { success: false, status: 'REGISTRATION_RATE_LIMIT_UNAVAILABLE' } };
+  }
+  if (!rate.allowed) return { status: 429, body: { success: false, status: 'REGISTRATION_RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 3600 } };
   const duplicate = await env.DB.prepare(`
     SELECT request_id FROM employment_employer_registration_requests
     WHERE contact_email = ? AND status IN ('PENDING_REVIEW', 'APPROVED')
@@ -106,37 +147,44 @@ export async function reviewEmployerRegistration({ request, env }) {
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const requestId = clean(body?.requestId);
   const action = clean(body?.action).toLowerCase();
   if (!/^employer_reg_[a-zA-Z0-9-]{20,60}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
     return { status: 400, body: { success: false, status: 'INVALID_REGISTRATION_REVIEW' } };
   }
-  const registration = await env.DB.prepare(`
-    SELECT * FROM employment_employer_registration_requests
-    WHERE request_id = ? AND status = 'PENDING_REVIEW'
-  `).bind(requestId).first();
+  const registration = await env.DB.prepare(
+    "SELECT request_id FROM employment_employer_registration_requests WHERE request_id = ? AND status = 'PENDING_REVIEW'"
+  ).bind(requestId).first();
   if (!registration) return { status: 404, body: { success: false, status: 'PENDING_REGISTRATION_NOT_FOUND' } };
 
   const timestamp = Date.now();
   const reviewer = clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator';
-  const employerId = 'registered_' + requestId.slice('employer_reg_'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const reviewToken = 'review_' + crypto.randomUUID();
+  const auditId = 'employer_reg_audit_' + crypto.randomUUID();
+
   if (action === 'reject') {
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(`
         UPDATE employment_employer_registration_requests
-        SET status = 'REJECTED', review_notes = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+        SET status = 'REJECTED', review_notes = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?, review_token = ?
         WHERE request_id = ? AND status = 'PENDING_REVIEW'
-      `).bind(clean(body?.reviewNotes).slice(0, 1000) || null, reviewer, timestamp, timestamp, requestId),
+      `).bind(clean(body?.reviewNotes).slice(0, 1000) || null, reviewer, timestamp, timestamp, reviewToken, requestId),
       env.DB.prepare(`
         INSERT INTO employment_employer_registration_audit
           (audit_id, request_id, employer_id, action, reviewer, occurred_at)
-        VALUES (?, ?, NULL, 'REJECTED', ?, ?)
-      `).bind('employer_reg_audit_' + crypto.randomUUID(), requestId, reviewer, timestamp)
+        SELECT ?, ?, NULL, 'REJECTED', ?, ?
+        WHERE EXISTS (SELECT 1 FROM employment_employer_registration_requests
+          WHERE request_id = ? AND status = 'REJECTED' AND review_token = ?)
+      `).bind(auditId, requestId, reviewer, timestamp, requestId, reviewToken)
     ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      return { status: 409, body: { success: false, status: 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY' } };
+    }
     return { status: 200, body: { success: true, status: 'EMPLOYER_REGISTRATION_REJECTED', requestId } };
   }
 
@@ -151,42 +199,47 @@ export async function reviewEmployerRegistration({ request, env }) {
     return { status: 400, body: { success: false, status: 'COMPANY_AND_REPRESENTATIVE_EVIDENCE_REQUIRED' } };
   }
 
-  await env.DB.batch([
-    env.DB.prepare(`
-      INSERT OR IGNORE INTO employment_employers (
-        employer_id, company_name, contact_name, contact_email, contact_phone,
-        website_url, source_name, source_reference, verified_at, roles_json,
-        locations_json, active, created_at, updated_at, registration_number,
-        company_verified_at, company_verification_method, company_verification_reference,
-        representative_verified_at, representative_verification_method,
-        representative_verification_reference
-      )
-      SELECT ?, company_name, contact_name, contact_email, contact_phone,
-        website_url, 'mrAI employer registration review', request_id, NULL, '[]',
-        '[]', 1, ?, ?, registration_number, ?, ?, ?, ?, ?, ?
-      FROM employment_employer_registration_requests
-      WHERE request_id = ? AND status = 'PENDING_REVIEW'
-    `).bind(
-      employerId, timestamp, timestamp, timestamp, companyMethod, companyEvidence,
-      timestamp, representativeMethod, representativeEvidence, requestId
-    ),
+  const employerId = 'registered_' + requestId.slice('employer_reg_'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const results = await env.DB.batch([
     env.DB.prepare(`
       UPDATE employment_employer_registration_requests
-      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ?, updated_at = ?, review_token = ?
       WHERE request_id = ? AND status = 'PENDING_REVIEW'
-    `).bind(reviewer, timestamp, timestamp, requestId),
+    `).bind(reviewer, timestamp, timestamp, reviewToken, requestId),
+    env.DB.prepare(`
+      INSERT INTO employment_employers (
+        employer_id, company_name, registration_number, contact_name, contact_email, contact_phone,
+        website_url, source_name, source_reference, verified_at, roles_json, locations_json,
+        active, created_at, updated_at, company_verified_at, company_verification_method,
+        company_verification_reference, representative_verified_at, representative_verification_method,
+        representative_verification_reference
+      )
+      SELECT ?, company_name, registration_number, contact_name, contact_email, contact_phone,
+        website_url, 'mrAI employer registration review', request_id, NULL, '[]', '[]',
+        1, ?, ?, ?, ?, ?, ?, ?, ?
+      FROM employment_employer_registration_requests
+      WHERE request_id = ? AND status = 'APPROVED' AND review_token = ?
+    `).bind(
+      employerId, timestamp, timestamp, timestamp, companyMethod, companyEvidence,
+      timestamp, representativeMethod, representativeEvidence, requestId, reviewToken
+    ),
     env.DB.prepare(`
       INSERT INTO employment_employer_registration_audit (
         audit_id, request_id, employer_id, action, company_verification_method,
         company_evidence_reference, representative_verification_method,
         representative_evidence_reference, reviewer, occurred_at
-      ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?)
+      )
+      SELECT ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM employment_employer_registration_requests
+        WHERE request_id = ? AND status = 'APPROVED' AND review_token = ?)
     `).bind(
-      'employer_reg_audit_' + crypto.randomUUID(), requestId, employerId,
-      companyMethod, companyEvidence, representativeMethod, representativeEvidence,
-      reviewer, timestamp
+      auditId, requestId, employerId, companyMethod, companyEvidence,
+      representativeMethod, representativeEvidence, reviewer, timestamp, requestId, reviewToken
     )
   ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+    return { status: 409, body: { success: false, status: 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY' } };
+  }
   return {
     status: 200,
     body: {
@@ -220,10 +273,11 @@ export async function linkEmployerVacancySource({ request, env }) {
   const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const action = clean(body?.action).toLowerCase();
   const provider = clean(body?.provider).toUpperCase();
   const sourceAccountId = clean(body?.sourceAccountId).toLowerCase();
@@ -314,10 +368,11 @@ export async function reviewLeverEmployerVerification({ request, env }) {
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const employerId = clean(body?.employerId);
   const action = clean(body?.action).toLowerCase();
   if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || !['verify', 'revoke'].includes(action)) {
@@ -375,10 +430,11 @@ export async function provisionLeverEmployerCredential({ request, env, fetchImpl
   if (encryptionSecret.length < 32 || !env?.USERS_KV?.put || !env?.DB?.prepare) {
     return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_STORAGE_NOT_CONFIGURED' } };
   }
-  let body;
-  try { body = await request.json(); } catch {
-    return { status: 400, body: { success: false, status: 'INVALID_JSON' } };
-  }
+  const parsedBody = await readJsonBodyLimited(request);
+  if (!parsedBody.ok) return { status: parsedBody.status, body: {
+    success: false, status: parsedBody.status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON'
+  } };
+  const body = parsedBody.body;
   const employerId = clean(body?.employerId);
   const apiKey = clean(body?.apiKey);
   if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || apiKey.length < 16 || apiKey.length > 500) {

@@ -1,3 +1,51 @@
+function normalizePaystackTransactionId(value) {
+  let id;
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value <= 0) return null;
+    id = String(value);
+  } else {
+    id = String(value ?? '').trim();
+    if (!/^[1-9][0-9]{0,19}$/.test(id)) return null;
+  }
+  try { return BigInt(id) <= 18446744073709551615n ? id : null; }
+  catch { return null; }
+}
+
+async function readPaystackJsonLimited(response, maxBytes = 16 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('Paystack response exceeds the permitted size.');
+  if (!response?.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error('Paystack response exceeds the permitted size.');
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid Paystack response.');
+    return parsed;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Paystack response exceeds the permitted size.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const parsed = JSON.parse(new TextDecoder().decode(bytes));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid Paystack response.');
+  return parsed;
+}
+
 export class PaystackPaymentGateway {
   constructor(secretKey) {
     this.secretKey = secretKey || 'sk_test_mock_paystack_key';
@@ -71,9 +119,9 @@ export class PaystackPaymentGateway {
     if (!restaurantSubaccount || !courierSubaccount || restaurantSubaccount === courierSubaccount) {
       throw new TypeError('Distinct restaurant and courier Paystack subaccounts are required.');
     }
-    const marginRatePercent = 20;
+    const marginRatePercent = food < 10000 ? 10 : 20;
     if (margin !== Math.round(courier * marginRatePercent / 100)) {
-      throw new TypeError('Delivery split margin must equal 20% of the verified courier quote.');
+      throw new TypeError(`Delivery split margin must equal ${marginRatePercent}% of the verified courier quote for this goods subtotal.`);
     }
     const amount = food + courier + margin;
     if (!Number.isSafeInteger(amount) || amount <= 0) {
@@ -101,14 +149,20 @@ export class PaystackPaymentGateway {
 
     const response = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.status !== true || !result.data?.authorization_url || !result.data?.reference) {
+    const result = await readPaystackJsonLimited(response);
+    let authorization;
+    try { authorization = new URL(result?.data?.authorization_url); } catch {}
+    if (!response.ok || result.status !== true || authorization?.protocol !== 'https:' ||
+        authorization?.hostname !== 'checkout.paystack.com' || authorization.username || authorization.password ||
+        String(result.data?.reference || '') !== String(reference)) {
       throw new Error(result.message || `Paystack initialization failed (HTTP ${response.status}).`);
     }
     return {
@@ -148,7 +202,7 @@ export class PaystackPaymentGateway {
         ...(phone ? { primary_contact_phone: phone } : {})
       })
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readPaystackJsonLimited(response);
     if (!response.ok || result.status !== true || !result.data?.subaccount_code) {
       throw new Error(result.message || `Paystack subaccount registration failed (HTTP ${response.status}).`);
     }
@@ -172,21 +226,28 @@ export class PaystackPaymentGateway {
     }
 
     const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
       headers: { Authorization: `Bearer ${this.secretKey}` }
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await readPaystackJsonLimited(response);
     const data = result.data || {};
     if (!response.ok || result.status !== true) {
       throw new Error(result.message || `Paystack verification failed (HTTP ${response.status}).`);
     }
     return {
       verified: data.status === 'success' &&
+        String(data.reference || '') === String(reference) &&
         Number(data.amount) === Number(expectedAmountCents) &&
         String(data.currency || '').toUpperCase() === 'ZAR',
       reference: data.reference,
       amountCents: Number(data.amount || 0),
       currency: data.currency,
       status: data.status,
+      transactionId: normalizePaystackTransactionId(data.id),
+      // Keep Paystack's actual split evidence intact for deterministic validation.
+      split: data.split && typeof data.split === 'object' ? data.split : null,
+      feeCents: Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null,
       paidAt: data.paid_at || null
     };
   }
@@ -206,8 +267,93 @@ export class PaystackPaymentGateway {
     throw new Error('Payment request creation is not implemented. No payment link was created.');
   }
 
-  async processRefund() {
-    throw new Error('Refund processing is not implemented. No refund has been submitted or confirmed.');
+  async processRefund({ transactionReference, refundReference, amountCents, customerNote, merchantNote }) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to submit a refund.');
+    }
+    const reference = String(transactionReference || '').trim();
+    const amount = Number(amountCents);
+    const stableRefundReference = String(refundReference || '').trim();
+    if (!/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
+        !/^[A-Za-z0-9_-]{8,64}$/.test(stableRefundReference) ||
+        !Number.isSafeInteger(amount) || amount <= 0 ||
+        String(customerNote || '').trim().length < 5 ||
+        String(merchantNote || '').trim().length < 5) {
+      throw new TypeError('A verified transaction reference, positive amount and audit notes are required.');
+    }
+
+    // This call is deliberately one-shot. The caller must durably claim the
+    // order's refund before invoking it and quarantine any ambiguous outcome.
+    const response = await fetch('https://api.paystack.co/refund', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        transaction: reference,
+        amount,
+        reference: stableRefundReference,
+        currency: 'ZAR',
+        customer_note: String(customerNote).trim().slice(0, 120),
+        merchant_note: String(merchantNote).trim().slice(0, 500)
+      })
+    });
+    const result = await readPaystackJsonLimited(response);
+    const refund = result?.data || {};
+    const transactionReferenceReturned = String(
+      refund?.transaction?.reference || refund?.transaction_reference || ''
+    );
+    const status = String(refund.status || '').toLowerCase();
+    if (!response.ok || result.status !== true ||
+        transactionReferenceReturned !== reference ||
+        Number(refund.amount) !== amount ||
+        String(refund.currency || '').toUpperCase() !== 'ZAR' ||
+        !Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
+        String(refund.reference || '') !== stableRefundReference ||
+        !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
+      throw new Error('Paystack did not return a verifiable refund acknowledgement.');
+    }
+    return {
+      success: true,
+      refundId: Number(refund.id),
+      refundReference: String(refund.reference),
+      amountCents: Number(refund.amount),
+      currency: 'ZAR',
+      status
+    };
+  }
+
+  async getRefundByReference(refundReference) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to reconcile a refund.');
+    }
+    const reference = String(refundReference || '').trim();
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(reference)) {
+      throw new TypeError('A valid stable refund reference is required.');
+    }
+    const response = await fetch(`https://api.paystack.co/refund?reference=${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${this.secretKey}` }
+    });
+    const result = await readPaystackJsonLimited(response);
+    if (!response.ok || result.status !== true || !Array.isArray(result.data)) {
+      throw new Error('Paystack refund reconciliation lookup failed.');
+    }
+    const matches = result.data.filter(item => String(item?.reference || '') === reference);
+    if (matches.length === 0) return { found: false, refundReference: reference };
+    if (matches.length !== 1) throw new Error('Paystack returned duplicate records for a supposedly unique refund reference.');
+    const refund = matches[0];
+    const status = String(refund.status || '').toLowerCase();
+    if (!Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
+        !Number.isSafeInteger(Number(refund.amount)) || Number(refund.amount) <= 0 ||
+        String(refund.currency || '').toUpperCase() !== 'ZAR' ||
+        !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
+      throw new Error('Paystack returned an invalid refund reconciliation record.');
+    }
+    return {
+      found: true, refundId: Number(refund.id), refundReference: reference,
+      amountCents: Number(refund.amount), currency: 'ZAR', status
+    };
   }
 
   async processSplitSettlement() {

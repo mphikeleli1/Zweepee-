@@ -129,7 +129,9 @@ export async function interpretMessage(env, userText) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
   const started = Date.now();
-  const models = [env.AI_MODEL, ...AI_MODELS].filter((m, i, arr) => typeof m === 'string' && m && arr.indexOf(m) === i);
+  const primary = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : AI_MODELS[0];
+  const fallback = AI_MODELS.find(model => model !== primary);
+  const models = [primary, fallback].filter(Boolean);
   const errors = [];
   for (const model of models) {
     try {

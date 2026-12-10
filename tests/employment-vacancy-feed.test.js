@@ -133,6 +133,30 @@ test('Lever public feed stores only direct, published employer postings with sub
   assert.equal(raw.lever.employerId, 'lever_exampleco');
   assert.equal(requested[0].url.hostname, 'api.lever.co');
   assert.equal(requested[0].options.redirect, 'error');
+  assert.deepEqual(requested[0].options.cf, { cacheTtl: 900, cacheEverything: true });
+});
+
+test('Lever feed rejects missing, invalid, or implausibly future posting dates', async () => {
+  const writes = [];
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => { writes.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const base = {
+    id: 'posting-date-check', text: 'Warehouse Assistant', state: 'published',
+    categories: { location: 'Johannesburg, Gauteng' },
+    hostedUrl: 'https://jobs.lever.co/exampleco/posting-date-check',
+    applyUrl: 'https://jobs.lever.co/exampleco/posting-date-check/apply'
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [
+      { ...base, createdAt: undefined },
+      { ...base, id: 'bad-date', hostedUrl: 'https://jobs.lever.co/exampleco/bad-date', applyUrl: 'https://jobs.lever.co/exampleco/bad-date/apply', createdAt: 'not-a-date' },
+      { ...base, id: 'future-date', hostedUrl: 'https://jobs.lever.co/exampleco/future-date', applyUrl: 'https://jobs.lever.co/exampleco/future-date/apply', createdAt: Date.now() + 2 * 86400000 }
+    ]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 3);
+  assert.equal(writes.length, 0);
 });
 
 test('Lever public feed rejects untrusted apply URLs', async () => {
@@ -152,7 +176,7 @@ test('Lever public feed rejects untrusted apply URLs', async () => {
   const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 1);
-  assert.equal(saved.length, 1, 'the cleanup sweep may run, but the untrusted vacancy must never be inserted');
+  assert.equal(saved.length, 0, 'an untrusted record makes the snapshot incomplete, so no cleanup or vacancy write is allowed');
 });
 
 test('Lever public feed attaches vacancies to an independently verified employer source link', async () => {
@@ -177,6 +201,7 @@ test('Lever public feed attaches vacancies to an independently verified employer
       id: 'posting-verified',
       text: 'Electrician',
       state: 'published',
+      createdAt: Date.now() - 86400000,
       categories: { location: 'Cape Town, Western Cape' },
       hostedUrl: 'https://jobs.lever.co/acmeza/posting-verified',
       applyUrl: 'https://jobs.lever.co/acmeza/posting-verified/apply'
@@ -190,4 +215,266 @@ test('Lever public feed attaches vacancies to an independently verified employer
   assert.equal(saved[0].args[1], 'registered_acme');
   assert.equal(saved[0].args[3], 'Acme Engineering (Pty) Ltd');
   assert.match(saved[1].sql, /UPDATE employment_vacancies[\s\S]*status = 'CLOSED'/);
+});
+
+test('Adzuna rejects provider IDs that would collide after sanitising', async () => {
+  const saved = [];
+  const db = { prepare() { return { bind() { return { run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({ results: [{ ...sample.results[0], id: '12/345' }] })
+  }));
+  const result = await feed.collect(db, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(saved.length, 0);
+});
+
+test('Adzuna never stores vacancies with invalid, stale, or implausibly future dates', async () => {
+  const writes = [];
+  const db = { prepare() { return { bind() { return { run: async () => { writes.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const oldDate = new Date(Date.now() - 31 * 86400000).toISOString();
+  const farFuture = new Date(Date.now() + 2 * 86400000).toISOString();
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({
+      results: [
+        { ...sample.results[0], id: 'old-job', created: oldDate },
+        { ...sample.results[0], id: 'future-job', created: farFuture },
+        { ...sample.results[0], id: 'bad-date-job', created: 'not-a-date' },
+        { ...sample.results[0], id: 'missing-date-job', created: undefined }
+      ]
+    })
+  }));
+  const result = await feed.collect(db, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 4);
+  assert.equal(writes.length, 0);
+});
+
+test('Adzuna treats a missing results array as a provider schema error', async () => {
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({ error: 'upstream maintenance' })
+  }));
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 0);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /results array/);
+});
+
+test('Adzuna search deduplicates terms and bounds calls and provider response size', async () => {
+  const requested = [];
+  const feed = new AdzunaSouthAfricaFeed(async (url) => {
+    requested.push(new URL(url));
+    return {
+      ok: true,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ results: [] })
+    };
+  });
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true,
+    searchTerms: ['driver', 'driver', 'warehouse', 'admin', 'cleaner', 'security'],
+    maxTerms: 10
+  });
+  assert.equal(result.success, true);
+  assert.equal(requested.length, 3);
+  assert.ok(requested.every(url => url.searchParams.get('results_per_page') === '25'));
+});
+
+test('Adzuna feed rejects oversized provider responses before parsing', async () => {
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    headers: { get: () => String(3 * 1024 * 1024) },
+    body: { cancel: async () => {} },
+    text: async () => { throw new Error('must not read oversized body'); }
+  }));
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true,
+    searchTerms: ['driver']
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /2 MiB safety limit/);
+});
+
+
+test('Lever feed rejects oversized provider responses before parsing', async () => {
+  let cancelled = false;
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    headers: { get: () => String(3 * 1024 * 1024) },
+    body: { cancel: async () => { cancelled = true; } },
+    json: async () => { throw new Error('must not parse oversized body'); }
+  }));
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => ({ meta: { changes: 1 } }) }; } }; } };
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /2 MiB safety limit/);
+  assert.equal(cancelled, true);
+});
+
+
+test('Lever feed rejects job and apply links that point to different postings', async () => {
+  const writes = [];
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(true); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting-one',
+      text: 'Warehouse Assistant',
+      state: 'published',
+      categories: { location: 'Johannesburg' },
+      hostedUrl: 'https://jobs.lever.co/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/different-posting/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0, 'mismatched destination URLs must not be stored or reconciled');
+});
+
+test('Lever feed rejects non-standard ports in vacancy URLs', async () => {
+  const writes = [];
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(true); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting-one',
+      text: 'Warehouse Assistant',
+      state: 'published',
+      categories: { location: 'Johannesburg' },
+      hostedUrl: 'https://jobs.lever.co:8443/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/posting-one/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0);
+});
+
+test('Lever IDs that would be altered by sanitising are rejected to prevent key collisions', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(sql); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting/one',
+      text: 'Driver',
+      state: 'published',
+      categories: { location: 'Soweto' },
+      hostedUrl: 'https://jobs.lever.co/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/posting-one/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0, 'malformed provider IDs must not create or reconcile vacancy records');
+});
+
+test('Lever partially malformed snapshot does not close previously saved vacancies', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => null,
+            run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [
+      {
+        id: 'valid-posting',
+        text: 'Warehouse Assistant',
+        state: 'published',
+        createdAt: Date.now() - 86400000,
+        categories: { location: 'Johannesburg' },
+        hostedUrl: 'https://jobs.lever.co/exampleco/valid-posting',
+        applyUrl: 'https://jobs.lever.co/exampleco/valid-posting/apply'
+      },
+      { id: 'broken-posting', text: '', categories: {}, hostedUrl: 'not-a-url', applyUrl: 'not-a-url' }
+    ]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.some(({ sql }) => /SET status = 'CLOSED'/i.test(sql)), false,
+    'an incomplete provider snapshot must not close previously saved vacancies');
+});
+
+test('Lever empty board snapshot does not mass-close existing vacancies', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => null,
+            run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => []
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.sites, 1);
+  assert.equal(result.fetched, 0);
+  assert.equal(writes.length, 0, 'an empty provider snapshot must not trigger employer creation or vacancy closure');
 });

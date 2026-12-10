@@ -4,11 +4,13 @@ import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { CLICK_COLLECT_BRANDS } from '../commerce/publicClickCollect.js';
+import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
+import { erasePersonalAccount } from '../privacy/accountErasure.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -84,7 +86,7 @@ export class WhatsAppSessionEngine {
     this.scamEngine = new ScamPreventionEngine();
     this.onboardingEngine = new UserOnboardingEngine(kvUsers);
     this.disputeEngine = new DisputeResolutionEngine(db);
-    this.antiAbuse = new AntiAbuseGuardEngine();
+    this.antiAbuse = new AntiAbuseGuardEngine(db);
     this.aiOptimizer = new AICostCurtailmentEngine(kvCatalog);
     this.a2aEngine = new A2ACommerceEngine();
     this.p2pEngine = new P2PCommerceEngine(db);
@@ -2252,6 +2254,45 @@ export class WhatsAppSessionEngine {
   }
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+    const rawInboundText = String(incomingText || '').trim();
+    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
+      const erasureSession = await this.getSession(waId);
+      erasureSession.pendingAccountErasure = true;
+      await this.saveSession(waId, erasureSession);
+      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+    }
+
+    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
+      const erasureSession = await this.getSession(waId);
+      if (!erasureSession.pendingAccountErasure) {
+        return { text: 'There is no pending account deletion request. Nothing was deleted.' };
+      }
+      try {
+        const result = await erasePersonalAccount({
+          env: this.env,
+          waId,
+          googleOAuth: this.universalExecution?.googleOAuth || null
+        });
+        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        const googleNote = result.googleRevocationUnconfirmed
+          ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
+          : '';
+        return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
+      } catch (error) {
+        console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
+        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+      }
+    }
+
+    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
+      const erasureSession = await this.getSession(waId);
+      if (erasureSession.pendingAccountErasure) {
+        delete erasureSession.pendingAccountErasure;
+        await this.saveSession(waId, erasureSession);
+        return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
+      }
+    }
+
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
@@ -2541,7 +2582,7 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'recipient') {
         draft.recipient = normalisedMessage.trim();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(draft.recipient)) return { text: 'That email address does not look valid. Send the recipient email address, or CANCEL.' };
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.recipient)) return { text: 'That email address does not look valid. Send the recipient email address, or CANCEL.' };
         draft.step = 'role';
         await this.saveSession(waId, intakeSession);
         return { text: 'Choose access: reply VIEW for reader, COMMENT for commenter, or EDIT for writer.' };
@@ -2765,8 +2806,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\\s\\u00a0]+/g, ' ').trim();
-    if (intakeSession.driveFileResults && /^\\d{1,2}$/.test(normalisedMessage)) {
+    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
+    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -2793,7 +2834,7 @@ export class WhatsAppSessionEngine {
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
       const query = driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\\s+/i,'').trim()
+        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
         : driveCommand.startsWith('find file ')
           ? normalisedMessage.slice('find file '.length).trim()
           : driveCommand.startsWith('find document ')
@@ -2843,7 +2884,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\s*(.*)$/i);
+      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
       const query = queryMatch?.[1]?.trim() || '';
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
@@ -3216,9 +3257,22 @@ export class WhatsAppSessionEngine {
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
       if (!key) return { text: 'There is no saved CV on your job profile.' };
-      if (!this.env?.USERS_KV?.delete) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
+      const resumeStores = [this.env?.RESUMES_KV, this.env?.USERS_KV].filter((store) => store?.get && store?.delete);
+      if (!resumeStores.length) return { text: 'Private CV storage is temporarily unavailable. Your saved CV has not been changed.' };
       try {
-        await this.env.USERS_KV.delete(key);
+        let foundStoredResume = false;
+        for (const store of resumeStores) {
+          const storedResume = await store.get(key);
+          if (storedResume !== null && storedResume !== undefined) {
+            await store.delete(key);
+            foundStoredResume = true;
+          }
+        }
+        // If the dedicated namespace is not bound, a missing legacy copy cannot
+        // prove that a current RESUMES_KV object is absent. Do not claim deletion.
+        if (!foundStoredResume && !this.env?.RESUMES_KV) {
+          return { text: 'I cannot verify the private CV storage namespace right now. Your CV record has not been changed; please try again later.' };
+        }
         const nextJobProfile = { ...jobProfile };
         delete nextJobProfile.resumeObjectKey;
         delete nextJobProfile.resumeFileName;
@@ -3303,7 +3357,7 @@ export class WhatsAppSessionEngine {
     }
 
     // 0. Anti-Abuse Check
-    const abuseCheck = this.antiAbuse.screenInboundMessage(waId, text);
+    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, text);
     if (abuseCheck.isBlocked) {
       return { text: abuseCheck.message };
     }
@@ -3498,32 +3552,39 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
-    // Public restaurant click-and-collect discovery: no restaurant API or partnership.
+    // Public restaurant click-and-collect discovery. Natural customer language is
+    // parsed deterministically; an unanswered area is retained for the next message.
     if (!buttonPayload) {
-      const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
-        .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
-        .sort((a, b) => b.alias.length - a.alias.length);
-      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\s+(' + brandPattern + ')(?:\s+(?:in|near)\s+(.+))?$', 'i'));
-      if (publicOrderMatch) {
-        const matchedAlias = brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase());
-        const brandId = matchedAlias?.id;
-        const area = String(publicOrderMatch[2] || '').trim();
-        if (!area) return { text: 'Which area or suburb should I check for a participating collection branch?' };
-        const adapter = this.commerce.publicClickCollect.get(brandId);
-        const branch = await adapter.discover({ area });
-        if (!branch.available) {
-          const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The public checkout browser service is not configured yet. No branch or live menu can be verified.'
-            : 'I could not verify a usable customer-facing collection channel for that area.';
-          return { text: reason + ' I will not invent availability or prices.' };
+      const restaurantRequest = parsePublicRestaurantRequest(menuText, {
+        pendingBrandId: session.pendingPublicRestaurantBrand || null,
+        savedArea: session.activeAddress || ''
+      });
+      if (restaurantRequest) {
+        const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
+        if (restaurantRequest.needsArea) {
+          session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
+          await this.saveSession(waId, session);
+          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
         }
-        const items = await adapter.fetchCatalog({ area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I found a public collection channel for ' + branch.brandName + ' in ' + area + ', but could not retrieve a verified live menu. No order has been placed.\\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\\nLive product catalogue checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.' };
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
+        const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
+        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+        const branch = await adapter.discover({ area: restaurantRequest.area });
+        if (!branch.available) {
+          if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
+            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' };
+          }
+          const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
+            ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
+            : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
+        }
+        const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
+        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
     }
-
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
     if (!buttonPayload) {
@@ -3580,8 +3641,12 @@ export class WhatsAppSessionEngine {
           DELIVERY_FAILED: 'Courier reported a delivery problem. Support intervention is required.',
           REJECTED_BY_RESTAURANT: 'Restaurant declined the order. No payment was taken.',
           CANCELLED: 'Order request was cancelled.',
-          EXPIRED: 'The order request expired before restaurant acceptance.'
+          EXPIRED: 'The courier quote expired before payment was completed. No payment was taken.'
         };
+        if (order.status === 'PAYMENT_PENDING' && order.payment_status === 'PENDING' &&
+            Number(order.quote_expires_at) <= Date.now()) {
+          statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
+        }
         return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
       }
 
@@ -3591,10 +3656,23 @@ export class WhatsAppSessionEngine {
         const email = paymentMatch[2].toLowerCase();
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
-        if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
-          return { text: 'This order is not ready for payment, or a payment link has already been created. Ask me for the order status if needed.' };
+        const quoteExpired = Number(order.quote_expires_at) <= Date.now();
+        if (order.payment_status === 'PAID') {
+          return { text: `✅ Paystack has already confirmed payment for order *${orderId}*. Do not pay again. Ask me for the order status to see the courier or support update.` };
         }
-        if (Number(order.quote_expires_at) <= Date.now()) {
+        if (order.payment_status === 'PENDING' && quoteExpired) {
+          return { text: `⚠️ The delivery quote for order *${orderId}* has expired. Do not use the old Paystack link. The link may still be active because mrAI cannot cancel a checkout already created at Paystack. If you already paid, do not pay again; wait for Paystack confirmation and contact support.` };
+        }
+        if (order.payment_initialization_state === 'READY' && order.payment_authorization_url) {
+          return { text: `💳 *Your payment link is ready*\n\nOrder: *${orderId}*\nTotal: *R${(Number(order.customer_total_cents) / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this existing Paystack link:\n${order.payment_authorization_url}\n\nDo not create another payment. Do not pay after the courier quote expiry. Your order is not paid until Paystack confirms it.` };
+        }
+        if (order.payment_initialization_state === 'PROCESSING' || order.payment_initialization_state === 'UNCERTAIN') {
+          return { text: 'Payment setup is already in progress or needs reconciliation. I will not create another payment session and risk duplicate payment attempts. Please contact support with order ' + orderId + '.' };
+        }
+        if (order.status !== 'ACCEPTED_BY_RESTAURANT' || order.payment_status !== 'NOT_STARTED') {
+          return { text: 'This order is not ready for payment. Ask me for the order status if needed.' };
+        }
+        if (quoteExpired) {
           return { text: 'The delivery quote has expired. Please place the order again so I can get a fresh courier quote.' };
         }
         const courierSubaccount = this.env?.COURIER_PAYSTACK_SUBACCOUNT;
@@ -3602,10 +3680,32 @@ export class WhatsAppSessionEngine {
           return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
         }
         const marginCents = Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents);
+        const paymentReference = `mrai-food-${order.order_id}`;
+        const claimed = await menuService.claimPaymentInitialization({
+          orderId, customerPhone: waId, email, reference: paymentReference,
+          restaurantSubaccount: order.paystack_subaccount_code,
+          courierSubaccount,
+          expectedRestaurantShareCents: Number(order.item_price_cents),
+          expectedCourierShareCents: Number(order.courier_amount_cents),
+          expectedPlatformShareCents: marginCents
+        });
+        if (!claimed) {
+          const latest = await menuService.getCustomerOrder(orderId, waId);
+          if (latest?.payment_status === 'PAID') {
+            return { text: 'Paystack has already confirmed this order. Do not pay again.' };
+          }
+          if (latest?.payment_initialization_state === 'READY' && latest.payment_authorization_url) {
+            if (Number(latest.quote_expires_at) <= Date.now()) {
+              return { text: 'The courier quote expired after the payment link was created. Do not use the old link; it may still be active at Paystack. If you already paid, do not pay again and contact support.' };
+            }
+            return { text: 'Your existing payment link is ready. Use that link; I will not create another one.' };
+          }
+          return { text: 'Payment setup has already been claimed or needs reconciliation. I will not start a second payment session.' };
+        }
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
             email,
-            reference: `mrai-food-${order.order_id}`,
+            reference: paymentReference,
             foodSubtotalCents: Number(order.item_price_cents),
             courierCostCents: Number(order.courier_amount_cents),
             courierMarginCents: marginCents,
@@ -3614,17 +3714,30 @@ export class WhatsAppSessionEngine {
             callbackUrl: this.env?.PAYSTACK_CALLBACK_URL,
             metadata: { order_id: order.order_id, customer_phone: waId, restaurant_id: order.restaurant_id }
           });
+          if (Number(payment.amountCents) !== Number(order.customer_total_cents)) {
+            await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_AMOUNT_MISMATCH');
+            return { text: 'Paystack returned an amount that does not match the approved order. The payment session is locked for reconciliation. Do not pay it.' };
+          }
           const saved = await menuService.savePaymentInitialization({
             orderId, customerPhone: waId, email, reference: payment.reference,
-            authorizationUrl: payment.authorizationUrl
+            authorizationUrl: payment.authorizationUrl,
+            restaurantSubaccount: order.paystack_subaccount_code,
+            courierSubaccount,
+            expectedRestaurantShareCents: Number(order.item_price_cents),
+            expectedCourierShareCents: Number(order.courier_amount_cents),
+            expectedPlatformShareCents: marginCents
           });
-          if (!saved) return { text: 'The payment link was created but I could not safely attach it to this order. Please contact support before paying.' };
+          if (!saved) {
+            await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_SESSION_NOT_PERSISTED');
+            return { text: 'Paystack created a payment session, but mrAI could not safely attach it to the order. The order is locked. Do not pay; contact support.' };
+          }
           return {
-            text: `💳 *Your restaurant order is ready for payment*\n\nOrder: *${orderId}*\nTotal: *R${(payment.amountCents / 100).toFixed(2)}*\n\nPay securely using this Paystack link:\n${payment.authorizationUrl}\n\nYour order is not paid until Paystack confirms it. I will update you after verification.`
+            text: `💳 *Your restaurant order is ready for payment*\n\nOrder: *${orderId}*\nTotal: *R${(payment.amountCents / 100).toFixed(2)}*\nCourier quote valid until: *${new Date(Number(order.quote_expires_at)).toLocaleString('en-ZA')}*\n\nPay securely using this Paystack link:\n${payment.authorizationUrl}\n\nDo not pay after the courier quote expiry. Your order is not paid until Paystack confirms it. I will update you after verification.`
           };
         } catch (error) {
+          await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN');
           console.error('[food-order-payment] initialization failed:', error?.message || 'unknown');
-          return { text: 'I could not create a secure payment link. No payment was taken. Please try again later.' };
+          return { text: 'I could not confirm whether Paystack created the payment session. I have locked this order against creating a duplicate session. Please contact support before trying again.' };
         }
       }
     }
@@ -3640,8 +3753,19 @@ export class WhatsAppSessionEngine {
             NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
             NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
             QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
+            MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
             ALREADY_DECIDED: 'That order has already been actioned.'
           };
+          if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
+            return {
+              text: messages[result.reason] || 'I could not update that order.',
+              outbound: [{
+                to: result.customerPhone,
+                ref: orderDecision[2],
+                text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderDecision[2]}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
+              }]
+            };
+          }
           return { text: messages[result.reason] || 'I could not update that order.' };
         }
         const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
@@ -4317,7 +4441,7 @@ export class WhatsAppSessionEngine {
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice });
+      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
       if (dec) {
         if (dec.approved) {
           if (dec.payload.action === 'PLACE_PHONE_CALL') {
@@ -4326,6 +4450,7 @@ export class WhatsAppSessionEngine {
               phoneCall: {
                 toNumber: dec.payload.to,
                 purpose: dec.payload.text,
+                actionId: dec.payload.actionId,
                 authorized: true
               }
             };
@@ -4353,7 +4478,7 @@ export class WhatsAppSessionEngine {
             ref: `CALL-${Date.now()}`,
             to: `+${localNumber}`,
             text: purpose.slice(0, 240)
-          })
+          }, Date.now(), this.db)
         };
       }
       const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
@@ -4364,7 +4489,7 @@ export class WhatsAppSessionEngine {
         if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
         const to = normaliseZaNumber(sp.to);
         if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }) };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
@@ -4539,55 +4664,52 @@ export class WhatsAppSessionEngine {
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       const deliveryAddress = String(text || '').trim();
-      if (deliveryAddress.length < 8 || deliveryAddress.length > 240) {
+      if (deliveryAddress.length < 8 || deliveryAddress.length > 240 || /^saved location$/i.test(deliveryAddress)) {
         return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
       }
-
-      const explicitItem = session.cart?.[0];
-      if (!explicitItem || explicitItem.priceStatus !== 'OWNER_CONFIRMED' ||
-          !Number.isSafeInteger(explicitItem.priceCents) || explicitItem.priceCents <= 0 ||
-          !explicitItem.pickupAddress) {
-        session.step = 'STATE_IDLE';
-        session.cart = [];
+      const cart = Array.isArray(session.cart) ? session.cart : [];
+      const storeId = cart[0]?.storeId;
+      const validCart = cart.length > 0 && cart.length <= 20 &&
+        cart.every(item => item?.storeId === storeId && item.priceStatus === 'OWNER_CONFIRMED' &&
+          Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
+          item.pickupAddress === cart[0].pickupAddress);
+      if (!validCart || !cart[0]?.pickupAddress) {
+        session.step = 'STATE_IDLE'; session.cart = [];
         await this.saveSession(waId, session);
-        return { text: 'I cannot verify the selected restaurant item or its pickup address. Nothing has been ordered or paid. Please choose an available item from a restaurant with a confirmed menu and address.' };
+        return { text: 'I cannot verify every item in this basket or confirm that they come from one restaurant. Nothing has been ordered or paid. Please rebuild your basket.' };
       }
-
+      const goodsSubtotalCents = cart.reduce((sum, item) => sum + item.priceCents, 0);
+      if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0) {
+        return { text: 'The basket total is invalid. Nothing has been ordered or paid.' };
+      }
       const quotes = await this.transport.getQuotes({
-        pickupLocation: explicitItem.pickupAddress,
-        dropoffLocation: deliveryAddress,
-        items: [explicitItem]
+        pickupLocation: cart[0].pickupAddress, dropoffLocation: deliveryAddress, items: cart
       });
       if (!quotes.cheapestQuote?.isLive) {
-        session.step = 'STATE_IDLE';
-        session.deliveryQuote = null;
-        session.pricing = null;
+        session.deliveryQuote = null; session.pricing = null;
         await this.saveSession(waId, session);
         return { text: 'A live courier quote is not available for this route. I will not invent a delivery price or take payment. Nothing has been ordered.' };
       }
-
       const pricing = calculateFoodDeliveryPrice({
-        foodSubtotalCents: explicitItem.priceCents,
+        foodSubtotalCents: goodsSubtotalCents,
         courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
-      const txId = `food-${Date.now()}-${String(waId).replace(/\\D/g, '').slice(-8)}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.activeAddress = deliveryAddress;
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;
       session.transactionId = txId;
       session.step = 'STATE_AWAITING_APPROVAL';
       await this.saveSession(waId, session);
-
       return this.uiBuilder.renderOneTapCheckoutScreen({
-        storeName: explicitItem.storeName,
-        itemName: explicitItem.name,
-        itemPriceCents: explicitItem.priceCents,
+        storeName: cart[0].storeName,
+        itemName: cart.map(item => item.name).join(', '),
+        itemPriceCents: goodsSubtotalCents,
         vehicleClass: quotes.requiredVehicleClass,
         providerName: quotes.cheapestQuote.providerName,
         transportCostCents: quotes.cheapestQuote.rawQuoteCents,
         totalCustomerPaysCents: pricing.customerTotalCents,
-        deliveryAddress: deliveryAddress,
-        transactionId: txId
+        deliveryAddress, transactionId: txId
       });
     }
 
@@ -4777,13 +4899,22 @@ export class WhatsAppSessionEngine {
           if (txId !== session.transactionId || session.step !== 'STATE_AWAITING_APPROVAL') {
             return { text: 'That checkout has expired. Please start the order again.' };
           }
-          const item = session.cart[0];
+          const cart = Array.isArray(session.cart) ? session.cart : [];
+          const item = cart[0];
           const quote = session.deliveryQuote;
           const quoteExpiry = Date.parse(quote?.expiresAt || '');
-          if (!item?.storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
-              !Number.isSafeInteger(item.priceCents) || !quote?.isLive ||
-              !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(quoteExpiry) ||
-              quoteExpiry <= Date.now() || !session.activeAddress || !session.pricing?.customerTotalCents) {
+          const goodsSubtotalCents = cart.reduce((sum, entry) => sum + Number(entry?.priceCents || 0), 0);
+          if (!item?.storeId || cart.length === 0 || cart.length > 20 ||
+              cart.some(entry => entry?.storeId !== item.storeId || entry.priceStatus !== 'OWNER_CONFIRMED' ||
+                !Number.isSafeInteger(entry.priceCents) || entry.priceCents <= 0 ||
+                entry.pickupAddress !== item.pickupAddress) ||
+              !quote?.isLive || !Number.isSafeInteger(quote.rawQuoteCents) ||
+              !Number.isFinite(quoteExpiry) || quoteExpiry <= Date.now() ||
+              !session.activeAddress || !Number.isSafeInteger(goodsSubtotalCents) ||
+              !session.pricing?.customerTotalCents ||
+              session.pricing.goodsSubtotalCents !== goodsSubtotalCents ||
+              session.pricing.courierCostCents !== quote.rawQuoteCents ||
+              session.pricing.customerTotalCents !== goodsSubtotalCents + quote.rawQuoteCents + Math.round(quote.rawQuoteCents * (goodsSubtotalCents < 10000 ? 10 : 20) / 100)) {
             return { text: 'I cannot verify this order, its menu price or its live courier quote. Nothing has been ordered or paid. Please start again with a fresh quote.' };
           }
           try {
@@ -4792,8 +4923,9 @@ export class WhatsAppSessionEngine {
               transactionId: txId,
               customerPhone: waId,
               restaurantId: item.storeId,
-              itemName: item.name,
-              itemPriceCents: item.priceCents,
+              itemName: cart.map(entry => entry.name).join(', '),
+              itemPriceCents: goodsSubtotalCents,
+              items: cart.map(entry => ({ id: entry.id, name: entry.name, priceCents: entry.priceCents, quantity: 1 })),
               deliveryAddress: session.activeAddress,
               pickupAddress: item.pickupAddress,
               courierProvider: quote.providerId,
@@ -4811,6 +4943,7 @@ export class WhatsAppSessionEngine {
             return {
               text: `📨 *Order request sent to ${order.restaurant_name}.*\n\nOrder: *${order.order_id}*\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet. Reply *CANCEL ORDER ${order.order_id}* if you change your mind.`,
               outbound: [{
+                foodOrderId: order.order_id,
                 to: order.ownerPhone,
                 ref: order.order_id,
                 text: `🍽️ *New mrAI order request*\n\nOrder: *${order.order_id}*\nCustomer: ${waId}\nItem: ${item.name}\nItem price: R${(item.priceCents / 100).toFixed(2)}\nDelivery: ${session.activeAddress}\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\n\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
@@ -4867,50 +5000,75 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload.startsWith('add_')) {
-        const itemId = buttonPayload.replace('add_', '');
-        const items = await this.commerce.searchCatalog('');
-        const item = items.find(i => i.id === itemId);
-        if (item) {
-          session.cart = [item];
-
-          const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [item] });
-          if (!quotes.cheapestQuote?.isLive) {
-            session.step = 'STATE_IDLE';
-            session.cart = [];
-            await this.saveSession(waId, session);
-            return { text: 'I found the menu item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
-          }
-          const config = await getPricingConfig(this.db);
-          const pricing = calculatePricing({
-            intentMode: 'BUY_PLUS_DELIVER',
-            goodsSubtotalCents: item.priceCents,
-            rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-            config
-          });
-
-          const txId = `tx_fast_${Date.now()}`;
-          session.deliveryQuote = quotes.cheapestQuote;
-          session.pricing = pricing;
-          session.transactionId = txId;
-          session.activeAddress = session.activeAddress || userProfile.address || 'Saved Location';
-          session.step = 'STATE_AWAITING_APPROVAL';
-          await this.saveSession(waId, session);
-
-          return this.uiBuilder.renderOneTapCheckoutScreen({
-            storeName: item.storeName || 'Partner Store',
-            itemName: item.name,
-            itemPriceCents: item.priceCents,
-            vehicleClass: quotes.requiredVehicleClass,
-            providerName: quotes.cheapestQuote.providerName,
-            transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-            totalCustomerPaysCents: pricing.customerTotalCents,
-            deliveryAddress: session.activeAddress,
-            transactionId: txId
-          });
+        const itemId = buttonPayload.slice(4);
+        const catalogue = await this.commerce.searchCatalog('');
+        const item = catalogue.find(i => i.id === itemId);
+        if (!item || item.priceStatus !== 'OWNER_CONFIRMED' ||
+            !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+            !item.storeId || !item.pickupAddress) {
+          return { text: 'That menu item is no longer verified or available. Please refresh the restaurant menu.' };
         }
+        const cart = Array.isArray(session.cart) ? session.cart : [];
+        if (cart.length && cart[0].storeId !== item.storeId) {
+          return { text: 'One delivery basket can contain items from one restaurant only. Finish or clear your current basket before choosing another restaurant.' };
+        }
+        if (cart.some(existing => existing.id === item.id)) {
+          return { text: 'That item is already in your basket. Choose another item or continue to delivery.' };
+        }
+        if (cart.length >= 20) return { text: 'This basket has reached its 20-item limit. Continue to delivery or start a separate order.' };
+        cart.push(item);
+        session.cart = cart;
+        session.step = 'STATE_CART_REVIEW';
+        session.deliveryQuote = null; session.pricing = null; session.transactionId = null;
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderCartScreen({
+          items: cart, goodsSubtotalCents: cart.reduce((sum, entry) => sum + entry.priceCents, 0)
+        });
+      }
+
+      if (buttonPayload === 'proceed_delivery' || /^checkout basket$/i.test(String(text || '').trim())) {
+        const cart = Array.isArray(session.cart) ? session.cart : [];
+        const storeId = cart[0]?.storeId;
+        if (!cart.length || cart.length > 20 || cart.some(item =>
+          item?.storeId !== storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
+          !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+          item.pickupAddress !== cart[0].pickupAddress)) {
+          return { text: 'Your basket is empty or contains unverified/mixed-restaurant items. Nothing has been ordered or paid. Please rebuild it.' };
+        }
+        if (!session.activeAddress && !userProfile.address) {
+          session.step = 'AWAITING_NEW_ADDRESS';
+          await this.saveSession(waId, session);
+          return { text: 'What is the full delivery address, including street or building, suburb and city?' };
+        }
+        session.step = 'AWAITING_NEW_ADDRESS';
+        const address = String(session.activeAddress || userProfile.address || '').trim();
+        if (address.length < 8 || address.length > 240 || /^saved location$/i.test(address)) {
+          await this.saveSession(waId, session);
+          return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
+        }
+        const subtotal = cart.reduce((sum, item) => sum + item.priceCents, 0);
+        const quotes = await this.transport.getQuotes({
+          pickupLocation: cart[0].pickupAddress, dropoffLocation: address, items: cart
+        });
+        if (!quotes.cheapestQuote?.isLive) {
+          session.deliveryQuote = null; session.pricing = null;
+          await this.saveSession(waId, session);
+          return { text: 'A verified live courier quote is not available for this route. No order or payment has been created.' };
+        }
+        const pricing = calculateFoodDeliveryPrice({ foodSubtotalCents: subtotal, courierQuoteCents: quotes.cheapestQuote.rawQuoteCents });
+        const txId = `food-${crypto.randomUUID()}`;
+        session.deliveryQuote = quotes.cheapestQuote; session.pricing = pricing;
+        session.transactionId = txId; session.activeAddress = address;
+        session.step = 'STATE_AWAITING_APPROVAL';
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderOneTapCheckoutScreen({
+          storeName: cart[0].storeName, itemName: cart.map(item => item.name).join(', '),
+          itemPriceCents: subtotal, vehicleClass: quotes.requiredVehicleClass,
+          providerName: quotes.cheapestQuote.providerName, transportCostCents: quotes.cheapestQuote.rawQuoteCents,
+          totalCustomerPaysCents: pricing.customerTotalCents, deliveryAddress: address, transactionId: txId
+        });
       }
     }
-
     // Business Agent Conversational Interview Steps
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
       const bizName = text;
@@ -5039,7 +5197,7 @@ export class WhatsAppSessionEngine {
         config
       });
 
-      const txId = `tx_clarified_${Date.now()}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.cart = [matchedItem];
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;
@@ -5523,7 +5681,7 @@ export class WhatsAppSessionEngine {
       session.step = 'AWAITING_P2P_LISTING_DETAILS';
       await this.saveSession(waId, session);
 
-      const velocityCheck = this.antiAbuse.validateListingVelocity(waId);
+      const velocityCheck = await this.antiAbuse.validateListingVelocity(waId);
       if (!velocityCheck.allowed) {
         return { text: velocityCheck.message };
       }
@@ -5586,7 +5744,7 @@ export class WhatsAppSessionEngine {
         courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
-      const txId = `tx_fast_${Date.now()}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.cart = [explicitItem];
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;

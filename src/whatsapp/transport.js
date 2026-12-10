@@ -1,3 +1,59 @@
+const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
+
+async function readProviderJsonLimited(response, maxBytes = MAX_PROVIDER_RESPONSE_BYTES) {
+  const declared = response?.headers?.get?.('content-length');
+  if (declared !== null && declared !== undefined &&
+      (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('Green-API response exceeded the permitted size.');
+  }
+  if (!response?.body?.getReader) {
+    let text;
+    try { text = await response.text(); } catch {
+      throw new Error('Green-API returned an unreadable response.');
+    }
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error('Green-API response exceeded the permitted size.');
+    }
+    try {
+      const value = JSON.parse(text);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+      return value;
+    } catch {
+      throw new Error('Green-API returned invalid JSON.');
+    }
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error('Green-API response exceeded the permitted size.');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    return parsed;
+  } catch {
+    throw new Error('Green-API returned invalid JSON.');
+  }
+}
+
 export class CloudflareEmailService {
   constructor(domain = 'myai.co.za') {
     this.domain = domain;
@@ -77,8 +133,8 @@ export class WhatsAppTransportAdapter {
       // Do not include the response body or URL: Green-API errors/URLs may expose credentials.
       throw new Error(`Green-API send failed (HTTP ${response.status}). Check the instance status and API settings.`);
     }
-    const result = await response.json().catch(() => ({}));
-    return { success: true, provider: 'GREEN_API', messageId: result.idMessage || null, timestamp: Date.now() };
+    const result = await readProviderJsonLimited(response);
+    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now() };
   }
 
   /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
@@ -90,7 +146,7 @@ export class WhatsAppTransportAdapter {
       const url = `${String(apiUrl).replace(/\/+$/, '')}/waInstance${encodeURIComponent(instanceId)}/checkWhatsapp/${encodeURIComponent(token)}`;
       const response = await this.fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phoneNumber: Number(digits) }) });
       if (!response.ok) return null;
-      const result = await response.json().catch(() => ({}));
+      const result = await readProviderJsonLimited(response);
       return typeof result.existsWhatsapp === 'boolean' ? result.existsWhatsapp : null;
     } catch { return null; }
   }
@@ -216,6 +272,8 @@ export function parseGreenApiIncoming(body) {
     buttonPayload,
     locationObj
   };
+  const messageId = firstString(envelope.idMessage, messageData.idMessage);
+  if (messageId) parsed.messageId = messageId.slice(0, 256);
   if (audio) parsed.audio = audio;
   if (unsupportedMedia) parsed.unsupportedMedia = unsupportedMedia;
   if (media) parsed.media = media;

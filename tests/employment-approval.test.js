@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 
+test('revoking job-application permission disables mandate and cancels queued work', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ candidate_id: 'candidate_revoke' }),
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.revokeCandidateMandate('27820000015');
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'MANDATE_REVOKED');
+  assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
+  assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
+  assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')") && sql.includes("approval_status='REVOKED'")));
+});
+
+test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
+  let deleted = null;
+  const kv = {
+    get: async () => '{not-json',
+    delete: async (key) => { deleted = key; }
+  };
+  const engine = new JobSeekerOnboardingEngine(kv);
+  const state = await engine.getOnboardingState('27820000016');
+  assert.equal(state.step, 'AWAITING_INTENT');
+  assert.deepEqual(state.data, {});
+  assert.equal(deleted, 'job_onboard:27820000016');
+});
+
 test('job-search consent does not authorise automatic CV sharing or blanket applications', async () => {
   const engine = new JobSeekerOnboardingEngine(null);
   await engine.saveOnboardingState('27820000000', {
@@ -109,6 +146,53 @@ test('candidate-reported external application is tracked without claiming provid
   assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO employment_application_events') && entry.args.some((value) => String(value).includes('Provider submission was not independently verified.'))));
 });
 
+
+test('application approval atomically rechecks vacancy freshness after reading it', async () => {
+  let approvalUpdateSql = '';
+  let approvalUpdateArgs = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => ({
+              application_id: 'app_approval_race',
+              status: 'AWAITING_APPROVAL',
+              application_ref: 'MR-RACE',
+              candidate_id: 'candidate_race',
+              vacancy_status: 'ACTIVE',
+              source_verified: 1,
+              expires_at: null,
+              title: 'Driver',
+              company_name: 'Example',
+              application_url: 'https://example.com/apply'
+            }),
+            run: async () => {
+              if (sql.includes("SET status='QUEUED', approval_status='APPROVED'")) {
+                approvalUpdateSql = sql;
+                approvalUpdateArgs = args;
+                // The vacancy may close after the initial SELECT. Atomic EXISTS rejects it.
+                return { meta: { changes: 0 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('+27820000011', 'MR-RACE');
+  assert.ok(approvalUpdateSql.includes('employment_vacancies'));
+  assert.ok(approvalUpdateSql.includes('employment_candidates'));
+  assert.ok(approvalUpdateSql.includes('c.application_mandate=1'));
+  assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
+  assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
+  assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
+  assert.equal(approvalUpdateArgs.length, 5);
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
+});
 
 test('application approval is atomic and cannot be approved twice', async () => {
   let updateCount = 0;
@@ -376,9 +460,10 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
   assert.equal((await newSessionEngine.getPendingLeverQuestions('27820000009')).pending, null);
 });
 
-test('Lever missing answers return an approved application to the queue for safe resubmission', async () => {
+test('Lever missing answers pause an approved application outside the dispatch queue', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
+  let candidateNoticeSql = '';
   const db = {
     prepare(sql) {
       return {
@@ -390,10 +475,11 @@ test('Lever missing answers return an approved application to the queue for safe
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
+            if (sql.includes('INSERT INTO employment_candidate_notifications')) candidateNoticeSql = sql;
             if (sql.includes("SET status='SUBMITTING'")) {
               if (status !== 'QUEUED') return { meta: { changes: 0 } };
               status = 'SUBMITTING';
-            } else if (sql.includes("SET status='QUEUED'")) status = 'QUEUED';
+            } else if (sql.includes("SET status='AWAITING_CANDIDATE_ANSWERS'")) status = 'AWAITING_CANDIDATE_ANSWERS';
             else if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
             return { meta: { changes: 1 } };
           }
@@ -413,15 +499,80 @@ test('Lever missing answers return an approved application to the queue for safe
       return { success: true, submitted: true, reference: 'lever-confirmed-10', channel: 'LEVER_API' };
     } }
   });
-  const paused = await engine.dispatchQueuedWork({ limit: 1 });
+  const paused = await engine.dispatchQueuedWork({ limit: 1, notifyCandidate: true });
   assert.equal(paused.lastApplicationStatus, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.equal(paused.missingQuestions[0].label, 'Why this role?');
-  assert.equal(status, 'QUEUED');
+  assert.equal(paused.applicationsAwaitingCandidateAnswers, 1);
+  assert.equal(status, 'AWAITING_CANDIDATE_ANSWERS');
 
-  const resumed = await engine.dispatchQueuedWork({ limit: 1 });
-  assert.equal(resumed.applicationsSubmitted, 1);
-  assert.equal(status, 'SUBMITTED');
-  assert.equal(adapterCalls, 2);
+  // A later cron/manual dispatch must not keep retrying the same unanswered form.
+  const nextDispatch = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(nextDispatch.applicationsSubmitted, 0);
+  assert.equal(status, 'AWAITING_CANDIDATE_ANSWERS');
+  assert.equal(adapterCalls, 1);
+});
+
+test('candidate answers resume only their approved application after every required field is answered', async () => {
+  let storedProfile = {
+    leverPendingApplications: {
+      app_answer_resume: {
+        applicationId: 'app_answer_resume',
+        questions: [
+          { kind: 'custom', fieldId: 'q1', fieldName: 'work_history', label: 'Work history' },
+          { kind: 'personal', fieldId: 'email', fieldName: 'email', label: 'Email address' }
+        ]
+      }
+    }
+  };
+  let applicationUpdateSql = '';
+  let applicationUpdateArgs = [];
+  let auditEvents = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => sql.includes('SELECT candidate_id, profile_json')
+              ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile) }
+              : sql.includes('SELECT application_id FROM employment_applications')
+                ? { application_id: 'app_answer_resume' } : null,
+            run: async () => {
+              if (sql.includes('UPDATE employment_candidates SET profile_json')) {
+                storedProfile = JSON.parse(args[0]);
+              }
+              if (sql.includes("SET status='QUEUED'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
+                applicationUpdateSql = sql;
+                applicationUpdateArgs = args;
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) auditEvents++;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const first = await engine.saveCandidateApplicationAnswer('27820000012', {
+    applicationId: 'app_answer_resume', kind: 'custom', fieldId: 'q1',
+    fieldName: 'work_history', label: 'Work history'
+  }, 'Two years in retail');
+  assert.equal(first.status, 'ANSWERS_SAVED_MORE_REQUIRED');
+  assert.equal(applicationUpdateSql, '');
+
+  const second = await engine.saveCandidateApplicationAnswer('27820000012', {
+    applicationId: 'app_answer_resume', kind: 'personal', fieldId: 'email',
+    fieldName: 'email', label: 'Email address'
+  }, 'candidate@example.com');
+  assert.equal(second.status, 'APPLICATION_RESUMED');
+  assert.ok(applicationUpdateSql.includes('employment_candidates'));
+  assert.ok(applicationUpdateSql.includes('employment_vacancies'));
+  assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
+  assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
+  assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
+  assert.equal(applicationUpdateArgs.length, 4);
+  assert.equal(storedProfile.leverPendingApplications.app_answer_resume, undefined);
+  assert.equal(auditEvents, 1);
 });
 
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
@@ -575,4 +726,159 @@ test('universal destination journey state survives a fresh engine and explicit c
   assert.equal(cleared.state.heavyweightJourney, null);
   assert.equal(cleared.state.pendingOrchestration, null);
   assert.equal(cleared.state.activeOrchestrationTaskId, null);
+});
+
+test('stale SUBMITTING applications become visible uncertainty and are never queued for automatic replay', async () => {
+  const stale = [{ application_id: 'app_crashed', updated_at: 1000 }];
+  const statements = [];
+  let state = 'SUBMITTING';
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          all: async () => sql.includes("status='SUBMITTING'")
+            ? { results: stale } : { results: [] },
+          first: async () => sql.includes('SELECT application_id FROM employment_applications')
+            ? { application_id: 'app_crashed' } : null,
+          run: async () => {
+            if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) {
+              if (state !== 'SUBMITTING') return { meta: { changes: 0 } };
+              state = 'SUBMISSION_UNCERTAIN';
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 1 } };
+          }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reconcileStaleSubmissions({ staleAfterMs: 60 * 1000 });
+  assert.deepEqual(result, { success: true, reconciled: 1 });
+  assert.equal(state, 'SUBMISSION_UNCERTAIN');
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events') &&
+    entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
+});
+
+test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
+  let adapterCalls = 0;
+  let claimSql = '';
+  let claimArgs = [];
+  let expirySql = '';
+  let eventWrites = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => ({ results: [] }),
+        bind(...args) {
+          return {
+            all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
+              application_id: 'app_stale_race', candidate_id: 'candidate_stale',
+              full_name: 'Candidate', phone_number: '27820000011',
+              profile_json: '{}', title: 'Cashier', company_name: 'Example'
+            }] } : { results: [] },
+            first: async () => ({ application_id: 'app_stale_race' }),
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                claimSql = sql;
+                claimArgs = args;
+                // Simulate the vacancy being closed after selection but before claim.
+                return { meta: { changes: 0 } };
+              }
+              if (sql.includes("SET status='EXPIRED'")) {
+                expirySql = sql;
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) eventWrites++;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => {
+      adapterCalls++;
+      return { success: true, submitted: true, reference: 'must-not-submit' };
+    } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.match(claimSql, /employment_vacancies/);
+  assert.ok(claimSql.includes("v.status='ACTIVE'"));
+  assert.ok(claimSql.includes('v.source_verified=1'));
+  assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
+  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
+  assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
+  assert.equal(result.applicationsExpired, 1);
+  assert.equal(eventWrites, 1, 'the stale application must have an audit event');
+});
+
+
+test('stale onboarding consent cannot restore a revoked application mandate, but fresh YES can', async () => {
+  let existing = {
+    profile_json: JSON.stringify({ targetRole: 'Cashier', locationAndTransport: 'Soweto' }),
+    application_mandate: 0,
+    employer_outreach_consent: 0,
+    consent_version: 'employment-search-and-prepare-v2',
+    consent_at: 1000,
+    consent_revoked_at: 2000
+  };
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => {
+              if (sql.includes('SELECT profile_json, application_mandate')) return existing;
+              if (sql.includes('SELECT * FROM employment_candidates')) return { ...existing };
+              return null;
+            },
+            run: async () => {
+              if (sql.includes('INSERT INTO employment_candidates')) {
+                inserts.push(args);
+                existing = {
+                  ...existing,
+                  employer_outreach_consent: args[6],
+                  application_mandate: args[7],
+                  consent_version: args[8],
+                  consent_at: args[9],
+                  consent_revoked_at: args[10]
+                };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const stale = await engine.upsertCandidate({
+    phone: '27820000017', name: 'Candidate',
+    profile: {
+      targetRole: 'Cashier', locationAndTransport: 'Soweto',
+      applicationMandate: true, employerOutreachConsent: true,
+      consentAt: 1500, consentVersion: 'employment-search-and-prepare-v2'
+    }
+  });
+  assert.equal(stale.authorised, false);
+  assert.equal(inserts[0][6], 0, 'stale consent must not restore employer outreach permission');
+  assert.equal(inserts[0][7], 0, 'stale consent must not restore application mandate');
+  assert.equal(inserts[0][10], 2000, 'revocation timestamp must remain durable');
+
+  const fresh = await engine.upsertCandidate({
+    phone: '27820000017', name: 'Candidate',
+    profile: {
+      targetRole: 'Cashier', locationAndTransport: 'Soweto',
+      applicationMandate: true, employerOutreachConsent: false,
+      consentAt: 3000, consentVersion: 'employment-search-and-prepare-v2'
+    }
+  });
+  assert.equal(fresh.authorised, true);
+  assert.equal(inserts[1][7], 1, 'a newly timestamped explicit YES may restore the mandate');
+  assert.equal(inserts[1][10], null, 'fresh explicit consent clears the prior revocation marker');
 });

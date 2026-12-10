@@ -50,3 +50,20 @@ test('Voice: Green API audioMessage payload is parsed; images without caption ar
   const cap = parseGreenApiIncoming({ ...base, messageData: { typeMessage: 'imageMessage', fileMessageData: { downloadUrl: 'https://x', caption: 'kfc menu' } } });
   assert.equal(cap.messageText, 'image: kfc menu');
 });
+
+
+test('Voice: rejects chunked audio over the byte cap without fully buffering it', async () => {
+  let aiCalled = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(2 * 1024 * 1024));
+      controller.enqueue(new Uint8Array(2 * 1024 * 1024));
+    }
+  });
+  const result = await transcribeVoiceNote({
+    AI: { run: async () => { aiCalled = true; return { text: 'hello' }; } }
+  }, { url: 'https://media.green-api.com/audio.ogg' }, async () => new Response(stream, { status: 200 }));
+  assert.equal(result.ok, false);
+  assert.equal(aiCalled, false);
+  assert.match(result.reason, /too large or unreadable/i);
+});

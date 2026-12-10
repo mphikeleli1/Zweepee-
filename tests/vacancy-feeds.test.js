@@ -27,6 +27,31 @@ test('South African vacancy feed collector stages RSS jobs as unverified, never 
   }
 });
 
+test('South African vacancy feed collector parses Atom entries and link href attributes', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { return { run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+    }
+  };
+  const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+    <entry><title>Community Service Administrator</title>
+    <link href="https://example.gov.za/jobs/atom-123" rel="alternate" />
+    <summary>Public service vacancy in Gauteng.</summary>
+    <updated>2026-12-08T09:00:00Z</updated></entry>
+  </feed>`;
+  const collector = new SouthAfricanVacancyFeed(async () => new Response(atom, { status: 200 }));
+  const result = await collector.collect(db, { commercialPermission: true });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.fetched, 2);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].args[0], writes[1].args[0]);
+  assert.equal(writes[0].args[0].startsWith('govposts_'), true);
+  assert.equal(writes[0].args[1], 'Community Service Administrator');
+  assert.equal(writes[0].args[4], 'Public service vacancy in Gauteng.');
+  assert.equal(writes[0].args[5], 'https://example.gov.za/jobs/atom-123');
+});
+
 test('vacancy feed collector reports missing D1 without failing', async () => {
   const collector = new SouthAfricanVacancyFeed(async () => { throw new Error('should not fetch'); });
   const result = await collector.collect(null, { commercialPermission: true });

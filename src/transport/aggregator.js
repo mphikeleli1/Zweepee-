@@ -1,3 +1,38 @@
+async function readCourierJsonLimited(response, maxBytes = 64 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
+  if (!response?.body?.getReader) {
+    const body = await response.text();
+    if (new TextEncoder().encode(body).byteLength > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
+    const parsed = JSON.parse(body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
+    return parsed;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('COURIER_RESPONSE_TOO_LARGE');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const parsed = JSON.parse(new TextDecoder().decode(bytes));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
+  return parsed;
+}
+
 export const VEHICLE_CLASSES = {
   BIKE: { code: 'BIKE', maxWeightKg: 10, name: 'Motorcycle' },
   BAKKIE_1TON: { code: 'BAKKIE_1TON', maxWeightKg: 1000, name: 'Bakkie / 1-Ton Truck' },
@@ -57,6 +92,8 @@ export class TransportAggregator {
     try {
       const response = await this.fetchImpl(url.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass,
@@ -64,7 +101,7 @@ export class TransportAggregator {
         })
       });
       if (!response.ok) return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
-      const payload = await response.json();
+      const payload = await readCourierJsonLimited(response);
       if (payload?.status !== true || !Array.isArray(payload.quotes)) {
         return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_RESPONSE_INVALID' };
       }
@@ -126,6 +163,8 @@ export class TransportAggregator {
     try {
       const response = await this.fetchImpl(url.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
@@ -142,9 +181,27 @@ export class TransportAggregator {
         })
       });
       if (!response.ok) {
-        return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+        // Retry only under the explicit adapter contract: the provider states
+        // that it created no booking and that this exact request is retryable.
+        // Status codes alone never prove that a booking was not created.
+        let rejection = null;
+        try { rejection = await readCourierJsonLimited(response); } catch {}
+        if ([409, 429, 503].includes(response.status) &&
+            rejection?.bookingCreated === false && rejection?.retryable === true) {
+          return { success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY' };
+        }
+        // A 4xx response is not, by itself, proof that the provider created
+        // no booking. Mark terminal rejection only when the authenticated
+        // adapter explicitly confirms no booking was created and no retry is
+        // appropriate. Otherwise quarantine it; refund eligibility depends
+        // on a proven absence of a courier booking.
+        if (response.status >= 400 && response.status < 500 &&
+            rejection?.bookingCreated === false && rejection?.retryable === false) {
+          return { success: false, errorCode: 'COURIER_BOOKING_REJECTED' };
+        }
+        return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
       }
-      const payload = await response.json();
+      const payload = await readCourierJsonLimited(response);
       const booking = payload?.booking;
       const status = String(booking?.status || '').toUpperCase();
       if (payload?.status !== true ||
@@ -152,7 +209,7 @@ export class TransportAggregator {
           String(booking?.providerId || '') !== String(providerId) ||
           !['BOOKED', 'CONFIRMED'].includes(status) ||
           !Number.isSafeInteger(booking?.etaMinutes) || booking.etaMinutes <= 0) {
-        return { success: false, errorCode: 'COURIER_BOOKING_RESPONSE_INVALID' };
+        return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
       }
       let trackingUrl = null;
       if (booking.trackingUrl) {
@@ -171,7 +228,7 @@ export class TransportAggregator {
         bookedAt: booking.bookedAt || null
       };
     } catch {
-      return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+      return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
     }
   }
 

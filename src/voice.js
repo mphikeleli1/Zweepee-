@@ -29,6 +29,40 @@ export function bytesToBase64(bytes) {
   return btoa(bin);
 }
 
+
+async function readAudioBytesLimited(response, maxBytes) {
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      return bytes;
+    } catch {
+      try { await reader.cancel(); } catch {}
+      return null;
+    }
+  }
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.length <= maxBytes ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function transcribeVoiceNote(env, audio, fetchImpl = (...a) => fetch(...a)) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!audio?.url || !isAllowedMediaUrl(audio.url, env)) return { ok: false, reason: `audio link host not allowed: ${(() => { try { return new URL(String(audio?.url)).hostname; } catch (_) { return 'unparseable'; } })()}` };
@@ -38,7 +72,8 @@ export async function transcribeVoiceNote(env, audio, fetchImpl = (...a) => fetc
     if (!res.ok) return { ok: false, reason: `download failed (HTTP ${res.status})` };
     const len = Number(res.headers?.get?.('content-length') || 0);
     if (len > MAX_AUDIO_BYTES) return { ok: false, reason: 'voice note too large' };
-    bytes = new Uint8Array(await res.arrayBuffer());
+    bytes = await readAudioBytesLimited(res, MAX_AUDIO_BYTES);
+    if (!bytes) return { ok: false, reason: 'voice note too large or unreadable' };
   } catch (err) {
     return { ok: false, reason: `download error: ${String(err?.message || err).slice(0, 80)}` };
   }
