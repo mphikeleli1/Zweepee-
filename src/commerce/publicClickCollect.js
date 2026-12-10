@@ -49,6 +49,11 @@ const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
 const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
   Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
   Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
+const validPublicOrderItems = items => Array.isArray(items) && items.length > 0 && items.length <= 20 &&
+  items.every(item => typeof item?.id === 'string' && item.id.trim().length > 0 &&
+    item.id.trim().length <= 128 && Number.isSafeInteger(Number(item.quantity)) &&
+    Number(item.quantity) >= 1 && Number(item.quantity) <= 20) &&
+  new Set(items.map(item => item.id.trim())).size === items.length;
 
 export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   constructor(brandId, { env = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -142,9 +147,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
     }
     if (!String(orderData.customerApprovalId || '').trim() ||
-        !Array.isArray(orderData.items) || !orderData.items.length ||
-        orderData.items.some(item => !String(item.id || '').trim() ||
-          !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1)) {
+        !validPublicOrderItems(orderData.items)) {
       return { success: false, code: 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED' };
     }
     const result = await this.call('place_order', {
