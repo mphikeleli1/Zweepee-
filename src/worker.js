@@ -410,14 +410,14 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
-async function fulfillVerifiedFoodOrder({ restaurantOrders, order, paymentReference }) {
+async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
   let booking = null;
   // Payment is recorded before courier dispatch. A durable one-time claim
   // prevents concurrent webhooks or recovery workers from booking twice.
   // Ambiguous provider outcomes remain quarantined.
   if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
       await restaurantOrders.claimCourierBooking(order.order_id)) {
-    const courier = new TransportAggregator({ env: restaurantOrders.env });
+    const courier = new TransportAggregator({ env });
     booking = Number(order.quote_expires_at) > Date.now()
       ? await courier.bookLiveDelivery({
         orderId: order.order_id,
@@ -1518,7 +1518,7 @@ export default {
           });
           return new Response(JSON.stringify({
             status: 'accepted', p        const fulfillment = await fulfillVerifiedFoodOrder({
-          restaurantOrders, order, paymentReference: txId
+          env, restaurantOrders, order, paymentReference: txId
         });
         const booking = fulfillment.booking;
 at no booking was created. Reset the durable claim before asking
