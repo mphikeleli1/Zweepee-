@@ -132,7 +132,11 @@ test('incomplete pagination is never treated as proof of settlement', async () =
     accountCode: 'ACCT_RESTAURANT123',
     fetchImpl: async url => {
       const parsed = new URL(url);
+      if (parsed.pathname === '/subaccount') {
+        return response({ status: true, data: [{ id: 555, subaccount_code: 'ACCT_RESTAURANT123' }], meta: { pageCount: 1 } });
+      }
       if (parsed.pathname === '/settlement') {
+        assert.equal(parsed.searchParams.get('subaccount'), '555');
         return response({ status: true, data: [{ id: 7001, status: 'success' }], meta: { pageCount: 2 } });
       }
       return response({ status: true, data: [{
@@ -142,6 +146,28 @@ test('incomplete pagination is never treated as proof of settlement', async () =
   });
   assert.equal(result.state, 'SETTLED');
   assert.equal(result.scanComplete, false);
+});
+
+test('does not guess a subaccount ID when Paystack returns duplicate codes', async () => {
+  let settlementCalls = 0;
+  const result = await fetchFoodSettlementEvidence({
+    secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
+    accountCode: 'ACCT_RESTAURANT123',
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/subaccount') {
+        return response({ status: true, data: [
+          { id: 555, subaccount_code: 'ACCT_RESTAURANT123' },
+          { id: 556, subaccount_code: 'ACCT_RESTAURANT123' }
+        ], meta: { pageCount: 1 } });
+      }
+      settlementCalls++;
+      throw new Error('Must not query settlements for ambiguous account');
+    }
+  });
+  assert.equal(result.state, 'UNKNOWN');
+  assert.equal(result.reason, 'DUPLICATE_SUBACCOUNT_CODE');
+  assert.equal(settlementCalls, 0);
 });
 
 test('queries the main platform account with Paystack subaccount=none', async () => {
