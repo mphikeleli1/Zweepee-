@@ -205,10 +205,10 @@ export class RestaurantMenuService {
         AND expected_restaurant_share_cents=? AND expected_courier_share_cents=?
         AND expected_platform_share_cents=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED'
-        AND payment_initialization_state='PROCESSING'`)
+        AND payment_initialization_state='PROCESSING' AND quote_expires_at>?`)
       .bind(String(authorizationUrl), Date.now(), String(orderId), String(customerPhone), total,
         String(reference), String(email).toLowerCase(), String(restaurantSubaccount),
-        String(courierSubaccount), restaurantShare, courierShare, platformShare).run();
+        String(courierSubaccount), restaurantShare, courierShare, platformShare, Date.now()).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
