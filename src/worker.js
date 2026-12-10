@@ -1833,7 +1833,7 @@ export default {
             OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
             OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
           ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
-        env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error
+        env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
             OR (status='PROCESSING' AND updated_at<?)
