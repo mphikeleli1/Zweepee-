@@ -143,7 +143,7 @@ export async function submitEmployerRegistration({ request, env }) {
 export async function reviewEmployerRegistration({ request, env }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
-  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
@@ -157,28 +157,34 @@ export async function reviewEmployerRegistration({ request, env }) {
   if (!/^employer_reg_[a-zA-Z0-9-]{20,60}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
     return { status: 400, body: { success: false, status: 'INVALID_REGISTRATION_REVIEW' } };
   }
-  const registration = await env.DB.prepare(`
-    SELECT * FROM employment_employer_registration_requests
-    WHERE request_id = ? AND status = 'PENDING_REVIEW'
-  `).bind(requestId).first();
+  const registration = await env.DB.prepare(
+    "SELECT request_id FROM employment_employer_registration_requests WHERE request_id = ? AND status = 'PENDING_REVIEW'"
+  ).bind(requestId).first();
   if (!registration) return { status: 404, body: { success: false, status: 'PENDING_REGISTRATION_NOT_FOUND' } };
 
   const timestamp = Date.now();
   const reviewer = clean(env.EMPLOYER_INTEGRATION_ADMIN_ID) || 'authorised-operator';
-  const employerId = 'registered_' + requestId.slice('employer_reg_'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const reviewToken = 'review_' + crypto.randomUUID();
+  const auditId = 'employer_reg_audit_' + crypto.randomUUID();
+
   if (action === 'reject') {
-    await env.DB.batch([
+    const results = await env.DB.batch([
       env.DB.prepare(`
         UPDATE employment_employer_registration_requests
-        SET status = 'REJECTED', review_notes = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+        SET status = 'REJECTED', review_notes = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?, review_token = ?
         WHERE request_id = ? AND status = 'PENDING_REVIEW'
-      `).bind(clean(body?.reviewNotes).slice(0, 1000) || null, reviewer, timestamp, timestamp, requestId),
+      `).bind(clean(body?.reviewNotes).slice(0, 1000) || null, reviewer, timestamp, timestamp, reviewToken, requestId),
       env.DB.prepare(`
         INSERT INTO employment_employer_registration_audit
           (audit_id, request_id, employer_id, action, reviewer, occurred_at)
-        VALUES (?, ?, NULL, 'REJECTED', ?, ?)
-      `).bind('employer_reg_audit_' + crypto.randomUUID(), requestId, reviewer, timestamp)
+        SELECT ?, ?, NULL, 'REJECTED', ?, ?
+        WHERE EXISTS (SELECT 1 FROM employment_employer_registration_requests
+          WHERE request_id = ? AND status = 'REJECTED' AND review_token = ?)
+      `).bind(auditId, requestId, reviewer, timestamp, requestId, reviewToken)
     ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      return { status: 409, body: { success: false, status: 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY' } };
+    }
     return { status: 200, body: { success: true, status: 'EMPLOYER_REGISTRATION_REJECTED', requestId } };
   }
 
@@ -193,42 +199,47 @@ export async function reviewEmployerRegistration({ request, env }) {
     return { status: 400, body: { success: false, status: 'COMPANY_AND_REPRESENTATIVE_EVIDENCE_REQUIRED' } };
   }
 
-  await env.DB.batch([
-    env.DB.prepare(`
-      INSERT OR IGNORE INTO employment_employers (
-        employer_id, company_name, contact_name, contact_email, contact_phone,
-        website_url, source_name, source_reference, verified_at, roles_json,
-        locations_json, active, created_at, updated_at, registration_number,
-        company_verified_at, company_verification_method, company_verification_reference,
-        representative_verified_at, representative_verification_method,
-        representative_verification_reference
-      )
-      SELECT ?, company_name, contact_name, contact_email, contact_phone,
-        website_url, 'mrAI employer registration review', request_id, NULL, '[]',
-        '[]', 1, ?, ?, registration_number, ?, ?, ?, ?, ?, ?
-      FROM employment_employer_registration_requests
-      WHERE request_id = ? AND status = 'PENDING_REVIEW'
-    `).bind(
-      employerId, timestamp, timestamp, timestamp, companyMethod, companyEvidence,
-      timestamp, representativeMethod, representativeEvidence, requestId
-    ),
+  const employerId = 'registered_' + requestId.slice('employer_reg_'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const results = await env.DB.batch([
     env.DB.prepare(`
       UPDATE employment_employer_registration_requests
-      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ?, updated_at = ?
+      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = ?, updated_at = ?, review_token = ?
       WHERE request_id = ? AND status = 'PENDING_REVIEW'
-    `).bind(reviewer, timestamp, timestamp, requestId),
+    `).bind(reviewer, timestamp, timestamp, reviewToken, requestId),
+    env.DB.prepare(`
+      INSERT INTO employment_employers (
+        employer_id, company_name, registration_number, contact_name, contact_email, contact_phone,
+        website_url, source_name, source_reference, verified_at, roles_json, locations_json,
+        active, created_at, updated_at, company_verified_at, company_verification_method,
+        company_verification_reference, representative_verified_at, representative_verification_method,
+        representative_verification_reference
+      )
+      SELECT ?, company_name, registration_number, contact_name, contact_email, contact_phone,
+        website_url, 'mrAI employer registration review', request_id, NULL, '[]', '[]',
+        1, ?, ?, ?, ?, ?, ?, ?, ?
+      FROM employment_employer_registration_requests
+      WHERE request_id = ? AND status = 'APPROVED' AND review_token = ?
+    `).bind(
+      employerId, timestamp, timestamp, timestamp, companyMethod, companyEvidence,
+      timestamp, representativeMethod, representativeEvidence, requestId, reviewToken
+    ),
     env.DB.prepare(`
       INSERT INTO employment_employer_registration_audit (
         audit_id, request_id, employer_id, action, company_verification_method,
         company_evidence_reference, representative_verification_method,
         representative_evidence_reference, reviewer, occurred_at
-      ) VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?)
+      )
+      SELECT ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM employment_employer_registration_requests
+        WHERE request_id = ? AND status = 'APPROVED' AND review_token = ?)
     `).bind(
-      'employer_reg_audit_' + crypto.randomUUID(), requestId, employerId,
-      companyMethod, companyEvidence, representativeMethod, representativeEvidence,
-      reviewer, timestamp
+      auditId, requestId, employerId, companyMethod, companyEvidence,
+      representativeMethod, representativeEvidence, reviewer, timestamp, requestId, reviewToken
     )
   ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+    return { status: 409, body: { success: false, status: 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY' } };
+  }
   return {
     status: 200,
     body: {
