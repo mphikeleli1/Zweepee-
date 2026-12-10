@@ -220,33 +220,19 @@ test('fixed and open-world adapters never invoke legacy automation for retailer 
   assert.equal(calls, 0);
 });
 
-test('order submission requires explicit approval and verified provider evidence', async () => {
+test('fixed-brand automatic checkout remains disabled until end-to-end verification', async () => {
+  let calls = 0;
   const adapter = new PublicClickCollectAdapter('mcdonalds', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async (url, options) => {
-      const body = JSON.parse(options.body);
-      assert.equal(body.fulfilment, 'CLICK_AND_COLLECT');
-      return new Response(JSON.stringify({
-        ok: true, orderReference: 'MCD-123', status: 'ACCEPTED',
-        collectionCode: '4821', evidenceId: 'receipt-proof-1',
-        receiptUrl: 'https://mcdonalds.co.za/receipt/123'
-      }));
-    }
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, orderReference: 'MCD-123', status: 'ACCEPTED', evidenceId: 'proof' })); }
   });
-  const rejected = await adapter.placeOrder({ channelUrl: 'https://mcdonalds.co.za/order', items: [] });
-  assert.equal(rejected.success, false);
-  const placed = await adapter.placeOrder({
-    channelUrl: 'https://mcdonalds.co.za/order',
-    customerApprovalId: 'approval-1',
-    idempotencyKey: 'order-1',
-    items: [{ id: 'meal-1', quantity: 1 }]
+  const result = await adapter.placeOrder({
+    channelUrl: 'https://mcdonalds.co.za/order', customerApprovalId: 'approval-1',
+    idempotencyKey: 'order-1', items: [{ id: 'meal-1', quantity: 1 }]
   });
-  assert.equal(placed.success, true);
-  assert.equal(placed.collectionCode, '4821');
-  assert.equal(placed.evidenceId, 'receipt-proof-1');
-});
-
-test('fixed-brand checkout requires durable provider evidence before reporting success', async () => {
+  assert.deepEqual(result, { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' });
+  assert.equal(calls, 0);
+});test('fixed-brand checkout requires durable provider evidence before reporting success', async () => {
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async () => new Response(JSON.stringify({
@@ -357,12 +343,11 @@ test('open-world catalogue stays disabled even when legacy automation is configu
   assert.equal(calls, 0);
 });
 
-test('open-world order requires explicit customer approval and durable real order evidence', async () => {
+test('open-world automatic checkout remains disabled until end-to-end verification', async () => {
+  let calls = 0;
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, orderReference: 'MZ-1042', status: 'ACCEPTED', evidenceId: 'receipt-proof'
-    }))
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, orderReference: 'MZ-1042', status: 'ACCEPTED', evidenceId: 'proof' })); }
   });
   const discovery = {
     businessId: '42', businessName: 'Mama Zanele Seafood',
@@ -370,18 +355,13 @@ test('open-world order requires explicit customer approval and durable real orde
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
     fulfilment: 'CLICK_AND_COLLECT'
   };
-  assert.equal((await adapter.placeOrder(discovery, { items: [{ id: '1', quantity: 1 }] })).success, false);
-  const placed = await adapter.placeOrder(discovery, {
-    customerApprovalId: 'approved-by-customer',
-    idempotencyKey: 'order-42',
+  const result = await adapter.placeOrder(discovery, {
+    customerApprovalId: 'approved-by-customer', idempotencyKey: 'order-42',
     items: [{ id: '1', quantity: 1 }]
   });
-  assert.equal(placed.success, true);
-  assert.equal(placed.orderReference, 'MZ-1042');
-});
-
-
-test('universal discovery supports pharmacy, flowers and pet retail with collection only', async () => {
+  assert.deepEqual(result, { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' });
+  assert.equal(calls, 0);
+});test('universal discovery supports pharmacy, flowers and pet retail with collection only', async () => {
   let request;
   const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
