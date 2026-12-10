@@ -4,12 +4,12 @@ const BLOCKED_HOSTS = new Set([
 ]);
 
 export function isPublicHostname(input) {
-  const host = String(input || '').toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+  const host = String(input || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host || BLOCKED_HOSTS.has(host) ||
       ['.localhost', '.local', '.internal', '.test', '.invalid', '.example'].some(suffix => host.endsWith(suffix))) return false;
   if (/^[0-9.]+$/.test(host)) {
     const parts = host.split('.');
-    if (parts.length !== 4 || parts.some(part => !/^\\d+$/.test(part) || Number(part) > 255)) return false;
+    if (parts.length !== 4 || parts.some(part => !/^\d+$/.test(part) || Number(part) > 255)) return false;
     const [a, b] = parts.map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224 ||
         (a === 100 && b >= 64 && b <= 127) ||
