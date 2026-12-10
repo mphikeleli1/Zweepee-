@@ -21,6 +21,7 @@ export async function settleVerifiedFoodOrder({
       currency !== 'ZAR' || !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
       amountCents !== Number(order.customer_total_cents) ||
       !/^[1-9][0-9]{0,19}$/.test(transactionId) ||
+      BigInt(transactionId) > 18446744073709551615n ||
       !String(eventId || '').trim() ||
       (sourceName === 'OPERATOR_RECOVERY' &&
         (String(reviewer || '').trim().length < 2 || String(evidenceReference || '').trim().length < 8))) {
