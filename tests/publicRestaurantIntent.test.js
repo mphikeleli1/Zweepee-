@@ -8,6 +8,15 @@ test('natural restaurant requests recognise KFC without inventing an area', () =
   });
 });
 
+test('a bare restaurant brand name starts the ordering journey', () => {
+  assert.deepEqual(parsePublicRestaurantRequest('KFC'), {
+    brandId: 'kfc', area: '', needsArea: true, resumed: false
+  });
+  assert.deepEqual(parsePublicRestaurantRequest('KFC please'), {
+    brandId: 'kfc', area: '', needsArea: true, resumed: false
+  });
+});
+
 test('restaurant request parser accepts chain aliases and explicit areas', () => {
   const result = parsePublicRestaurantRequest("Can I get McDonald's near Sandton?");
   assert.equal(result.brandId, 'mcdonalds');
