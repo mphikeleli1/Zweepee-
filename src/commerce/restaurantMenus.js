@@ -49,6 +49,24 @@ export class RestaurantMenuService {
       .bind(String(orderId), String(customerPhone)).first();
   }
 
+  async claimRestaurantOrderNotification(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
+      WHERE order_id=? AND restaurant_notification_state='PENDING'`)
+      .bind(Date.now(), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishRestaurantOrderNotification(orderId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state)) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET restaurant_notification_state=?, restaurant_notification_error=?, updated_at=?
+      WHERE order_id=? AND restaurant_notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async claimPaymentInitialization(orderId, customerPhone) {
     if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_orders
