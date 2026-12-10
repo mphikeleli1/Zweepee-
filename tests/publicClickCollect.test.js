@@ -263,11 +263,22 @@ test('order submission never reports success for unverified or rejected response
   assert.equal(result.code, 'ORDER_CONFIRMATION_NOT_VERIFIED');
 });
 
-test('network discovery attempts all supported chains independently', async () => {
+test('network discovery requires explicit brands and caps sequential fan-out at three', async () => {
   const network = new PublicClickCollectNetwork();
-  const results = await network.discoverAll({ area: 'Johannesburg' });
-  assert.equal(results.length, Object.keys(CLICK_COLLECT_BRANDS).length);
-  assert.ok(results.every(result => result.available === false));
+  let calls = 0;
+  for (const adapter of network.adapters.values()) {
+    const original = adapter.discover.bind(adapter);
+    adapter.discover = async (...args) => { calls++; return original(...args); };
+  }
+  assert.deepEqual(await network.discoverAll({ area: 'Johannesburg' }), []);
+  assert.equal(calls, 0);
+  const results = await network.discoverAll({
+    area: 'Johannesburg',
+    brandIds: ['kfc', 'steers', 'nandos', 'mcdonalds', 'kfc']
+  });
+  assert.equal(results.length, 3);
+  assert.equal(calls, 3);
+  assert.deepEqual(results.map(result => result.brandId), ['kfc', 'steers', 'nandos']);
 });
 
 
