@@ -232,6 +232,9 @@ export class PaystackPaymentGateway {
       currency: data.currency,
       status: data.status,
       transactionId: (typeof data.id === 'number' && Number.isSafeInteger(data.id) && data.id > 0) || (typeof data.id === 'string' && /^[1-9][0-9]{0,19}$/.test(data.id)) ? String(data.id) : null,
+      // Keep Paystack's actual split evidence intact for deterministic validation.
+      split: data.split && typeof data.split === 'object' ? data.split : null,
+      feeCents: Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null,
       paidAt: data.paid_at || null
     };
   }
