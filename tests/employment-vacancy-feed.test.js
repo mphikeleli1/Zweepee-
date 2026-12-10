@@ -246,6 +246,42 @@ test('Lever feed rejects oversized provider responses before parsing', async () 
 });
 
 
+test('Lever partially malformed snapshot does not close previously saved vacancies', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => null,
+            run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [
+      {
+        id: 'valid-posting',
+        text: 'Warehouse Assistant',
+        state: 'published',
+        categories: { location: 'Johannesburg' },
+        hostedUrl: 'https://jobs.lever.co/exampleco/valid-posting',
+        applyUrl: 'https://jobs.lever.co/exampleco/valid-posting/apply'
+      },
+      { id: 'broken-posting', text: '', categories: {}, hostedUrl: 'not-a-url', applyUrl: 'not-a-url' }
+    ]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.some(({ sql }) => /SET status = 'CLOSED'/i.test(sql)), false,
+    'an incomplete provider snapshot must not close previously saved vacancies');
+});
+
 test('Lever empty board snapshot does not mass-close existing vacancies', async () => {
   const writes = [];
   const db = {
