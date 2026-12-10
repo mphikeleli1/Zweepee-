@@ -59,3 +59,86 @@ test('catalogue navigation still rejects public-suffix roots before acquiring a 
   assert.equal(result.code, 'UNSAFE_VERIFIED_HOST');
   assert.equal(acquired, false);
 });
+
+
+test('public catalogue cache avoids repeat Browser Run sessions while data is fresh', async () => {
+  const entries = new Map();
+  let acquisitions = 0;
+  const cache = {
+    async get(key) { return entries.get(key) || null; },
+    async put(key, value) { entries.set(key, value); }
+  };
+  const bridge = new CloudflareBrowserRunBridge({
+    CATALOG_CACHE_KV: cache,
+    BROWSER: {
+      async acquire() { acquisitions++; return { sessionId: `session-${acquisitions}` }; },
+      async script() {
+        return new Response(JSON.stringify({ success: true, result: {
+          title: 'Shop', url: 'https://shop.example.com/menu',
+          items: [{ id: 'meal-1', name: 'Meal', priceCents: 12500, available: true, currency: 'ZAR' }],
+          checkedAt: Date.now()
+        } }));
+      },
+      async closeSession() {}
+    }
+  });
+  const input = { channelUrl: 'https://shop.example.com/menu', verifiedHost: 'shop.example.com' };
+  const first = await bridge.catalog(input);
+  const second = await bridge.catalog(input);
+  assert.equal(first.cacheHit, false);
+  assert.equal(second.cacheHit, true);
+  assert.equal(second.items[0].priceCents, 12500);
+  assert.equal(acquisitions, 1);
+});
+
+test('public discovery cache avoids repeating identical area searches', async () => {
+  const entries = new Map();
+  let acquisitions = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    CATALOG_CACHE_KV: {
+      async get(key) { return entries.get(key) || null; },
+      async put(key, value) { entries.set(key, value); }
+    },
+    BROWSER: {
+      async acquire() { acquisitions++; return { sessionId: 'discovery-session' }; },
+      async script() {
+        return new Response(JSON.stringify({ success: true, result: {
+          candidates: [{ url: 'https://shop.example.com', title: 'Shop' }],
+          checkedAt: Date.now()
+        } }));
+      },
+      async closeSession() {}
+    }
+  });
+  const first = await bridge.discover({ query: 'pizza', area: 'Sandton' });
+  const second = await bridge.discover({ query: 'pizza', area: 'Sandton' });
+  assert.equal(first.cacheHit, false);
+  assert.equal(second.cacheHit, true);
+  assert.equal(second.candidates.length, 1);
+  assert.equal(acquisitions, 1);
+});
+
+test('public ordering cache failures never block a fresh browser lookup', async () => {
+  let acquisitions = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    CATALOG_CACHE_KV: {
+      async get() { throw new Error('KV unavailable'); },
+      async put() { throw new Error('KV unavailable'); }
+    },
+    BROWSER: {
+      async acquire() { acquisitions++; return { sessionId: 'fallback-session' }; },
+      async script() {
+        return new Response(JSON.stringify({ success: true, result: {
+          title: 'Shop', url: 'https://shop.example.com/menu', items: [], checkedAt: Date.now()
+        } }));
+      },
+      async closeSession() {}
+    }
+  });
+  const result = await bridge.catalog({
+    channelUrl: 'https://shop.example.com/menu', verifiedHost: 'shop.example.com'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.cacheHit, false);
+  assert.equal(acquisitions, 1);
+});
