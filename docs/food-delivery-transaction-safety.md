@@ -22,6 +22,7 @@ This document describes the food-delivery path currently implemented in mrAI. It
 5. The restaurant and courier split is computed from the verified goods subtotal, courier quote and tiered margin. Paystack's returned reference and checkout host are checked; provider response bodies are bounded.
 6. The exact restaurant and courier subaccount codes and expected flat shares are persisted with the payment session. The signed `charge.success` event must confirm the same formula, both actual subaccount credits, and the exact platform remainder (`integration + paystack`). A mismatch records the charge as paid, quarantines fulfillment, and opens reconciliation; it never books a courier.
 7. On a verified charge, mrAI persists the provider-reported restaurant credit, courier credit, integration share, Paystack share and transaction fee in integer cents. The Paystack transaction fee is recorded separately from the platform split; it is never silently deducted from restaurant or courier entitlements. If the signed event does not contain a valid non-negative `fees` value, fee state is `UNKNOWN`, not zero, and finance reconciliation remains outstanding.
+- `payment_split_state='VERIFIED'` means the signed Paystack event matched the configured split and its reported allocations. It is not proof that funds have reached the restaurant's or courier's bank account. Bank payout/settlement statements are not currently connected, so final cash settlement still requires external reconciliation.
 
 ## Courier booking
 
