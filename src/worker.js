@@ -725,10 +725,10 @@ export default {
 
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
-        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
+            inboundPhase = 'SIDE_EFFECT';
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -740,6 +740,7 @@ export default {
             } else {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
+              inboundPhase = 'SIDE_EFFECT';
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
               return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
