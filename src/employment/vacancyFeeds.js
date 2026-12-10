@@ -294,7 +294,7 @@ export class LeverPublicVacancyFeed {
           signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
-        const payload = await response.json();
+        const payload = await readJsonLimited(response);
         if (!Array.isArray(payload)) throw new Error('Lever public postings response was not an array');
         // Only listings returned by a successful public-board snapshot stay active.
         // This closes withdrawn jobs instead of leaving stale vacancies searchable.
