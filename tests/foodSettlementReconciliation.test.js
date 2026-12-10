@@ -93,7 +93,9 @@ test('unsafe numeric 64-bit transaction IDs cannot be matched after JavaScript p
     accountCode: 'ACCT_RESTAURANT123',
     fetchImpl: settlementFixture({ txId: 1234567890123456789 })
   });
-  assert.equal(result.state, 'PENDING');
+  assert.equal(result.state, 'UNKNOWN');
+  assert.equal(result.scanComplete, false);
+  assert.equal(result.reason, 'UNSAFE_PROVIDER_TRANSACTION_ID');
   assert.equal(result.matches.length, 0);
 });
 
