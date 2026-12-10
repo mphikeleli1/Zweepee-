@@ -387,3 +387,14 @@ test('public HTTPS URL guard rejects embedded credentials and nonstandard ports'
   assert.equal(isPublicHttps('https://kfc.co.za:8443/order'), false);
   assert.equal(isPublicHttps('https://kfc.co.za/order'), true);
 });
+
+
+test('registrable host validation rejects unlisted shared public suffixes and hosting roots', async () => {
+  const { isRegistrablePublicHostname } = await import('../src/commerce/cloudflareBrowserRun.js');
+  for (const host of ['com.mx', 'co.ke', 'gov.uk', 'github.io', 'workers.dev', 'myshopify.com']) {
+    assert.equal(isRegistrablePublicHostname(host), false, host);
+  }
+  for (const host of ['example.com', 'shop.example.com', 'example.com.mx', 'store.github.io']) {
+    assert.equal(isRegistrablePublicHostname(host), true, host);
+  }
+});
