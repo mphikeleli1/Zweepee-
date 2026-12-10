@@ -4619,52 +4619,49 @@ Do not create another payment. Your order is not paid until Paystack confirms it
       if (deliveryAddress.length < 8 || deliveryAddress.length > 240) {
         return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
       }
-
-      const explicitItem = session.cart?.[0];
-      if (!explicitItem || explicitItem.priceStatus !== 'OWNER_CONFIRMED' ||
-          !Number.isSafeInteger(explicitItem.priceCents) || explicitItem.priceCents <= 0 ||
-          !explicitItem.pickupAddress) {
-        session.step = 'STATE_IDLE';
-        session.cart = [];
+      const cart = Array.isArray(session.cart) ? session.cart : [];
+      const storeId = cart[0]?.storeId;
+      const validCart = cart.length > 0 && cart.length <= 20 &&
+        cart.every(item => item?.storeId === storeId && item.priceStatus === 'OWNER_CONFIRMED' &&
+          Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
+          item.pickupAddress === cart[0].pickupAddress);
+      if (!validCart || !cart[0]?.pickupAddress) {
+        session.step = 'STATE_IDLE'; session.cart = [];
         await this.saveSession(waId, session);
-        return { text: 'I cannot verify the selected restaurant item or its pickup address. Nothing has been ordered or paid. Please choose an available item from a restaurant with a confirmed menu and address.' };
+        return { text: 'I cannot verify every item in this basket or confirm that they come from one restaurant. Nothing has been ordered or paid. Please rebuild your basket.' };
       }
-
+      const goodsSubtotalCents = cart.reduce((sum, item) => sum + item.priceCents, 0);
+      if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0) {
+        return { text: 'The basket total is invalid. Nothing has been ordered or paid.' };
+      }
       const quotes = await this.transport.getQuotes({
-        pickupLocation: explicitItem.pickupAddress,
-        dropoffLocation: deliveryAddress,
-        items: [explicitItem]
+        pickupLocation: cart[0].pickupAddress, dropoffLocation: deliveryAddress, items: cart
       });
       if (!quotes.cheapestQuote?.isLive) {
-        session.step = 'STATE_IDLE';
-        session.deliveryQuote = null;
-        session.pricing = null;
+        session.deliveryQuote = null; session.pricing = null;
         await this.saveSession(waId, session);
         return { text: 'A live courier quote is not available for this route. I will not invent a delivery price or take payment. Nothing has been ordered.' };
       }
-
       const pricing = calculateFoodDeliveryPrice({
-        foodSubtotalCents: explicitItem.priceCents,
+        foodSubtotalCents: goodsSubtotalCents,
         courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
-      const txId = `food-${Date.now()}-${String(waId).replace(/\\D/g, '').slice(-8)}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.activeAddress = deliveryAddress;
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;
       session.transactionId = txId;
       session.step = 'STATE_AWAITING_APPROVAL';
       await this.saveSession(waId, session);
-
       return this.uiBuilder.renderOneTapCheckoutScreen({
-        storeName: explicitItem.storeName,
-        itemName: explicitItem.name,
-        itemPriceCents: explicitItem.priceCents,
+        storeName: cart[0].storeName,
+        itemName: cart.map(item => item.name).join(', '),
+        itemPriceCents: goodsSubtotalCents,
         vehicleClass: quotes.requiredVehicleClass,
         providerName: quotes.cheapestQuote.providerName,
         transportCostCents: quotes.cheapestQuote.rawQuoteCents,
         totalCustomerPaysCents: pricing.customerTotalCents,
-        deliveryAddress: deliveryAddress,
-        transactionId: txId
+        deliveryAddress, transactionId: txId
       });
     }
 
@@ -4854,13 +4851,22 @@ Do not create another payment. Your order is not paid until Paystack confirms it
           if (txId !== session.transactionId || session.step !== 'STATE_AWAITING_APPROVAL') {
             return { text: 'That checkout has expired. Please start the order again.' };
           }
-          const item = session.cart[0];
+          const cart = Array.isArray(session.cart) ? session.cart : [];
+          const item = cart[0];
           const quote = session.deliveryQuote;
           const quoteExpiry = Date.parse(quote?.expiresAt || '');
-          if (!item?.storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
-              !Number.isSafeInteger(item.priceCents) || !quote?.isLive ||
-              !Number.isSafeInteger(quote.rawQuoteCents) || !Number.isFinite(quoteExpiry) ||
-              quoteExpiry <= Date.now() || !session.activeAddress || !session.pricing?.customerTotalCents) {
+          const goodsSubtotalCents = cart.reduce((sum, entry) => sum + Number(entry?.priceCents || 0), 0);
+          if (!item?.storeId || cart.length === 0 || cart.length > 20 ||
+              cart.some(entry => entry?.storeId !== item.storeId || entry.priceStatus !== 'OWNER_CONFIRMED' ||
+                !Number.isSafeInteger(entry.priceCents) || entry.priceCents <= 0 ||
+                entry.pickupAddress !== item.pickupAddress) ||
+              !quote?.isLive || !Number.isSafeInteger(quote.rawQuoteCents) ||
+              !Number.isFinite(quoteExpiry) || quoteExpiry <= Date.now() ||
+              !session.activeAddress || !Number.isSafeInteger(goodsSubtotalCents) ||
+              !session.pricing?.customerTotalCents ||
+              session.pricing.goodsSubtotalCents !== goodsSubtotalCents ||
+              session.pricing.courierCostCents !== quote.rawQuoteCents ||
+              session.pricing.customerTotalCents !== goodsSubtotalCents + quote.rawQuoteCents + Math.round(quote.rawQuoteCents * (goodsSubtotalCents < 10000 ? 10 : 20) / 100)) {
             return { text: 'I cannot verify this order, its menu price or its live courier quote. Nothing has been ordered or paid. Please start again with a fresh quote.' };
           }
           try {
@@ -4869,8 +4875,9 @@ Do not create another payment. Your order is not paid until Paystack confirms it
               transactionId: txId,
               customerPhone: waId,
               restaurantId: item.storeId,
-              itemName: item.name,
-              itemPriceCents: item.priceCents,
+              itemName: cart.map(entry => entry.name).join(', '),
+              itemPriceCents: goodsSubtotalCents,
+              items: cart.map(entry => ({ id: entry.id, name: entry.name, priceCents: entry.priceCents, quantity: 1 })),
               deliveryAddress: session.activeAddress,
               pickupAddress: item.pickupAddress,
               courierProvider: quote.providerId,
@@ -4944,50 +4951,75 @@ Do not create another payment. Your order is not paid until Paystack confirms it
       }
 
       if (buttonPayload.startsWith('add_')) {
-        const itemId = buttonPayload.replace('add_', '');
-        const items = await this.commerce.searchCatalog('');
-        const item = items.find(i => i.id === itemId);
-        if (item) {
-          session.cart = [item];
-
-          const quotes = await this.transport.getQuotes({ distanceKm: 5, items: [item] });
-          if (!quotes.cheapestQuote?.isLive) {
-            session.step = 'STATE_IDLE';
-            session.cart = [];
-            await this.saveSession(waId, session);
-            return { text: 'I found the menu item, but a verified live courier quote is not available yet. I will not invent a delivery fee or show a payable total. No order has been placed.' };
-          }
-          const config = await getPricingConfig(this.db);
-          const pricing = calculatePricing({
-            intentMode: 'BUY_PLUS_DELIVER',
-            goodsSubtotalCents: item.priceCents,
-            rawTransportQuoteCents: quotes.cheapestQuote.rawQuoteCents,
-            config
-          });
-
-          const txId = `tx_fast_${Date.now()}`;
-          session.deliveryQuote = quotes.cheapestQuote;
-          session.pricing = pricing;
-          session.transactionId = txId;
-          session.activeAddress = session.activeAddress || userProfile.address || 'Saved Location';
-          session.step = 'STATE_AWAITING_APPROVAL';
-          await this.saveSession(waId, session);
-
-          return this.uiBuilder.renderOneTapCheckoutScreen({
-            storeName: item.storeName || 'Partner Store',
-            itemName: item.name,
-            itemPriceCents: item.priceCents,
-            vehicleClass: quotes.requiredVehicleClass,
-            providerName: quotes.cheapestQuote.providerName,
-            transportCostCents: quotes.cheapestQuote.rawQuoteCents,
-            totalCustomerPaysCents: pricing.customerTotalCents,
-            deliveryAddress: session.activeAddress,
-            transactionId: txId
-          });
+        const itemId = buttonPayload.slice(4);
+        const catalogue = await this.commerce.searchCatalog('');
+        const item = catalogue.find(i => i.id === itemId);
+        if (!item || item.priceStatus !== 'OWNER_CONFIRMED' ||
+            !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+            !item.storeId || !item.pickupAddress) {
+          return { text: 'That menu item is no longer verified or available. Please refresh the restaurant menu.' };
         }
+        const cart = Array.isArray(session.cart) ? session.cart : [];
+        if (cart.length && cart[0].storeId !== item.storeId) {
+          return { text: 'One delivery basket can contain items from one restaurant only. Finish or clear your current basket before choosing another restaurant.' };
+        }
+        if (cart.some(existing => existing.id === item.id)) {
+          return { text: 'That item is already in your basket. Choose another item or continue to delivery.' };
+        }
+        if (cart.length >= 20) return { text: 'This basket has reached its 20-item limit. Continue to delivery or start a separate order.' };
+        cart.push(item);
+        session.cart = cart;
+        session.step = 'STATE_CART_REVIEW';
+        session.deliveryQuote = null; session.pricing = null; session.transactionId = null;
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderCartScreen({
+          items: cart, goodsSubtotalCents: cart.reduce((sum, entry) => sum + entry.priceCents, 0)
+        });
+      }
+
+      if (buttonPayload === 'proceed_delivery' || /^checkout basket$/i.test(String(text || '').trim())) {
+        const cart = Array.isArray(session.cart) ? session.cart : [];
+        const storeId = cart[0]?.storeId;
+        if (!cart.length || cart.length > 20 || cart.some(item =>
+          item?.storeId !== storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
+          !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+          item.pickupAddress !== cart[0].pickupAddress)) {
+          return { text: 'Your basket is empty or contains unverified/mixed-restaurant items. Nothing has been ordered or paid. Please rebuild it.' };
+        }
+        if (!session.activeAddress && !userProfile.address) {
+          session.step = 'AWAITING_NEW_ADDRESS';
+          await this.saveSession(waId, session);
+          return { text: 'What is the full delivery address, including street or building, suburb and city?' };
+        }
+        session.step = 'AWAITING_NEW_ADDRESS';
+        const address = String(session.activeAddress || userProfile.address || '').trim();
+        if (address.length < 8 || address.length > 240) {
+          await this.saveSession(waId, session);
+          return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
+        }
+        const subtotal = cart.reduce((sum, item) => sum + item.priceCents, 0);
+        const quotes = await this.transport.getQuotes({
+          pickupLocation: cart[0].pickupAddress, dropoffLocation: address, items: cart
+        });
+        if (!quotes.cheapestQuote?.isLive) {
+          session.deliveryQuote = null; session.pricing = null;
+          await this.saveSession(waId, session);
+          return { text: 'A verified live courier quote is not available for this route. No order or payment has been created.' };
+        }
+        const pricing = calculateFoodDeliveryPrice({ foodSubtotalCents: subtotal, courierQuoteCents: quotes.cheapestQuote.rawQuoteCents });
+        const txId = `food-${crypto.randomUUID()}`;
+        session.deliveryQuote = quotes.cheapestQuote; session.pricing = pricing;
+        session.transactionId = txId; session.activeAddress = address;
+        session.step = 'STATE_AWAITING_APPROVAL';
+        await this.saveSession(waId, session);
+        return this.uiBuilder.renderOneTapCheckoutScreen({
+          storeName: cart[0].storeName, itemName: cart.map(item => item.name).join(', '),
+          itemPriceCents: subtotal, vehicleClass: quotes.requiredVehicleClass,
+          providerName: quotes.cheapestQuote.providerName, transportCostCents: quotes.cheapestQuote.rawQuoteCents,
+          totalCustomerPaysCents: pricing.customerTotalCents, deliveryAddress: address, transactionId: txId
+        });
       }
     }
-
     // Business Agent Conversational Interview Steps
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
       const bizName = text;
