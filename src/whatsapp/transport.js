@@ -1,3 +1,5 @@
+import { brandWhatsAppText } from './branding.js';
+
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 
 async function readProviderJsonLimited(response, maxBytes = MAX_PROVIDER_RESPONSE_BYTES) {
@@ -87,7 +89,7 @@ export class WhatsAppTransportAdapter {
 
   async sendMessage(toPhoneNumber, messagePayload) {
     const text = typeof messagePayload === 'string'
-      ? messagePayload
+      ? brandWhatsAppText(messagePayload)
       : this.renderText(messagePayload);
 
     if (this.providerType === 'GREEN_API') {
@@ -104,7 +106,7 @@ export class WhatsAppTransportAdapter {
   renderText(payload) {
     const text = typeof payload?.text === 'string' ? payload.text : '';
     const buttons = Array.isArray(payload?.buttons) ? payload.buttons : [];
-    if (!buttons.length) return text;
+    if (!buttons.length) return brandWhatsAppText(text);
     const choices = buttons
       .map((button) => button?.reply?.fullTitle || button?.reply?.title || button?.title)
       .filter(Boolean);
