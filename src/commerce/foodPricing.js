@@ -2,7 +2,7 @@
  * Delivery pricing for mrAI commerce. All values are integer cents.
  *
  * The selected courier's verified quote is the cost basis. mrAI adds a
- * fixed 20% markup to that quote. Goods are priced separately at the
+ * a tiered 10% / 20% margin to that quote based on goods subtotal. Goods are priced separately at the
  * merchant's verified price; the customer sees one combined total.
  */
 export function calculateDeliveryPrice({ goodsSubtotalCents = 0, courierQuoteCents }) {
@@ -16,7 +16,7 @@ export function calculateDeliveryPrice({ goodsSubtotalCents = 0, courierQuoteCen
     throw new TypeError('A verified positive courier quote is required.');
   }
 
-  const marginRatePercent = 20;
+  const marginRatePercent = goods < 10000 ? 10 : 20;
   const courierMarginCents = Math.round(courier * marginRatePercent / 100);
   const customerTotalCents = goods + courier + courierMarginCents;
   if (!Number.isSafeInteger(customerTotalCents)) {
