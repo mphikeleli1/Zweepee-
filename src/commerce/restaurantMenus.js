@@ -141,7 +141,7 @@ export class RestaurantMenuService {
     const platformShare = Number(expectedPlatformShareCents);
     const total = restaurantShare + courierShare + platformShare;
     if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim() ||
-        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(email || '')) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ||
         !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(reference || '')) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(restaurantSubaccount || '')) ||
         !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || '')) ||
