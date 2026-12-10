@@ -419,16 +419,29 @@ export class EmploymentJourneyEngine {
   async revokeCandidateMandate(phone) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
-    const candidate = await this.db.prepare('SELECT candidate_id FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
+    const candidate = await this.db.prepare('SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
     const timestamp = now();
-    await this.db.prepare(`
+    // Remove outstanding employer-form prompts as well as stopping future work.
+    // A candidate who has withdrawn must not keep being asked to complete an application.
+    const profile = parseJson(candidate.profile_json, {});
+    if (profile && typeof profile === 'object' && !Array.isArray(profile)) {
+      profile.leverPendingApplications = {};
+    }
+    const consentUpdate = await this.db.prepare(`
       UPDATE employment_candidates SET employer_outreach_consent=0, application_mandate=0,
-        consent_revoked_at=?, updated_at=? WHERE candidate_id=?
-    `).bind(timestamp, timestamp, candidate.candidate_id).run();
+        consent_revoked_at=?, updated_at=?, profile_json=?
+      WHERE candidate_id=?
+    `).bind(timestamp, timestamp, JSON.stringify(profile), candidate.candidate_id).run();
+    if (Number(consentUpdate?.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'MANDATE_REVOCATION_NOT_CONFIRMED' };
+    }
     await this.db.prepare(`UPDATE employment_outreach SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
       .bind(timestamp, candidate.candidate_id).run();
-    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=? WHERE candidate_id=? AND status='QUEUED'`)
+    // Applications paused for employer-form answers are still unsubmitted work.
+    // Cancel them alongside queued applications; SUBMITTING is deliberately untouched.
+    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=?
+      WHERE candidate_id=? AND status IN ('QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
       .bind(timestamp, candidate.candidate_id).run();
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
