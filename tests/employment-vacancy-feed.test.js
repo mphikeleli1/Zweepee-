@@ -193,6 +193,35 @@ test('Lever public feed attaches vacancies to an independently verified employer
   assert.match(saved[1].sql, /UPDATE employment_vacancies[\s\S]*status = 'CLOSED'/);
 });
 
+test('Adzuna rejects provider IDs that would collide after sanitising', async () => {
+  const saved = [];
+  const db = { prepare() { return { bind() { return { run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({ results: [{ ...sample.results[0], id: '12/345' }] })
+  }));
+  const result = await feed.collect(db, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(saved.length, 0);
+});
+
+test('Adzuna treats a missing results array as a provider schema error', async () => {
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({ error: 'upstream maintenance' })
+  }));
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 0);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /results array/);
+});
+
 test('Adzuna search deduplicates terms and bounds calls and provider response size', async () => {
   const requested = [];
   const feed = new AdzunaSouthAfricaFeed(async (url) => {
