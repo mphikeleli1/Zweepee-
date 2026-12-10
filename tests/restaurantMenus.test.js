@@ -309,6 +309,23 @@ test('customer can cancel only their own pending restaurant order and owner is r
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
 });
 
+test('releases a courier booking claim only from an in-flight or uncertain paid order with no booking', async () => {
+  let write;
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const released = await new RestaurantMenuService(db).releaseCourierBookingForSafeRetry('paid-order-1');
+  assert.equal(released, true);
+  assert.match(write.sql, /courier_booking_state='NOT_STARTED'/);
+  assert.match(write.sql, /courier_booking_id IS NULL/);
+  assert.match(write.sql, /status='PAID'/);
+  assert.match(write.sql, /courier_booking_state IN \('PROCESSING','UNCERTAIN'\)/);
+});
+
 test('does not reapply duplicate courier status webhooks', async () => {
   const writes = [];
   const db = {
