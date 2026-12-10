@@ -213,8 +213,8 @@ export async function updateEmployerApplicationStatus({ request, env }) {
     env.DB.prepare(`UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ?, status_change_token = ? WHERE application_id = ? AND status = ?`)
       .bind(nextStatus, timestamp, timestamp, changeToken, applicationId, previous),
     // Only write audit/outbox rows if this exact compare-and-swap update won.
-    // The timestamp is unique to this attempt and prevents a losing concurrent
-    // update from emitting a false status-change event.
+    // A unique token prevents same-millisecond concurrent updates from
+    // borrowing another request's successful timestamp.
     env.DB.prepare(`INSERT INTO employment_application_events
       (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
       SELECT ?, ?, ?, ?, ?, ?
