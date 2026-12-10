@@ -397,3 +397,14 @@ test('ambiguous destination matches require explicit user clarification', () => 
   assert.equal(task.destinationOptions.length, 2);
   assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
 });
+
+
+test('AI: intent classification never fans out beyond one primary and one fallback model', async () => {
+  const calls = [];
+  const r = await interpretMessage({ AI: { run: async model => {
+    calls.push(model);
+    throw new Error('model unavailable');
+  } } }, 'hello there');
+  assert.equal(r.ok, false);
+  assert.equal(calls.length, 2);
+});
