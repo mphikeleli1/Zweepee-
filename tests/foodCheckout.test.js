@@ -600,3 +600,30 @@ test('food payment settlement evidence is normalized identically for webhook and
   assert.equal(invalid.splitVerified, false);
   assert.equal(invalid.actualPaystackShareCents, 401);
 });
+
+
+test('Paystack verification rejects transaction IDs outside the provider uint64 range', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      status: true,
+      data: {
+        id: '18446744073709551616',
+        status: 'success',
+        reference: 'mrai-food-test123',
+        amount: 16000,
+        currency: 'ZAR',
+        split: null,
+        fees: 175
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+    const result = await gateway.verifyFoodPayment({
+      reference: 'mrai-food-test123', expectedAmountCents: 16000
+    });
+    assert.equal(result.verified, true);
+    assert.equal(result.transactionId, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
