@@ -306,3 +306,38 @@ test('customer can cancel only their own pending restaurant order and owner is r
   assert.match(writes[0].sql, /status='CANCELLED'/);
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
 });
+
+test('does not reapply duplicate courier status webhooks', async () => {
+  const writes = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ order_id: 'order-1', delivery_status: 'PICKED_UP' }),
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'booking-1', status: 'PICKED_UP'
+  });
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'DUPLICATE_STATUS');
+  assert.equal(writes.length, 0);
+});
+
+test('accepts a forward courier status transition once', async () => {
+  const writes = [];
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ order_id: 'order-1', delivery_status: 'PICKED_UP' }),
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'booking-1', status: 'IN_TRANSIT'
+  });
+  assert.equal(result.updated, true);
+  assert.equal(writes.length, 1);
+});
