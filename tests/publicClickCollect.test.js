@@ -574,3 +574,41 @@ test('fixed-chain adapters stay fail-closed without verified retailer egress or 
   assert.equal(result.code, 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED');
   assert.equal(acquired, 0);
 });;
+
+test('fixed-chain and open-world automation requests reject redirects and carry a bounded timeout', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const adapter of [
+    new PublicClickCollectAdapter('kfc', { env, fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(options.signal.aborted, false);
+      return new Response(JSON.stringify({ ok: true }));
+    }}),
+    new AnyPublicBusinessAdapter({ env, fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(options.signal.aborted, false);
+      return new Response(JSON.stringify({ ok: true }));
+    }})
+  ]) {
+    const result = await adapter.call('health_check');
+    assert.equal(result.ok, true);
+  }
+});
+
+test('fixed-chain and open-world automation network failures return controlled errors', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const adapter of [
+    new PublicClickCollectAdapter('kfc', { env, fetchImpl: async () => { throw new Error('network down'); } }),
+    new AnyPublicBusinessAdapter({ env, fetchImpl: async () => { throw new Error('network down'); } })
+  ]) {
+    const result = await adapter.call('health_check');
+    assert.deepEqual(result, { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' });
+  }
+});
