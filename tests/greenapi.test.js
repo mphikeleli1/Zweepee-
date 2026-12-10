@@ -89,7 +89,7 @@ test('Green-API sends plain text to the normalized chat ID', async () => {
   assert.equal(result.messageId, 'message-1');
   assert.equal(captured.url, 'https://api.example.test/waInstance123/sendMessage/secret-token');
   assert.deepEqual(JSON.parse(captured.options.body), {
-    chatId: '27820001111@c.us', message: 'Hello\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n1️⃣ Start\n\n_Reply with the option you want._\\n\\n— mrAI™'
+    chatId: '27820001111@c.us', message: 'Hello\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n1️⃣ Start\n\n_Reply with the option you want._\n\n— mrAI™'
   });
 });
 
