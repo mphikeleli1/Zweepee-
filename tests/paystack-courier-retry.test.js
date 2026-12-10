@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSameVerifiedRestaurantPayment } from '../src/worker.js';
+import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure } from '../src/worker.js';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
   const order = {
@@ -34,4 +34,11 @@ test('same payment event remains recognised after courier booking is recorded', 
     courier_booking_id: 'booking-1'
   };
   assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-123'), true);
+});
+
+test('transient courier failures keep the Paystack event retryable', () => {
+  assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' }), true);
+  assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' }), true);
+  assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_QUOTE_EXPIRED' }), false);
+  assert.equal(isRetryableCourierBookingFailure({ success: true, bookingId: 'booking-1' }), false);
 });
