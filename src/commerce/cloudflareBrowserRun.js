@@ -53,12 +53,13 @@ const BROWSER_HOST_GUARD = `function isPublicHost(input) {
   if (host.includes(':')) return /^[23][0-9a-f]{0,3}:/i.test(host) && !/^2001:(?:db8|2|20):/i.test(host) && !/^2001:0{0,3}0:/i.test(host) && !/^2002:/i.test(host);
   return true;
 }
-function isSafeRequestUrl(raw) {
+function isSafeRequestUrl(raw, allowedHost) {
   try {
     const u = new URL(raw);
-    if (!['https:', 'data:', 'blob:'].includes(u.protocol) || u.username || u.password) return false;
-    if (u.protocol === 'data:' || u.protocol === 'blob:') return true;
-    return isPublicHost(u.hostname);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+    const host = u.hostname.toLowerCase().replace(/\\.$/, '');
+    const root = String(allowedHost || '').toLowerCase().replace(/^\\*\\./, '').replace(/\\.$/, '');
+    return Boolean(root) && (host === root || host.endsWith('.' + root)) && isPublicHost(host);
   } catch { return false; }
 }`;
 
@@ -76,9 +77,10 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
 
 const CATALOG_SCRIPT = `async ({ page }) => {
   const url = __URL__;
+  const allowedHost = __HOST__;
   ${BROWSER_HOST_GUARD}
   await page.route('**/*', async route => {
-    if (!isSafeRequestUrl(route.request().url())) return route.abort();
+    if (!isSafeRequestUrl(route.request().url(), allowedHost)) return route.abort();
     return route.continue();
   });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
@@ -116,7 +118,7 @@ export class CloudflareBrowserRunBridge {
     if (!this.isConfigured() || typeof this.browser.acquire !== 'function') {
       return { ok: false, code: 'CLOUDFLARE_BROWSER_RUN_NOT_CONFIGURED' };
     }
-    const code = script.replace(/__(QUERY|AREA|URL)__/g, key => JSON.stringify(values[key.toLowerCase()] || ''));
+    const code = script.replace(/__(QUERY|AREA|URL|HOST)__/g, key => JSON.stringify(values[key.toLowerCase()] || ''));
     let session;
     try {
       // Guardrails are enforced by Browser Run before DNS/network access. The
@@ -161,7 +163,7 @@ export class CloudflareBrowserRunBridge {
     const host = new URL(channelUrl).hostname.toLowerCase();
     const allowed = String(verifiedHost || '').toLowerCase();
     if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    const result = await this.run(CATALOG_SCRIPT, { url: channelUrl }, [allowed, '*.' + allowed]);
+    const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
     if (!result.ok) return result;
     return { ok: true, items: (result.result?.items || []).map(item => ({
       id: item.id, name: item.name, priceCents: Math.round(item.price * 100), available: item.available, category: 'General Retail'
