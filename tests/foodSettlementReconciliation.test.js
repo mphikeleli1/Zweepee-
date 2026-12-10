@@ -144,6 +144,35 @@ test('incomplete pagination is never treated as proof of settlement', async () =
   assert.equal(result.scanComplete, false);
 });
 
+test('queries the main platform account with Paystack subaccount=none', async () => {
+  let accountFilter;
+  const result = await fetchFoodSettlementEvidence({
+    secretKey: 'sk_live_test_key', order, accountRole: 'platform', accountCode: 'none',
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/settlement') {
+        accountFilter = parsed.searchParams.get('subaccount');
+        return response({ status: true, data: [], meta: { pageCount: 0 } });
+      }
+      throw new Error('No settlement should be fetched');
+    }
+  });
+  assert.equal(accountFilter, 'none');
+  assert.equal(result.state, 'PENDING');
+});
+
+test('oversized Paystack settlement responses are rejected without parsing unbounded content', async () => {
+  const result = await fetchFoodSettlementEvidence({
+    secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
+    accountCode: 'ACCT_RESTAURANT123',
+    fetchImpl: async () => new Response(' '.repeat(512 * 1024 + 1), {
+      status: 200, headers: { 'content-type': 'application/json' }
+    })
+  });
+  assert.equal(result.state, 'UNKNOWN');
+  assert.equal(result.reason, 'PAYSTACK_SETTLEMENT_RESPONSE_TOO_LARGE');
+});
+
 test('missing secrets and non-paid or split-unverified orders fail closed', async () => {
   let calls = 0;
   const fetchImpl = async () => { calls++; throw new Error('must not call'); };
