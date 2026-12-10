@@ -153,7 +153,7 @@ test('incomplete pagination is never treated as proof of settlement', async () =
       }], meta: { pageCount: 1 } });
     }
   });
-  assert.equal(result.state, 'SETTLED');
+  assert.equal(result.state, 'UNKNOWN');
   assert.equal(result.scanComplete, false);
 });
 
@@ -221,4 +221,20 @@ test('missing secrets and non-paid or split-unverified orders fail closed', asyn
   assert.equal(missingSecret.state, 'UNKNOWN');
   assert.equal(unpaid.state, 'UNKNOWN');
   assert.equal(calls, 0);
+});
+
+
+test('rejects inconsistent empty settlement pagination metadata', async () => {
+  const result = await fetchFoodSettlementEvidence({
+    secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
+    accountCode: 'ACCT_RESTAURANT123',
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/subaccount') return response({ status: true, data: [{ id: 555, subaccount_code: 'ACCT_RESTAURANT123' }], meta: { pageCount: 1 } });
+      return response({ status: true, data: [{ id: 7001, status: 'success' }], meta: { pageCount: 0 } });
+    }
+  });
+  assert.equal(result.state, 'UNKNOWN');
+  assert.equal(result.scanComplete, false);
+  assert.equal(result.reason, 'INVALID_SETTLEMENT_PAGINATION');
 });
