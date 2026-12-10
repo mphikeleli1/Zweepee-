@@ -1108,11 +1108,17 @@ export default {
           const incoming = String(messageText).trim();
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
-          const onboardingActive = hasSavedJobState && (onboardingState.step !== 'COMPLETED' || onboardingState.isPaused);
+          const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
+          const resumeJobSearch = hasSavedJobState && onboardingState.isPaused && /^(resume|continue) job search$/i.test(incoming);
+          const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
           let employmentReply = null;
 
-          if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+          if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
+            onboardingState.isPaused = true;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
+          } else if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const saved = await employment.upsertCandidate({
               phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
@@ -1134,7 +1140,15 @@ export default {
                 ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
-          } else if (startJobSearch || onboardingActive) {
+          } else if (startJobSearch || onboardingActive || resumeJobSearch) {
+            if (resumeJobSearch) {
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            }
+            if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            }
             if (startJobSearch && !hasSavedJobState) {
               await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
             }
