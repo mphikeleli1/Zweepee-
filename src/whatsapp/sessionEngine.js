@@ -3633,8 +3633,12 @@ export class WhatsAppSessionEngine {
           DELIVERY_FAILED: 'Courier reported a delivery problem. Support intervention is required.',
           REJECTED_BY_RESTAURANT: 'Restaurant declined the order. No payment was taken.',
           CANCELLED: 'Order request was cancelled.',
-          EXPIRED: 'The order request expired before restaurant acceptance.'
+          EXPIRED: 'The courier quote expired before payment was completed. No payment was taken.'
         };
+        if (order.status === 'PAYMENT_PENDING' && order.payment_status === 'PENDING' &&
+            Number(order.quote_expires_at) <= Date.now()) {
+          statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
+        }
         return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
       }
 
