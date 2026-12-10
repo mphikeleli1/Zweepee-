@@ -60,4 +60,4 @@ This code hardens the local transaction path; it does not create missing provide
 
 ## Required migrations
 
-Apply migrations 0027_food_courier_booking_safety.sql through 0033_food_payment_settlement_evidence.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
+Apply migrations 0027_food_courier_booking_safety.sql through 0034_food_settlement_transaction_ids.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
