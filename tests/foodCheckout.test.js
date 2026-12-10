@@ -231,6 +231,9 @@ test('Paystack receives one flat split for restaurant and courier with platform 
     });
 
     assert.equal(request.url, 'https://api.paystack.co/transaction/initialize');
+    assert.equal(request.options.redirect, 'error');
+    assert.ok(request.options.signal instanceof AbortSignal);
+    assert.equal(request.options.signal.aborted, false);
     assert.equal(request.body.amount, 19800);
     assert.equal(request.body.currency, 'ZAR');
     assert.equal(request.body.split.type, 'flat');
