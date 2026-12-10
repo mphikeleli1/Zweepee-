@@ -226,7 +226,8 @@ export class CloudflareBrowserRunBridge {
       try { return isPublicHttps(item.url); } catch { return false; }
     }).slice(0, 5);
     const response = { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt || Date.now() };
-    await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);\n    return { ...response, cacheHit: false };
+    await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);
+    return { ...response, cacheHit: false };
   }
 
   async catalog({ channelUrl, verifiedHost }) {
