@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isE164PhoneNumber, startKrosAiOutboundCall } from '../src/voiceCalling/krosai.js';
 
+const actionId = '11111111-1111-4111-8111-111111111111';
+const testDb = { prepare(sql) { return { bind(...args) { return {
+  first: async () => sql.includes('INSERT INTO outbound_call_actions') ? { action_id: args[0] } :
+    sql.includes('SELECT status, provider_call_id') ? null : { calls_count: 1 },
+  run: async () => ({ meta: { changes: 1 } })
+}; } }; } };
 const configured = {
   KROS_API_KEY: 'kros_test_example',
   KROSAI_FROM_NUMBER: '+27110000000',
   KROSAI_AGENT_ID: 'agent_test_123',
-  DB: { prepare() { return { bind() { return { first: async () => ({ calls_count: 1 }) }; } }; } }
+  DB: testDb
 };
 
 test('KrosAI: requires explicit approval before placing any call', async () => {
@@ -46,6 +52,7 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
     userId: '27820000000',
     toNumber: '+27820000000',
     purpose: 'Check table availability for two people',
+    actionId,
     authorized: true,
     metadata: { booking_ref: 'test-1', ignored: { secret: 'no' } },
     fetchImpl: async (url, options) => {
@@ -68,14 +75,14 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
 
 test('KrosAI: never reports a rejected or unconfirmed call as successful', async () => {
   const rejected = await startKrosAiOutboundCall({
-    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', authorized: true,
+    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', actionId, authorized: true,
     fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ error: 'secret' }) })
   });
   assert.equal(rejected.status, 'KROSAI_CALL_REJECTED');
   assert.equal(rejected.success, false);
 
   const unconfirmed = await startKrosAiOutboundCall({
-    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', authorized: true,
+    env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', actionId, authorized: true,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ accepted: true }) })
   });
   assert.equal(unconfirmed.status, 'KROSAI_UNCONFIRMED_RESPONSE');
@@ -84,12 +91,39 @@ test('KrosAI: never reports a rejected or unconfirmed call as successful', async
 test('KrosAI: blocks international and premium-rate destinations', async () => {
   const international = await startKrosAiOutboundCall({
     env: configured, userId: '27820000000', toNumber: '+447700900123',
-    purpose: 'test', authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
+    purpose: 'test', actionId, authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
   });
   assert.equal(international.status, 'DESTINATION_NOT_ALLOWED');
   const premium = await startKrosAiOutboundCall({
     env: configured, userId: '27820000000', toNumber: '+27900123456',
-    purpose: 'test', authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
+    purpose: 'test', actionId, authorized: true, fetchImpl: async () => ({ ok:true, json:async()=>({id:'should-not-call'}) })
   });
   assert.equal(premium.status, 'DESTINATION_NOT_ALLOWED');
+});
+
+
+test('KrosAI: refuses to submit without a durable action identity', async () => {
+  let called = false;
+  const result = await startKrosAiOutboundCall({
+    env: configured, userId: '27820000000', toNumber: '+27820000000',
+    purpose: 'test', authorized: true,
+    fetchImpl: async () => { called = true; }
+  });
+  assert.equal(result.status, 'ACTION_LEDGER_UNAVAILABLE');
+  assert.equal(called, false);
+});
+
+test('KrosAI: uncertain network outcome is durably locked and never reported as safe to retry', async () => {
+  const updates = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    first: async () => sql.includes('INSERT INTO outbound_call_actions') ? { action_id: args[0] } : { calls_count: 1 },
+    run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }; } }; } };
+  const result = await startKrosAiOutboundCall({
+    env: { ...configured, DB: db }, userId: '27820000000',
+    toNumber: '+27820000000', purpose: 'test', actionId, authorized: true,
+    fetchImpl: async () => { throw new Error('socket closed after write'); }
+  });
+  assert.equal(result.status, 'KROSAI_OUTCOME_UNCERTAIN');
+  assert.ok(updates.some(x => x.sql.includes("status='UNCERTAIN'")));
 });
