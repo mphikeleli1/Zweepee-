@@ -266,13 +266,23 @@ export class RestaurantMenuService {
 
   async createPendingOrder(order) {
     if (!this.db) throw new Error('Restaurant order storage is not configured.');
-    const required = ['orderId', 'transactionId', 'customerPhone', 'restaurantId', 'itemName', 'deliveryAddress', 'pickupAddress'];
-    if (required.some(key => !String(order?.[key] || '').trim()) ||
-        !Number.isSafeInteger(order.itemPriceCents) || order.itemPriceCents <= 0 ||
+    const items = Array.isArray(order?.items) ? order.items : [{
+      id: 'legacy-single-item', name: order?.itemName, priceCents: order?.itemPriceCents, quantity: 1
+    }];
+    const validItems = items.length > 0 && items.length <= 20 && items.every(item =>
+      String(item?.name || '').trim().length > 0 &&
+      Number.isSafeInteger(item?.priceCents) && item.priceCents > 0 &&
+      (item?.quantity === undefined || item.quantity === 1));
+    const itemSubtotalCents = validItems ? items.reduce((sum, item) => sum + item.priceCents, 0) : 0;
+    if (!String(order?.orderId || '').trim() || !String(order?.transactionId || '').trim() ||
+        !String(order?.customerPhone || '').trim() || !String(order?.restaurantId || '').trim() ||
+        !String(order?.deliveryAddress || '').trim() || !String(order?.pickupAddress || '').trim() ||
+        !validItems || !Number.isSafeInteger(itemSubtotalCents) || itemSubtotalCents <= 0 ||
+        Number(order.itemPriceCents) !== itemSubtotalCents ||
         !Number.isSafeInteger(order.courierAmountCents) || order.courierAmountCents <= 0 ||
-        !Number.isSafeInteger(order.customerTotalCents) || order.customerTotalCents <= 0 ||
+        !Number.isSafeInteger(order.customerTotalCents) || order.customerTotalCents <= itemSubtotalCents ||
         !Number.isFinite(Number(order.quoteExpiresAt)) || Number(order.quoteExpiresAt) <= Date.now()) {
-      throw new TypeError('A complete order and unexpired live courier quote are required.');
+      throw new TypeError('A complete one-restaurant basket and unexpired live courier quote are required.');
     }
     const restaurant = await this.db.prepare(
       "SELECT owner_phone, restaurant_name, status FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
@@ -283,17 +293,26 @@ export class RestaurantMenuService {
     const now = Date.now();
     const insertResult = await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
       (order_id, transaction_id, customer_phone, restaurant_id, restaurant_name, item_name,
-       item_price_cents, delivery_address, pickup_address, courier_provider, courier_quote_id,
+       item_price_cents, items_json, delivery_address, pickup_address, courier_provider, courier_quote_id,
        courier_amount_cents, customer_total_cents, quote_expires_at, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
       .bind(order.orderId, order.transactionId, order.customerPhone, order.restaurantId,
-        restaurant.restaurant_name, order.itemName, order.itemPriceCents, order.deliveryAddress,
-        order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
+        restaurant.restaurant_name, items.map(item => item.name).join(', ').slice(0, 1000), itemSubtotalCents,
+        JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))),
+        order.deliveryAddress, order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
         order.courierAmountCents, order.customerTotalCents, Number(order.quoteExpiresAt), now, now).run();
     const saved = await this.db.prepare(
       'SELECT * FROM restaurant_orders WHERE transaction_id=? LIMIT 1'
     ).bind(order.transactionId).first();
     if (!saved) throw new Error('The restaurant order could not be saved.');
+    if (String(saved.customer_phone) !== String(order.customerPhone) ||
+        String(saved.restaurant_id) !== String(order.restaurantId) ||
+        Number(saved.item_price_cents) !== itemSubtotalCents ||
+        String(saved.items_json || '') !== JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))) ||
+        String(saved.delivery_address) !== String(order.deliveryAddress) ||
+        Number(saved.customer_total_cents) !== Number(order.customerTotalCents)) {
+      throw new Error('The transaction ID is already bound to a different customer order.');
+    }
     return { ...saved, ownerPhone: restaurant.owner_phone, created: Number(insertResult?.meta?.changes || 0) === 1 };
   }
 
