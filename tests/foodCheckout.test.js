@@ -4,7 +4,7 @@ import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/comme
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent, getPaystackDuplicateWebhookResponse } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -449,4 +449,15 @@ test('Paystack completed duplicate delivery is acknowledged without reprocessing
     record: { status: 'COMPLETED' }
   });
   assert.equal(response.status, 200);
+});
+
+
+test('WhatsApp inbound duplicate is acknowledged only after durable completion', async () => {
+  const completed = getWhatsAppDuplicateInboundResponse({ record: { status: 'COMPLETED' } });
+  assert.equal(completed.status, 200);
+  const processing = getWhatsAppDuplicateInboundResponse({ record: { status: 'PROCESSING' } });
+  assert.equal(processing.status, 503);
+  const uncertain = getWhatsAppDuplicateInboundResponse({ record: { status: 'UNCERTAIN' } });
+  assert.equal(uncertain.status, 503);
+  assert.match(await uncertain.text(), /INBOUND_EVENT_REQUIRES_RECONCILIATION/);
 });
