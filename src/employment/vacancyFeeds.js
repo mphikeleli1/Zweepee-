@@ -303,8 +303,9 @@ export class LeverPublicVacancyFeed {
         if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
         const payload = await readJsonLimited(response);
         if (!Array.isArray(payload)) throw new Error('Lever public postings response was not an array');
-        // Only listings returned by a successful public-board snapshot stay active.
-        // This closes withdrawn jobs instead of leaving stale vacancies searchable.
+        // An empty board response is ambiguous (provider outage, transient bad snapshot,
+        // or genuinely no jobs). Never interpret it as proof that every saved job
+        // was withdrawn; that could mass-close a whole employer's active listings.
         const syncStartedAt = Date.now();
 
         for (const posting of payload) {
@@ -383,11 +384,15 @@ export class LeverPublicVacancyFeed {
           summary.fetched++;
           summary.stored += Number(saved.meta?.changes || 0);
         }
-        await db.prepare(`
-          UPDATE employment_vacancies
-          SET status = 'CLOSED', updated_at = ?
-          WHERE source_name = ? AND status = 'ACTIVE' AND updated_at < ?
-        `).bind(Date.now(), 'Lever public job board — ' + site.slug, syncStartedAt).run();
+        // Only reconcile removals when the provider returned at least one posting.
+        // Empty snapshots are not reliable enough evidence to close all existing jobs.
+        if (payload.length > 0) {
+          await db.prepare(`
+            UPDATE employment_vacancies
+            SET status = 'CLOSED', updated_at = ?
+            WHERE source_name = ? AND status = 'ACTIVE' AND updated_at < ?
+          `).bind(Date.now(), 'Lever public job board — ' + site.slug, syncStartedAt).run();
+        }
         summary.sites++;
       } catch (error) {
         summary.errors.push({ site: site.slug, error: String(error?.message || error).slice(0, 180) });
