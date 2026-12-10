@@ -438,6 +438,21 @@ test('customer can cancel only their own pending restaurant order and owner is r
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
 });
 
+test('courier booking claim requires a verified Paystack split', async () => {
+  let write;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const claimed = await new RestaurantMenuService(db).claimCourierBooking('paid-order-1');
+  assert.equal(claimed, true);
+  assert.match(write.sql, /payment_split_state='VERIFIED'/);
+  assert.match(write.sql, /payment_status='PAID'/);
+});
+
 test('releases a courier booking claim only from an in-flight or uncertain paid order with no booking', async () => {
   let write;
   const db = {
@@ -453,6 +468,7 @@ test('releases a courier booking claim only from an in-flight or uncertain paid 
   assert.match(write.sql, /courier_booking_id IS NULL/);
   assert.match(write.sql, /status='PAID'/);
   assert.match(write.sql, /courier_booking_state IN \('PROCESSING','UNCERTAIN'\)/);
+  assert.match(write.sql, /payment_split_state='VERIFIED'/);
 });
 
 test('does not reapply duplicate courier status webhooks', async () => {
