@@ -49,6 +49,26 @@ export class RestaurantMenuService {
       .bind(String(orderId), String(customerPhone)).first();
   }
 
+  async claimPaymentInitialization(orderId, customerPhone) {
+    if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_initialization_state='PROCESSING', payment_initialization_error=NULL, updated_at=?
+      WHERE order_id=? AND customer_phone=? AND status='ACCEPTED_BY_RESTAURANT'
+        AND payment_status='NOT_STARTED' AND payment_initialization_state='NOT_STARTED'
+        AND quote_expires_at>?`)
+      .bind(Date.now(), String(orderId), String(customerPhone), Date.now()).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markPaymentInitializationUncertain(orderId, reason = 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET payment_initialization_state='UNCERTAIN', payment_initialization_error=?, updated_at=?
+      WHERE order_id=? AND payment_initialization_state='PROCESSING'`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async savePaymentInitialization({ orderId, customerPhone, email, reference, authorizationUrl }) {
     if (!this.db || !/^https:\/\/checkout\.paystack\.com\//i.test(String(authorizationUrl || '')) ||
         !String(reference || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''))) {
@@ -56,9 +76,9 @@ export class RestaurantMenuService {
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET customer_email=?, payment_reference=?, payment_authorization_url=?,
-          payment_status='PENDING', status='PAYMENT_PENDING', updated_at=?
+          payment_initialization_state='READY', payment_status='PENDING', status='PAYMENT_PENDING', updated_at=?
       WHERE order_id=? AND customer_phone=? AND status='ACCEPTED_BY_RESTAURANT'
-        AND payment_status='NOT_STARTED' AND quote_expires_at>?`)
+        AND payment_status='NOT_STARTED' AND payment_initialization_state='PROCESSING' AND quote_expires_at>?`)
       .bind(String(email).toLowerCase(), String(reference), String(authorizationUrl), Date.now(),
         String(orderId), String(customerPhone), Date.now()).run();
     return Number(result?.meta?.changes || 0) === 1;
