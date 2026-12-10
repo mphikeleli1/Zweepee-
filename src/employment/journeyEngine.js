@@ -440,8 +440,9 @@ export class EmploymentJourneyEngine {
       .bind(timestamp, candidate.candidate_id).run();
     // Applications paused for employer-form answers are still unsubmitted work.
     // Cancel them alongside queued applications; SUBMITTING is deliberately untouched.
-    await this.db.prepare(`UPDATE employment_applications SET status='CANCELLED', updated_at=?
-      WHERE candidate_id=? AND status IN ('QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
+    await this.db.prepare(`UPDATE employment_applications
+      SET status='CANCELLED', approval_status='REVOKED', updated_at=?
+      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
       .bind(timestamp, candidate.candidate_id).run();
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
@@ -729,12 +730,17 @@ export class EmploymentJourneyEngine {
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
         AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.phone_number=? AND c.application_mandate=1
+        )
+        AND EXISTS (
           SELECT 1 FROM employment_vacancies v
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, approvedAt).run();
+    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
