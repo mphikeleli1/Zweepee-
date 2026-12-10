@@ -89,13 +89,19 @@ export class FoodRefundService {
         String(currency || '').toUpperCase() !== 'ZAR') {
       return { updated: false, reason: 'INVALID_REFUND_EVENT' };
     }
+    const suppliedRefundReference = clean(refundReference);
+    if (!suppliedRefundReference && event !== 'refund.pending') {
+      return { updated: false, reason: 'REFUND_REFERENCE_REQUIRED' };
+    }
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=?, paystack_refund_reference=COALESCE(NULLIF(?, ''), paystack_refund_reference),
           provider_updated_at=?, updated_at=?
       WHERE payment_reference=? AND amount_cents=? AND currency='ZAR'
+        AND ((?='refund.pending' AND ?='') OR refund_reference=?)
         AND status IN ('PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN')`)
-      .bind(status, clean(refundReference), Date.now(), Date.now(),
-        clean(transactionReference), Number(amountCents)).run();
+      .bind(status, suppliedRefundReference, Date.now(), Date.now(),
+        clean(transactionReference), Number(amountCents), event, suppliedRefundReference,
+        suppliedRefundReference).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'UPDATED' : 'NO_MATCH_OR_ALREADY_FINAL' };
   }
