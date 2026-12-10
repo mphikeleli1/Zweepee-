@@ -33,7 +33,7 @@ export async function audit(kv, waId, entry) {
 }
 
 export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now(), db = null) {
-  const payload = { action, ref, to, text };
+  const payload = { action, ref, to, text, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
   if (db?.prepare) {
     await db.prepare('INSERT INTO sentinel_approvals (user_id, payload_json, payload_hash, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET payload_json = excluded.payload_json, payload_hash = excluded.payload_hash, expires_at = excluded.expires_at').bind(String(waId), JSON.stringify(payload), rec.hash, rec.expires).run();
