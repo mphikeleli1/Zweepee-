@@ -394,7 +394,7 @@ test('registrable host validation rejects unlisted shared public suffixes and ho
   for (const host of ['com.mx', 'co.ke', 'gov.uk', 'github.io', 'workers.dev', 'myshopify.com']) {
     assert.equal(isRegistrablePublicHostname(host), false, host);
   }
-  for (const host of ['example.com', 'shop.example.com', 'example.com.mx', 'store.github.io']) {
+  for (const host of ['example.com', 'example.com.', 'shop.example.com', 'example.com.mx', 'store.github.io']) {
     assert.equal(isRegistrablePublicHostname(host), true, host);
   }
 });
