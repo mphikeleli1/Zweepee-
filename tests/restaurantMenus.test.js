@@ -330,7 +330,7 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
     })
   };
   const result = await new RestaurantMenuService(db).markPaymentSplitMismatch({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now(),
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', providerTransactionId: 123456789, paidAt: Date.now(),
     actualRestaurantShareCents: 8999, actualCourierShareCents: 4000,
     actualIntegrationShareCents: 250, actualPaystackShareCents: 151, paystackFeeCents: 325
   });
@@ -366,7 +366,7 @@ test('a payment is marked split-verified only after exact split validation succe
     })
   };
   const result = await new RestaurantMenuService(db).markPaymentVerified({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now(),
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', providerTransactionId: 123456789, paidAt: Date.now(),
     actualRestaurantShareCents: 9000, actualCourierShareCents: 4000,
     actualIntegrationShareCents: 250, actualPaystackShareCents: 150,
     paystackFeeCents: 325
@@ -400,7 +400,7 @@ test('refuses to mark a payment verified when persisted settlement shares differ
     }) })
   };
   const result = await new RestaurantMenuService(db).markPaymentVerified({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321',
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', providerTransactionId: '123456789',
     actualRestaurantShareCents: 8999, actualCourierShareCents: 4000,
     actualIntegrationShareCents: 250, actualPaystackShareCents: 151
   });
@@ -424,7 +424,7 @@ test('records missing Paystack fee evidence as unknown rather than zero', async 
     }) })
   };
   const result = await new RestaurantMenuService(db).markPaymentVerified({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321',
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', providerTransactionId: '123456789',
     actualRestaurantShareCents: 9000, actualCourierShareCents: 4000,
     actualIntegrationShareCents: 250, actualPaystackShareCents: 150
   });
