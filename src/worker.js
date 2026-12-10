@@ -1831,15 +1831,18 @@ export default {
       const expiredFoodOrders = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.food_expiry_customer_notice_state, o.food_expiry_owner_notice_state, m.owner_phone
         FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
-        WHERE o.status='EXPIRED' AND o.payment_status='NOT_STARTED'
+        WHERE ((o.status='EXPIRED' AND o.payment_status='NOT_STARTED')
+            OR (o.status='PAYMENT_PENDING' AND o.payment_status='PENDING' AND o.quote_expires_at<=?))
           AND (o.food_expiry_customer_notice_state='PENDING' OR o.food_expiry_owner_notice_state='PENDING')
-        ORDER BY o.quote_expires_at ASC LIMIT 20`).all();
+        ORDER BY o.quote_expires_at ASC LIMIT 20`).bind(now).all();
       for (const order of expiredFoodOrders.results || []) {
         if (order.food_expiry_customer_notice_state === 'PENDING' &&
             await menuService.claimFoodExpiryNotice(order.order_id, 'customer')) {
           try {
-            await whatsapp.sendMessage(order.customer_phone, { text:
-              `⌛ *Food order expired — no payment taken*\n\nOrder: *${order.order_id}*\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.` });
+            const message = order.payment_status === 'PENDING'
+              ? `⚠️ *Delivery quote expired — do not pay this link*\n\nOrder: *${order.order_id}*\nThe courier quote expired after the Paystack link was created. The old link may still be active; mrAI cannot cancel a checkout already created at Paystack. Do not pay using it. If you already paid, do not pay again — wait for payment confirmation and contact support.`
+              : `⌛ *Food order expired — no payment taken*\n\nOrder: *${order.order_id}*\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.`;
+            await whatsapp.sendMessage(order.customer_phone, { text: message });
             await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -1852,8 +1855,10 @@ export default {
             await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
           } else {
             try {
-              await whatsapp.sendMessage(order.owner_phone, { text:
-                `⌛ *Food order expired — do not prepare*\n\nOrder: *${order.order_id}*\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.` });
+              const message = order.payment_status === 'PENDING'
+                ? `⚠️ *Delivery quote expired — hold this order*\n\nOrder: *${order.order_id}*\nThe courier quote expired after a Paystack link was created. Payment is not yet confirmed. The old link may still be active. Do not prepare or hand over food. If payment arrives, the courier booking will need support intervention.`
+                : `⌛ *Food order expired — do not prepare*\n\nOrder: *${order.order_id}*\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.`;
+              await whatsapp.sendMessage(order.owner_phone, { text: message });
               await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'SENT');
             } catch (error) {
               await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
