@@ -23,6 +23,7 @@ import { createInboundActionTrackedTransport } from './whatsapp/inboundActionLed
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
+import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -249,11 +250,13 @@ export function getFoodOrderItems(order) {
   return [];
 }
 
-export function isSameVerifiedRestaurantPayment(order, amountCents, eventId) {
+export function isSameVerifiedRestaurantPayment(order, amountCents, eventId, transactionId = null) {
   return !!order &&
     Number(order.customer_total_cents) === Number(amountCents) &&
     order.payment_status === 'PAID' &&
-    String(order.payment_event_id || '') === String(eventId);
+    order.payment_split_state === 'VERIFIED' &&
+    ((transactionId && String(order.paystack_transaction_id || '') === String(transactionId)) ||
+      String(order.payment_event_id || '') === String(eventId));
 }
 
 export function getFoodPaymentSettlementEvidence(order, paymentData) {
@@ -1483,105 +1486,67 @@ export default {
       const restaurantOrders = new RestaurantMenuService(env?.DB);
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
-        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId);
+        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, payload.data.id);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
             (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
             (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
             VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
             ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(), 'Verified charge did not match the pending order amount or state').run();
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(),
+              'Verified charge did not match the pending order amount, transaction or state')
+            .run();
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const settlementEvidence = getFoodPaymentSettlementEvidence(foodOrder, payload.data);
-        if (!settlementEvidence.splitVerified) {
-          const splitMismatch = await restaurantOrders.markPaymentSplitMismatch({
-            reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
-            paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
-            actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
-            actualCourierShareCents: settlementEvidence.actualCourierShareCents,
-            actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
-            actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
-            paystackFeeCents: settlementEvidence.paystackFeeCents
-          });
+        const settlement = await settleVerifiedFoodOrder({
+          env, restaurantOrders, order: foodOrder,
+          paymentData: {
+            reference: txId, transactionId: String(payload.data.id),
+            amountCents, currency: payload.data.currency,
+            split: payload.data.split, feeCents: payload.data.fees,
+            paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+          },
+          source: 'PAYSTACK_WEBHOOK', eventId: String(eventId),
+          getSettlementEvidence: getFoodPaymentSettlementEvidence,
+          fulfillOrder: (order, paymentReference) =>
+            fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }),
+          isRetryableCourierBookingFailure
+        });
+        if (!settlement.ok) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
             (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
             ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(),
-              Date.now(), 'Verified charge had a missing or mismatched restaurant/courier split; fulfillment quarantined')
-            .run();
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              `Shared settlement coordinator rejected payment: ${String(settlement.reason || 'unknown').slice(0,300)}`).run();
           await idempotency.complete(`paystack_${eventId}`, {
-            processed: true, paymentRecorded: !!splitMismatch.updated,
-            reconciliationRequired: true, reason: 'PAYSTACK_SPLIT_MISMATCH'
+            processed: false, reconciliationRequired: true, reason: settlement.reason
           });
-          return new Response(JSON.stringify({
-            status: 'accepted', paymentRecorded: !!splitMismatch.updated,
-            fulfillmentStarted: false, reconciliationRequired: true,
-            reason: 'PAYSTACK_SPLIT_MISMATCH'
-          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false,
+            fulfillmentStarted: false, reconciliationRequired: true, reason: settlement.reason }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const paid = await restaurantOrders.markPaymentVerified({
-          reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
-          paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
-          actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
-          actualCourierShareCents: settlementEvidence.actualCourierShareCents,
-          actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
-          actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
-          paystackFeeCents: settlementEvidence.paystackFeeCents
-        });
-        if (!paid.updated && !paid.duplicate) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(),
-              `Verified charge could not be applied to the order: ${String(paid.reason || 'unknown').slice(0, 500)}`).run();
-          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: paid.reason });
-          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: paid.reason }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
-        const order = paid.order || foodOrder;
-        const fulfillment = await fulfillVerifiedFoodOrder({
-          env, restaurantOrders, order, paymentReference: txId
-        });
-        const booking = fulfillment.booking;
-        if (isRetryableCourierBookingFailure(booking)) {
-          const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
-          if (!reset) {
-            const attempts = await restaurantOrders.getCourierBookingAttemptCount(order.order_id);
-            if (attempts === 3) {
-              await restaurantOrders.markCourierBookingRetryExhausted(order.order_id);
-              await idempotency.complete(`paystack_${eventId}`, {
-                processed: true, orderId: order.order_id, paymentRecorded: true,
-                courierBooked: false, reconciliationRequired: true,
-                courierError: 'COURIER_RETRY_LIMIT_REACHED'
-              });
-              return new Response(JSON.stringify({
-                status: 'accepted', orderId: order.order_id, paymentRecorded: true,
-                courierBooked: false, reconciliationRequired: true,
-                courierError: 'COURIER_RETRY_LIMIT_REACHED'
-              }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-            }
-            throw new Error('COURIER_SAFE_RETRY_STATE_RESET_FAILED');
-          }
+        if (settlement.retryRequired) {
           await idempotency.release(`paystack_${eventId}`);
           return new Response(JSON.stringify({
-            status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
-            courierBooked: false, courierError: booking.errorCode
+            status: 'retry_required', orderId: foodOrder.order_id, paymentRecorded: true,
+            courierBooked: false, courierError: settlement.courierError
           }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
         }
-        // All courier success and failure notices are sent by the durable
-        // scheduled outbox. Do not send inline here: that would bypass its
-        // per-recipient claim and permit duplicate or lost notifications.
-        const courierBooked = !!(booking?.success || order.courier_booking_id);
         await idempotency.complete(`paystack_${eventId}`, {
-          processed: true, orderId: order.order_id, paymentRecorded: true,
-          courierBooked, courierError: booking?.errorCode || null
+          processed: true, orderId: foodOrder.order_id,
+          paymentRecorded: settlement.paymentRecorded,
+          courierBooked: settlement.courierBooked,
+          reconciliationRequired: settlement.reconciliationRequired,
+          courierError: settlement.courierError || null
         });
         return new Response(JSON.stringify({
-          status: 'success', orderId: order.order_id, paymentRecorded: true,
-          courierBooked, courierError: booking?.errorCode || null
+          status: 'success', orderId: foodOrder.order_id,
+          paymentRecorded: settlement.paymentRecorded,
+          courierBooked: settlement.courierBooked,
+          reconciliationRequired: settlement.reconciliationRequired,
+          courierError: settlement.courierError || null
         }), { headers: { 'Content-Type': 'application/json' } });
       }
 
@@ -1855,9 +1820,8 @@ export default {
       }
     }
 
-    // Record independently re-verified Paystack evidence for an ambiguous
-    // initialization. This is deliberately evidence-only: it never marks the
-    // order paid, validates split settlement, or starts fulfilment.
+    // Audited operator recovery uses the same settlement and fulfillment
+    // coordinator as the signed webhook after a fresh server-side Paystack verify.
     if (path === '/api/v25/food/payments/reconcile/evidence' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-food-operations-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
@@ -1866,7 +1830,7 @@ export default {
         });
       }
       if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
-        return new Response(JSON.stringify({ error: 'Payment evidence ledger unavailable' }), {
+        return new Response(JSON.stringify({ error: 'Payment settlement recovery unavailable' }), {
           status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
@@ -1890,7 +1854,7 @@ export default {
       const reviewer = String(body.reviewer || '').trim();
       const evidence = String(body.evidenceReference || '').trim();
       if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
-          evidence.length < 8 || evidence.length > 500) {
+          evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence)) {
         return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
@@ -1901,11 +1865,15 @@ export default {
       if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
         status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
-      if (!['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) ||
-          order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING' ||
+      const ambiguousPending = ['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) &&
+        order.payment_status === 'PENDING' && order.status === 'PAYMENT_PENDING';
+      const previouslyVerified = order.payment_status === 'PAID' && order.status === 'PAID' &&
+        order.payment_split_state === 'VERIFIED' &&
+        /^[1-9][0-9]{0,19}$/.test(String(order.paystack_transaction_id || ''));
+      if ((!ambiguousPending && !previouslyVerified) ||
           !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(order.payment_reference || '')) ||
           !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
-        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'ORDER_NOT_IN_AMBIGUOUS_PAYMENT_INITIALIZATION_STATE' }), {
+        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'ORDER_NOT_IN_RECOVERABLE_PAYMENT_STATE' }), {
           status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
@@ -1913,39 +1881,64 @@ export default {
         const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
           reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
         });
-        if (verification.verified !== true) return new Response(JSON.stringify({
-          status: 'provider_payment_not_verified', stateChanged: false,
-          reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_OR_CURRENCY_MISMATCH'
-        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-        const settlementEvidence = getFoodPaymentSettlementEvidence(order, {
-          amount: Number(order.customer_total_cents), split: verification.split,
-          fees: verification.feeCents
-        });
-        const splitVerified = settlementEvidence.splitVerified;
         const transactionId = String(verification.transactionId || '');
-        if (!/^[1-9][0-9]{0,19}$/.test(transactionId)) {
-          return new Response(JSON.stringify({ status: 'provider_evidence_incomplete', stateChanged: false }), {
+        if (verification.verified !== true || !/^[1-9][0-9]{0,19}$/.test(transactionId)) {
+          return new Response(JSON.stringify({
+            status: 'provider_payment_not_verified', stateChanged: false,
+            reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_CURRENCY_OR_TRANSACTION_MISMATCH'
+          }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        if (previouslyVerified && String(order.paystack_transaction_id) !== transactionId) {
+          return new Response(JSON.stringify({ status: 'provider_transaction_conflict', stateChanged: false }), {
             status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
           });
         }
-        const providerEventId = `VERIFY_${transactionId}`;
-        const inserted = await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-          (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-          VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-          ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-          .bind(providerEventId, order.payment_reference, Number(order.customer_total_cents), Date.now(),
-            `Operator ${reviewer}; evidence ${evidence}; provider verification confirmed payment; split validation: ${splitVerified ? 'MATCHED' : 'MISSING_OR_MISMATCHED'}. Signed webhook/shared settlement still required.`).run();
-        return new Response(JSON.stringify({
-          status: splitVerified ? 'verified_payment_and_split_evidence_recorded' : 'verified_payment_split_requires_reconciliation', orderId, providerTransactionId: transactionId, splitVerified,
-          evidenceRecorded: Number(inserted?.meta?.changes || 0) === 1,
-          stateChanged: false, fulfillmentStarted: false,
-          nextStep: splitVerified ? 'Provider payment and split evidence match. Fulfilment remains quarantined until the shared settlement path records payment and performs the one-time courier claim.' : 'The provider confirms payment but the split is missing or mismatched. Keep fulfilment quarantined and resolve the payout discrepancy; do not mark paid or book a courier.'
-        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-      } catch (error) {
-        console.error('[food-payment-reconcile-evidence] provider lookup failed:', error?.message || 'unknown error');
-        return new Response(JSON.stringify({ status: 'provider_lookup_unavailable', stateChanged: false }), {
-          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        const eventId = `VERIFY_${transactionId}`;
+        const settlement = await settleVerifiedFoodOrder({
+          env, restaurantOrders: new RestaurantMenuService(env.DB), order,
+          paymentData: {
+            reference: order.payment_reference, transactionId,
+            amountCents: Number(order.customer_total_cents), currency: verification.currency,
+            split: verification.split, feeCents: verification.feeCents,
+            paidAt: verification.paidAt ? Date.parse(verification.paidAt) : Date.now()
+          },
+          source: 'OPERATOR_RECOVERY', eventId, reviewer, evidenceReference: evidence,
+          getSettlementEvidence: getFoodPaymentSettlementEvidence,
+          fulfillOrder: (verifiedOrder, paymentReference) =>
+            fulfillVerifiedFoodOrder({ env, restaurantOrders: new RestaurantMenuService(env.DB), order: verifiedOrder, paymentReference }),
+          isRetryableCourierBookingFailure
         });
+        if (!settlement.ok) return new Response(JSON.stringify({
+          status: 'settlement_rejected', reason: settlement.reason,
+          stateChanged: false, fulfillmentStarted: false
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        if (settlement.retryRequired) return new Response(JSON.stringify({
+          status: 'payment_verified_courier_safe_retry_available',
+          orderId, providerTransactionId: transactionId,
+          paymentRecorded: true, courierBooked: false,
+          retryRequired: true, courierError: settlement.courierError,
+          evidenceRecorded: true
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+        return new Response(JSON.stringify({
+          status: settlement.splitVerified
+            ? settlement.courierBooked ? 'payment_and_courier_fulfilled' :
+              settlement.reconciliationRequired ? 'payment_verified_courier_quarantined' : 'payment_verified_fulfillment_pending'
+            : 'verified_payment_split_requires_reconciliation',
+          orderId, providerTransactionId: transactionId,
+          paymentRecorded: settlement.paymentRecorded,
+          splitVerified: settlement.splitVerified,
+          courierBooked: settlement.courierBooked,
+          courierError: settlement.courierError || null,
+          reconciliationRequired: settlement.reconciliationRequired,
+          evidenceRecorded: true, fulfillmentStarted: settlement.fulfillmentStarted
+        }), { status: settlement.reconciliationRequired || !settlement.splitVerified ? 202 : 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-payment-reconcile-evidence] shared settlement failed:', error?.message || 'unknown error');
+        return new Response(JSON.stringify({
+          status: 'settlement_recovery_unavailable',
+          message: 'Payment remains locked to the verified provider reference. Retry this same recovery after checking the order; do not create another checkout.'
+        }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
     }
 
