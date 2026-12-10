@@ -186,7 +186,16 @@ export class TransportAggregator {
             rejection?.bookingCreated === false && rejection?.retryable === true) {
           return { success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY' };
         }
-        return { success: false, errorCode: response.status >= 500 ? 'COURIER_BOOKING_OUTCOME_UNCERTAIN' : 'COURIER_BOOKING_REJECTED' };
+        // A 4xx response is not, by itself, proof that the provider created
+        // no booking. Mark terminal rejection only when the authenticated
+        // adapter explicitly confirms no booking was created and no retry is
+        // appropriate. Otherwise quarantine it; refund eligibility depends
+        // on a proven absence of a courier booking.
+        if (response.status >= 400 && response.status < 500 &&
+            rejection?.bookingCreated === false && rejection?.retryable === false) {
+          return { success: false, errorCode: 'COURIER_BOOKING_REJECTED' };
+        }
+        return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
       }
       const payload = await readCourierJsonLimited(response);
       const booking = payload?.booking;
