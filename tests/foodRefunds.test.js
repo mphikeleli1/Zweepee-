@@ -351,8 +351,8 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.equal(claimed.claimed, true);
   const insert = statements.find(sql => sql.includes('INSERT OR IGNORE INTO food_refunds'));
   const claim = statements.find(sql => sql.includes("SET status='PROCESSING', reviewed_by"));
-  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\\s\\S]*courier_booking_state='REJECTED'[\\s\\S]*courier_booking_id IS NULL/);
-  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\\s\\S]*courier_booking_state='REJECTED'[\\s\\S]*courier_booking_id IS NULL/);
+  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
+  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });
