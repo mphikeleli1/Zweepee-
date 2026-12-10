@@ -1,5 +1,5 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
-import { CloudflareBrowserRunBridge, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
+import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
   kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
@@ -37,7 +37,7 @@ export const CLICK_COLLECT_BRANDS = Object.freeze({
 const safeHttpsUrl = (value, allowedHosts) => {
   try {
     const url = new URL(String(value || ''));
-    return url.protocol === 'https:' &&
+    return isPublicHttps(url.toString()) &&
       allowedHosts.some(host => url.hostname === host || url.hostname.endsWith('.' + host))
       ? url.toString() : null;
   } catch { return null; }
@@ -188,7 +188,7 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   try {
     const url = new URL(String(value || ''));
     const host = String(verifiedHost || '').toLowerCase();
-    return isRegistrablePublicHostname(host) && url.protocol === 'https:' && host &&
+    return isRegistrablePublicHostname(host) && isPublicHttps(url.toString()) && host &&
       (url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host))
       ? url.toString() : null;
   } catch { return null; }
