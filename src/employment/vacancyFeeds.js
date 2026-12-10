@@ -21,6 +21,41 @@ const tag = (xml, name) => {
 };
 const MAX_ADZUNA_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+async function readTextLimited(response, maxBytes = 1024 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('Provider response exceeded the 1 MiB safety limit');
+  }
+  if (!response?.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error('Provider response exceeded the 1 MiB safety limit');
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('Provider response exceeded the 1 MiB safety limit');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
 async function readJsonLimited(response, maxBytes = MAX_ADZUNA_RESPONSE_BYTES) {
   const declared = Number(response?.headers?.get?.('content-length') || 0);
   if (declared > maxBytes) {
@@ -76,7 +111,7 @@ export class SouthAfricanVacancyFeed {
           cf: { cacheTtl: 900, cacheEverything: true }
         });
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        const xml = await response.text();
+        const xml = await readTextLimited(response);
         if (!/<(?:rss|feed)(?:\s|>)/i.test(xml)) throw new Error('Response was not an RSS/Atom feed');
         const entries = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]);
         for (const item of entries) {
