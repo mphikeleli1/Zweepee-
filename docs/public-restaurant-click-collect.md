@@ -23,7 +23,7 @@ Requests use the `mrai.public-click-collect.v1` contract. Brand-specific request
 Operations:
 
 - `discover`: inputs `area`, optional `branchQuery`; output `{ ok:true, channelUrl, branch, channelType }`.
-- `catalog`: inputs `channelUrl`; output `{ ok:true, checkedAt, items:[{id,name,priceCents,available}] }`.
+- `catalog`: currently disabled in native Browser Run and adapter layers; returns no products until DNS/IP egress enforcement is independently verified. The intended future output is `{ ok:true, checkedAt, items:[{id,name,priceCents,available}] }`.
 - `place_order`: inputs verified `channelUrl`, `items`, `customerApprovalId`, `customer`, `fulfilment:'CLICK_AND_COLLECT'`, and `idempotencyKey`; output must include an actual `orderReference`, accepted/submitted status, and durable `evidenceId`. A collection code and receipt URL are returned only if the business actually supplies them.
 - `status`: inputs `channelUrl`, `orderReference`; output must include status and evidenceId.
 
