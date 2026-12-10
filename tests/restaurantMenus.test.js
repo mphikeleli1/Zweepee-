@@ -344,22 +344,36 @@ test('a payment is marked split-verified only after exact split validation succe
   let updateSql = '';
   const order = {
     order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
-    customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING'
+    customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
+    expected_restaurant_share_cents: 9000, expected_courier_share_cents: 4000,
+    expected_platform_share_cents: 400
   };
   const db = {
     prepare: sql => ({
-      bind: () => ({
+      bind: (...args) => ({
         first: async () => order,
-        run: async () => { updateSql = sql; return { meta: { changes: 1 } }; }
+        run: async () => { updateSql = sql; updateArgs = args; return { meta: { changes: 1 } }; }
       })
     })
   };
   const result = await new RestaurantMenuService(db).markPaymentVerified({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now()
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now(),
+    actualRestaurantShareCents: 9000, actualCourierShareCents: 4000,
+    actualIntegrationShareCents: 250, actualPaystackShareCents: 150,
+    paystackFeeCents: 325
   });
   assert.equal(result.updated, true);
   assert.match(updateSql, /payment_split_state='VERIFIED'/);
   assert.match(updateSql, /payment_split_state='UNVERIFIED'/);
+  assert.match(updateSql, /actual_restaurant_share_cents/);
+  assert.match(updateSql, /actual_courier_share_cents/);
+  assert.match(updateSql, /paystack_fee_cents/);
+  assert.ok(updateArgs.includes(9000));
+  assert.ok(updateArgs.includes(4000));
+  assert.ok(updateArgs.includes(250));
+  assert.ok(updateArgs.includes(150));
+  assert.ok(updateArgs.includes(325));
+  assert.ok(updateArgs.includes('REPORTED'));
 });
 
 test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
