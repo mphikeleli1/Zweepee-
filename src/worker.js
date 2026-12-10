@@ -1545,13 +1545,17 @@ export default {
           reconciliationRequired: settlement.reconciliationRequired,
           courierError: settlement.courierError || null
         });
+        const followUpRequired = !settlement.splitVerified ||
+          settlement.reconciliationRequired || !settlement.courierBooked;
         return new Response(JSON.stringify({
-          status: 'success', orderId: foodOrder.order_id,
+          status: followUpRequired ? 'accepted' : 'success',
+          orderId: foodOrder.order_id,
           paymentRecorded: settlement.paymentRecorded,
           courierBooked: settlement.courierBooked,
-          reconciliationRequired: settlement.reconciliationRequired,
+          reconciliationRequired: followUpRequired,
           courierError: settlement.courierError || null
-        }), { headers: { 'Content-Type': 'application/json' } });
+        }), { status: followUpRequired ? 202 : 200,
+          headers: { 'Content-Type': 'application/json' } });
       }
 
       // Do not create generic ledger entries here: the old 70/30 split was
@@ -1935,7 +1939,7 @@ export default {
           courierError: settlement.courierError || null,
           reconciliationRequired: settlement.reconciliationRequired,
           evidenceRecorded: true, fulfillmentStarted: settlement.fulfillmentStarted
-        }), { status: settlement.reconciliationRequired || !settlement.splitVerified ? 202 : 200,
+        }), { status: settlement.reconciliationRequired || !settlement.splitVerified || !settlement.courierBooked ? 202 : 200,
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       } catch (error) {
         console.error('[food-payment-reconcile-evidence] shared settlement failed:', error?.message || 'unknown error');
