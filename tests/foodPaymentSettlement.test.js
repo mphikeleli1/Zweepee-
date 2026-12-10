@@ -115,6 +115,7 @@ test('operator recovery and a later signed webhook converge on one transaction a
   let providerBookings = 0;
   const first = await settleVerifiedFoodOrder(coordinatorArgs(h, {
     fulfillOrder: async () => {
+      if (!await h.restaurantOrders.claimCourierBooking()) return { booking: null };
       providerBookings += 1;
       h.state.courier_booking_id = 'booking-123';
       h.state.courier_booking_state = 'BOOKED';
@@ -168,6 +169,16 @@ test('a repeated operator recovery for the same paid transaction is idempotent',
   assert.ok(h.sql.some(item => item.query.includes('operations_reconciliation_audit')));
 });
 
+test('transaction ID and webhook delivery key are independently matched', () => {
+  const paid = {
+    customer_total_cents: 16000, payment_status: 'PAID',
+    payment_split_state: 'VERIFIED', paystack_transaction_id: '987654321',
+    payment_event_id: 'VERIFY_987654321'
+  };
+  assert.equal(isSameVerifiedRestaurantPayment(paid, 16000, 'CHARGE_987654321', '987654321'), true);
+  assert.equal(isSameVerifiedRestaurantPayment(paid, 16000, 'CHARGE_987654322', '987654322'), false);
+});
+
 test('a different Paystack transaction cannot settle an already-paid order', async () => {
   const h = makeHarness({ initiallyPaid: true });
   let fulfillmentCalls = 0;
@@ -183,7 +194,10 @@ test('a different Paystack transaction cannot settle an already-paid order', asy
 test('courier safe-retry outcome releases only the durable claim and records operator evidence', async () => {
   const h = makeHarness({ claimAllowed: true });
   const result = await settleVerifiedFoodOrder(coordinatorArgs(h, {
-    fulfillOrder: async () => ({ booking: { success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY' } })
+    fulfillOrder: async () => {
+      assert.equal(await h.restaurantOrders.claimCourierBooking(), true);
+      return { booking: { success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY' } };
+    }
   }));
   assert.equal(result.ok, true);
   assert.equal(result.retryRequired, true);
