@@ -177,9 +177,18 @@ export class TransportAggregator {
         })
       });
       if (!response.ok) {
+        // Retry only under the explicit adapter contract: the provider states
+        // that it created no booking and that this exact request is retryable.
+        // Status codes alone never prove that a booking was not created.
+        let rejection = null;
+        try { rejection = await readCourierJsonLimited(response); } catch {}
+        if ([409, 429, 503].includes(response.status) &&
+            rejection?.bookingCreated === false && rejection?.retryable === true) {
+          return { success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY' };
+        }
         return { success: false, errorCode: response.status >= 500 ? 'COURIER_BOOKING_OUTCOME_UNCERTAIN' : 'COURIER_BOOKING_REJECTED' };
       }
-      const payload = await response.json();
+      const payload = await readCourierJsonLimited(response);
       const booking = payload?.booking;
       const status = String(booking?.status || '').toUpperCase();
       if (payload?.status !== true ||
