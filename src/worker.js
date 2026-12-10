@@ -460,6 +460,18 @@ export default {
     const path = url.pathname;
     const method = request.method;
 
+    // Public, immutable mrAI logo asset used by Green-API's sendFileByUrl.
+    if (path === '/assets/mrai-logo.jpg' && method === 'GET' && env?.ASSETS?.fetch) {
+      const assetRequest = new Request(new URL('/mrai-logo.jpg', request.url), request);
+      const asset = await env.ASSETS.fetch(assetRequest);
+      if (!asset.ok) return new Response('Not Found', { status: 404 });
+      const headers = new Headers(asset.headers);
+      headers.set('Content-Type', 'image/jpeg');
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(asset.body, { status: 200, headers });
+    }
+
     // Google OAuth callback: state is single-use, short-lived and tied to the
     // WhatsApp identity that initiated the connection.
     if ((path === '/api/v26/execution/operations/review' || path === '/api/v26/execution/operations/review/resolve') && ['GET','POST'].includes(method)) {
@@ -1324,6 +1336,12 @@ export default {
           screenResponse = callResult.success
             ? { text: `📞 KrosAI accepted the call request for +${callRequest.toNumber}. Reference: ${callResult.callId}. This confirms acceptance only, not that the person answered or the conversation took place.` }
             : { text: callMessages[callResult.status] || 'The call could not be confirmed. No success is being reported.' };
+        }
+        if (screenResponse.brand === 'MRAI_WELCOME') {
+          screenResponse = {
+            ...screenResponse,
+            imageUrl: new URL('/assets/mrai-logo.jpg', request.url).href
+          };
         }
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
         // Messages released by the Sentinel gate (only ever after the owner typed YES)
