@@ -353,3 +353,26 @@ test('open-world discovery rejects a public suffix presented as a verified busin
   assert.equal(result.available, false);
   assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
 });
+
+
+test('fixed-brand and open-world discovery reject credentialed and nonstandard-port customer URLs', async () => {
+  const credentialed = new URL('https://kfc.co.za/order');
+  credentialed.username = 'demo';
+  credentialed.password = 'test';
+  for (const channelUrl of [credentialed.toString(), 'https://kfc.co.za:8443/order']) {
+    const fixed = new PublicClickCollectAdapter('kfc', {
+      env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+      fetchImpl: async () => new Response(JSON.stringify({ ok: true, channelUrl }))
+    });
+    assert.equal((await fixed.discover({ area: 'Sandton' })).code, 'UNVERIFIED_CUSTOMER_CHANNEL');
+
+    const open = new AnyPublicBusinessAdapter({
+      env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessName: 'Test Store', channelUrl,
+        verifiedHost: 'kfc.co.za', identityEvidenceId: 'proof', fulfilment: 'CLICK_AND_COLLECT'
+      }))
+    });
+    assert.equal((await open.discover({ query: 'store', area: 'Sandton' })).code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
+  }
+});
