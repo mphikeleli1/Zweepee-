@@ -1,0 +1,102 @@
+const REFUND_STATUSES = new Set(['PENDING','PROCESSING','NEEDS_ATTENTION','FAILED','PROCESSED']);
+const clean = value => String(value ?? '').trim();
+
+export class FoodRefundService {
+  constructor(db) { this.db = db; }
+
+  async claimApprovedRefund({ orderId, approvedBy, reviewedBy, reason, splitRecoveryReference }) {
+    const id = clean(orderId);
+    const approver = clean(approvedBy);
+    const reviewer = clean(reviewedBy);
+    const note = clean(reason);
+    const recovery = clean(splitRecoveryReference);
+    if (!this.db || !/^[A-Za-z0-9._:-]{8,100}$/.test(id) ||
+        approver.length < 2 || reviewer.length < 2 || approver.toLowerCase() === reviewer.toLowerCase() ||
+        note.length < 10 || note.length > 500 ||
+        recovery.length < 6 || recovery.length > 128) {
+      return { claimed: false, reason: 'INVALID_TWO_PERSON_APPROVAL_OR_RECOVERY_EVIDENCE' };
+    }
+
+    const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
+      .bind(id).first();
+    if (!order) return { claimed: false, reason: 'ORDER_NOT_FOUND' };
+    if (order.payment_status !== 'PAID' || !clean(order.payment_reference) ||
+        order.courier_booking_state !== 'REJECTED' || order.courier_booking_id ||
+        !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
+      return { claimed: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
+    }
+
+    const refundReference = ('MFR_' + id.replace(/[^A-Za-z0-9_-]/g, '_')).slice(0, 64);
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(refundReference)) {
+      return { claimed: false, reason: 'INVALID_REFUND_REFERENCE' };
+    }
+    const now = Date.now();
+    const inserted = await this.db.prepare(`INSERT OR IGNORE INTO food_refunds
+      (order_id, payment_reference, refund_reference, amount_cents, currency, status,
+       approved_by, reviewed_by, approval_reason, split_recovery_reference, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'ZAR', 'PROCESSING', ?, ?, ?, ?, ?, ?)`)
+      .bind(id, String(order.payment_reference), refundReference, Number(order.customer_total_cents),
+        approver, reviewer, note, recovery, now, now).run();
+
+    const saved = await this.db.prepare('SELECT * FROM food_refunds WHERE order_id=? LIMIT 1')
+      .bind(id).first();
+    if (!saved) return { claimed: false, reason: 'REFUND_LEDGER_WRITE_FAILED' };
+    if (Number(inserted?.meta?.changes || 0) !== 1) {
+      return { claimed: false, duplicate: true, refund: saved };
+    }
+    return {
+      claimed: true,
+      refund: saved,
+      transactionReference: String(order.payment_reference),
+      amountCents: Number(order.customer_total_cents)
+    };
+  }
+
+  async finishSubmission(orderId, provider) {
+    const status = String(provider?.status || '').toUpperCase().replace('-', '_');
+    if (!this.db || !REFUND_STATUSES.has(status) ||
+        !Number.isSafeInteger(Number(provider?.refundId)) || Number(provider.refundId) <= 0 ||
+        !clean(provider?.refundReference)) return false;
+    const result = await this.db.prepare(`UPDATE food_refunds
+      SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
+          error_code=NULL, updated_at=?
+      WHERE order_id=? AND status='PROCESSING' AND paystack_refund_id IS NULL`)
+      .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
+        Date.now(), clean(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markSubmissionUncertain(orderId, reason = 'PAYSTACK_REFUND_SUBMISSION_OUTCOME_UNKNOWN') {
+    if (!this.db || !clean(orderId)) return false;
+    const result = await this.db.prepare(`UPDATE food_refunds
+      SET status='UNCERTAIN', error_code=?, updated_at=?
+      WHERE order_id=? AND status='PROCESSING' AND paystack_refund_id IS NULL`)
+      .bind(clean(reason).slice(0, 120), Date.now(), clean(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async applyWebhook({ event, transactionReference, refundReference, amountCents, currency }) {
+    const states = {
+      'refund.pending': 'PENDING',
+      'refund.processing': 'PROCESSING',
+      'refund.needs-attention': 'NEEDS_ATTENTION',
+      'refund.failed': 'FAILED',
+      'refund.processed': 'PROCESSED'
+    };
+    const status = states[String(event || '')];
+    if (!this.db || !status || !clean(transactionReference) ||
+        !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 ||
+        String(currency || '').toUpperCase() !== 'ZAR') {
+      return { updated: false, reason: 'INVALID_REFUND_EVENT' };
+    }
+    const result = await this.db.prepare(`UPDATE food_refunds
+      SET status=?, paystack_refund_reference=COALESCE(NULLIF(?, ''), paystack_refund_reference),
+          provider_updated_at=?, updated_at=?
+      WHERE payment_reference=? AND amount_cents=? AND currency='ZAR'
+        AND status IN ('PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN')`)
+      .bind(status, clean(refundReference), Date.now(), Date.now(),
+        clean(transactionReference), Number(amountCents)).run();
+    return { updated: Number(result?.meta?.changes || 0) === 1,
+      reason: Number(result?.meta?.changes || 0) === 1 ? 'UPDATED' : 'NO_MATCH_OR_ALREADY_FINAL' };
+  }
+}
