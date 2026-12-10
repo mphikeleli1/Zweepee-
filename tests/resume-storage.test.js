@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveJobResume, extractDocxText } from '../src/employment/resumeStorage.js';
-import { deflateRawSync } from 'node:zlib';
+import { saveJobResume, extractDocxText, extractPdfText } from '../src/employment/resumeStorage.js';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 
 const pdf = new TextEncoder().encode('%PDF-1.7\nvalid test bytes');
 
@@ -84,4 +84,31 @@ test('DOCX extraction stops at a strict decompressed-size limit', async () => {
   const bomb = makeZipWithDocumentXml('<w:document>' + 'A'.repeat(8 * 1024 * 1024) + '</w:document>');
   const text = await extractDocxText(bomb);
   assert.equal(text, '');
+});
+
+test('rejects credentialed and nonstandard-port Green-API media URLs', async () => {
+  const env = { RESUMES_KV: { put: async () => { throw new Error('must not store'); } } };
+  const credentialed = new URL('https://api.greenapi.com/cv');
+  credentialed.username = 'user';
+  credentialed.password = 'pass';
+  for (const url of [credentialed.toString(), 'https://api.greenapi.com:8443/cv']) {
+    let calls = 0;
+    const result = await saveJobResume(env, { url, fileName: 'cv.pdf' }, '27820000000', async () => {
+      calls++;
+      return new Response(pdf);
+    });
+    assert.equal(result.status, 'UNTRUSTED_MEDIA_URL');
+    assert.equal(calls, 0);
+  }
+});
+
+test('PDF extraction stops when a compressed stream expands beyond its limit', async () => {
+  const expanded = Buffer.from('A'.repeat(8 * 1024 * 1024));
+  const compressed = deflateSync(expanded);
+  const pdfBytes = Buffer.concat([
+    Buffer.from('%PDF-1.7\\n<< /Filter /FlateDecode >>\\nstream\\n'),
+    compressed,
+    Buffer.from('\\nendstream\\n')
+  ]);
+  assert.equal(await extractPdfText(new Uint8Array(pdfBytes)), '');
 });
