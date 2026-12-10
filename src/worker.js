@@ -1914,8 +1914,11 @@ export default {
           a.provider_reference,a.error_code,a.created_at,a.updated_at
           FROM whatsapp_inbound_actions a
           JOIN whatsapp_inbound_events e ON e.provider=a.provider AND e.message_id=a.message_id
-          WHERE e.status='UNCERTAIN' OR (e.status='PROCESSING' AND e.updated_at<?)
-          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore).all()
+          WHERE a.status='UNCERTAIN'
+            OR (a.status='PROCESSING' AND a.updated_at<?)
+            OR e.status='UNCERTAIN'
+            OR (e.status='PROCESSING' AND e.updated_at<?)
+          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
