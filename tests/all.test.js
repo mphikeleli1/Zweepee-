@@ -248,7 +248,7 @@ test('10. Stateful WhatsApp Session Engine & Payment Webhooks', async () => {
   const sessionEngine = new WhatsAppSessionEngine();
 
   const onboardingScreen = await sessionEngine.handleIncomingMessage('27820000000', 'hello');
-  assert.ok(onboardingScreen.text.includes('*mrAI*'));
+  assert.ok(onboardingScreen.text.includes('*mrAI™*'));
   assert.ok(onboardingScreen.text.includes('what should I call you'));
   assert.doesNotMatch(onboardingScreen.text, /KFC|Woolies|Pick n Pay|24\/7 personal helper/i);
 
@@ -311,7 +311,7 @@ test('13. New User Onboarding Engine', async () => {
   const onboarding = new UserOnboardingEngine();
   const res1 = await onboarding.handleOnboarding('27811111111', 'hi', 'ONBOARDING_START');
   assert.equal(res1.nextStep, 'ONBOARDING_AWAITING_NAME');
-  assert.ok(res1.screen.text.includes('Welcome to mrAI'));
+  assert.ok(res1.screen.text.includes('Welcome. Your personal AI assistant on WhatsApp.'));
 
   const res2 = await onboarding.handleOnboarding('27811111111', 'Sipho', 'ONBOARDING_AWAITING_NAME');
   assert.equal(res2.nextStep, 'ONBOARDING_AWAITING_LOCATION');
