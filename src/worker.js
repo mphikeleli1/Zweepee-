@@ -1742,6 +1742,16 @@ export default {
       const reconciliationId = crypto.randomUUID();
       let audit, update;
       if (subjectType === 'FOOD_ORDER') {
+        if (resolution === 'RETRYABLE') {
+          const existingActions = await env.DB.prepare(`SELECT COUNT(*) AS total
+            FROM whatsapp_inbound_actions WHERE provider=? AND message_id=?`)
+            .bind(parts[0],parts[1]).first();
+          if (Number(existingActions?.total || 0) > 0) {
+            return new Response(JSON.stringify({ error: 'Inbound event has recorded side effects. Resolve each action first; whole-event retry is blocked.' }), {
+              status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+            });
+          }
+        }
         audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
@@ -1791,6 +1801,67 @@ export default {
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
+    if (path === '/api/v25/food/operations/review/action/resolve' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') return new Response(JSON.stringify({ error: 'Action ledger unavailable' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-action-resolve', {
+        limit: 10, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'Reconciliation rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const provider = String(body.provider || '').trim().toUpperCase();
+      const messageId = String(body.messageId || '').trim();
+      const actionKey = String(body.actionKey || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!['GREEN_API','META_WEBHOOK'].includes(provider) || !messageId || messageId.length > 256 ||
+          !actionKey || actionKey.length > 180 || !['COMPLETED','REJECTED'].includes(resolution) ||
+          reviewer.length < 2 || reviewer.length > 120 || evidence.length < 8 || evidence.length > 500) {
+        return new Response(JSON.stringify({ error: 'Invalid action reconciliation request or evidence' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const now = Date.now();
+      const reconciliationId = crypto.randomUUID();
+      const audit = env.DB.prepare(`INSERT INTO whatsapp_action_reconciliation_audit
+        (reconciliation_id,provider,message_id,action_key,previous_state,resolved_state,reviewer,evidence_reference,created_at)
+        SELECT ?,provider,message_id,action_key,status,?,?,?,?
+        FROM whatsapp_inbound_actions WHERE provider=? AND message_id=? AND action_key=?
+          AND status IN ('PROCESSING','UNCERTAIN')`)
+        .bind(reconciliationId,resolution,reviewer,evidence,now,provider,messageId,actionKey);
+      const update = env.DB.prepare(`UPDATE whatsapp_inbound_actions SET status=?,processing_token=NULL,
+        error_code=NULL,updated_at=?,completed_at=CASE WHEN ?='COMPLETED' THEN ? ELSE completed_at END
+        WHERE provider=? AND message_id=? AND action_key=? AND status IN ('PROCESSING','UNCERTAIN')`)
+        .bind(resolution,now,resolution,now,provider,messageId,actionKey);
+      const results = await env.DB.batch([audit,update]);
+      if (Number(results?.[0]?.meta?.changes || 0)!==1 || Number(results?.[1]?.meta?.changes || 0)!==1) {
+        return new Response(JSON.stringify({ error: 'Action is no longer unresolved or does not exist; refresh the review queue.' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({
+        status: 'resolved', provider, messageId, actionKey, resolution, reconciliationId,
+        reviewer, evidenceRecorded: true,
+        warning: resolution === 'COMPLETED'
+          ? 'This records provider evidence only. It does not resend the message.'
+          : 'This records that the action was not completed. It does not retry or resend it.'
+      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v25/food/operations/review' && method === 'GET') {
       const supplied = request.headers.get('x-mrai-food-operations-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
@@ -1812,7 +1883,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound] = await Promise.all([
+      const [orders, inbound, actions] = await Promise.all([
         env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
           courier_booking_state, restaurant_notification_state, restaurant_notification_error,
           courier_booking_customer_notice_state, courier_booking_customer_notice_error,
@@ -1838,7 +1909,13 @@ export default {
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
             OR (status='PROCESSING' AND updated_at<?)
-          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore).all()
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT a.provider,a.message_id,a.action_key,a.action_type,a.status,
+          a.provider_reference,a.error_code,a.created_at,a.updated_at
+          FROM whatsapp_inbound_actions a
+          JOIN whatsapp_inbound_events e ON e.provider=a.provider AND e.message_id=a.message_id
+          WHERE e.status='UNCERTAIN' OR (e.status='PROCESSING' AND e.updated_at<?)
+          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
