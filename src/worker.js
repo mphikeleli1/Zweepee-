@@ -176,6 +176,21 @@ async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
   return diff === 0;
 }
 
+export function extractMetaWhatsAppMessages(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
+  const messages = [];
+  for (const entry of Array.isArray(body.entry) ? body.entry : []) {
+    for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+      const batch = change?.value?.messages;
+      if (!Array.isArray(batch)) continue;
+      for (const message of batch) {
+        if (message && typeof message === 'object' && !Array.isArray(message)) messages.push(message);
+      }
+    }
+  }
+  return messages;
+}
+
 export function isRetryableCourierBookingFailure(booking) {
   return booking?.success !== true && booking?.errorCode !== 'COURIER_QUOTE_EXPIRED';
 }
@@ -653,55 +668,67 @@ export default {
     // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
-      let inboundEventClaim = null;
-      let inboundPhase = 'SAFE_PREPARATION';
-      let inboundProvider = null;
-      let inboundMessageIdForOutcome = null;
-      const inboundResponse = async (...args) => {
-        if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-          await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
-        }
-        return new Response(...args);
-      };
       try {
         const rawWebhook = await readTextBodyLimited(request, 1024 * 1024);
-        if (!rawWebhook.ok) return await inboundResponse(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+        if (!rawWebhook.ok) return new Response(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
         const rawWebhookBody = rawWebhook.value;
+        let providerType;
         if (path === '/api/v25/webhook/whatsapp') {
-          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return await inboundResponse('Invalid webhook signature', { status: 401 });
+          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
+          providerType = 'META_WEBHOOK';
         } else {
-          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return await inboundResponse('Invalid webhook token', { status: 401 });
+          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return new Response('Invalid webhook token', { status: 401 });
+          providerType = 'GREEN_API';
         }
         const body = JSON.parse(rawWebhookBody);
-        console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
-        const greenMessage = parseGreenApiIncoming(body);
-        let sender;
-        let messageText;
-        let buttonPayload;
-        let locationObj;
-        let providerType;
-        let inboundMessageId = null;
-
-        if (greenMessage) {
-          ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
-          providerType = 'GREEN_API';
-          inboundMessageId = greenMessage.messageId || null;
-        } else if (body?.typeWebhook) {
-          // Green-API status/unsupported events must not be interpreted as user messages.
-          return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
-            headers: { 'Content-Type': 'application/json' }
-          });
-        } else {
-          const value = body?.entry?.[0]?.changes?.[0]?.value || {};
-          const message = value?.messages?.[0];
-          inboundMessageId = typeof message?.id === 'string' ? message.id : null;
-          sender = message?.from;
-          messageText = message?.text?.body || '';
-          buttonPayload = message?.interactive?.button_reply?.id || null;
-          locationObj = message?.location || null;
-          providerType = 'META_WEBHOOK';
+        const greenMessage = providerType === 'GREEN_API' ? parseGreenApiIncoming(body) : null;
+        if (providerType === 'GREEN_API' && !greenMessage) {
+          return new Response(JSON.stringify({ success: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        const metaMessages = providerType === 'META_WEBHOOK' ? extractMetaWhatsAppMessages(body) : [];
+        const inboundItems = providerType === 'GREEN_API'
+          ? [{ greenMessage, metaMessage: null }]
+          : metaMessages.map(metaMessage => ({ greenMessage: null, metaMessage }));
+        if (!inboundItems.length) {
+          return new Response(JSON.stringify({ success: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (inboundItems.length > 50) {
+          return new Response(JSON.stringify({ success: false, error: 'WEBHOOK_BATCH_TOO_LARGE' }), { status: 413, headers: { 'Content-Type': 'application/json' } });
         }
 
+        // Process each provider message independently and sequentially. This preserves
+        // per-message deduplication and sender-session ordering within Meta batches.
+        let processed = 0;
+        let duplicates = 0;
+        for (const inboundItem of inboundItems) {
+          const greenMessage = inboundItem.greenMessage;
+          const metaMessage = inboundItem.metaMessage;
+          let inboundEventClaim = null;
+          let inboundPhase = 'SAFE_PREPARATION';
+          let inboundProvider = providerType;
+          let inboundMessageIdForOutcome = null;
+          const inboundResponse = async (...args) => {
+            if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+            }
+            return new Response(...args);
+          };
+          let sender;
+          let messageText;
+          let buttonPayload;
+          let locationObj;
+          let inboundMessageId = null;
+          if (greenMessage) {
+            ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
+            inboundMessageId = greenMessage.messageId || null;
+          } else {
+            inboundMessageId = typeof metaMessage?.id === 'string' ? metaMessage.id : null;
+            sender = metaMessage?.from;
+            messageText = metaMessage?.text?.body || '';
+            buttonPayload = metaMessage?.interactive?.button_reply?.id || null;
+            locationObj = metaMessage?.location || null;
+          }
+          try {
         // Claim provider message IDs before transcription, OAuth actions, AI, or
         // outbound sends. Sender locking alone does not stop provider redeliveries.
         if (sender && inboundMessageId) {
@@ -964,9 +991,8 @@ export default {
 
         return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
-        });
-      } catch (err) {
-        console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
+        })
+          } catch (err) {        console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
         if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
           const retryable = inboundPhase === 'SAFE_PREPARATION';
           try {
@@ -980,9 +1006,15 @@ export default {
           });
         }
         return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
+          }
+          if (inboundEventClaim?.claimed) processed++;
+          else if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
+        }
+        return new Response(JSON.stringify({ success: true, processed, duplicates }), { headers: { 'Content-Type': 'application/json' } });
+      } catch (err) {
+        console.error(`[whatsapp-webhook] batch failed: ${err?.message || 'unknown'}`);
+        return new Response(JSON.stringify({ success: false, error: 'Webhook batch could not be parsed safely' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
       }
-    }
-
     if (path === '/api/v25/webhook/paystack' && method === 'POST') {
       // Payment-event deduplication must be atomic and durable across Worker isolates.
       // KV/in-memory fallbacks cannot safely arbitrate concurrent provider retries.
