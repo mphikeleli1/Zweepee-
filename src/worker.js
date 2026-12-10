@@ -117,16 +117,46 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
 export async function claimWhatsAppInboundEvent(db, provider, messageId) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
-  if (!id) return { claimed: true, deduplicated: false };
+  if (!id) return { claimed: true, deduplicated: false, token: null };
   if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || id.length > 256) {
     return { claimed: false, deduplicated: true, reason: 'INVALID_EVENT_ID' };
   }
   if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
-  const result = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
-    (provider, message_id, received_at) VALUES (?, ?, ?)`)
-    .bind(source, id, Date.now()).run();
-  const inserted = Number(result?.meta?.changes || 0) === 1;
-  return { claimed: inserted, deduplicated: true, duplicate: !inserted };
+  const now = Date.now();
+  const token = crypto.randomUUID();
+  const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
+    (provider, message_id, received_at, status, processing_token, updated_at)
+    VALUES (?, ?, ?, 'PROCESSING', ?, ?)`)
+    .bind(source, id, now, token, now).run();
+  if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
+  const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
+    SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL
+    WHERE provider=? AND message_id=? AND status='RETRYABLE'`)
+    .bind(token, now, source, id).run();
+  if (Number(reclaimed?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token, reclaimed: true };
+  await db.prepare(`UPDATE whatsapp_inbound_events
+    SET status='UNCERTAIN', processing_token=NULL, updated_at=?,
+        last_error=COALESCE(last_error, 'PROCESSING_LEASE_EXPIRED')
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND updated_at < ?`)
+    .bind(now, source, id, now - 5 * 60 * 1000).run();
+  return { claimed: false, deduplicated: true, duplicate: true };
+}
+
+export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
+  if (!token) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events SET status='COMPLETED',
+    processing_token=NULL, completed_at=?, updated_at=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(Date.now(), Date.now(), provider, messageId, token).run();
+}
+
+export async function failWhatsAppInboundEvent(db, provider, messageId, token, retryable, error) {
+  if (!token) return;
+  await db.prepare(`UPDATE whatsapp_inbound_events SET status=?,
+    processing_token=NULL, updated_at=?, last_error=?
+    WHERE provider=? AND message_id=? AND status='PROCESSING' AND processing_token=?`)
+    .bind(retryable ? 'RETRYABLE' : 'UNCERTAIN', Date.now(),
+      String(error || 'PROCESSING_FAILED').slice(0, 180), provider, messageId, token).run();
 }
 
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
@@ -623,14 +653,24 @@ export default {
     // Green-API and Meta both post to the WhatsApp webhook. Green-API webhook
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
+      let inboundEventClaim = null;
+      let inboundPhase = 'SAFE_PREPARATION';
+      let inboundProvider = null;
+      let inboundMessageIdForOutcome = null;
+      const inboundResponse = async (...args) => {
+        if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+          await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+        }
+        return await inboundResponse(...args);
+      };
       try {
         const rawWebhook = await readTextBodyLimited(request, 1024 * 1024);
-        if (!rawWebhook.ok) return new Response(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+        if (!rawWebhook.ok) return await inboundResponse(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
         const rawWebhookBody = rawWebhook.value;
         if (path === '/api/v25/webhook/whatsapp') {
-          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
+          if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return await inboundResponse('Invalid webhook signature', { status: 401 });
         } else {
-          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return new Response('Invalid webhook token', { status: 401 });
+          if (!await verifyGreenApiWebhookAuthorization(env?.GREEN_API_WEBHOOK_TOKEN, request.headers.get('authorization'))) return await inboundResponse('Invalid webhook token', { status: 401 });
         }
         const body = JSON.parse(rawWebhookBody);
         console.log(`[greenapi-webhook] event typeWebhook=${body?.typeWebhook || 'none'} typeMessage=${body?.messageData?.typeMessage || 'none'}`);
@@ -648,7 +688,7 @@ export default {
           inboundMessageId = greenMessage.messageId || null;
         } else if (body?.typeWebhook) {
           // Green-API status/unsupported events must not be interpreted as user messages.
-          return new Response(JSON.stringify({ success: true, ignored: true }), {
+          return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
           });
         } else {
@@ -666,15 +706,18 @@ export default {
         // outbound sends. Sender locking alone does not stop provider redeliveries.
         if (sender && inboundMessageId) {
           try {
+            inboundProvider = providerType;
+            inboundMessageIdForOutcome = inboundMessageId;
             const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId);
+            inboundEventClaim = inboundClaim;
             if (!inboundClaim.claimed) {
-              return new Response(JSON.stringify({ success: true, duplicate: true }), {
+              return await inboundResponse(JSON.stringify({ success: true, duplicate: true }), {
                 headers: { 'Content-Type': 'application/json' }
               });
             }
           } catch (error) {
             console.error('[whatsapp-inbound-dedupe] claim failed:', error?.message || 'unknown');
-            return new Response(JSON.stringify({ success: false, retry: true, error: 'INBOUND_DEDUPLICATION_UNAVAILABLE' }), {
+            return await inboundResponse(JSON.stringify({ success: false, retry: true, error: 'INBOUND_DEDUPLICATION_UNAVAILABLE' }), {
               status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
             });
           }
@@ -682,11 +725,12 @@ export default {
 
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
+        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
           const earlyTransport = new WhatsAppTransportAdapter(providerType, env);
           if (greenMessage.unsupportedMedia && !String(messageText).trim()) {
             await earlyTransport.sendMessage(sender, { text: `I can't read ${greenMessage.unsupportedMedia}s yet. Please type what you need, or send a voice note. 🙏` });
-            return new Response(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-media' }), { headers: { 'Content-Type': 'application/json' } });
           }
           if (greenMessage.audio) {
             const heard = await transcribeVoiceNote(env, greenMessage.audio);
@@ -697,20 +741,21 @@ export default {
               console.error(`[voice] transcription failed: ${heard.reason}`);
               try { await logInterpretation(env?.SESSIONS_KV, sender, '[voice note]', { ok: false, reason: `voice: ${heard.reason}` }); } catch (_) {}
               await earlyTransport.sendMessage(sender, { text: `🎙️ I couldn't make out that voice note. Please send it again a bit closer to the phone, or type what you need.` });
-              return new Response(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
+              return await inboundResponse(JSON.stringify({ success: true, handled: 'voice-failed' }), { headers: { 'Content-Type': 'application/json' } });
             }
           }
         }
 
         if (!sender || (!String(messageText).trim() && !buttonPayload && !locationObj && !greenMessage?.media)) {
           console.log(`[greenapi-webhook] ignored: no replyable message content (sender=${sender || 'none'})`);
-          return new Response(JSON.stringify({ success: true, ignored: true }), {
+          return await inboundResponse(JSON.stringify({ success: true, ignored: true }), {
             headers: { 'Content-Type': 'application/json' }
           });
         }
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
@@ -728,11 +773,12 @@ export default {
             console.error('[google-oauth] status failed:', error?.message || 'unknown');
             await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
           }
-          return new Response(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
         // A user can link their own Google account directly from WhatsApp.
         // OAuth consent happens at Google; no password or token is requested in chat.
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
           try {
             const oauth = sessionEngine.universalExecution?.googleOAuth;
@@ -755,13 +801,14 @@ export default {
             console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
             await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
           }
-          return new Response(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
             await transportAdapter.sendMessage(sender, { text: 'I can securely receive PDF, DOC and DOCX documents for now. Please send one of those formats.' });
-            return new Response(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'unsupported-document-format' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const stored = await saveJobResume(env, greenMessage.media, sender);
           if (!stored.success) {
@@ -773,7 +820,7 @@ export default {
                   ? 'I could not validate the file. Please export it again as a genuine PDF, DOC or DOCX and resend.'
                   : 'I could not safely save that document. Please try again.';
             await transportAdapter.sendMessage(sender, { text: reason });
-            return new Response(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'document-upload-failed', reason: stored.status }), { headers: { 'Content-Type': 'application/json' } });
           }
           const profile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
           const pendingDocuments = Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : [];
@@ -798,18 +845,19 @@ export default {
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
             : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
           await transportAdapter.sendMessage(sender, { text: reply });
-          return new Response(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'document-saved-pending-classification' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media) {
           const ownerSession = await sessionEngine.getSession(sender);
           if (ownerSession.restaurantMenuStep !== 'ITEMS') {
             await transportAdapter.sendMessage(sender, { text: 'To add a restaurant menu photo, first send *add my restaurant* or *update my menu* and follow the WhatsApp steps. I only process menu photos during menu setup.' });
-            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-outside-setup' }), { headers: { 'Content-Type': 'application/json' } });
           }
           const extracted = await extractRestaurantMenuFromImage(env, greenMessage.media);
           if (!extracted.ok) {
             await transportAdapter.sendMessage(sender, { text: extracted.reason });
-            return new Response(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
           }
           messageText = extracted.text;
         }
@@ -837,12 +885,14 @@ export default {
             return result;
           };
         }
+        inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
           const dbg = { text: formatInterpretations(entries) };
           const dbgDispatch = await transportAdapter.sendMessage(sender, dbg);
-          return new Response(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
+          return await inboundResponse(JSON.stringify({ success: true, screenResponse: dbg, outboundDispatch: dbgDispatch }), { headers: { 'Content-Type': 'application/json' } });
         }
+        inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
         let screenResponse = await withWhatsAppSessionLock(env?.DB, sender, () => sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj));
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
@@ -911,14 +961,24 @@ export default {
           if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(shadow);
         }
 
-        return new Response(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
+        return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (err) {
-        // Always answer 200: a 500 makes Green API mark the webhook as failing
-        // and can disable deliveries entirely. Log for Worker diagnostics instead.
-        console.error(`[greenapi-webhook] failed: ${err.message}`);
-        return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 200 });
+        console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
+        if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+          const retryable = inboundPhase === 'SAFE_PREPARATION';
+          try {
+            await failWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome,
+              inboundEventClaim.token, retryable, err?.message || 'PROCESSING_FAILED');
+          } catch (outcomeError) {
+            console.error('[whatsapp-inbound-dedupe] outcome persistence failed:', outcomeError?.message || 'unknown');
+          }
+          if (retryable) return new Response(JSON.stringify({ success: false, retry: true, error: 'WHATSAPP_PREPARATION_FAILED' }), {
+            status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+          });
+        }
+        return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
       }
     }
 
