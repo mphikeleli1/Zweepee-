@@ -116,7 +116,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
-export async function claimWhatsAppInboundEvent(db, provider, messageId) {
+export async function claimWhatsAppInboundEvent(db, provider, messageId, payload = null) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
   if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
@@ -126,10 +126,21 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId) {
   if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
   const now = Date.now();
   const token = crypto.randomUUID();
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? JSON.stringify({
+        sender: String(payload.sender || '').slice(0, 128),
+        messageText: String(payload.messageText || '').slice(0, 12000),
+        buttonPayload: payload.buttonPayload ? String(payload.buttonPayload).slice(0, 500) : null,
+        location: payload.location && typeof payload.location === 'object'
+          ? { latitude: Number(payload.location.latitude), longitude: Number(payload.location.longitude) }
+          : null,
+        receivedAt: now
+      })
+    : null;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
-    (provider, message_id, received_at, status, processing_token, updated_at)
-    VALUES (?, ?, ?, 'PROCESSING', ?, ?)`)
-    .bind(source, id, now, token, now).run();
+    (provider, message_id, received_at, status, processing_token, updated_at, payload_json)
+    VALUES (?, ?, ?, 'PROCESSING', ?, ?, ?)`)
+    .bind(source, id, now, token, now, safePayload).run();
   if (Number(inserted?.meta?.changes || 0) === 1) return { claimed: true, deduplicated: true, duplicate: false, token };
   const reclaimed = await db.prepare(`UPDATE whatsapp_inbound_events
     SET status='PROCESSING', processing_token=?, updated_at=?, last_error=NULL
@@ -825,7 +836,9 @@ export default {
           try {
             inboundProvider = providerType;
             inboundMessageIdForOutcome = inboundMessageId;
-            const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId);
+            const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
+              sender, messageText, buttonPayload, location: locationObj
+            });
             inboundEventClaim = inboundClaim;
             if (inboundClaim.reason === 'MISSING_EVENT_ID') {
               console.error('[whatsapp-inbound-dedupe] provider message has no stable event ID');
