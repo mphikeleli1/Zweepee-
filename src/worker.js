@@ -942,12 +942,7 @@ export default {
           let inboundPhase = 'SAFE_PREPARATION';
           let inboundProvider = providerType;
           let inboundMessageIdForOutcome = null;
-          const inboundResponse = async (...args) => {
-            if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
-            }
-            return new Response(...args);
-          };
+          const inboundResponse = async (...args) => new Response(...args);
           let sender;
           let messageText;
           let buttonPayload;
@@ -965,33 +960,7 @@ export default {
           }
           const messageResult = await (async () => {
             try {
-        // Claim provider message IDs before transcription, OAuth actions, AI, or
-        // outbound sends. Sender locking alone does not stop provider redeliveries.
-        if (sender) {
-          try {
-            inboundProvider = providerType;
-            inboundMessageIdForOutcome = inboundMessageId;
-            const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
-              sender, messageText, buttonPayload, location: locationObj
-            });
-            inboundEventClaim = inboundClaim;
-            if (inboundClaim.reason === 'MISSING_EVENT_ID') {
-              console.error('[whatsapp-inbound-dedupe] provider message has no stable event ID');
-              return new Response(JSON.stringify({ success: false, error: 'MISSING_PROVIDER_MESSAGE_ID' }), {
-                status: 400, headers: { 'Content-Type': 'application/json' }
-              });
-            }
-            if (!inboundClaim.claimed) {
-              return getWhatsAppDuplicateInboundResponse(inboundClaim);
-            }
-          } catch (error) {
-            console.error('[whatsapp-inbound-dedupe] claim failed:', error?.message || 'unknown');
-            return await inboundResponse(JSON.stringify({ success: false, retry: true, error: 'INBOUND_DEDUPLICATION_UNAVAILABLE' }), {
-              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
-            });
-          }
-        }
-
+        // Restore direct inbound handling without the new D1 event-claim gate.
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
@@ -1403,20 +1372,9 @@ export default {
         return await inboundResponse(JSON.stringify({ success: true, screenResponse, outboundDispatch }), {
           headers: { 'Content-Type': 'application/json' }
         })
-          } catch (err) {        console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
-        if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
-          const retryable = inboundPhase === 'SAFE_PREPARATION';
-          try {
-            await failWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome,
-              inboundEventClaim.token, retryable, err?.message || 'PROCESSING_FAILED');
-          } catch (outcomeError) {
-            console.error('[whatsapp-inbound-dedupe] outcome persistence failed:', outcomeError?.message || 'unknown');
-          }
-          if (retryable) return new Response(JSON.stringify({ success: false, retry: true, error: 'WHATSAPP_PREPARATION_FAILED' }), {
-            status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
-          });
-        }
-        return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
+          } catch (err) {
+            console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
+            return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 500 });
           }
             })();
           if (messageResult?.status === 503) return messageResult;
