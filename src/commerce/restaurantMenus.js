@@ -340,6 +340,30 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  async claimCourierFailureNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'courier_failure_customer_notice_state'
+      : recipient === 'owner' ? 'courier_failure_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const errorColumn = recipient === 'customer' ? 'courier_failure_customer_notice_error' : 'courier_failure_owner_notice_error';
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', ${errorColumn}=NULL, updated_at=?
+      WHERE order_id=? AND courier_booking_state IN ('REJECTED','UNCERTAIN') AND ${column}='PENDING'`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishCourierFailureNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'courier_failure_customer_notice_state'
+      : recipient === 'owner' ? 'courier_failure_owner_notice_state' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const errorColumn = recipient === 'customer' ? 'courier_failure_customer_notice_error' : 'courier_failure_owner_notice_error';
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, ${errorColumn}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async updateCourierStatus({ bookingId, status }) {
     const allowed = { PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 4 };
     const normalized = String(status || '').toUpperCase();
