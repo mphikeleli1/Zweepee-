@@ -256,6 +256,25 @@ export function isSameVerifiedRestaurantPayment(order, amountCents, eventId) {
     String(order.payment_event_id || '') === String(eventId);
 }
 
+export function getFoodPaymentSettlementEvidence(order, paymentData) {
+  const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
+  const courierCode = String(order?.paystack_courier_subaccount_code || '');
+  const shares = paymentData?.split?.shares;
+  const subaccounts = Array.isArray(shares?.subaccounts) ? shares.subaccounts : [];
+  const credits = new Map(subaccounts.map(item =>
+    [String(item?.subaccount_code || ''), Number(item?.amount)]));
+  const fee = Number.isSafeInteger(paymentData?.fees) && paymentData.fees >= 0
+    ? paymentData.fees : null;
+  return {
+    splitVerified: isValidFoodSplitPayment(order, paymentData),
+    actualRestaurantShareCents: credits.get(restaurantCode),
+    actualCourierShareCents: credits.get(courierCode),
+    actualIntegrationShareCents: shares?.integration,
+    actualPaystackShareCents: shares?.paystack,
+    paystackFeeCents: fee
+  };
+}
+
 export function isValidPaystackSuccessEvent(payload) {
   return payload?.event === 'charge.success' &&
     typeof payload?.data?.reference === 'string' && payload.data.reference.trim().length > 0 &&
@@ -1434,25 +1453,16 @@ export default {
           await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' });
           return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: 'ORDER_AMOUNT_OR_STATE_MISMATCH' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
-        const verifiedRestaurantCode = String(foodOrder.paystack_restaurant_subaccount_code || '');
-        const verifiedCourierCode = String(foodOrder.paystack_courier_subaccount_code || '');
-        const observedSubaccounts = Array.isArray(payload.data.split?.shares?.subaccounts)
-          ? payload.data.split.shares.subaccounts : [];
-        const actualSubaccountCredits = new Map(observedSubaccounts.map(item =>
-          [String(item?.subaccount_code || ''), Number(item?.amount)]));
-        const observedIntegrationShare = payload.data.split?.shares?.integration;
-        const observedPaystackShare = payload.data.split?.shares?.paystack;
-        const observedFee = Number.isSafeInteger(payload.data.fees) && payload.data.fees >= 0
-          ? payload.data.fees : null;
-        if (!isValidFoodSplitPayment(foodOrder, payload.data)) {
+        const settlementEvidence = getFoodPaymentSettlementEvidence(foodOrder, payload.data);
+        if (!settlementEvidence.splitVerified) {
           const splitMismatch = await restaurantOrders.markPaymentSplitMismatch({
             reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
             paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
-            actualRestaurantShareCents: actualSubaccountCredits.get(verifiedRestaurantCode),
-            actualCourierShareCents: actualSubaccountCredits.get(verifiedCourierCode),
-            actualIntegrationShareCents: observedIntegrationShare,
-            actualPaystackShareCents: observedPaystackShare,
-            paystackFeeCents: observedFee
+            actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
+            actualCourierShareCents: settlementEvidence.actualCourierShareCents,
+            actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
+            actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
+            paystackFeeCents: settlementEvidence.paystackFeeCents
           });
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
             (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
@@ -1474,11 +1484,11 @@ export default {
         const paid = await restaurantOrders.markPaymentVerified({
           reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
           paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
-          actualRestaurantShareCents: actualSubaccountCredits.get(verifiedRestaurantCode),
-          actualCourierShareCents: actualSubaccountCredits.get(verifiedCourierCode),
-          actualIntegrationShareCents: observedIntegrationShare,
-          actualPaystackShareCents: observedPaystackShare,
-          paystackFeeCents: observedFee
+          actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
+          actualCourierShareCents: settlementEvidence.actualCourierShareCents,
+          actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
+          actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
+          paystackFeeCents: settlementEvidence.paystackFeeCents
         });
         if (!paid.updated && !paid.duplicate) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
@@ -1901,9 +1911,11 @@ export default {
           status: 'provider_payment_not_verified', stateChanged: false,
           reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_OR_CURRENCY_MISMATCH'
         }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-        const splitVerified = isValidFoodSplitPayment(order, {
-          amount: Number(order.customer_total_cents), split: verification.split
+        const settlementEvidence = getFoodPaymentSettlementEvidence(order, {
+          amount: Number(order.customer_total_cents), split: verification.split,
+          fees: verification.feeCents
         });
+        const splitVerified = settlementEvidence.splitVerified;
         const transactionId = String(verification.transactionId || '');
         if (!/^[1-9][0-9]{0,19}$/.test(transactionId)) {
           return new Response(JSON.stringify({ status: 'provider_evidence_incomplete', stateChanged: false }), {
