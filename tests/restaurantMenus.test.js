@@ -233,6 +233,36 @@ test('creates a pending restaurant order only against an active owner-managed re
   assert.match(writes[0].sql, /INSERT OR IGNORE INTO restaurant_orders/);
 });
 
+test('rejects reuse of a transaction ID with a different order ID', async () => {
+  const quoteExpiresAt = Date.now() + 60000;
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('SELECT owner_phone, restaurant_name')
+          ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE',
+              pickup_address: '12 Main Road, Sandton, Johannesburg', confirmed_at: Date.now(),
+              items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]) }
+          : { order_id: 'different-order-id', transaction_id: 'same-transaction',
+              customer_phone: '+27821111111', restaurant_id: 'rest_1', item_price_cents: 6500,
+              items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }]),
+              delivery_address: '10 Main Road, Sandton', pickup_address: '12 Main Road, Sandton, Johannesburg',
+              courier_provider: 'Pingo', courier_quote_id: 'quote-1', courier_amount_cents: 4000,
+              customer_total_cents: 10900, quote_expires_at: quoteExpiresAt }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  await assert.rejects(() => service.createPendingOrder({
+    orderId: 'new-order-id', transactionId: 'same-transaction',
+    customerPhone: '+27821111111', restaurantId: 'rest_1',
+    itemName: 'Chicken burger', itemPriceCents: 6500,
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }],
+    deliveryAddress: '10 Main Road, Sandton', pickupAddress: '12 Main Road, Sandton, Johannesburg',
+    courierProvider: 'Pingo', courierQuoteId: 'quote-1', courierAmountCents: 4000,
+    customerTotalCents: 10900, quoteExpiresAt
+  }), /already bound to a different customer order/i);
+});
+
 test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
   const service = new RestaurantMenuService({ prepare: () => { throw new Error('DB must not be called'); } });
   const input = {
