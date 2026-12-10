@@ -21,6 +21,7 @@ import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { withWhatsAppSessionLock } from './whatsapp/sessionLock.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
+import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -1545,6 +1546,115 @@ export default {
           status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
+    }
+
+    if (path === '/api/v25/food/settlements/reconcile' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-settlement-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_SETTLEMENT_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Settlement reconciliation is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const orderId = String(url.searchParams.get('orderId') || '').trim();
+      const accountRole = String(url.searchParams.get('account') || '').trim().toLowerCase();
+      if (!orderId || orderId.length > 128 || !['restaurant', 'courier', 'platform'].includes(accountRole)) {
+        return new Response(JSON.stringify({ error: 'A valid orderId and account (restaurant, courier or platform) are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const order = await env.DB.prepare(
+        'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const accountCode = accountRole === 'platform' ? 'none' :
+        accountRole === 'restaurant' ? order.paystack_restaurant_subaccount_code :
+          order.paystack_courier_subaccount_code;
+      if (order.payment_status !== 'PAID' || !accountCode) {
+        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'PAID_ORDER_AND_SAVED_ACCOUNT_REQUIRED' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const checkedAt = Date.now();
+      const evidence = await fetchFoodSettlementEvidence({
+        secretKey: env.PAYSTACK_SECRET_KEY, order, accountRole, accountCode
+      });
+      const accountState = evidence.scanComplete ? evidence.state : 'UNKNOWN';
+      for (const match of evidence.matches) {
+        await env.DB.prepare(`INSERT INTO food_order_settlement_evidence
+          (order_id, account_role, settlement_id, settlement_status, transaction_status,
+           transaction_id, transaction_reference, settlement_date, currency, checked_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(order_id, account_role, settlement_id) DO UPDATE SET
+            settlement_status=excluded.settlement_status,
+            transaction_status=excluded.transaction_status,
+            transaction_id=excluded.transaction_id,
+            transaction_reference=excluded.transaction_reference,
+            settlement_date=excluded.settlement_date,
+            currency=excluded.currency,
+            checked_at=excluded.checked_at`)
+          .bind(orderId, accountRole, match.settlementId, match.settlementStatus,
+            match.transactionStatus, match.transactionId, match.transactionReference,
+            match.settlementDate, match.currency, checkedAt).run();
+      }
+      await env.DB.prepare(`INSERT INTO food_order_settlement_checks
+        (order_id, account_role, account_code, state, scan_complete, match_count, checked_at, reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(order_id, account_role) DO UPDATE SET
+          account_code=excluded.account_code, state=excluded.state,
+          scan_complete=excluded.scan_complete, match_count=excluded.match_count,
+          checked_at=excluded.checked_at, reason=excluded.reason`)
+        .bind(orderId, accountRole, accountCode, accountState, evidence.scanComplete ? 1 : 0,
+          evidence.matches.length, checkedAt, evidence.reason || null).run();
+
+      const stored = await env.DB.prepare(
+        'SELECT account_role, state, scan_complete, match_count FROM food_order_settlement_checks WHERE order_id=?'
+      ).bind(orderId).all();
+      const checks = stored.results || [];
+      const byRole = new Map(checks.map(item => [item.account_role, item]));
+      const roles = ['restaurant', 'courier', 'platform'];
+      const allSettled = roles.every(role => {
+        const item = byRole.get(role);
+        return item && item.state === 'SETTLED' && Number(item.scan_complete) === 1 &&
+          Number(item.match_count) === 1;
+      });
+      const anyUnknown = checks.some(item => item.state === 'UNKNOWN' || Number(item.scan_complete) !== 1);
+      const anySettled = checks.some(item => item.state === 'SETTLED');
+      const anyFailed = checks.some(item => item.state === 'FAILED');
+      const aggregateState = allSettled ? 'SETTLED' :
+        anyUnknown ? 'UNKNOWN' :
+          anySettled ? 'PARTIALLY_SETTLED' :
+            anyFailed ? 'FAILED' :
+              checks.length ? 'PENDING' : 'NOT_CHECKED';
+      const reasons = checks.filter(item => item.state === 'UNKNOWN').map(item => item.account_role);
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET settlement_reconciliation_state=?, settlement_reconciliation_checked_at=?,
+            settlement_reconciliation_error=?
+        WHERE order_id=? AND payment_status='PAID' AND paystack_transaction_id=?`)
+        .bind(aggregateState, checkedAt, reasons.length ? `REVIEW_REQUIRED:${reasons.join(',')}` : null,
+          orderId, order.paystack_transaction_id).run();
+
+      return new Response(JSON.stringify({
+        status: aggregateState,
+        account: accountRole,
+        accountStatus: accountState,
+        scanComplete: evidence.scanComplete,
+        reason: evidence.reason || null,
+        matchedSettlements: evidence.matches.map(match => ({
+          settlementId: match.settlementId,
+          settlementStatus: match.settlementStatus,
+          transactionStatus: match.transactionStatus,
+          settlementDate: match.settlementDate
+        })),
+        checkedAt
+      }), { status: evidence.scanComplete ? 200 : 202,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
