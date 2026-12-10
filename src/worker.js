@@ -1385,6 +1385,12 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/request' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      if (approverId.length < 2) {
+        return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
       const authorization = request.headers.get('authorization') || '';
       const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
       if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
@@ -1413,6 +1419,18 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      const reviewerId = String(env?.FOOD_REFUNDS_REVIEWER_ID || '').trim();
+      if (approverId.length < 2 || reviewerId.length < 2) {
+        return new Response(JSON.stringify({ error: 'Both refund operator identities must be configured' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (approverId.toLowerCase() === reviewerId.toLowerCase()) {
+        return new Response(JSON.stringify({ error: 'Refund approver and reviewer must be different operators' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
       const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
