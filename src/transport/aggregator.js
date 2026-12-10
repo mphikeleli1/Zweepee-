@@ -1,3 +1,38 @@
+async function readCourierJsonLimited(response, maxBytes = 64 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
+  if (!response?.body?.getReader) {
+    const body = await response.text();
+    if (new TextEncoder().encode(body).byteLength > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
+    const parsed = JSON.parse(body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
+    return parsed;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('COURIER_RESPONSE_TOO_LARGE');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const parsed = JSON.parse(new TextDecoder().decode(bytes));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
+  return parsed;
+}
+
 export const VEHICLE_CLASSES = {
   BIKE: { code: 'BIKE', maxWeightKg: 10, name: 'Motorcycle' },
   BAKKIE_1TON: { code: 'BAKKIE_1TON', maxWeightKg: 1000, name: 'Bakkie / 1-Ton Truck' },
@@ -64,7 +99,7 @@ export class TransportAggregator {
         })
       });
       if (!response.ok) return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_UNAVAILABLE' };
-      const payload = await response.json();
+      const payload = await readCourierJsonLimited(response);
       if (payload?.status !== true || !Array.isArray(payload.quotes)) {
         return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_RESPONSE_INVALID' };
       }
