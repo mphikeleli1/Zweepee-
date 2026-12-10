@@ -1468,10 +1468,14 @@ export default {
 
       const txId = payload.data.reference;
       const amountCents = payload.data.amount;
-      const eventId = payload.data.id;
-      if (!eventId) {
-        return new Response('Missing Paystack event id', { status: 400 });
+      // Paystack's data.id is the provider transaction ID, not a webhook event
+      // ID. Derive a source-scoped delivery key so the two identifiers never
+      // share a field or are mistaken for one another.
+      const providerTransactionId = String(payload.data.id);
+      if (!/^[1-9][0-9]{0,19}$/.test(providerTransactionId)) {
+        return new Response('Missing or invalid Paystack transaction id', { status: 400 });
       }
+      const eventId = `CHARGE_${providerTransactionId}`;
 
       const idempotency = new IdempotencyManager(env?.DB, env?.SESSIONS_KV);
       const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
@@ -1486,7 +1490,7 @@ export default {
       const restaurantOrders = new RestaurantMenuService(env?.DB);
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
-        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, payload.data.id);
+        const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
         if (Number(foodOrder.customer_total_cents) !== amountCents ||
             (!sameVerifiedPayment && (foodOrder.payment_status !== 'PENDING' || foodOrder.status !== 'PAYMENT_PENDING'))) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
@@ -1502,7 +1506,7 @@ export default {
         const settlement = await settleVerifiedFoodOrder({
           env, restaurantOrders, order: foodOrder,
           paymentData: {
-            reference: txId, transactionId: String(payload.data.id),
+            reference: txId, transactionId: providerTransactionId,
             amountCents, currency: payload.data.currency,
             split: payload.data.split, feeCents: payload.data.fees,
             paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
