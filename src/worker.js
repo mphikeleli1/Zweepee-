@@ -444,7 +444,7 @@ export default {
       }
       const targetState = system === 'UNIVERSAL' ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED') : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
       const reconciliationId = crypto.randomUUID();
-      const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) VALUES (?,?,?,?,?,?,?,?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now);
+      const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mrai_executions WHERE ?='UNIVERSAL' AND id=? AND state=? AND updated_at=?) OR EXISTS (SELECT 1 FROM agent_executions WHERE ?='LEGACY' AND execution_id=? AND status=? AND updated_at=?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now, system, executionId, targetState, now, system, executionId, targetState, now);
       const results = await env.DB.batch([update, audit]);
       if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
         return new Response(JSON.stringify({ error: 'Execution was already changed or does not exist. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
