@@ -93,6 +93,9 @@ export class WhatsAppTransportAdapter {
       : this.renderText(messagePayload);
 
     if (this.providerType === 'GREEN_API') {
+      if (typeof messagePayload?.imageUrl === 'string' && messagePayload.imageUrl) {
+        return this.sendGreenApiFile(toPhoneNumber, messagePayload.imageUrl, 'mrai-logo.jpg', text);
+      }
       return this.sendGreenApiText(toPhoneNumber, text);
     }
 
@@ -141,6 +144,33 @@ export class WhatsAppTransportAdapter {
     }
     const result = await readProviderJsonLimited(response);
     return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now() };
+  }
+
+
+  async sendGreenApiFile(toPhoneNumber, urlFile, fileName, caption) {
+    const instanceId = this.env?.GREEN_API_INSTANCE_ID;
+    const token = this.env?.GREEN_API_TOKEN;
+    const apiUrl = this.env?.GREEN_API_URL;
+    if (!instanceId || !token || !apiUrl) {
+      throw new Error('Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables.');
+    }
+    let parsedUrl;
+    try { parsedUrl = new URL(urlFile); } catch { throw new Error('The mrAI welcome image URL is invalid.'); }
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+      throw new Error('The mrAI welcome image must use a public HTTPS URL.');
+    }
+    const baseUrl = String(apiUrl).replace(/\\/+$/, '');
+    const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendFileByUrl/${encodeURIComponent(token)}`;
+    const response = await this.fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatId: toChatId(toPhoneNumber), urlFile: parsedUrl.href, fileName, caption: String(caption || '').slice(0, 1024) })
+    });
+    if (!response.ok) {
+      throw new Error(`Green-API image send failed (HTTP ${response.status}). Check the instance status and public asset URL.`);
+    }
+    const result = await readProviderJsonLimited(response);
+    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: 'IMAGE' };
   }
 
   /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
