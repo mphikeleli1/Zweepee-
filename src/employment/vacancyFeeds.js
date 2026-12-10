@@ -321,11 +321,19 @@ export class LeverPublicVacancyFeed {
           let validApply = false;
           try {
             const hosted = new URL(hostedUrl);
-            validHosted = hosted.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname);
+            const hostedPath = hosted.pathname.replace(/\\/$/, '');
+            validHosted = hosted.protocol === 'https:' &&
+              ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname) &&
+              hosted.username === '' && hosted.password === '' &&
+              hostedPath === '/' + site.slug + '/' + postingId;
           } catch {}
           try {
             const apply = new URL(applyUrl);
-            validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
+            const applyPath = apply.pathname.replace(/\\/$/, '');
+            validApply = apply.protocol === 'https:' &&
+              ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname) &&
+              apply.username === '' && apply.password === '' &&
+              applyPath === '/' + site.slug + '/' + postingId + '/apply';
           } catch {}
           // Keep provider IDs lossless: sanitising distinct IDs can collapse them
           // onto the same D1 vacancy key and overwrite the wrong employer posting.
