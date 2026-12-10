@@ -326,7 +326,12 @@ export class RestaurantMenuService {
         Number(saved.item_price_cents) !== itemSubtotalCents ||
         String(saved.items_json || '') !== JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))) ||
         String(saved.delivery_address) !== String(order.deliveryAddress) ||
-        Number(saved.customer_total_cents) !== Number(order.customerTotalCents)) {
+        String(saved.pickup_address) !== String(order.pickupAddress) ||
+        String(saved.courier_provider || '') !== String(order.courierProvider || '') ||
+        String(saved.courier_quote_id || '') !== String(order.courierQuoteId || '') ||
+        Number(saved.courier_amount_cents) !== Number(order.courierAmountCents) ||
+        Number(saved.customer_total_cents) !== Number(order.customerTotalCents) ||
+        Number(saved.quote_expires_at) !== Number(order.quoteExpiresAt)) {
       throw new Error('The transaction ID is already bound to a different customer order.');
     }
     return { ...saved, ownerPhone: restaurant.owner_phone, created: Number(insertResult?.meta?.changes || 0) === 1 };
