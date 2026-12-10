@@ -16,13 +16,14 @@ export function isPublicHostname(input) {
         (a === 169 && b === 254) ||
         (a === 172 && b >= 16 && b <= 31) ||
         (a === 192 && (b === 0 || b === 168)) ||
-        (a === 198 && (b === 18 || b === 19)) ||
+        (a === 192 && b === 88 && Number(parts[2]) === 99) ||
+        (a === 198 && (b === 18 || b === 19 || (b === 51 && Number(parts[2]) === 100))) ||
         (a === 203 && b === 0)) return false;
     return true;
   }
   if (host.includes(':')) {
     if (!/^[23][0-9a-f]{0,3}:/i.test(host)) return false;
-    if (/^2001:db8:/i.test(host) || /^2001:0{0,3}0:/i.test(host)) return false;
+    if (/^2001:(?:db8|2|20):/i.test(host) || /^2001:0{0,3}0:/i.test(host) || /^2002:/i.test(host)) return false;
     return true;
   }
   return true;
@@ -46,10 +47,10 @@ const BROWSER_HOST_GUARD = `function isPublicHost(input) {
     const [a,b] = p.map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 0 || b === 168)) || (a === 198 && (b === 18 || b === 19)) || (a === 203 && b === 0)) return false;
+      (a === 192 && (b === 0 || b === 168 || (b === 88 && Number(p[2]) === 99))) || (a === 198 && (b === 18 || b === 19 || (b === 51 && Number(p[2]) === 100))) || (a === 203 && b === 0)) return false;
     return true;
   }
-  if (host.includes(':')) return /^[23][0-9a-f]{0,3}:/i.test(host) && !/^2001:db8:/i.test(host) && !/^2001:0{0,3}0:/i.test(host);
+  if (host.includes(':')) return /^[23][0-9a-f]{0,3}:/i.test(host) && !/^2001:(?:db8|2|20):/i.test(host) && !/^2001:0{0,3}0:/i.test(host) && !/^2002:/i.test(host);
   return true;
 }
 function isSafeRequestUrl(raw) {
