@@ -130,7 +130,11 @@ test('operator recovery and a later signed webhook converge on one transaction a
   assert.equal(isSameVerifiedRestaurantPayment(h.state, 16000, 'webhook-event-77', '987654321'), true);
   const second = await settleVerifiedFoodOrder(coordinatorArgs(h, {
     source: 'PAYSTACK_WEBHOOK', eventId: 'webhook-event-77',
-    fulfillOrder: async () => { providerBookings += 1; return { booking: { success: true } }; }
+    fulfillOrder: async () => {
+      if (!await h.restaurantOrders.claimCourierBooking()) return { booking: null };
+      providerBookings += 1;
+      return { booking: { success: true } };
+    }
   }));
   assert.equal(second.ok, true);
   assert.equal(second.courierBooked, true);
