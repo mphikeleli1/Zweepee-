@@ -122,7 +122,23 @@ async function googleFetch(accessToken, path, options = {}, fetchImpl = fetch) {
     ...options,
     headers: { Authorization: 'Bearer ' + accessToken, ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) }
   });
-  const payload = await response.json().catch(() => ({}));
+  const bounded = await readGoogleResponseTextLimited(response, 5 * 1024 * 1024);
+  if (bounded.truncated) {
+    const error = new Error('Google API response exceeded the 5 MiB safety limit.');
+    error.status = 502;
+    error.code = 'GOOGLE_API_RESPONSE_TOO_LARGE';
+    throw error;
+  }
+  let payload = {};
+  if (bounded.text) {
+    try { payload = JSON.parse(bounded.text); }
+    catch {
+      const error = new Error('Google API returned invalid JSON.');
+      error.status = 502;
+      error.code = 'GOOGLE_API_INVALID_JSON';
+      throw error;
+    }
+  }
   if (!response.ok) {
     const error = new Error(payload.error?.message || 'Google API request failed.');
     error.status = response.status;
