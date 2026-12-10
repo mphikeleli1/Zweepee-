@@ -1088,6 +1088,9 @@ export default {
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || onboardingActive) {
+            if (startJobSearch && !hasSavedJobState) {
+              await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
+            }
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, startJobSearch ? '' : incoming);
             if (stepResult.completed) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1117,10 +1120,14 @@ export default {
               employmentReply = stepResult.text;
             }
           } else if (/^enable job applications$/i.test(incoming)) {
-            onboardingState.step = 'EMPLOYMENT_MANDATE';
-            onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
-            employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
+              employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
+            } else {
+              onboardingState.step = 'EMPLOYMENT_MANDATE';
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+            }
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
