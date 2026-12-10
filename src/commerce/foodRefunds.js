@@ -163,7 +163,7 @@ export class FoodRefundService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
-  async applyWebhook({ event, transactionReference, refundReference, amountCents, currency }) {
+  async applyWebhook({ event, transactionReference, refundReference, refundId, amountCents, currency }) {
     const states = {
       'refund.pending': 'PENDING',
       'refund.processing': 'PROCESSING',
@@ -184,13 +184,16 @@ export class FoodRefundService {
     if (!suppliedRefundReference) {
       return { updated: false, reason: 'REFUND_REFERENCE_REQUIRED' };
     }
+    const providerId = Number.isSafeInteger(Number(refundId)) && Number(refundId) > 0
+      ? Number(refundId) : null;
     const result = await this.db.prepare(`UPDATE food_refunds
-      SET status=?, paystack_refund_reference=COALESCE(NULLIF(?, ''), paystack_refund_reference),
+      SET status=?, paystack_refund_id=COALESCE(?, paystack_refund_id),
+          paystack_refund_reference=COALESCE(NULLIF(?, ''), paystack_refund_reference),
           provider_updated_at=?, updated_at=?
       WHERE payment_reference=? AND amount_cents=? AND currency='ZAR'
         AND refund_reference=?
         AND status IN ('PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN')`)
-      .bind(status, suppliedRefundReference, Date.now(), Date.now(),
+      .bind(status, providerId, suppliedRefundReference, Date.now(), Date.now(),
         clean(transactionReference), Number(amountCents), suppliedRefundReference).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'UPDATED' : 'NO_MATCH_OR_ALREADY_FINAL' };
