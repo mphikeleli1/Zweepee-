@@ -158,7 +158,8 @@ export class CloudflareBrowserRunBridge {
   async readCache(kind, identity, ttlSeconds) {
     if (!this.cache || typeof this.cache.get !== 'function') return null;
     try {
-      const key = await cacheKey(kind, identity);\n      if (!key) return null;\n      const raw = await this.cache.get(key);
+      const key = await cacheKey(kind, identity);
+      if (!key) return null;\n      const raw = await this.cache.get(key);
       if (!raw) return null;
       const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const checkedAt = Number(value?.checkedAt);
@@ -171,7 +172,8 @@ export class CloudflareBrowserRunBridge {
   async writeCache(kind, identity, value, ttlSeconds) {
     if (!this.cache || typeof this.cache.put !== 'function') return;
     try {
-      const key = await cacheKey(kind, identity);\n      if (!key) return;\n      await this.cache.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds });
+      const key = await cacheKey(kind, identity);
+      if (!key) return;\n      await this.cache.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds });
     } catch {
       // Cache outages must never block a customer request.
     }
