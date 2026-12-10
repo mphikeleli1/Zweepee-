@@ -159,7 +159,7 @@ export class WhatsAppTransportAdapter {
     if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
       throw new Error('The mrAI welcome image must use a public HTTPS URL.');
     }
-    const baseUrl = String(apiUrl).replace(/\\/+$/, '');
+    const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendFileByUrl/${encodeURIComponent(token)}`;
     const response = await this.fetchImpl(url, {
       method: 'POST',
