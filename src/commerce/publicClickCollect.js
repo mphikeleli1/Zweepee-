@@ -14,7 +14,7 @@ export const NATIONAL_CHAIN_TARGETS = Object.freeze([
   'Dis-Chem', 'Clicks', 'Medirite', 'Game', 'Builders Warehouse',
   'Cashbuild', 'PEP', 'Ackermans', 'Mr Price', 'Jet', 'Truworths',
   'Edgars', 'The Foschini Group', 'Incredible Connection', 'HiFi Corp',
-  'Takealot', 'Decathlon', ' @Home', 'Baby City', 'Toys R Us'
+  'Takealot', 'Decathlon', '@Home', 'Baby City', 'Toys R Us'
 ]);
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
