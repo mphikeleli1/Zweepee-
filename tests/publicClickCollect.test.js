@@ -201,6 +201,23 @@ test('order submission requires explicit approval and verified provider evidence
   assert.equal(placed.evidenceId, 'receipt-proof-1');
 });
 
+test('fixed-brand checkout requires durable provider evidence before reporting success', async () => {
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, orderReference: 'KFC-123', status: 'ACCEPTED'
+    }))
+  });
+  const result = await adapter.placeOrder({
+    channelUrl: 'https://kfc.co.za/order',
+    customerApprovalId: 'approval-1',
+    idempotencyKey: 'kfc-order-123',
+    items: [{ id: 'meal-1', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'ORDER_CONFIRMATION_NOT_VERIFIED');
+});
+
 test('order submission never reports success for unverified or rejected responses', async () => {
   const adapter = new PublicClickCollectAdapter('hungry_lion', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
