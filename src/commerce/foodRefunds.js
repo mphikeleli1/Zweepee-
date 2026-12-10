@@ -60,6 +60,7 @@ export class FoodRefundService {
     const refundWindowStart = new Date();
     refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
     return order?.status === 'PAID' && order?.payment_status === 'PAID' &&
+      order?.payment_split_state === 'VERIFIED' &&
       !!clean(order?.payment_reference) && order?.courier_booking_state === 'REJECTED' &&
       !order?.courier_booking_id && Number.isSafeInteger(paidAt) &&
       paidAt >= refundWindowStart.getTime() && paidAt <= Date.now() + 60 * 1000 &&
