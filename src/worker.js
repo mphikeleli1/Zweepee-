@@ -1329,7 +1329,7 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
-      const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+      const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
       const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
           !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
