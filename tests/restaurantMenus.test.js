@@ -247,7 +247,8 @@ test('rejects reuse of a transaction ID with a different order ID', async () => 
               items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }]),
               delivery_address: '10 Main Road, Sandton', pickup_address: '12 Main Road, Sandton, Johannesburg',
               courier_provider: 'Pingo', courier_quote_id: 'quote-1', courier_amount_cents: 4000,
-              customer_total_cents: 10900, quote_expires_at: quoteExpiresAt }
+              customer_total_cents: 10900, quote_expires_at: quoteExpiresAt },
+        run: async () => ({ meta: { changes: 0 } })
       })
     })
   };
