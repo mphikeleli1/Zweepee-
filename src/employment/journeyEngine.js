@@ -658,7 +658,13 @@ export class EmploymentJourneyEngine {
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
-    `).bind(approvedAt, approvedAt, row.application_id).run();
+        AND EXISTS (
+          SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at > ?)
+        )
+    `).bind(approvedAt, approvedAt, row.application_id, approvedAt).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
