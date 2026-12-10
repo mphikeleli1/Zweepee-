@@ -108,6 +108,26 @@ test('refund request is staged and requires a different reviewer to execute', as
   assert.equal(getRefund().reviewed_by, 'finance-admin-b');
 });
 
+test('refund references remain distinct for long IDs and punctuation variants', async () => {
+  const ids = [
+    'food-order-' + 'x'.repeat(90) + '-A',
+    'food-order-' + 'x'.repeat(90) + '-B',
+    'food.order-123',
+    'food_order-123'
+  ];
+  const references = [];
+  for (const orderId of ids) {
+    const { db, getRefund } = makeDb({ order_id: orderId });
+    const result = await new FoodRefundService(db).requestRefund({
+      ...approval, orderId
+    });
+    assert.equal(result.requested, true);
+    references.push(getRefund().refund_reference);
+  }
+  assert.equal(new Set(references).size, ids.length);
+  assert.ok(references.every(reference => /^MFR_[a-f0-9]{56}$/.test(reference)));
+});
+
 test('refund request is allowed only for paid orders with rejected unbooked courier inside one year', async () => {
   for (const overrides of [
     { payment_status: 'PENDING' },
