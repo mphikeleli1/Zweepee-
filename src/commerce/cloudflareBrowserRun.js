@@ -225,59 +225,6 @@ export class CloudflareBrowserRunBridge {
     }
   }
 
-  async discoverBrand({ brandName, orderUrl, allowedHosts = [], area } = {}) {
-    const target = String(orderUrl || '');
-    let parsed;
-    try { parsed = new URL(target); } catch { return { ok: false, code: 'UNSAFE_PUBLIC_URL' }; }
-    const allowed = Array.isArray(allowedHosts) ? allowedHosts.map(x => String(x).toLowerCase()) : [];
-    if (!isPublicHttps(target) || !allowed.some(root =>
-      parsed.hostname.toLowerCase() === root || parsed.hostname.toLowerCase().endsWith('.' + root)
-    )) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    const script = `async ({ page }) => {
-      const target = __URL__;
-      await page.route('**/*', async route => {
-        let requestUrl;
-        try { requestUrl = new URL(route.request().url()); } catch { return route.abort(); }
-        const host = requestUrl.hostname.toLowerCase();
-        const roots = __HOSTS__;
-        const permitted = requestUrl.protocol === 'https:' && !requestUrl.username && !requestUrl.password &&
-          !requestUrl.port && roots.some(root => host === root || host.endsWith('.' + root));
-        if (!permitted) return route.abort();
-        return route.continue();
-      });
-      await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
-      const title = await page.title().catch(() => '');
-      const body = await page.locator('body').innerText().catch(() => '');
-      const links = await page.locator('a[href^="https://"]').evaluateAll(nodes =>
-        nodes.map(a => ({ href: a.href, text: (a.innerText || a.getAttribute('aria-label') || '').trim() }))
-          .filter(x => x.text).slice(0, 40)
-      );
-      const brand = __BRAND__;
-      const identityText = (title + ' ' + body.slice(0, 5000)).toLowerCase();
-      const brandVerified = identityText.includes(brand.toLowerCase());
-      const orderingChannelVisible = /order|delivery|collection|menu|start.*order/i.test(title + ' ' + body.slice(0, 5000));
-      return { title: title.slice(0, 160), url: page.url(), brandVerified, orderingChannelVisible,
-        branch: null, links, checkedAt: Date.now() };
-    }`;
-    const result = await this.run(script, {
-      url: target, hosts: allowed, brand: String(brandName || '')
-    }, allowed.flatMap(host => [host, '*.' + host]));
-    if (!result.ok) return result;
-    const value = result.result || {};
-    const finalUrl = String(value.url || '');
-    if (!isPublicHttps(finalUrl)) return { ok: false, code: 'UNSAFE_PUBLIC_URL' };
-    const finalHost = new URL(finalUrl).hostname.toLowerCase();
-    if (!allowed.some(root => finalHost === root || finalHost.endsWith('.' + root))) {
-      return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    }
-    if (value.brandVerified !== true || value.orderingChannelVisible !== true) {
-      return { ok: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
-    }
-    return { ok: true, channelUrl: finalUrl, branch: String(area || '').trim() || null,
-      channelType: 'WEB', brandVerified: true, orderingChannelVisible: true,
-      checkedAt: Number(value.checkedAt) || Date.now() };
-  }
-
   async discover({ query, area }) {
     const identity = `${String(query || '').trim().toLowerCase()}|${String(area || '').trim().toLowerCase()}`;
     const cached = await this.readCache('discovery', identity, CACHE_TTLS.discovery);
