@@ -4623,7 +4623,7 @@ Do not create another payment. Your order is not paid until Paystack confirms it
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
       const deliveryAddress = String(text || '').trim();
-      if (deliveryAddress.length < 8 || deliveryAddress.length > 240) {
+      if (deliveryAddress.length < 8 || deliveryAddress.length > 240 || /^saved location$/i.test(deliveryAddress)) {
         return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
       }
       const cart = Array.isArray(session.cart) ? session.cart : [];
@@ -5000,7 +5000,7 @@ Do not create another payment. Your order is not paid until Paystack confirms it
         }
         session.step = 'AWAITING_NEW_ADDRESS';
         const address = String(session.activeAddress || userProfile.address || '').trim();
-        if (address.length < 8 || address.length > 240) {
+        if (address.length < 8 || address.length > 240 || /^saved location$/i.test(address)) {
           await this.saveSession(waId, session);
           return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
         }
