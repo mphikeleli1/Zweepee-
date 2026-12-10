@@ -4902,6 +4902,7 @@ Do not create another payment. Your order is not paid until Paystack confirms it
             return {
               text: `📨 *Order request sent to ${order.restaurant_name}.*\n\nOrder: *${order.order_id}*\nThe restaurant must accept before we proceed. No payment has been taken and no courier has been booked yet. Reply *CANCEL ORDER ${order.order_id}* if you change your mind.`,
               outbound: [{
+                foodOrderId: order.order_id,
                 to: order.ownerPhone,
                 ref: order.order_id,
                 text: `🍽️ *New mrAI order request*\n\nOrder: *${order.order_id}*\nCustomer: ${waId}\nItem: ${item.name}\nItem price: R${(item.priceCents / 100).toFixed(2)}\nDelivery: ${session.activeAddress}\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\n\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
