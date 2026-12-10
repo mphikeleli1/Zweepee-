@@ -1,3 +1,16 @@
+function normalizePaystackTransactionId(value) {
+  let id;
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value <= 0) return null;
+    id = String(value);
+  } else {
+    id = String(value ?? '').trim();
+    if (!/^[1-9][0-9]{0,19}$/.test(id)) return null;
+  }
+  try { return BigInt(id) <= 18446744073709551615n ? id : null; }
+  catch { return null; }
+}
+
 async function readPaystackJsonLimited(response, maxBytes = 16 * 1024) {
   const declared = Number(response?.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('Paystack response exceeds the permitted size.');
@@ -231,7 +244,7 @@ export class PaystackPaymentGateway {
       amountCents: Number(data.amount || 0),
       currency: data.currency,
       status: data.status,
-      transactionId: (typeof data.id === 'number' && Number.isSafeInteger(data.id) && data.id > 0) || (typeof data.id === 'string' && /^[1-9][0-9]{0,19}$/.test(data.id)) ? String(data.id) : null,
+      transactionId: normalizePaystackTransactionId(data.id),
       // Keep Paystack's actual split evidence intact for deterministic validation.
       split: data.split && typeof data.split === 'object' ? data.split : null,
       feeCents: Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null,
