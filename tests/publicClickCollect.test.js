@@ -130,6 +130,20 @@ test('fixed-brand and open-world checkout refuse order submission without a vali
   assert.equal(calls, 0);
 });
 
+test('fixed-brand and open-world adapters bound untrusted automation response bodies', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const oversized = () => new Response(' '.repeat(300 * 1024), {
+    status: 200, headers: { 'Content-Length': String(300 * 1024) }
+  });
+  const fixed = new PublicClickCollectAdapter('kfc', { env, fetchImpl: async () => oversized() });
+  const open = new AnyPublicBusinessAdapter({ env, fetchImpl: async () => oversized() });
+  assert.equal((await fixed.discover({ area: 'Sandton' })).code, 'PUBLIC_CHECKOUT_RESPONSE_INVALID');
+  assert.equal((await open.discover({ query: 'restaurant', area: 'Sandton' })).code, 'PUBLIC_CHECKOUT_RESPONSE_INVALID');
+});
+
 test('fixed-brand and open-world catalogues reject missing, stale and future price timestamps', async () => {
   const env = {
     CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
