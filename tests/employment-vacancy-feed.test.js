@@ -136,6 +136,29 @@ test('Lever public feed stores only direct, published employer postings with sub
   assert.deepEqual(requested[0].options.cf, { cacheTtl: 900, cacheEverything: true });
 });
 
+test('Lever feed rejects missing, invalid, or implausibly future posting dates', async () => {
+  const writes = [];
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => { writes.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const base = {
+    id: 'posting-date-check', text: 'Warehouse Assistant', state: 'published',
+    categories: { location: 'Johannesburg, Gauteng' },
+    hostedUrl: 'https://jobs.lever.co/exampleco/posting-date-check',
+    applyUrl: 'https://jobs.lever.co/exampleco/posting-date-check/apply'
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [
+      { ...base, createdAt: undefined },
+      { ...base, id: 'bad-date', hostedUrl: 'https://jobs.lever.co/exampleco/bad-date', applyUrl: 'https://jobs.lever.co/exampleco/bad-date/apply', createdAt: 'not-a-date' },
+      { ...base, id: 'future-date', hostedUrl: 'https://jobs.lever.co/exampleco/future-date', applyUrl: 'https://jobs.lever.co/exampleco/future-date/apply', createdAt: Date.now() + 2 * 86400000 }
+    ]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 3);
+  assert.equal(writes.length, 0);
+});
+
 test('Lever public feed rejects untrusted apply URLs', async () => {
   const saved = [];
   const db = { prepare() { return { bind() { return { first: async () => null, run: async () => { saved.push(true); return { meta: { changes: 1 } }; } }; } }; } };
