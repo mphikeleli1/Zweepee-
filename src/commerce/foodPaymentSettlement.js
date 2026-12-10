@@ -167,7 +167,7 @@ async function writeOperatorAudit(env, { transactionId, order, reviewer, evidenc
   await env.DB.prepare(`INSERT OR IGNORE INTO operations_reconciliation_audit
     (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
     VALUES (?, 'FOOD_ORDER', ?, ?, ?, ?, ?, ?)`)
-    .bind(`food-paystack-${transactionId}`, String(order.order_id),
+    .bind(`food-paystack-${transactionId}-${String(resolvedState).slice(0,80)}`, String(order.order_id),
       String(previousState || 'PENDING'), String(resolvedState),
       String(reviewer), String(evidenceReference), Date.now()).run();
 }
