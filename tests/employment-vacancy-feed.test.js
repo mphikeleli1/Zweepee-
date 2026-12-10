@@ -133,6 +133,7 @@ test('Lever public feed stores only direct, published employer postings with sub
   assert.equal(raw.lever.employerId, 'lever_exampleco');
   assert.equal(requested[0].url.hostname, 'api.lever.co');
   assert.equal(requested[0].options.redirect, 'error');
+  assert.deepEqual(requested[0].options.cf, { cacheTtl: 900, cacheEverything: true });
 });
 
 test('Lever public feed rejects untrusted apply URLs', async () => {
