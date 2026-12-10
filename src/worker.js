@@ -853,7 +853,7 @@ export default {
       const callbackUrl = `${url.origin}/api/v25/webhook/greenapi`;
       const settings = {
         webhookUrl: callbackUrl,
-        webhookUrlToken: env.GREEN_API_WEBHOOK_TOKEN,
+        webhookUrlToken: `Bearer ${env.GREEN_API_WEBHOOK_TOKEN}`,
         delaySendMessagesMilliseconds: 500,
         markIncomingMessagesReaded: 'no',
         incomingWebhook: 'yes',
