@@ -728,7 +728,8 @@ export default {
             buttonPayload = metaMessage?.interactive?.button_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
-          try {
+          const messageResult = await (async () => {
+            try {
         // Claim provider message IDs before transcription, OAuth actions, AI, or
         // outbound sends. Sender locking alone does not stop provider redeliveries.
         if (sender && inboundMessageId) {
@@ -1007,6 +1008,8 @@ export default {
         }
         return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
           }
+            })();
+          if (messageResult?.status === 503) return messageResult;
           if (inboundEventClaim?.claimed) processed++;
           else if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
         }
