@@ -177,6 +177,10 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
     if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (this.browserRun.isConfigured() &&
+        (result.brandVerified !== true || result.orderingChannelVisible !== true)) {
+      return { available: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
+    }
     return {
       available: true,
       brandId: this.brandId,
