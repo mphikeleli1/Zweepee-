@@ -376,3 +376,14 @@ test('fixed-brand and open-world discovery reject credentialed and nonstandard-p
     assert.equal((await open.discover({ query: 'store', area: 'Sandton' })).code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
   }
 });
+
+
+test('public HTTPS URL guard rejects embedded credentials and nonstandard ports', async () => {
+  const { isPublicHttps } = await import('../src/commerce/cloudflareBrowserRun.js');
+  const credentialed = new URL('https://kfc.co.za/order');
+  credentialed.username = 'demo';
+  credentialed.password = 'test';
+  assert.equal(isPublicHttps(credentialed.toString()), false);
+  assert.equal(isPublicHttps('https://kfc.co.za:8443/order'), false);
+  assert.equal(isPublicHttps('https://kfc.co.za/order'), true);
+});
