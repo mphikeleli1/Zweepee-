@@ -1150,9 +1150,9 @@ export default {
         }
         const order = paid.order || foodOrder;
         let booking = null;
-        // If payment was committed but courier booking failed transiently,
-        // Paystack's retry for the same verified event must resume delivery.
-        // The courier adapter uses orderId as its provider idempotency key.
+        // Payment is recorded before courier dispatch. A durable one-time claim
+        // prevents concurrent webhooks or scheduled work from booking twice.
+        // Ambiguous provider outcomes are quarantined for reconciliation.
         if ((paid.updated || (paid.duplicate && !order.courier_booking_id)) &&
             await restaurantOrders.claimCourierBooking(order.order_id)) {
           const courier = new TransportAggregator({ env });
@@ -1421,9 +1421,8 @@ export default {
     tasks.push(employment_dispatchTask);
 
     const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
-      // Paid orders with a live quote are retried using the order ID as the
-      // provider idempotency key. Expired quotes are escalated once; never
-      // silently dropped or retried using an invalid quote.
+      // Paid orders receive one durable courier booking attempt. Ambiguous
+      // provider outcomes are never replayed; expired quotes are escalated.
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
       const now = Date.now();
       // Recover order requests that were persisted before the WhatsApp send path
