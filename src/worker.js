@@ -942,7 +942,12 @@ export default {
           let inboundPhase = 'SAFE_PREPARATION';
           let inboundProvider = providerType;
           let inboundMessageIdForOutcome = null;
-          const inboundResponse = async (...args) => new Response(...args);
+          const inboundResponse = async (...args) => {
+            if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+              await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
+            }
+            return new Response(...args);
+          };
           let sender;
           let messageText;
           let buttonPayload;
@@ -960,7 +965,19 @@ export default {
           }
           const messageResult = await (async () => {
             try {
-        // Restore direct inbound handling without the new D1 event-claim gate.
+        // Claim the provider's stable message ID before transcription, state changes,
+        // or outbound sends. This is one atomic D1 insert, not a sender/session lock.
+        if (sender && inboundMessageId) {
+          inboundProvider = providerType;
+          inboundMessageIdForOutcome = inboundMessageId;
+          inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
+            sender, messageText, buttonPayload, location: locationObj
+          });
+          if (!inboundEventClaim.claimed) {
+            return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
+          }
+        }
+        // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;
         if (greenMessage && (greenMessage.audio || greenMessage.unsupportedMedia) && sender) {
@@ -1401,6 +1418,19 @@ export default {
         })
           } catch (err) {
             console.error(`[greenapi-webhook] failed: ${err?.message || 'unknown'}`);
+            if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
+              const retryable = inboundPhase === 'SAFE_PREPARATION';
+              try {
+                await failWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome,
+                  inboundEventClaim.token, retryable, err?.message || 'PROCESSING_FAILED');
+              } catch (outcomeError) {
+                console.error('[whatsapp-inbound-dedupe] outcome persistence failed:', outcomeError?.message || 'unknown');
+              }
+              if (retryable) return new Response(JSON.stringify({ success: false, retry: true, error: 'WHATSAPP_PREPARATION_FAILED' }), {
+                status: 503, headers: { 'Retry-After': '30' }
+              });
+              return new Response(JSON.stringify({ success: false, error: 'Webhook processing outcome requires reconciliation' }), { status: 200 });
+            }
             return new Response(JSON.stringify({ success: false, error: 'Webhook processing failed' }), { status: 500 });
           }
             })();
