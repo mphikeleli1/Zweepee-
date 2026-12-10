@@ -106,9 +106,9 @@ test('PDF extraction stops when a compressed stream expands beyond its limit', a
   const expanded = Buffer.from('A'.repeat(8 * 1024 * 1024));
   const compressed = deflateSync(expanded);
   const pdfBytes = Buffer.concat([
-    Buffer.from('%PDF-1.7\\n<< /Filter /FlateDecode >>\\nstream\\n'),
+    Buffer.from(['%PDF-1.7', '<< /Filter /FlateDecode >>', 'stream', ''].join(String.fromCharCode(10))),
     compressed,
-    Buffer.from('\\nendstream\\n')
+    Buffer.from([String.fromCharCode(10), 'endstream', ''].join(String.fromCharCode(10)))
   ]);
   assert.equal(await extractPdfText(new Uint8Array(pdfBytes)), '');
 });
