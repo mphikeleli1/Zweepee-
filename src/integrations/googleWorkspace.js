@@ -28,6 +28,48 @@ const b64 = (bytes) => {
 };
 const unb64 = (value) => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 
+
+export async function readGoogleResponseTextLimited(response, maxBytes = 256 * 1024) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) return { text: '', truncated: true };
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    let truncated = false;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const remaining = maxBytes - total;
+        if (value.byteLength > remaining) {
+          if (remaining > 0) chunks.push(value.subarray(0, remaining));
+          total = maxBytes;
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      return { text: new TextDecoder().decode(bytes), truncated };
+    } catch {
+      try { await reader.cancel(); } catch {}
+      return { text: '', truncated: true };
+    }
+  }
+  try {
+    const text = await response.text();
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.byteLength <= maxBytes) return { text, truncated: false };
+    return { text: new TextDecoder().decode(bytes.subarray(0, maxBytes)), truncated: true };
+  } catch {
+    return { text: '', truncated: true };
+  }
+}
+
 async function encryptionKey(secret) {
   if (!secret || secret.length < 32) throw new Error('GOOGLE_TOKEN_ENCRYPTION_KEY must be at least 32 characters.');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
