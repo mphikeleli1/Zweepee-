@@ -9,6 +9,8 @@ This document describes the food-delivery path currently implemented in mrAI. It
 - The basket subtotal is the sum of its verified line prices. Goods carry 0% markup.
 - Courier margin is 10% when the goods subtotal is below R100 and 20% at or above R100. The boundary is exactly 10,000 cents.
 - A live, identified and unexpired courier quote is required. The quote is not a booking.
+- Public click-and-collect catalogue prices are accepted only with a provider timestamp no older than five minutes and no more than 30 seconds in the future.
+- Public click-and-collect baskets are limited to 20 distinct lines and 20 units per line. Every order submission requires a bounded, stable idempotency key as well as customer approval.
 - The customer approves the final all-inclusive total before a restaurant request is created.
 
 ## Restaurant decision and payment
@@ -23,7 +25,8 @@ This document describes the food-delivery path currently implemented in mrAI. It
 
 - Booking starts only after the payment event is verified and recorded.
 - A D1 compare-and-set claim allows one booking attempt per order.
-- A provider timeout, 5xx, oversized/malformed acknowledgement, missing booking evidence or persistence failure is not treated as a safe retry.
+- A provider timeout, 5xx without explicit no-booking evidence, oversized/malformed acknowledgement, missing booking evidence or persistence failure is not treated as a safe retry.
+- A retry is allowed only when the authenticated adapter returns HTTP 409, 429 or 503 with both `bookingCreated: false` and `retryable: true`. The durable claim is reset before the same Paystack event is released for redelivery.
 - Stale PROCESSING claims become UNCERTAIN. They are not replayed.
 - A confirmed booking is stored before the order is reported as courier-booked.
 - Paid orders with expired quotes, rejected bookings or uncertain outcomes are escalated to both customer and restaurant. Neither party is told to dispatch without a confirmed booking.
