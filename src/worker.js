@@ -117,7 +117,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
 export async function claimWhatsAppInboundEvent(db, provider, messageId) {
   const source = String(provider || '');
   const id = String(messageId || '').trim();
-  if (!id) return { claimed: true, deduplicated: false, token: null };
+  if (!id) return { claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID' };
   if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || id.length > 256) {
     return { claimed: false, deduplicated: true, reason: 'INVALID_EVENT_ID' };
   }
@@ -732,12 +732,18 @@ export default {
             try {
         // Claim provider message IDs before transcription, OAuth actions, AI, or
         // outbound sends. Sender locking alone does not stop provider redeliveries.
-        if (sender && inboundMessageId) {
+        if (sender) {
           try {
             inboundProvider = providerType;
             inboundMessageIdForOutcome = inboundMessageId;
             const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId);
             inboundEventClaim = inboundClaim;
+            if (inboundClaim.reason === 'MISSING_EVENT_ID') {
+              console.error('[whatsapp-inbound-dedupe] provider message has no stable event ID');
+              return new Response(JSON.stringify({ success: false, error: 'MISSING_PROVIDER_MESSAGE_ID' }), {
+                status: 400, headers: { 'Content-Type': 'application/json' }
+              });
+            }
             if (!inboundClaim.claimed) {
               return await inboundResponse(JSON.stringify({ success: true, duplicate: true }), {
                 headers: { 'Content-Type': 'application/json' }
