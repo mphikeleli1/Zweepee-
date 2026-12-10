@@ -32,14 +32,31 @@ export function isPublicHostname(input) {
 const PUBLIC_SUFFIX_HOSTS = new Set([
   'com', 'net', 'org', 'gov', 'edu', 'co.uk', 'org.uk', 'gov.uk', 'ac.uk',
   'com.au', 'net.au', 'org.au', 'co.nz', 'com.br', 'com.cn', 'com.sg', 'co.in', 'co.jp',
-  'co.za', 'org.za', 'gov.za', 'ac.za', 'net.za', 'web.za', 'school.za', 'law.za', 'mil.za'
+  'co.za', 'org.za', 'gov.za', 'ac.za', 'net.za', 'web.za', 'school.za', 'law.za', 'mil.za',
+  // Shared hosting platforms: the platform domain itself is not a retailer identity.
+  'github.io', 'gitlab.io', 'bitbucket.io', 'workers.dev', 'pages.dev', 'vercel.app',
+  'netlify.app', 'onrender.com', 'fly.dev', 'railway.app', 'herokuapp.com',
+  'appspot.com', 'blogspot.com', 'wordpress.com', 'wixsite.com', 'weebly.com',
+  'myshopify.com', 'shopify.com', 'squarespace.com', 'web.app', 'firebaseapp.com',
+  'azurewebsites.net', 'cloudfront.net', 'amazonaws.com', 'replit.app', 'repl.co',
+  'glitch.me', 'surge.sh'
+]);
+const SHARED_COUNTRY_SECOND_LEVELS = new Set([
+  'ac', 'co', 'com', 'edu', 'gov', 'mil', 'net', 'org', 'school', 'web', 'law'
 ]);
 
 export function isRegistrablePublicHostname(input) {
   const host = String(input || '').toLowerCase().replace(/\\.$/, '');
   if (!isPublicHostname(host) || host.includes(':') || /^[0-9.]+$/.test(host)) return false;
   const labels = host.split('.');
-  return labels.length >= 2 && labels.every(label => label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) && !PUBLIC_SUFFIX_HOSTS.has(host);
+  if (labels.length < 2 || labels.some(label =>
+    label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)
+  )) return false;
+  // Reject common delegated public suffixes generically, not just a short
+  // hand-picked list (for example, com.mx, co.ke, and gov.uk).
+  if (labels.length === 2 && /^[a-z]{2}$/.test(labels[1]) &&
+      SHARED_COUNTRY_SECOND_LEVELS.has(labels[0])) return false;
+  return !PUBLIC_SUFFIX_HOSTS.has(host);
 }
 
 export function isPublicHttps(value) {
