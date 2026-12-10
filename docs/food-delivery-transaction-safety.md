@@ -24,6 +24,16 @@ This document describes the food-delivery path currently implemented in mrAI. It
 7. On a verified charge, mrAI persists the provider-reported restaurant credit, courier credit, integration share, Paystack share and transaction fee in integer cents. The Paystack transaction fee is recorded separately from the platform split; it is never silently deducted from restaurant or courier entitlements. If the signed event does not contain a valid non-negative `fees` value, fee state is `UNKNOWN`, not zero, and finance reconciliation remains outstanding.
 - `payment_split_state='VERIFIED'` means the signed Paystack event matched the configured split and its reported allocations. It is not proof that funds have reached the restaurant's or courier's bank account. Bank payout/settlement statements are not currently connected, so final cash settlement still requires external reconciliation.
 
+## Paystack settlement reconciliation
+
+- The privileged read-only endpoint is `GET /api/v25/food/settlements/reconcile?orderId=...&account=restaurant|courier|platform`. It requires the separate `x-mrai-settlement-review-token` header backed by `FOOD_SETTLEMENT_REVIEW_TOKEN`.
+- Run it separately for each of the three payout accounts. The platform account is queried with Paystack's `subaccount=none` filter; restaurant and courier use the exact saved Paystack subaccount codes.
+- Each check lists Paystack settlements for the paid order's date window and pages through settlement transactions. It requires both the exact stored Paystack transaction ID and exact payment reference, plus ZAR currency and a valid transaction status.
+- A role is marked SETTLED only when exactly one matching transaction is found in a successful settlement and the relevant scan is complete. Pending/failed settlements are not treated as successful. Duplicate matches, reference conflicts, unsafe 64-bit IDs, provider errors, or pagination limits are UNKNOWN.
+- The order becomes SETTLED only after restaurant, courier and platform each have one complete successful settlement match. One or two successful accounts produce PARTIALLY_SETTLED. No matching payout yet remains PENDING. These checks are read-only: they never initiate a transfer, refund or courier booking.
+- This proves Paystack included the transaction in a successful payout record for the filtered account. It is not independent proof that the beneficiary bank credited the funds. The bank-side statement/receipt check remains an external control.
+- Configure a separate high-entropy `FOOD_SETTLEMENT_REVIEW_TOKEN`. Do not reuse either refund token. Apply migration 0035 before using the endpoint. The endpoint is not enabled by default when the secret is absent.
+
 ## Courier booking
 
 - Booking starts only after the payment event is verified and recorded.
@@ -60,4 +70,4 @@ This code hardens the local transaction path; it does not create missing provide
 
 ## Required migrations
 
-Apply migrations 0027_food_courier_booking_safety.sql through 0034_food_settlement_transaction_ids.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
+Apply migrations 0027_food_courier_booking_safety.sql through 0035_food_order_settlement_evidence.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
