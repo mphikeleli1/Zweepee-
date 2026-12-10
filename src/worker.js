@@ -1,4 +1,5 @@
 import { classifyIntent } from './lib/router.js';
+import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
@@ -347,7 +348,15 @@ export default {
 
     // Route: Model Context Protocol (MCP) JSON-RPC 2.0 Endpoint
     if ((path === '/api/v25/mcp/rpc' || path === '/api/v25/mcp/tools') && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      const suppliedToken = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+      if (!await constantTimeSecretMatch(env?.MCP_API_TOKEN, suppliedToken)) return new Response('Unauthorized', { status: 401 });
+      const rate = await consumeApiRateLimit(env?.DB, request, 'mcp-rpc', {
+        limit: 60, windowMs: 60 * 1000, identity: suppliedToken
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
       try {
         const parsed = await readJsonBodyLimited(request, 256 * 1024);
         if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
@@ -372,7 +381,15 @@ export default {
 
     // Route: External Agent Interoperability Protocol (Google A2A / Meta / Open Protocols)
     if (path === '/api/v25/a2a/interop' && method === 'POST') {
-      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''))) return new Response('Unauthorized', { status: 401 });
+      const suppliedToken = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+      if (!await constantTimeSecretMatch(env?.A2A_API_TOKEN, suppliedToken)) return new Response('Unauthorized', { status: 401 });
+      const rate = await consumeApiRateLimit(env?.DB, request, 'a2a-interop', {
+        limit: 60, windowMs: 60 * 1000, identity: suppliedToken
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({ error: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 60 }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
       try {
         const parsed = await readJsonBodyLimited(request, 256 * 1024);
         if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
