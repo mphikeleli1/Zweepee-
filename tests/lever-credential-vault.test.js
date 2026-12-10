@@ -248,7 +248,7 @@ test('employer registration approval verifies company and representative separat
     EMPLOYER_INTEGRATION_ADMIN_ID: 'reviewer-1',
     DB: {
       prepare: (sql) => ({ bind: (...args) => ({ first: async () => registration, sql, args }) }),
-      batch: async (statements) => { batches.push(statements); return []; }
+      batch: async (statements) => { batches.push(statements); return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }]; }
     }
   };
   const makeRequest = (body) => new Request('https://mrai.test/api/v25/employer/registrations/review', {
@@ -275,10 +275,38 @@ test('employer registration approval verifies company and representative separat
   assert.equal(approved.body.status, 'EMPLOYER_REGISTERED_AND_IDENTITY_VERIFIED');
   assert.equal(approved.body.integrationStatus, 'NOT_CONNECTED');
   assert.equal(batches.length, 1);
-  assert.match(batches[0][0].sql, /INSERT OR IGNORE INTO employment_employers/);
+  assert.match(batches[0][0].sql, /UPDATE employment_employer_registration_requests/);
+  assert.match(batches[0][0].sql, /review_token = \\?/);
+  assert.match(batches[0][1].sql, /INSERT INTO employment_employers/);
+  assert.match(batches[0][1].sql, /review_token = \\?/);
+  assert.match(batches[0][2].sql, /review_token = \\?/);
   assert.match(batches[0][0].sql, /company_verified_at/);
   assert.match(batches[0][0].sql, /representative_verified_at/);
   assert.doesNotMatch(batches[0][0].sql, /integration_verified_at/);
+});
+
+
+test('concurrent employer registration review cannot report a losing decision as successful', async () => {
+  const requestId = 'employer_reg_12345678-1234-1234-1234-123456789abc';
+  let statements = [];
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'admin-token-test',
+    DB: {
+      prepare: (sql) => ({ bind: (...args) => ({ first: async () => ({ request_id: requestId }), sql, args }) }),
+      batch: async (items) => { statements = items; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+    }
+  };
+  const response = await reviewEmployerRegistration({
+    request: new Request('https://mrai.test/api/v25/employer/registrations/review', {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token-test', 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId, action: 'reject', reviewNotes: 'Duplicate registration' })
+    }), env
+  });
+  assert.equal(response.status, 409);
+  assert.equal(response.body.status, 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY');
+  assert.match(statements[0].sql, /WHERE request_id = \\? AND status = 'PENDING_REVIEW'/);
+  assert.match(statements[1].sql, /status = 'REJECTED' AND review_token = \\?/);
 });
 
 test('Lever public-board ownership can only be linked to an employer with both identity checks complete', async () => {
