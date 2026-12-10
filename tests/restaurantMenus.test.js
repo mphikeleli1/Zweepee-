@@ -264,6 +264,36 @@ test('rejects reuse of a transaction ID with a different order ID', async () => 
   }), /already bound to a different customer order/i);
 });
 
+test('claims and persists the unique Paystack reference and exact split before provider initialization', async () => {
+  let savedSql = '';
+  let savedArgs = [];
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { savedSql = sql; savedArgs = args; return { meta: { changes: 1 } }; }
+  }) }) };
+  const claimed = await new RestaurantMenuService(db).claimPaymentInitialization({
+    orderId: 'food-order-123', customerPhone: '+27821111111',
+    email: 'customer@example.com', reference: 'mrai-food-food-order-123',
+    restaurantSubaccount: 'ACCT_RESTAURANT123',
+    courierSubaccount: 'ACCT_COURIER123',
+    expectedRestaurantShareCents: 9000,
+    expectedCourierShareCents: 4000,
+    expectedPlatformShareCents: 400
+  });
+  assert.equal(claimed, true);
+  assert.match(savedSql, /payment_reference=\?/);
+  assert.match(savedSql, /payment_status='PENDING'/);
+  assert.match(savedSql, /status='PAYMENT_PENDING'/);
+  assert.match(savedSql, /payment_initialization_state='PROCESSING'/);
+  assert.match(savedSql, /payment_reference IS NULL/);
+  assert.ok(savedArgs.includes('mrai-food-food-order-123'));
+  assert.ok(savedArgs.includes('ACCT_RESTAURANT123'));
+  assert.ok(savedArgs.includes('ACCT_COURIER123'));
+  assert.ok(savedArgs.includes(9000));
+  assert.ok(savedArgs.includes(4000));
+  assert.ok(savedArgs.includes(400));
+  assert.ok(savedArgs.includes(13400));
+});
+
 test('Paystack payment session stores the exact two-subaccount split for webhook verification', async () => {
   let savedSql = '';
   let savedArgs = [];
