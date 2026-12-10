@@ -140,7 +140,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     catch { return { ok: false, code: 'AUTOMATION_ENDPOINT_INVALID' }; }
     if (endpoint.protocol !== 'https:') return { ok: false, code: 'AUTOMATION_ENDPOINT_INSECURE' };
 
-    const response = await this.fetchImpl(endpoint.toString(), {
+    let response;
+    try {
+      response = await this.fetchImpl(endpoint.toString(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.env.CLICK_COLLECT_AUTOMATION_TOKEN}`,
@@ -154,7 +156,12 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
         allowedHosts: this.brand.hosts,
         ...payload
       })
-    });
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000)
+      });
+    } catch {
+      return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' };
+    }
     let result;
     try { result = await readPublicCheckoutJsonLimited(response); }
     catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
@@ -285,7 +292,9 @@ export class AnyPublicBusinessAdapter {
     try { endpoint = new URL(this.env.CLICK_COLLECT_AUTOMATION_URL); }
     catch { return { ok: false, code: 'AUTOMATION_ENDPOINT_INVALID' }; }
     if (endpoint.protocol !== 'https:') return { ok: false, code: 'AUTOMATION_ENDPOINT_INSECURE' };
-    const response = await this.fetchImpl(endpoint.toString(), {
+    let response;
+    try {
+      response = await this.fetchImpl(endpoint.toString(), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + this.env.CLICK_COLLECT_AUTOMATION_TOKEN,
@@ -299,7 +308,12 @@ export class AnyPublicBusinessAdapter {
         supportedCategories: ['PHARMACY', 'HEALTH_AND_BEAUTY', 'FLOWERS', 'PET_SUPPLIES', 'GROCERIES', 'HARDWARE', 'ELECTRONICS', 'CLOTHING', 'HOME_AND_GARDEN', 'SPORTS', 'BOOKS_AND_STATIONERY', 'FOOD_AND_BEVERAGE', 'GENERAL_RETAIL'],
         ...payload
       })
-    });
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000)
+      });
+    } catch {
+      return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_UNAVAILABLE' };
+    }
     let result;
     try { result = await readPublicCheckoutJsonLimited(response); }
     catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
