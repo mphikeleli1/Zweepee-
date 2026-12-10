@@ -1436,6 +1436,14 @@ export default {
       // provider outcomes are never replayed; expired quotes are escalated.
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
       const now = Date.now();
+      // A crash during Paystack session initialization is ambiguous. Quarantine
+      // stale claims rather than creating a second checkout session.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET payment_initialization_state='UNCERTAIN',
+            payment_initialization_error='STALE_PAYSTACK_INITIALIZATION_CLAIM',
+            updated_at=?
+        WHERE payment_initialization_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
       // Recover order requests that were persisted before the WhatsApp send path
       // ran. A stale PROCESSING claim is quarantined, never resent blindly.
       await env.DB.prepare(`UPDATE restaurant_orders
