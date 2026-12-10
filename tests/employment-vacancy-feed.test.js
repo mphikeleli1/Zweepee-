@@ -247,6 +247,68 @@ test('Lever feed rejects oversized provider responses before parsing', async () 
 });
 
 
+test('Lever feed rejects job and apply links that point to different postings', async () => {
+  const writes = [];
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(true); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting-one',
+      text: 'Warehouse Assistant',
+      state: 'published',
+      categories: { location: 'Johannesburg' },
+      hostedUrl: 'https://jobs.lever.co/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/different-posting/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0, 'mismatched destination URLs must not be stored or reconciled');
+});
+
+test('Lever feed rejects non-standard ports in vacancy URLs', async () => {
+  const writes = [];
+  const db = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(true); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting-one',
+      text: 'Warehouse Assistant',
+      state: 'published',
+      categories: { location: 'Johannesburg' },
+      hostedUrl: 'https://jobs.lever.co:8443/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/posting-one/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0);
+});
+
 test('Lever IDs that would be altered by sanitising are rejected to prevent key collisions', async () => {
   const writes = [];
   const db = {
