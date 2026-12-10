@@ -323,7 +323,7 @@ export class RestaurantMenuService {
       : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
     if (!this.db || !column || !String(orderId || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET ${column}='PROCESSING', updated_at=?
+      SET ${column}='PROCESSING', ${recipient === 'customer' ? 'courier_booking_customer_notice_error' : 'courier_booking_owner_notice_error'}=NULL, updated_at=?
       WHERE order_id=? AND courier_booking_id IS NOT NULL AND ${column}='PENDING'`)
       .bind(Date.now(), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
@@ -334,9 +334,9 @@ export class RestaurantMenuService {
       : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
     if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET ${column}=?, updated_at=?
+      SET ${column}=?, ${recipient === 'customer' ? 'courier_booking_customer_notice_error' : 'courier_booking_owner_notice_error'}=?, updated_at=?
       WHERE order_id=? AND ${column}='PROCESSING'`)
-      .bind(state, Date.now(), String(orderId)).run();
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
