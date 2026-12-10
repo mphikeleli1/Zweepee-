@@ -31,7 +31,8 @@ function normalizeLedger(value) {
     for (const doc of value.docs) {
       const number = String(doc?.no || '');
       const suffix = number.startsWith(prefix + '-') ? number.slice(prefix.length + 1) : '';
-      if (/^\\d+$/.test(suffix)) seq[kind] = Math.max(seq[kind], Number(suffix));
+      const digitsOnly = suffix.length > 0 && [...suffix].every(char => char >= '0' && char <= '9');
+      if (digitsOnly) seq[kind] = Math.max(seq[kind], Number(suffix));
     }
   }
   return { ...value, seq, docs: value.docs };
