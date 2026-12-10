@@ -257,7 +257,7 @@ test('Paystack payment verification uses bounded non-redirecting requests and ch
     request = { url, options };
     return new Response(JSON.stringify({
       status: true,
-      data: { status: 'success', reference: 'mrai-food-order-0001', amount: 12400, currency: 'ZAR', paid_at: '2026-12-10T10:00:00.000Z' }
+      data: { id: 987654321, status: 'success', reference: 'mrai-food-order-0001', amount: 12400, currency: 'ZAR', paid_at: '2026-12-10T10:00:00.000Z' }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   try {
@@ -271,6 +271,7 @@ test('Paystack payment verification uses bounded non-redirecting requests and ch
     assert.equal(result.verified, true);
     assert.equal(result.amountCents, 12400);
     assert.equal(result.currency, 'ZAR');
+    assert.equal(result.transactionId, '987654321');
   } finally {
     globalThis.fetch = originalFetch;
   }
