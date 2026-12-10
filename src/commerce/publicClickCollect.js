@@ -197,6 +197,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async placeOrder(orderData = {}) {
+    // Automatic retailer checkout remains disabled until the complete customer approval, payment, idempotency and evidence path is independently verified.
+    return { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
     const channelUrl = safeHttpsUrl(orderData.channelUrl, this.brand.hosts);
     if (!channelUrl) return { success: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
     if (!validIdempotencyKey(orderData.idempotencyKey)) {
@@ -364,6 +366,8 @@ export class AnyPublicBusinessAdapter {
   }
 
   async placeOrder(discovery, orderData = {}) {
+    // Automatic retailer checkout remains disabled until the complete customer approval, payment, idempotency and evidence path is independently verified.
+    return { success: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
     const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
     if (!channelUrl || !discovery?.identityEvidenceId || discovery.fulfilment !== 'CLICK_AND_COLLECT') {
       return { success: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
