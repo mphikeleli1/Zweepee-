@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS food_refunds (
   refund_reference TEXT NOT NULL UNIQUE,
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
   currency TEXT NOT NULL CHECK (currency = 'ZAR'),
-  status TEXT NOT NULL CHECK (status IN ('PROCESSING','UNCERTAIN','PENDING','PROCESSING_PROVIDER','NEEDS_ATTENTION','FAILED','PROCESSED')),
+  status TEXT NOT NULL CHECK (status IN ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED')),
   approved_by TEXT NOT NULL,
   reviewed_by TEXT NOT NULL,
   approval_reason TEXT NOT NULL,
