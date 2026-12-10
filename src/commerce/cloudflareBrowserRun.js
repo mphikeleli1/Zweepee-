@@ -189,6 +189,11 @@ export class CloudflareBrowserRunBridge {
   }
 
   async catalog({ channelUrl, verifiedHost }) {
+    if (!isPublicHttps(channelUrl)) return { ok: false, code: 'UNSAFE_PUBLIC_URL' };
+    const host = new URL(channelUrl).hostname.toLowerCase();
+    const allowed = String(verifiedHost || '').toLowerCase();
+    if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
+    if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
     // Fail closed until Browser Run provides a documented DNS/IP egress
     // boundary. Hostname allowlists constrain names, but do not prove that
     // DNS answers cannot rebind to private or link-local addresses.
