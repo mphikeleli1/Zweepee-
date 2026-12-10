@@ -191,6 +191,7 @@ export class RestaurantMenuService {
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?, updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
         AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'`)
       .bind(now, now, String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
@@ -222,6 +223,7 @@ export class RestaurantMenuService {
       SET courier_booking_state='NOT_STARTED', courier_booking_attempted_at=NULL,
           courier_booking_error='PROVIDER_CONFIRMED_NO_BOOKING_RETRYABLE', updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
         AND courier_booking_id IS NULL AND courier_booking_state IN ('PROCESSING','UNCERTAIN')`)
       .bind(Date.now(), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
@@ -237,6 +239,7 @@ export class RestaurantMenuService {
           delivery_status='BOOKED', courier_booking_state='BOOKED', courier_booking_error=NULL,
           status='COURIER_BOOKED', updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
         AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
       .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1 };
