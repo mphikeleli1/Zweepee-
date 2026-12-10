@@ -766,3 +766,48 @@ test('menu availability requires an explicit boolean', async () => {
   const service = new RestaurantMenuService({ prepare: () => { throw new Error('must not query'); } });
   await assert.rejects(() => service.updateItemAvailability('owner', 'Chicken burger', 'false'), /explicit boolean/);
 });
+
+
+test('expires only unpaid pending or accepted orders after the courier quote deadline', async () => {
+  let write;
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { write = { sql, args }; return { meta: { changes: 2 } }; }
+  }) }) };
+  const now = 1800000000000;
+  const count = await new RestaurantMenuService(db).expireUnpaidOrders(now);
+  assert.equal(count, 2);
+  assert.match(write.sql, /status IN \\('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT'\\)/);
+  assert.match(write.sql, /payment_status='NOT_STARTED'/);
+  assert.match(write.sql, /payment_initialization_state='NOT_STARTED'/);
+  assert.match(write.sql, /quote_expires_at<=\\?/);
+  assert.match(write.sql, /food_expiry_customer_notice_state='PENDING'/);
+  assert.match(write.sql, /food_expiry_owner_notice_state='PENDING'/);
+  assert.deepEqual(write.args, [now, now, now]);
+});
+
+test('expired-order notice claims are atomic and recipient-specific', async () => {
+  const writes = [];
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimFoodExpiryNotice('order-1', 'customer'), true);
+  assert.match(writes[0].sql, /food_expiry_customer_notice_state='PROCESSING'/);
+  assert.match(writes[0].sql, /status='EXPIRED'/);
+  assert.match(writes[0].sql, /payment_status='NOT_STARTED'/);
+  assert.equal(await service.claimFoodExpiryNotice('order-1', 'owner'), true);
+  assert.match(writes[1].sql, /food_expiry_owner_notice_state='PROCESSING'/);
+  assert.equal(await service.claimFoodExpiryNotice('order-1', 'unknown'), false);
+});
+
+test('expired-order notice completion only advances a claimed notice', async () => {
+  let write;
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+  }) }) };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.finishFoodExpiryNotice('order-1', 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
+  assert.match(write.sql, /food_expiry_customer_notice_state='PROCESSING'/);
+  assert.equal(write.args[0], 'UNCERTAIN');
+  assert.equal(await service.finishFoodExpiryNotice('order-1', 'owner', 'PENDING'), false);
+});
