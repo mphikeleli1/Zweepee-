@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FoodRefundService } from '../src/commerce/foodRefunds.js';
+import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 
 function makeDb(orderOverrides = {}) {
   const order = {
@@ -158,4 +159,59 @@ test('ambiguous refund submission is quarantined and cannot be claimed again', a
   const again = await service.claimApprovedRefund(approval);
   assert.equal(again.claimed, false);
   assert.equal(again.duplicate, true);
+});
+
+test('Paystack refund sends the exact stable reference and verifies the acknowledgement', async () => {
+  const originalFetch = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (url, options) => {
+    sent = { url, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        transaction: { reference: 'food-payment-123' },
+        amount: 12500, currency: 'ZAR', id: 98765,
+        reference: 'MFR_food-order-123', status: 'pending'
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await new PaystackPaymentGateway('sk_live_test_key').processRefund({
+      transactionReference: 'food-payment-123',
+      refundReference: 'MFR_food-order-123',
+      amountCents: 12500,
+      customerNote: 'Refund for unfulfilled order.',
+      merchantNote: 'Approved and reviewed by two operators.'
+    });
+    assert.equal(sent.url, 'https://api.paystack.co/refund');
+    assert.equal(sent.body.reference, 'MFR_food-order-123');
+    assert.equal(sent.body.amount, 12500);
+    assert.equal(result.success, true);
+    assert.equal(result.status, 'pending');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Paystack refund rejects a mismatched transaction or refund reference', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    status: true,
+    data: {
+      transaction: { reference: 'another-payment-123' },
+      amount: 12500, currency: 'ZAR', id: 98765,
+      reference: 'MFR_wrong-order', status: 'pending'
+    }
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  try {
+    await assert.rejects(() => new PaystackPaymentGateway('sk_live_test_key').processRefund({
+      transactionReference: 'food-payment-123',
+      refundReference: 'MFR_food-order-123',
+      amountCents: 12500,
+      customerNote: 'Refund for unfulfilled order.',
+      merchantNote: 'Approved and reviewed by two operators.'
+    }), /verifiable refund acknowledgement/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
