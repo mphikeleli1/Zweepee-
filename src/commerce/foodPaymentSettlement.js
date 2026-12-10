@@ -88,7 +88,9 @@ export async function settleVerifiedFoodOrder({
     }
     paid = { ...paid, duplicate: true, order: latest };
   }
-  const settledOrder = paid.order || await restaurantOrders.getOrderByPaymentReference(reference);
+  // Re-read the committed row. The service's update result is intentionally
+  // minimal and must never be treated as proof of persisted split/transaction data.
+  const settledOrder = await restaurantOrders.getOrderByPaymentReference(reference);
   if (!settledOrder || settledOrder.payment_status !== 'PAID' || settledOrder.status !== 'PAID' ||
       settledOrder.payment_split_state !== 'VERIFIED' ||
       String(settledOrder.paystack_transaction_id || '') !== transactionId) {
