@@ -78,6 +78,57 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  async expireUnpaidOrders(now = Date.now()) {
+    if (!this.db || !Number.isSafeInteger(Number(now)) || Number(now) <= 0) return 0;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET status='EXPIRED',
+          restaurant_notification_state=CASE WHEN restaurant_notification_state='PENDING' THEN 'REJECTED' ELSE restaurant_notification_state END,
+          restaurant_notification_error=CASE WHEN restaurant_notification_state='PENDING'
+            THEN 'ORDER_EXPIRED_BEFORE_RESTAURANT_NOTIFICATION' ELSE restaurant_notification_error END,
+          food_expiry_customer_notice_state='PENDING',
+          food_expiry_owner_notice_state='PENDING',
+          updated_at=?
+      WHERE order_id IN (
+        SELECT order_id FROM restaurant_orders
+        WHERE status IN ('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT')
+          AND payment_status='NOT_STARTED'
+          AND payment_initialization_state='NOT_STARTED'
+          AND quote_expires_at<=?
+        ORDER BY quote_expires_at ASC LIMIT 100
+      )
+        AND status IN ('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT')
+        AND payment_status='NOT_STARTED'
+        AND payment_initialization_state='NOT_STARTED'
+        AND quote_expires_at<=?`)
+      .bind(Number(now), Number(now), Number(now)).run();
+    return Number(result?.meta?.changes || 0);
+  }
+
+  async claimFoodExpiryNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'food_expiry_customer_notice_state'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', updated_at=?
+      WHERE order_id=? AND status='EXPIRED' AND payment_status='NOT_STARTED'
+        AND ${column}='PENDING'`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishFoodExpiryNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'food_expiry_customer_notice_state'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_state' : null;
+    const errorColumn = recipient === 'customer' ? 'food_expiry_customer_notice_error'
+      : recipient === 'owner' ? 'food_expiry_owner_notice_error' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, ${errorColumn}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async claimPaymentInitialization(orderId, customerPhone) {
     if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_orders
