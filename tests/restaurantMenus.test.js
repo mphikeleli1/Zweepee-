@@ -794,6 +794,8 @@ test('expired-order notice claims are atomic and recipient-specific', async () =
   assert.equal(await service.claimFoodExpiryNotice('order-1', 'customer'), true);
   assert.match(writes[0].sql, /food_expiry_customer_notice_state='PROCESSING'/);
   assert.match(writes[0].sql, /status='EXPIRED'/);
+  assert.match(writes[0].sql, /status='PAYMENT_PENDING'/);
+  assert.match(writes[0].sql, /quote_expires_at<=\?/);
   assert.match(writes[0].sql, /payment_status='NOT_STARTED'/);
   assert.equal(await service.claimFoodExpiryNotice('order-1', 'owner'), true);
   assert.match(writes[1].sql, /food_expiry_owner_notice_state='PROCESSING'/);
