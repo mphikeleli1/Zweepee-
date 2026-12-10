@@ -6,6 +6,11 @@
  * No call is placed unless all credentials and a verified agent/number exist.
  */
 
+async function hashIdentifier(value) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 const KROSAI_API_URL = 'https://api.krosai.com/v1/calls';
 const MAX_CALL_ATTEMPTS_PER_USER_PER_DAY = 5;
 
@@ -41,6 +46,7 @@ export async function startKrosAiOutboundCall({
   authorized,
   purpose,
   metadata = {},
+  actionId,
   fetchImpl = (...args) => fetch(...args)
 }) {
   if (authorized !== true) {
@@ -66,8 +72,29 @@ export async function startKrosAiOutboundCall({
     return { success: false, status: 'CALL_PURPOSE_REQUIRED' };
   }
 
+  if (!env?.DB?.prepare || !/^[0-9a-f-]{36}$/i.test(String(actionId || ''))) {
+    return { success: false, status: 'ACTION_LEDGER_UNAVAILABLE' };
+  }
+  const actionClaim = await env.DB.prepare(`
+    INSERT INTO outbound_call_actions
+      (action_id, user_key, destination_hash, purpose_hash, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'PROCESSING', ?, ?)
+    ON CONFLICT(action_id) DO NOTHING
+    RETURNING action_id
+  `).bind(String(actionId), await hashIdentifier(String(userId)),
+    await hashIdentifier(String(toNumber).trim()), await hashIdentifier(String(purpose).trim()),
+    Date.now(), Date.now()).first();
+  if (!actionClaim?.action_id) {
+    const existing = await env.DB.prepare('SELECT status, provider_call_id FROM outbound_call_actions WHERE action_id = ?')
+      .bind(String(actionId)).first();
+    return { success: false, status: existing?.status === 'ACCEPTED' ? 'ACTION_ALREADY_ACCEPTED' : 'ACTION_ALREADY_CLAIMED', callId: existing?.provider_call_id || null };
+  }
   const quota = await consumeDailyCallQuota(env?.DB, userId);
-  if (!quota.allowed) return { success: false, status: quota.status };
+  if (!quota.allowed) {
+    await env.DB.prepare("UPDATE outbound_call_actions SET status='REJECTED', last_error_code=?, updated_at=? WHERE action_id=? AND status='PROCESSING'")
+      .bind(quota.status, Date.now(), String(actionId)).run();
+    return { success: false, status: quota.status };
+  }
 
   const safeMetadata = {
     source: 'mrai',
@@ -98,25 +125,34 @@ export async function startKrosAiOutboundCall({
       })
     });
   } catch (_) {
-    return { success: false, status: 'KROSAI_NETWORK_ERROR' };
+    await env.DB.prepare("UPDATE outbound_call_actions SET status='UNCERTAIN', last_error_code='NETWORK_OUTCOME_UNKNOWN', updated_at=? WHERE action_id=? AND status='PROCESSING'")
+      .bind(Date.now(), String(actionId)).run();
+    return { success: false, status: 'KROSAI_OUTCOME_UNCERTAIN' };
   }
 
   let payload = {};
   try { payload = await response.json(); } catch (_) {}
 
   if (!response.ok) {
+    const state = response.status >= 500 ? 'UNCERTAIN' : 'REJECTED';
+    await env.DB.prepare("UPDATE outbound_call_actions SET status=?, last_error_code=?, updated_at=? WHERE action_id=? AND status='PROCESSING'")
+      .bind(state, 'HTTP_' + response.status, Date.now(), String(actionId)).run();
     // Do not return provider response bodies; they may contain sensitive details.
     return {
       success: false,
-      status: 'KROSAI_CALL_REJECTED',
+      status: response.status >= 500 ? 'KROSAI_OUTCOME_UNCERTAIN' : 'KROSAI_CALL_REJECTED',
       httpStatus: response.status
     };
   }
 
   const callId = payload?.id || payload?.call?.id || payload?.data?.id;
   if (!callId) {
-    return { success: false, status: 'KROSAI_UNCONFIRMED_RESPONSE' };
+    await env.DB.prepare("UPDATE outbound_call_actions SET status='UNCERTAIN', last_error_code='MISSING_PROVIDER_CALL_ID', updated_at=? WHERE action_id=? AND status='PROCESSING'")
+      .bind(Date.now(), String(actionId)).run();
+    return { success: false, status: 'KROSAI_OUTCOME_UNCERTAIN' };
   }
+  await env.DB.prepare("UPDATE outbound_call_actions SET status='ACCEPTED', provider_call_id=?, updated_at=? WHERE action_id=? AND status='PROCESSING'")
+    .bind(String(callId).slice(0, 160), Date.now(), String(actionId)).run();
 
   return { success: true, status: 'CALL_REQUEST_ACCEPTED', callId: String(callId) };
 }
