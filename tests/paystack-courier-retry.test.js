@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure } from '../src/worker.js';
+import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure, isValidFoodSplitPayment } from '../src/worker.js';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
   const order = {
@@ -50,4 +50,48 @@ test('ambiguous courier outcomes and persistence failures are never automaticall
   assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' }), false);
   assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_QUOTE_EXPIRED' }), false);
   assert.equal(isRetryableCourierBookingFailure({ success: true, bookingId: 'booking-1' }), false);
+});
+
+test('Paystack food split webhook must match both subaccounts and every cent of the expected split', () => {
+  const order = {
+    paystack_restaurant_subaccount_code: 'ACCT_RESTAURANT123',
+    paystack_courier_subaccount_code: 'ACCT_COURIER123',
+    expected_restaurant_share_cents: 9000,
+    expected_courier_share_cents: 4000,
+    expected_platform_share_cents: 400
+  };
+  const payment = {
+    amount: 13400,
+    split: {
+      formula: {
+        type: 'flat', bearer_type: 'account',
+        subaccounts: [
+          { subaccount_code: 'ACCT_RESTAURANT123', share: 9000 },
+          { subaccount_code: 'ACCT_COURIER123', share: 4000 }
+        ]
+      },
+      shares: {
+        subaccounts: [
+          { subaccount_code: 'ACCT_RESTAURANT123', amount: 9000 },
+          { subaccount_code: 'ACCT_COURIER123', amount: 4000 }
+        ],
+        integration: 350,
+        paystack: 50
+      }
+    }
+  };
+  assert.equal(isValidFoodSplitPayment(order, payment), true);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment, split: { ...payment.split, shares: {
+      ...payment.split.shares,
+      subaccounts: [{ subaccount_code: 'ACCT_RESTAURANT123', amount: 9000 },
+        { subaccount_code: 'ACCT_COURIER123', amount: 3999 }]
+    } }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment, split: { ...payment.split, shares: {
+      ...payment.split.shares, integration: 351
+    } }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, { amount: 13400 }), false);
 });
