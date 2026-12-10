@@ -331,3 +331,25 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
   assert.equal(scripts[1].includes("['https:', 'data:', 'blob:']"), false);
   assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
 });
+
+test('browser-run rejects public-suffix roots that would allow unrelated businesses', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  const bridge = new CloudflareBrowserRunBridge({ BROWSER: { acquire: async () => { throw new Error('must not acquire'); } } });
+  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'UNSAFE_VERIFIED_HOST');
+});
+
+test('open-world discovery rejects a public suffix presented as a verified business domain', async () => {
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true, businessVerified: true, businessName: 'Unverified Store',
+      channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za',
+      identityEvidenceId: 'proof', fulfilment: 'CLICK_AND_COLLECT'
+    }))
+  });
+  const result = await adapter.discover({ query: 'store', area: 'Johannesburg' });
+  assert.equal(result.available, false);
+  assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
+});
