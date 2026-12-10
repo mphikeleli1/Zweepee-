@@ -66,6 +66,10 @@ async function verifyMetaWebhookSignature(rawBody, signature, appSecret) {
   return diff === 0;
 }
 
+export function isRetryableCourierBookingFailure(booking) {
+  return booking?.success !== true && booking?.errorCode !== 'COURIER_QUOTE_EXPIRED';
+}
+
 export function isSameVerifiedRestaurantPayment(order, amountCents, eventId) {
   return !!order &&
     Number(order.customer_total_cents) === Number(amountCents) &&
@@ -874,7 +878,7 @@ export default {
           }
           // A transient courier error must keep the Paystack event retryable.
           // The same orderId is sent as the courier provider's Idempotency-Key.
-          if (!booking?.success && booking?.errorCode !== 'COURIER_QUOTE_EXPIRED') {
+          if (isRetryableCourierBookingFailure(booking)) {
             await idempotency.release(`paystack_${eventId}`);
             return new Response(JSON.stringify({
               status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
