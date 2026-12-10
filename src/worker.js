@@ -1838,6 +1838,95 @@ export default {
       }
     }
 
+    // Record independently re-verified Paystack evidence for an ambiguous
+    // initialization. This is deliberately evidence-only: it never marks the
+    // order paid, validates split settlement, or starts fulfilment.
+    if (path === '/api/v25/food/payments/reconcile/evidence' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) {
+        return new Response(JSON.stringify({ error: 'Payment evidence ledger unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-payment-reconcile-evidence', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const orderId = String(body.orderId || '').trim();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidence.length < 8 || evidence.length > 500) {
+        return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const order = await env.DB.prepare(
+        'SELECT order_id, status, payment_status, payment_initialization_state, payment_reference, customer_total_cents FROM restaurant_orders WHERE order_id=? LIMIT 1'
+      ).bind(orderId).first();
+      if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
+        status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!['UNCERTAIN', 'PROCESSING'].includes(String(order.payment_initialization_state || '').toUpperCase()) ||
+          order.payment_status !== 'PENDING' || order.status !== 'PAYMENT_PENDING' ||
+          !/^mrai-food-[A-Za-z0-9_-]{1,80}$/.test(String(order.payment_reference || '')) ||
+          !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
+        return new Response(JSON.stringify({ status: 'not_eligible', reason: 'ORDER_NOT_IN_AMBIGUOUS_PAYMENT_INITIALIZATION_STATE' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const verification = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).verifyFoodPayment({
+          reference: order.payment_reference, expectedAmountCents: Number(order.customer_total_cents)
+        });
+        if (verification.verified !== true) return new Response(JSON.stringify({
+          status: 'provider_payment_not_verified', stateChanged: false,
+          reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_OR_CURRENCY_MISMATCH'
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        const transactionId = String(verification.transactionId || '');
+        if (!/^[1-9][0-9]{0,19}$/.test(transactionId)) {
+          return new Response(JSON.stringify({ status: 'provider_evidence_incomplete', stateChanged: false }), {
+            status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        const providerEventId = `VERIFY_${transactionId}`;
+        const inserted = await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+          (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+          VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+          ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+          .bind(providerEventId, order.payment_reference, Number(order.customer_total_cents), Date.now(),
+            `Operator ${reviewer}; evidence ${evidence}; provider verification confirmed payment. Split and webhook settlement still required.`).run();
+        return new Response(JSON.stringify({
+          status: 'verified_evidence_recorded', orderId, providerTransactionId: transactionId,
+          evidenceRecorded: Number(inserted?.meta?.changes || 0) === 1,
+          stateChanged: false, fulfillmentStarted: false,
+          nextStep: 'Keep fulfilment quarantined. The signed Paystack webhook must still validate the exact split before the order can be marked paid and courier booking can begin.'
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-payment-reconcile-evidence] provider lookup failed:', error?.message || 'unknown error');
+        return new Response(JSON.stringify({ status: 'provider_lookup_unavailable', stateChanged: false }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+    }
+
     if (path === '/api/v25/food/settlements/reconcile' && method === 'GET') {
       const supplied = request.headers.get('x-mrai-settlement-review-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_SETTLEMENT_REVIEW_TOKEN, supplied)) {
