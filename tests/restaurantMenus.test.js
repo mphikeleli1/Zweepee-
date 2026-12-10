@@ -505,6 +505,8 @@ test('only the registered restaurant owner can accept a pending order once', asy
   assert.equal(accepted.customerPhone, '+27821111111');
   assert.equal(updates.length, 1);
   assert.match(updates[0].sql, /status='PENDING_RESTAURANT'/);
+  assert.match(updates[0].sql, /EXISTS\s*\(/);
+  assert.match(updates[0].sql, /m\.items_json=\?/);
 });
 
 
