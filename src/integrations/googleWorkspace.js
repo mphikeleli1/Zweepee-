@@ -422,7 +422,9 @@ export class GoogleWorkspaceAdapter {
         headers:{Authorization:'Bearer '+token}
       });
       if (!response.ok) throw new Error('GOOGLE_DRIVE_EXPORT_FAILED');
-      content = (await response.text()).slice(0,20000);
+      const preview = await readGoogleResponseTextLimited(response, 256 * 1024);
+      content = preview.text.slice(0, 20000);
+      if (preview.truncated) contentNote = 'Preview was capped for safety. Open the file in Google Drive for the complete content.';
     } else if (nativeGoogleType) {
       contentNote = 'This Google Workspace file is available by its Drive link. Inline text extraction is not supported for this file type yet.';
     } else {
@@ -432,7 +434,9 @@ export class GoogleWorkspaceAdapter {
       if (!response.ok) throw new Error('GOOGLE_DRIVE_DOWNLOAD_FAILED');
       const mime = response.headers.get('content-type') || file.mimeType || '';
       if (/^text\//i.test(mime) || /json|xml|csv/i.test(mime)) {
-        content = (await response.text()).slice(0,20000);
+        const preview = await readGoogleResponseTextLimited(response, 256 * 1024);
+        content = preview.text.slice(0, 20000);
+        if (preview.truncated) contentNote = 'Preview was capped for safety. Open the file in Google Drive for the complete content.';
       } else {
         contentNote = 'File is available in Drive but is not plain text. Open the Drive link to view or download it.';
       }
@@ -661,9 +665,13 @@ export class GoogleWorkspaceAdapter {
             headers:{Authorization:'Bearer '+token}
           });
           if (response.ok) {
-            const actualContent = await response.text();
-            contentMatches = await oauthStateHash(actualContent) === operation.contentHash;
-            contentStatus = contentMatches ? 'MATCH' : 'MISMATCH';
+            const actual = await readGoogleResponseTextLimited(response, 5 * 1024 * 1024);
+            if (actual.truncated) {
+              contentStatus = 'TOO_LARGE_TO_VERIFY';
+            } else {
+              contentMatches = await oauthStateHash(actual.text) === operation.contentHash;
+              contentStatus = contentMatches ? 'MATCH' : 'MISMATCH';
+            }
           } else {
             contentStatus = 'DOWNLOAD_FAILED';
           }
