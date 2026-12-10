@@ -181,7 +181,8 @@ export class RestaurantMenuService {
   async markPaymentSplitMismatch({ reference, amountCents, eventId, paidAt = Date.now(),
     actualRestaurantShareCents = null, actualCourierShareCents = null,
     actualIntegrationShareCents = null, actualPaystackShareCents = null, paystackFeeCents = null }) {
-    const observed = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const observed = value => value === null || value === undefined || value === ''
+      ? null : Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
     const actualRestaurant = observed(actualRestaurantShareCents);
     const actualCourier = observed(actualCourierShareCents);
     const actualIntegration = observed(actualIntegrationShareCents);
