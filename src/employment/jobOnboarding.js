@@ -73,6 +73,11 @@ export class JobSeekerOnboardingEngine {
       await this.saveOnboardingState(waId, state);
       return { text: `▶️ Welcome back. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
     }
+    // A greeting is not an onboarding answer. Keep the saved step unchanged
+    // and show the user the question they still need to answer.
+    if (/^(hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening)[!.?, ]*$/i.test(input)) {
+      return { text: `Hi! 👋 Your job profile progress is saved. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
+    }
     if (!input) return { text: QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT };
 
     const answer = SKIP.test(input) ? '' : input;
