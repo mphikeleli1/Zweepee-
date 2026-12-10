@@ -9,14 +9,41 @@ export class UserPassportDO {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/passport') {
+      if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });
       let passport = await this.state.storage.get('passport');
       if (request.method === 'POST') {
-        const body = await request.json();
-        passport = { ...passport, ...body, updatedAt: Date.now() };
-        await this.state.storage.put('passport', passport);
+        if (!request.body) return new Response('Invalid JSON body', { status: 400 });
+        const declared = request.headers.get('content-length');
+        if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > 16 * 1024)) {
+          return new Response('Request body too large or invalid', { status: Number(declared) > 16 * 1024 ? 413 : 400 });
+        }
+        const reader = request.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > 16 * 1024) {
+              await reader.cancel();
+              return new Response('Request body too large', { status: 413 });
+            }
+            chunks.push(value);
+          }
+          const bytes = new Uint8Array(total);
+          let offset = 0;
+          for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+          const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return new Response('Invalid JSON body', { status: 400 });
+          passport = { ...(passport || {}), ...body, updatedAt: Date.now() };
+          await this.state.storage.put('passport', passport);
+        } catch {
+          return new Response('Invalid JSON body', { status: 400 });
+        }
       }
       return new Response(JSON.stringify(passport || {}), {
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }
     return new Response('Not Found', { status: 404 });
