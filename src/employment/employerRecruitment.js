@@ -6,7 +6,7 @@ const EMPLOYER_JSON_MAX_BYTES = 32 * 1024;
 
 async function readEmployerJsonLimited(request) {
   const declared = request.headers.get('content-length');
-  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > EMPLOYER_JSON_MAX_BYTES)) {
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > EMPLOYER_JSON_MAX_BYTES)) {
     return { ok: false, status: Number(declared) > EMPLOYER_JSON_MAX_BYTES ? 413 : 400 };
   }
   if (!request.body) return { ok: false, status: 400 };
