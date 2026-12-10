@@ -115,7 +115,10 @@ export class RestaurantMenuService {
       .bind(String(bookingId)).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     const current = allowed[String(row.delivery_status || '').toUpperCase()] || 0;
-    if (allowed[normalized] < current || row.delivery_status === 'DELIVERED') return { updated: false, reason: 'STATUS_REGRESSION' };
+    if (row.delivery_status === 'DELIVERED' || allowed[normalized] < current) {
+      return { updated: false, reason: 'STATUS_REGRESSION' };
+    }
+    if (allowed[normalized] === current) return { updated: false, reason: 'DUPLICATE_STATUS' };
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
       WHERE courier_booking_id=? AND delivery_status=?`)
