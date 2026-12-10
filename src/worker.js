@@ -35,6 +35,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
+import { JobSeekerOnboardingEngine } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1051,6 +1052,98 @@ export default {
             return await inboundResponse(JSON.stringify({ success: true, handled: 'menu-photo-unreadable' }), { headers: { 'Content-Type': 'application/json' } });
           }
           messageText = extracted.text;
+        }
+        // Employment is a first-class WhatsApp journey. Route it before the
+        // general assistant so answers cannot be swallowed by generic chat.
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const incoming = String(messageText).trim();
+          const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          const onboardingActive = onboardingState.step !== 'COMPLETED' || onboardingState.isPaused;
+          const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
+          let employmentReply = null;
+
+          if (startJobSearch || onboardingActive) {
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, startJobSearch ? '' : incoming);
+            if (stepResult.completed) {
+              const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+              if (!baseProfile.name) {
+                employmentReply = 'Your job-seeker answers are saved. First complete your basic mrAI setup by sending *hello*, so your verified profile has your name. Then send *find jobs* to finish registration.';
+              } else {
+                const saved = await employment.upsertCandidate({
+                  phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile
+                });
+                if (!saved.success) {
+                  employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
+                } else if (stepResult.candidateProfile.applicationMandate === true) {
+                  const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
+                  const pending = await employment.getPendingApplications(sender, { limit: 5 });
+                  employmentReply = queued.status === 'NO_MATCHING_VACANCIES'
+                    ? 'Your profile is registered and your application mandate is saved. I could not find a verified, current vacancy matching your role and area yet. I will not invent opportunities; send *find jobs* later to check again.'
+                    : 'Your profile is registered. Here are current verified matches. Nothing is submitted until you approve each one separately:\n' +
+                      (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
+                } else {
+                  const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
+                  employmentReply = matches.vacancies.length
+                    ? 'Your profile is saved. These are verified vacancies matching your details:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                    : 'Your profile is saved. I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.';
+                }
+              }
+            } else {
+              employmentReply = stepResult.text;
+            }
+          } else if (/^enable job applications$/i.test(incoming)) {
+            onboardingState.step = 'EMPLOYMENT_MANDATE';
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+          } else {
+            const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
+            const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
+            if (approveMatch) {
+              const result = await employment.approveApplication(sender, approveMatch[2]);
+              employmentReply = result.success
+                ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
+                : result.status === 'VACANCY_STALE'
+                  ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
+                  : result.status === 'APPLICATION_NOT_FOUND'
+                    ? 'I could not find that application reference on your account. Please check the reference and try again.'
+                    : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+            } else if (declineMatch) {
+              const result = await employment.declineApplication(sender, declineMatch[2]);
+              employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
+            } else if (/^my job applications$/i.test(incoming)) {
+              const journey = await employment.getCandidateJourney(sender);
+              employmentReply = journey.success && journey.applications.length
+                ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
+                : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
+            } else {
+              const pending = await employment.getPendingLeverQuestions(sender);
+              if (pending.pending) {
+                const question = pending.pending.questions[pending.pending.index];
+                const saved = await employment.saveCandidateApplicationAnswer(sender, {
+                  ...question, applicationId: pending.pending.applicationId
+                }, incoming);
+                if (saved.status === 'APPLICATION_RESUMED') {
+                  employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
+                } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
+                  const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
+                  await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                  const nextQuestion = pending.pending.questions[nextIndex];
+                  employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
+                } else if (saved.success) {
+                  employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
+                } else {
+                  employmentReply = 'I could not safely save that answer. Please try again.';
+                }
+              }
+            }
+          }
+          if (employmentReply) {
+            await transportAdapter.sendMessage(sender, { text: employmentReply });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp', status: 'REPLIED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
