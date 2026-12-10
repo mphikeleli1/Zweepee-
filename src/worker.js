@@ -1879,7 +1879,7 @@ export default {
         });
       }
       const order = await env.DB.prepare(
-        'SELECT order_id, status, payment_status, payment_initialization_state, payment_reference, customer_total_cents FROM restaurant_orders WHERE order_id=? LIMIT 1'
+        'SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1'
       ).bind(orderId).first();
       if (!order) return new Response(JSON.stringify({ status: 'not_found' }), {
         status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
@@ -1900,6 +1900,9 @@ export default {
           status: 'provider_payment_not_verified', stateChanged: false,
           reason: 'PAYSTACK_STATUS_AMOUNT_REFERENCE_OR_CURRENCY_MISMATCH'
         }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        const splitVerified = isValidFoodSplitPayment(order, {
+          amount: Number(order.customer_total_cents), split: verification.split
+        });
         const transactionId = String(verification.transactionId || '');
         if (!/^[1-9][0-9]{0,19}$/.test(transactionId)) {
           return new Response(JSON.stringify({ status: 'provider_evidence_incomplete', stateChanged: false }), {
@@ -1912,12 +1915,12 @@ export default {
           VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
           ON CONFLICT(provider, provider_event_id) DO NOTHING`)
           .bind(providerEventId, order.payment_reference, Number(order.customer_total_cents), Date.now(),
-            `Operator ${reviewer}; evidence ${evidence}; provider verification confirmed payment. Split and webhook settlement still required.`).run();
+            `Operator ${reviewer}; evidence ${evidence}; provider verification confirmed payment; split validation: ${splitVerified ? 'MATCHED' : 'MISSING_OR_MISMATCHED'}. Signed webhook/shared settlement still required.`).run();
         return new Response(JSON.stringify({
-          status: 'verified_evidence_recorded', orderId, providerTransactionId: transactionId,
+          status: splitVerified ? 'verified_payment_and_split_evidence_recorded' : 'verified_payment_split_requires_reconciliation', orderId, providerTransactionId: transactionId, splitVerified,
           evidenceRecorded: Number(inserted?.meta?.changes || 0) === 1,
           stateChanged: false, fulfillmentStarted: false,
-          nextStep: 'Keep fulfilment quarantined. The signed Paystack webhook must still validate the exact split before the order can be marked paid and courier booking can begin.'
+          nextStep: splitVerified ? 'Provider payment and split evidence match. Fulfilment remains quarantined until the shared settlement path records payment and performs the one-time courier claim.' : 'The provider confirms payment but the split is missing or mismatched. Keep fulfilment quarantined and resolve the payout discrepancy; do not mark paid or book a courier.'
         }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       } catch (error) {
         console.error('[food-payment-reconcile-evidence] provider lookup failed:', error?.message || 'unknown error');
