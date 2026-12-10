@@ -34,4 +34,4 @@ If the Worker is not configured, the call is not placed. The approval is consume
 4. Test with a consenting phone number and confirm the provider call record.
 5. Confirm the agent does not invent facts, availability, prices, or commitments.
 
-No automatic retry is performed after an uncertain provider response, to avoid accidental duplicate calls.
+Each typed approval receives a unique action ID stored in D1 before KrosAI is contacted. The action can be claimed only once. A network timeout, provider 5xx, missing call reference, or failure to persist the provider reference is recorded as `UNCERTAIN`; the same approval cannot be replayed. These cases require provider-side reconciliation before a new call is requested. The D1 migration `0026_outbound_call_action_ledger.sql` must be applied before enabling this path. This ledger prevents mrAI from resubmitting the same approved action; it does not claim provider-level idempotency because KrosAI idempotency support has not been verified.
