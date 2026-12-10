@@ -231,6 +231,7 @@ export class PaystackPaymentGateway {
       amountCents: Number(data.amount || 0),
       currency: data.currency,
       status: data.status,
+      transactionId: (typeof data.id === 'number' && Number.isSafeInteger(data.id) && data.id > 0) || (typeof data.id === 'string' && /^[1-9][0-9]{0,19}$/.test(data.id)) ? String(data.id) : null,
       paidAt: data.paid_at || null
     };
   }
