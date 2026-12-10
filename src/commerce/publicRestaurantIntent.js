@@ -9,13 +9,13 @@ const normalise = value => String(value || '').trim().replace(/[.!?]+$/, '').tri
 export function parsePublicRestaurantRequest(text, { pendingBrandId = null, savedArea = '' } = {}) {
   const input = normalise(text);
   if (pendingBrandId && CLICK_COLLECT_BRANDS[pendingBrandId]) {
-    const area = input.replace(/^(?:in|near)\\s+/, '').trim();
+    const area = input.replace(/^(?:in|near)\s+/, '').trim();
     return area
       ? { brandId: pendingBrandId, area, needsArea: false, resumed: true }
       : { brandId: pendingBrandId, area: '', needsArea: true, resumed: true };
   }
 
-  const request = input.match(/^(?:get me|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\\s+(.+)$/i);
+  const request = input.match(/^(?:get me|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\s+(.+)$/i);
   if (!request) return null;
 
   const remainder = request[1].trim();
@@ -26,7 +26,7 @@ export function parsePublicRestaurantRequest(text, { pendingBrandId = null, save
   for (const { brandId, alias } of aliases) {
     if (remainder !== alias && !remainder.startsWith(alias + ' in ') && !remainder.startsWith(alias + ' near ')) continue;
     const suffix = remainder.slice(alias.length).trim();
-    const areaMatch = suffix.match(/^(?:in|near)\\s+(.+)$/i);
+    const areaMatch = suffix.match(/^(?:in|near)\s+(.+)$/i);
     const area = String(areaMatch?.[1] || savedArea || '').trim();
     return { brandId, area, needsArea: !area, resumed: false };
   }
