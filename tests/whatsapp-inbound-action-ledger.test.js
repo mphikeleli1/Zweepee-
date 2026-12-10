@@ -19,21 +19,21 @@ function fakeDb() {
               const [provider,messageId,actionKey,actionType,requestHash,token,createdAt,updatedAt] = args;
               const key = [provider,messageId,actionKey].join(':');
               if (rows.has(key)) return { meta: { changes: 0 } };
-              rows.set(key,{provider,messageId,actionKey,actionType,requestHash,status:'PROCESSING',token,createdAt,updatedAt});
+              rows.set(key,{provider,messageId,actionKey,action_type:actionType,request_hash:requestHash,status:'PROCESSING',token,created_at:createdAt,updated_at:updatedAt});
               return { meta: { changes: 1 } };
             }
             if (sql.includes("SET status='COMPLETED'")) {
               const [providerReference,completedAt,updatedAt,provider,messageId,actionKey,token] = args;
               const row=rows.get([provider,messageId,actionKey].join(':'));
               if (!row || row.status!=='PROCESSING' || row.token!==token) return {meta:{changes:0}};
-              Object.assign(row,{status:'COMPLETED',token:null,providerReference,completedAt,updatedAt});
+              Object.assign(row,{status:'COMPLETED',token:null,provider_reference:providerReference,completed_at:completedAt,updated_at:updatedAt});
               return {meta:{changes:1}};
             }
             if (sql.includes("SET status='UNCERTAIN'")) {
               const [errorCode,updatedAt,provider,messageId,actionKey,token] = args;
               const row=rows.get([provider,messageId,actionKey].join(':'));
               if (!row || row.status!=='PROCESSING' || row.token!==token) return {meta:{changes:0}};
-              Object.assign(row,{status:'UNCERTAIN',token:null,errorCode,updatedAt});
+              Object.assign(row,{status:'UNCERTAIN',token:null,error_code:errorCode,updated_at:updatedAt});
               return {meta:{changes:1}};
             }
             throw new Error('Unexpected SQL: '+sql);
@@ -84,7 +84,8 @@ test('tracked transport records a successful send and suppresses duplicate execu
   const adapter={async sendMessage(){sends++;return {success:true,messageId:'out-1'};}};
   const tracked=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
   const first=await tracked.sendMessage('+27123456789',{text:'Order received'});
-  const second=await tracked.sendMessage('+27123456789',{text:'Order received'});
+  const replay=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
+  const second=await replay.sendMessage('+27123456789',{text:'Order received'});
   assert.equal(first.messageId,'out-1');
   assert.equal(second.duplicate,true);
   assert.equal(sends,1);
