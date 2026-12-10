@@ -118,7 +118,7 @@ export class CloudflareBrowserRunBridge {
     if (!this.isConfigured() || typeof this.browser.acquire !== 'function') {
       return { ok: false, code: 'CLOUDFLARE_BROWSER_RUN_NOT_CONFIGURED' };
     }
-    const code = script.replace(/__(QUERY|AREA|URL|HOST)__/g, key => JSON.stringify(values[key.toLowerCase()] || ''));
+    const code = script.replace(/__(QUERY|AREA|URL|HOST)__/g, token => JSON.stringify(values[token.slice(2, -2).toLowerCase()] || ''));
     let session;
     try {
       // Guardrails are enforced by Browser Run before DNS/network access. The
