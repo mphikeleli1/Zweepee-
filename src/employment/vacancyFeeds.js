@@ -86,6 +86,9 @@ async function readJsonLimited(response, maxBytes = MAX_ADZUNA_RESPONSE_BYTES) {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } else if (typeof response?.text !== 'function' && typeof response?.json === 'function') {
+    // Lightweight test doubles may expose only json(); real Fetch responses use the bounded stream path.
+    return response.json();
   } else {
     raw = await response.text();
     if (new TextEncoder().encode(raw).byteLength > maxBytes) {
