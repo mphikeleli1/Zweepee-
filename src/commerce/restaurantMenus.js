@@ -277,18 +277,34 @@ export class RestaurantMenuService {
     if (!String(order?.orderId || '').trim() || !String(order?.transactionId || '').trim() ||
         !String(order?.customerPhone || '').trim() || !String(order?.restaurantId || '').trim() ||
         !String(order?.deliveryAddress || '').trim() || !String(order?.pickupAddress || '').trim() ||
+        !String(order?.courierProvider || '').trim() || !String(order?.courierQuoteId || '').trim() ||
         !validItems || !Number.isSafeInteger(itemSubtotalCents) || itemSubtotalCents <= 0 ||
         Number(order.itemPriceCents) !== itemSubtotalCents ||
         !Number.isSafeInteger(order.courierAmountCents) || order.courierAmountCents <= 0 ||
-        !Number.isSafeInteger(order.customerTotalCents) || order.customerTotalCents <= itemSubtotalCents ||
+        !Number.isSafeInteger(order.customerTotalCents) ||
+        order.customerTotalCents !== itemSubtotalCents + order.courierAmountCents +
+          Math.round(order.courierAmountCents * (itemSubtotalCents < 10000 ? 10 : 20) / 100) ||
         !Number.isFinite(Number(order.quoteExpiresAt)) || Number(order.quoteExpiresAt) <= Date.now()) {
       throw new TypeError('A complete one-restaurant basket and unexpired live courier quote are required.');
     }
     const restaurant = await this.db.prepare(
-      "SELECT owner_phone, restaurant_name, status FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
+      "SELECT owner_phone, restaurant_name, status, items_json, confirmed_at, pickup_address FROM restaurant_menus WHERE restaurant_id=? LIMIT 1"
     ).bind(String(order.restaurantId)).first();
     if (!restaurant || restaurant.status !== 'ACTIVE' || !restaurant.owner_phone) {
       throw new Error('The restaurant is not active or has no authorised WhatsApp contact.');
+    }
+    if (String(restaurant.pickup_address || '') !== String(order.pickupAddress) ||
+        !Number.isFinite(Number(restaurant.confirmed_at)) ||
+        Date.now() - Number(restaurant.confirmed_at) > MAX_MENU_AGE_MS) {
+      throw new Error('The restaurant address or menu confirmation is stale. A fresh quote is required.');
+    }
+    let currentMenu;
+    try { currentMenu = JSON.parse(restaurant.items_json || '[]'); } catch { currentMenu = null; }
+    if (!Array.isArray(currentMenu) || !items.every(item => currentMenu.some(current =>
+      String(current?.id || '') === String(item.id || '') &&
+      String(current?.name || '').trim() === String(item.name).trim() &&
+      Number(current?.priceCents) === item.priceCents && current?.available !== false))) {
+      throw new Error('One or more restaurant items changed or became unavailable. A fresh basket is required.');
     }
     const now = Date.now();
     const insertResult = await this.db.prepare(`INSERT OR IGNORE INTO restaurant_orders
