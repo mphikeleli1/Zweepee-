@@ -19,6 +19,47 @@ const tag = (xml, name) => {
   const match = xml.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + name + '>', 'i'));
   return match ? clean(match[1]) : '';
 };
+const MAX_ADZUNA_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+async function readJsonLimited(response, maxBytes = MAX_ADZUNA_RESPONSE_BYTES) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('Provider response exceeded the 2 MiB safety limit');
+  }
+  let raw;
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch {}
+          throw new Error('Provider response exceeded the 2 MiB safety limit');
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch {}
+      throw error;
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } else {
+    raw = await response.text();
+    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+      throw new Error('Provider response exceeded the 2 MiB safety limit');
+    }
+  }
+  return JSON.parse(raw);
+}
+
 const stableId = (value) => 'govposts_' + Array.from(String(value)).reduce((h, c) => ((h * 31) + c.charCodeAt(0)) >>> 0, 2166136261).toString(36);
 
 export class SouthAfricanVacancyFeed {
@@ -98,7 +139,8 @@ export class AdzunaSouthAfricaFeed {
     if (!db) return { success: false, status: 'DECLARED_GAP', fetched: 0, stored: 0 };
 
     const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
-      .map((term) => String(term || '').trim()).filter(Boolean))].slice(0, Math.max(1, Math.min(10, maxTerms)));
+      .map((term) => String(term || '').trim()).filter(Boolean))]
+      .slice(0, Math.max(1, Math.min(3, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 3)));
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
     const seenVacancies = new Set();
 
@@ -109,7 +151,7 @@ export class AdzunaSouthAfricaFeed {
         url.searchParams.set('app_key', appKey);
         url.searchParams.set('what', term);
         url.searchParams.set('where', where);
-        url.searchParams.set('results_per_page', '50');
+        url.searchParams.set('results_per_page', '25');
         url.searchParams.set('max_days_old', '30');
         url.searchParams.set('content-type', 'application/json');
 
@@ -118,7 +160,7 @@ export class AdzunaSouthAfricaFeed {
           signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) throw new Error('Adzuna HTTP ' + response.status);
-        const payload = await response.json();
+        const payload = await readJsonLimited(response);
         const ads = Array.isArray(payload?.results) ? payload.results : [];
         for (const ad of ads) {
           const title = String(ad?.title || '').trim();
