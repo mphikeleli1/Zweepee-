@@ -4,7 +4,7 @@ import {
   claimWhatsAppInboundAction,
   completeWhatsAppInboundAction,
   markWhatsAppInboundActionUncertain,
-  createInboundActionTrackedTransport
+  createInboundActionTrackedTransport, isInboundEventReplaySafe
 } from '../src/whatsapp/inboundActionLedger.js';
 
 function fakeDb() {
@@ -100,4 +100,13 @@ test('tracked transport marks a failed provider call uncertain and refuses resen
   const retry=createInboundActionTrackedTransport(adapter,db,'GREEN_API','m1');
   await assert.rejects(()=>retry.sendMessage('+27123456789',{text:'Order received'}),/WHATSAPP_ACTION_REQUIRES_RECONCILIATION/);
   assert.equal(sends,1);
+});
+
+test('whole inbound event replay is allowed only with zero recorded side effects', () => {
+  assert.equal(isInboundEventReplaySafe(0), true);
+  assert.equal(isInboundEventReplaySafe(1), false);
+  assert.equal(isInboundEventReplaySafe(4), false);
+  assert.equal(isInboundEventReplaySafe(-1), false);
+  assert.equal(isInboundEventReplaySafe(undefined), false);
+  assert.equal(isInboundEventReplaySafe(NaN), false);
 });
