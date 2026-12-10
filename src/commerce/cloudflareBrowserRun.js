@@ -139,8 +139,45 @@ const CATALOG_SCRIPT = `async ({ page }) => {
   return { title, url: page.url(), items: items.filter(x => x.currency === 'ZAR').slice(0, 80), checkedAt: Date.now() };
 }`;
 
+const CACHE_TTLS = Object.freeze({ discovery: 10 * 60, catalog: 60 });
+
+function cacheKey(kind, value) {
+  const input = String(value || '');
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `public-click-collect:v1:${kind}:${(hash >>> 0).toString(16)}`;
+}
+
 export class CloudflareBrowserRunBridge {
-  constructor(env = {}) { this.browser = env.BROWSER || null; }
+  constructor(env = {}) {
+    this.browser = env.BROWSER || null;
+    this.cache = env.CATALOG_CACHE_KV || null;
+  }
+
+  async readCache(kind, identity, ttlSeconds) {
+    if (!this.cache || typeof this.cache.get !== 'function') return null;
+    try {
+      const raw = await this.cache.get(cacheKey(kind, identity));
+      if (!raw) return null;
+      const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const checkedAt = Number(value?.checkedAt);
+      if (!Number.isFinite(checkedAt) || checkedAt <= 0 ||
+          Date.now() - checkedAt < 0 || Date.now() - checkedAt > ttlSeconds * 1000) return null;
+      return value;
+    } catch { return null; }
+  }
+
+  async writeCache(kind, identity, value, ttlSeconds) {
+    if (!this.cache || typeof this.cache.put !== 'function') return;
+    try {
+      await this.cache.put(cacheKey(kind, identity), JSON.stringify(value), { expirationTtl: ttlSeconds });
+    } catch {
+      // Cache outages must never block a customer request.
+    }
+  }
 
   isConfigured() { return Boolean(this.browser && typeof this.browser.script === 'function'); }
 
@@ -161,7 +198,7 @@ export class CloudflareBrowserRunBridge {
       const response = await this.browser.script(code, {
         sessionId: session.sessionId,
         library: 'playwright',
-        timeout: 55000
+        timeout: 25000
       });
       const body = await response.json().catch(() => ({}));
       return response.ok && body?.success === true
@@ -177,6 +214,9 @@ export class CloudflareBrowserRunBridge {
   }
 
   async discover({ query, area }) {
+    const identity = `${String(query || '').trim().toLowerCase()}|${String(area || '').trim().toLowerCase()}`;
+    const cached = await this.readCache('discovery', identity, CACHE_TTLS.discovery);
+    if (cached) return { ...cached, cacheHit: true };
     // Search-engine results are untrusted. Do not visit arbitrary result URLs
     // during discovery; require a human to select a candidate first. The
     // subsequent catalogue session is constrained to that selected hostname.
@@ -185,7 +225,7 @@ export class CloudflareBrowserRunBridge {
     const candidates = (result.result?.candidates || []).filter(item => {
       try { return isPublicHttps(item.url); } catch { return false; }
     }).slice(0, 5);
-    return { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt };
+    const response = { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt || Date.now() };\n    await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);\n    return { ...response, cacheHit: false };
   }
 
   async catalog({ channelUrl, verifiedHost }) {
@@ -194,12 +234,16 @@ export class CloudflareBrowserRunBridge {
     const allowed = String(verifiedHost || '').toLowerCase();
     if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
     if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    const normalizedUrl = new URL(channelUrl);
+    const identity = `${allowed}|${normalizedUrl.toString()}`;
+    const cached = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+    if (cached) return { ...cached, cacheHit: true };
     // Browser Run enforces hostname allowlists before outbound navigation. Keep
     // the session restricted to the verified business host and its subdomains.
     const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
     if (!result.ok) return result;
     const items = Array.isArray(result.result?.items) ? result.result.items : [];
-    return {
+    const response = {
       ok: true,
       title: String(result.result?.title || '').slice(0, 160),
       url: String(result.result?.url || channelUrl),
@@ -208,6 +252,8 @@ export class CloudflareBrowserRunBridge {
         item.priceCents > 0 && item.available === true && item.currency === 'ZAR').slice(0, 80),
       checkedAt: Number(result.result?.checkedAt) || Date.now()
     };
+    await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
+    return { ...response, cacheHit: false };
   }
 
   async placeOrder() {
