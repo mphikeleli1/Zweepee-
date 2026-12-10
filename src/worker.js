@@ -141,7 +141,28 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId) {
         last_error=COALESCE(last_error, 'PROCESSING_LEASE_EXPIRED')
     WHERE provider=? AND message_id=? AND status='PROCESSING' AND updated_at < ?`)
     .bind(now, source, id, now - 5 * 60 * 1000).run();
-  return { claimed: false, deduplicated: true, duplicate: true };
+  const record = await db.prepare(`SELECT status FROM whatsapp_inbound_events
+    WHERE provider=? AND message_id=? LIMIT 1`).bind(source, id).first();
+  return { claimed: false, deduplicated: true, duplicate: true, record };
+}
+
+export function getWhatsAppDuplicateInboundResponse(lock) {
+  const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (status === 'COMPLETED') {
+    return new Response(JSON.stringify({ success: true, duplicate: true, completed: true }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  // Never acknowledge an inbound event as safely handled unless its durable
+  // completion marker exists. This keeps provider retries visible during
+  // active or crash-interrupted processing instead of silently dropping them.
+  return new Response(JSON.stringify({
+    success: false, retry: true, duplicate: true,
+    error: status === 'UNCERTAIN' ? 'INBOUND_EVENT_REQUIRES_RECONCILIATION' : 'INBOUND_EVENT_STILL_PROCESSING'
+  }), {
+    status: 503,
+    headers: { 'Content-Type': 'application/json', 'Retry-After': '60' }
+  });
 }
 
 export async function completeWhatsAppInboundEvent(db, provider, messageId, token) {
@@ -813,9 +834,7 @@ export default {
               });
             }
             if (!inboundClaim.claimed) {
-              return await inboundResponse(JSON.stringify({ success: true, duplicate: true }), {
-                headers: { 'Content-Type': 'application/json' }
-              });
+              return getWhatsAppDuplicateInboundResponse(inboundClaim);
             }
           } catch (error) {
             console.error('[whatsapp-inbound-dedupe] claim failed:', error?.message || 'unknown');
