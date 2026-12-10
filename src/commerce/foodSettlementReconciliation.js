@@ -111,7 +111,15 @@ export async function fetchFoodSettlementEvidence({
         }
         pageCountForSettlement = pages;
         for (const tx of transactions.data) {
-          if (normalizeId(tx?.id) !== normalizeId(order.paystack_transaction_id)) continue;
+          const providerTransactionId = normalizeId(tx?.id);
+          if (!providerTransactionId) {
+            if (String(tx?.reference || '') === String(order.payment_reference)) {
+              scanComplete = false;
+              reason = 'UNSAFE_PROVIDER_TRANSACTION_ID';
+            }
+            continue;
+          }
+          if (providerTransactionId !== normalizeId(order.paystack_transaction_id)) continue;
           if (String(tx?.reference || '') !== String(order.payment_reference)) {
             scanComplete = false;
             reason = 'TRANSACTION_ID_REFERENCE_CONFLICT';
