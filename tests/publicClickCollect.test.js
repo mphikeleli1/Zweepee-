@@ -322,8 +322,8 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
   // allowlist and the in-page URL guard.
   assert.ok(scripts[0].includes('google.com/search'));
   assert.equal(scripts[0].includes('page.goto(target'), false);
-  assert.match(scripts[1], /isSafeRequestUrl/);
-  assert.match(scripts[1], /metadata\\.google\\.internal/);
-  assert.match(scripts[1], /!\\['https:', 'data:', 'blob:'\\]/);
+  assert.ok(scripts[1].includes('isSafeRequestUrl'));
+  assert.ok(scripts[1].includes('metadata.google.internal'));
+  assert.ok(scripts[1].includes("!['https:', 'data:', 'blob:']"));
   assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
 });
