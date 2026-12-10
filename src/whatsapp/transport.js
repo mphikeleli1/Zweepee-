@@ -96,11 +96,15 @@ export class WhatsAppTransportAdapter {
       return this.sendGreenApiText(toPhoneNumber, text);
     }
 
-    // Preserve the existing non-live adapter behavior for other providers.
+    // Apply the same mrAI™ signature consistently across every provider.
+    // Keep interactive controls intact while replacing only their display text.
     if (typeof messagePayload === 'string') {
-      return this.sendTextMessage(toPhoneNumber, messagePayload);
+      return this.sendTextMessage(toPhoneNumber, text);
     }
-    return this.sendInteractiveMessage(toPhoneNumber, messagePayload);
+    return this.sendInteractiveMessage(toPhoneNumber, {
+      ...messagePayload,
+      text
+    });
   }
 
   renderText(payload) {
