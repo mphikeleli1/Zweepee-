@@ -1387,6 +1387,49 @@ export default {
       }
     }
 
+    if (path === '/api/v25/food/refunds/reconcile' && method === 'GET') {
+      const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+      const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
+          !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const orderId = url.searchParams.get('orderId') || '';
+      const refunds = new FoodRefundService(env.DB);
+      const saved = await refunds.getRefundByOrder(orderId);
+      if (!saved) return new Response(JSON.stringify({ status: 'not_found' }), { status: 404 });
+      if (saved.status === 'PROCESSED') {
+        return new Response(JSON.stringify({ status: 'already_processed', refundReference: saved.refund_reference }), {
+          status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const provider = await new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY)
+          .getRefundByReference(saved.refund_reference);
+        if (!provider.found) {
+          return new Response(JSON.stringify({
+            status: 'not_found_at_provider',
+            message: 'No refund was found for this unique reference. Do not submit another refund automatically.'
+          }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        const result = await refunds.reconcileSubmission(orderId, provider);
+        return new Response(JSON.stringify({
+          status: result.updated ? 'reconciled' : result.reason,
+          providerStatus: provider.status,
+          refundReference: provider.refundReference,
+          amountCents: provider.amountCents
+        }), { status: result.updated || result.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-refund] read-only reconciliation failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', message: 'No new refund was submitted.' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+    }
+
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
       const expected = env?.COURIER_WEBHOOK_TOKEN || '';
