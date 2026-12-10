@@ -141,14 +141,12 @@ const CATALOG_SCRIPT = `async ({ page }) => {
 
 const CACHE_TTLS = Object.freeze({ discovery: 10 * 60, catalog: 60 });
 
-function cacheKey(kind, value) {
-  const input = String(value || '');
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `public-click-collect:v1:${kind}:${(hash >>> 0).toString(16)}`;
+async function cacheKey(kind, value) {
+  if (!globalThis.crypto?.subtle || typeof TextEncoder !== 'function') return null;
+  const bytes = new TextEncoder().encode(String(value || ''));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `public-click-collect:v1:${kind}:${hash}`;
 }
 
 export class CloudflareBrowserRunBridge {
@@ -160,7 +158,7 @@ export class CloudflareBrowserRunBridge {
   async readCache(kind, identity, ttlSeconds) {
     if (!this.cache || typeof this.cache.get !== 'function') return null;
     try {
-      const raw = await this.cache.get(cacheKey(kind, identity));
+      const key = await cacheKey(kind, identity);\n      if (!key) return null;\n      const raw = await this.cache.get(key);
       if (!raw) return null;
       const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const checkedAt = Number(value?.checkedAt);
@@ -173,7 +171,7 @@ export class CloudflareBrowserRunBridge {
   async writeCache(kind, identity, value, ttlSeconds) {
     if (!this.cache || typeof this.cache.put !== 'function') return;
     try {
-      await this.cache.put(cacheKey(kind, identity), JSON.stringify(value), { expirationTtl: ttlSeconds });
+      const key = await cacheKey(kind, identity);\n      if (!key) return;\n      await this.cache.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds });
     } catch {
       // Cache outages must never block a customer request.
     }
