@@ -53,14 +53,15 @@ function makeDb(orderOverrides = {}) {
               refund.paystack_refund_reference = args[2];
               return { meta: { changes: 1 } };
             }
-            if (sql.includes('SET status=?, paystack_refund_reference')) {
-              const suppliedReference = args[6];
-              if (args[4] !== refund.payment_reference || Number(args[5]) !== refund.amount_cents ||
+            if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) {
+              const suppliedReference = args[7];
+              if (args[5] !== refund.payment_reference || Number(args[6]) !== refund.amount_cents ||
                   suppliedReference !== refund.refund_reference ||
                   !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
               refund.status = args[0];
+              if (args[1] !== null) refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = suppliedReference;
               return { meta: { changes: 1 } };
             }
@@ -181,10 +182,12 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   await requestAndReview(service);
   const event = await service.applyWebhook({
     event: 'refund.processed', transactionReference: 'food-payment-123',
-    refundReference: getRefund().refund_reference, amountCents: 12500, currency: 'ZAR'
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
   });
   assert.equal(event.updated, true);
   assert.equal(getRefund().status, 'PROCESSED');
+  assert.equal(getRefund().paystack_refund_id, 98765);
   const acknowledged = await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   });
