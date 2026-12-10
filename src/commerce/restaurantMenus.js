@@ -174,7 +174,7 @@ export class RestaurantMenuService {
           courier_booking_error='PAYSTACK_SPLIT_MISMATCH',
           updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
-        AND payment_status='PENDING' AND customer_total_cents=?`)
+        AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
       .bind(String(eventId), Number(paidAt), Date.now(), row.order_id,
         String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
