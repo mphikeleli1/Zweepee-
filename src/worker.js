@@ -1894,13 +1894,12 @@ export default {
           AND (o.courier_booking_customer_notice_state='PENDING'
             OR o.courier_booking_owner_notice_state='PENDING')
         ORDER BY o.updated_at ASC LIMIT 20`).all();
-      const menuService = new RestaurantMenuService(env.DB);
       for (const notice of pendingBookingNotices.results || []) {
-        const tracking = notice.courier_tracking_url ? `\\nTrack: ${notice.courier_tracking_url}` : '';
+        const tracking = notice.courier_tracking_url ? `\nTrack: ${notice.courier_tracking_url}` : '';
         if (notice.courier_booking_customer_notice_state === 'PENDING' &&
             await menuService.claimCourierBookingNotice(notice.order_id, 'customer')) {
           try {
-            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\\n\\nOrder: *${notice.order_id}*\\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
+            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${notice.order_id}*\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
