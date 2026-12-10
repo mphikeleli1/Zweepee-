@@ -471,6 +471,69 @@ test('Lever missing answers pause an approved application outside the dispatch q
   assert.equal(adapterCalls, 1);
 });
 
+test('candidate answers resume only their approved application after every required field is answered', async () => {
+  let storedProfile = {
+    leverPendingApplications: {
+      app_answer_resume: {
+        applicationId: 'app_answer_resume',
+        questions: [
+          { kind: 'custom', fieldId: 'q1', fieldName: 'work_history', label: 'Work history' },
+          { kind: 'personal', fieldId: 'email', fieldName: 'email', label: 'Email address' }
+        ]
+      }
+    }
+  };
+  let applicationUpdateSql = '';
+  let applicationUpdateArgs = [];
+  let auditEvents = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => sql.includes('SELECT candidate_id, profile_json')
+              ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile) }
+              : sql.includes('SELECT application_id FROM employment_applications')
+                ? { application_id: 'app_answer_resume' } : null,
+            run: async () => {
+              if (sql.includes('UPDATE employment_candidates SET profile_json')) {
+                storedProfile = JSON.parse(args[0]);
+              }
+              if (sql.includes("SET status='QUEUED'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
+                applicationUpdateSql = sql;
+                applicationUpdateArgs = args;
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) auditEvents++;
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const first = await engine.saveCandidateApplicationAnswer('27820000012', {
+    applicationId: 'app_answer_resume', kind: 'custom', fieldId: 'q1',
+    fieldName: 'work_history', label: 'Work history'
+  }, 'Two years in retail');
+  assert.equal(first.status, 'ANSWERS_SAVED_MORE_REQUIRED');
+  assert.equal(applicationUpdateSql, '');
+
+  const second = await engine.saveCandidateApplicationAnswer('27820000012', {
+    applicationId: 'app_answer_resume', kind: 'personal', fieldId: 'email',
+    fieldName: 'email', label: 'Email address'
+  }, 'candidate@example.com');
+  assert.equal(second.status, 'APPLICATION_RESUMED');
+  assert.ok(applicationUpdateSql.includes('employment_candidates'));
+  assert.ok(applicationUpdateSql.includes('employment_vacancies'));
+  assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
+  assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
+  assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
+  assert.equal(applicationUpdateArgs.length, 4);
+  assert.equal(storedProfile.leverPendingApplications.app_answer_resume, undefined);
+  assert.equal(auditEvents, 1);
+});
+
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
   const statements = [];
   let storedProfile = {
