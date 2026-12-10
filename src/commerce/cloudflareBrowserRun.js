@@ -77,6 +77,25 @@ async function cacheKey(kind, value) {
   return `public-click-collect:v1:${kind}:${hash}`;
 }
 
+// Discovery reads search-result links only. It never opens retailer-controlled URLs.
+const DISCOVER_SCRIPT = `async ({ page }) => {
+  const query = __QUERY__;
+  const area = __AREA__;
+  const searchUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query + ' click and collect ' + area + ' South Africa');
+  await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  const candidates = await page.locator('a[href^="https://"]').evaluateAll(anchors => anchors.map(anchor => ({
+    url: anchor.href,
+    title: (anchor.innerText || anchor.getAttribute('aria-label') || '').trim().slice(0, 180)
+  })).filter(item => {
+    if (!item.title || !item.url) return false;
+    try {
+      const host = new URL(item.url).hostname.toLowerCase();
+      return !['google.com', 'www.google.com', 'youtube.com', 'www.youtube.com'].includes(host);
+    } catch { return false; }
+  }).slice(0, 12));
+  return { candidates, checkedAt: Date.now(), searchUrl };
+}`;
+
 export class CloudflareBrowserRunBridge {
   constructor(env = {}) {
     this.browser = env.BROWSER || null;
