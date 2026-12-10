@@ -24,6 +24,36 @@ function validFileSignature(bytes, extension) {
   return false;
 }
 
+const MAX_DOCX_ENTRY_BYTES = 2 * 1024 * 1024;
+const MAX_DOCX_TOTAL_BYTES = 6 * 1024 * 1024;
+const MAX_PDF_STREAM_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_TOTAL_DECOMPRESSED_BYTES = 12 * 1024 * 1024;
+
+async function decompressBounded(input, format, maxBytes) {
+  try {
+    const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream(format));
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    const output = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+    return output;
+  } catch {
+    return null;
+  }
+}
+
 
 function decodePdfLiteral(value) {
   return value.replace(/\\([nrtbf()\\])/g, (_, ch) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[ch] ?? ch))
@@ -72,12 +102,12 @@ export async function extractPdfText(bytes) {
     const dictionary = source.slice(Math.max(0, match.index - 500), match.index);
     let content = rawBytes;
     if (/\/FlateDecode/.test(dictionary)) {
-      try {
-        const decompressed = await new Response(new Blob([rawBytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-        content = new Uint8Array(decompressed);
-      } catch { continue; }
+      content = await decompressBounded(rawBytes, 'deflate', MAX_PDF_STREAM_BYTES);
+      if (!content) continue;
     }
+    if (content.length > MAX_PDF_TOTAL_DECOMPRESSED_BYTES) continue;
     streams.push(new TextDecoder('latin1').decode(content));
+    if (streams.reduce((sum, item) => sum + item.length, 0) >= MAX_PDF_TOTAL_DECOMPRESSED_BYTES) break;
   }
   return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 50000);
 }
@@ -119,12 +149,10 @@ function zipEntries(bytes) {
   return found;
 }
 
-async function inflateZipEntry(entry) {
-  if (entry.method === 0) return entry.compressed;
+async function inflateZipEntry(entry, maxBytes = MAX_DOCX_ENTRY_BYTES) {
+  if (entry.method === 0) return entry.compressed.length <= maxBytes ? entry.compressed : null;
   if (entry.method !== 8) return null;
-  try {
-    return new Uint8Array(await new Response(new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-  } catch { return null; }
+  return decompressBounded(entry.compressed, 'deflate-raw', maxBytes);
 }
 
 function decodeXmlText(xml) {
@@ -141,12 +169,15 @@ export async function extractDocxText(bytes) {
     /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i.test(entry.name)
   );
   const texts = [];
-  for (const entry of entries) {
-    const data = await inflateZipEntry(entry);
-    if (data) {
-      const text = decodeXmlText(new TextDecoder().decode(data));
-      if (text) texts.push(text);
-    }
+  let totalBytes = 0;
+  for (const entry of entries.slice(0, 32)) {
+    const remaining = MAX_DOCX_TOTAL_BYTES - totalBytes;
+    if (remaining <= 0) break;
+    const data = await inflateZipEntry(entry, Math.min(MAX_DOCX_ENTRY_BYTES, remaining));
+    if (!data) continue;
+    totalBytes += data.byteLength;
+    const text = decodeXmlText(new TextDecoder().decode(data));
+    if (text) texts.push(text);
   }
   return texts.join('\n').slice(0, 50000);
 }
@@ -175,10 +206,11 @@ async function pdfFlateImageToPng(raw, dictionary) {
   const bits = Number(dictionary.match(/\/BitsPerComponent\s+(\d+)/)?.[1] || 0);
   const color = dictionary.match(/\/ColorSpace\s*\/(DeviceRGB|DeviceGray)\b/);
   const colors = color?.[1] === 'DeviceRGB' ? 3 : color?.[1] === 'DeviceGray' ? 1 : 0;
-  if (!width || !height || width * height > 12000000 || bits !== 8 || !colors) return null;
-  let decoded;
-  try { decoded = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
-  catch { return null; }
+  if (!width || !height || width * height > 4000000 || bits !== 8 || !colors) return null;
+  const expectedBytes = height * (width * colors + 1);
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes > MAX_PDF_STREAM_BYTES) return null;
+  const decoded = await decompressBounded(raw, 'deflate', expectedBytes);
+  if (!decoded) return null;
   const rowBytes = width * colors;
   const parms = dictionary.match(/\/DecodeParms\s*<<([\s\S]*?)>>/);
   const params = parms?.[1] || '';
