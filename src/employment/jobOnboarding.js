@@ -62,10 +62,10 @@ export class JobSeekerOnboardingEngine {
     let state = await this.getOnboardingState(waId);
     state.data ||= {};
 
-    if (/^(pause)$/i.test(input)) {
+    if (/^(pause|cancel|stop|exit)$/i.test(input)) {
       state.isPaused = true;
       await this.saveOnboardingState(waId, state);
-      return { text: '⏸️ Your progress is saved. Reply RESUME when you are ready to continue.' };
+      return { text: '⏸️ Your job profile is saved and paused. You can ask me about anything else. Reply RESUME JOB SEARCH when you are ready to continue.' };
     }
     if (state.isPaused) {
       if (!/^(resume|continue)$/i.test(input)) return { text: 'Your job profile is paused. Reply RESUME to continue.' };
