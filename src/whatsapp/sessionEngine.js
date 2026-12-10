@@ -3558,7 +3558,7 @@ export class WhatsAppSessionEngine {
         .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
         .sort((a, b) => b.alias.length - a.alias.length);
       const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:get me|can i get|could i get|find|order(?: me)?(?: from)?|click and collect at|click & collect at)\\s+(' + brandPattern + ')(?:\\s+(?:in|near)\\s+(.+))?[.!?]*
+      const publicOrderMatch = menuText.match(new RegExp('^(?:get me|can i get|could i get|find|order(?: me)?(?: from)?|click and collect at|click & collect at)\\s+(' + brandPattern + ')(?:\\s+(?:in|near)\\s+(.+))?[.!?]*$', 'i'));
       const pendingBrandId = session.pendingPublicRestaurantBrand || null;
       if (publicOrderMatch || pendingBrandId) {
         const matchedAlias = publicOrderMatch
