@@ -1362,6 +1362,7 @@ export default {
       try {
         const provider = await paystack.processRefund({
           transactionReference: claim.transactionReference,
+          refundReference: claim.refund.refund_reference,
           amountCents: claim.amountCents,
           customerNote: 'Refund for an unfulfilled mrAI food order.',
           merchantNote: `Order ${body.orderId}; approved by ${String(body.approvedBy).slice(0, 80)}; reviewed by ${String(body.reviewedBy).slice(0, 80)}; recovery evidence ${String(body.splitRecoveryReference).slice(0, 100)}; reason: ${String(body.reason).slice(0, 250)}`
