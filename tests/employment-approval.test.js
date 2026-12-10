@@ -22,8 +22,9 @@ test('revoking job-application permission disables mandate and cancels queued wo
   const result = await engine.revokeCandidateMandate('27820000015');
   assert.equal(result.success, true);
   assert.equal(result.status, 'MANDATE_REVOKED');
-  assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at')));
+  assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
   assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
+  assert.ok(statements.some(({sql}) => sql.includes("status IN ('QUEUED', 'AWAITING_CANDIDATE_ANSWERS')")));
 });
 
 test('job-search consent does not authorise automatic CV sharing or blanket applications', async () => {
