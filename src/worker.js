@@ -640,10 +640,12 @@ export default {
         let buttonPayload;
         let locationObj;
         let providerType;
+        let inboundMessageId = null;
 
         if (greenMessage) {
           ({ sender, messageText, buttonPayload, locationObj } = greenMessage);
           providerType = 'GREEN_API';
+          inboundMessageId = greenMessage.messageId || null;
         } else if (body?.typeWebhook) {
           // Green-API status/unsupported events must not be interpreted as user messages.
           return new Response(JSON.stringify({ success: true, ignored: true }), {
@@ -652,11 +654,30 @@ export default {
         } else {
           const value = body?.entry?.[0]?.changes?.[0]?.value || {};
           const message = value?.messages?.[0];
+          inboundMessageId = typeof message?.id === 'string' ? message.id : null;
           sender = message?.from;
           messageText = message?.text?.body || '';
           buttonPayload = message?.interactive?.button_reply?.id || null;
           locationObj = message?.location || null;
           providerType = 'META_WEBHOOK';
+        }
+
+        // Claim provider message IDs before transcription, OAuth actions, AI, or
+        // outbound sends. Sender locking alone does not stop provider redeliveries.
+        if (sender && inboundMessageId) {
+          try {
+            const inboundClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId);
+            if (!inboundClaim.claimed) {
+              return new Response(JSON.stringify({ success: true, duplicate: true }), {
+                headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          } catch (error) {
+            console.error('[whatsapp-inbound-dedupe] claim failed:', error?.message || 'unknown');
+            return new Response(JSON.stringify({ success: false, retry: true, error: 'INBOUND_DEDUPLICATION_UNAVAILABLE' }), {
+              status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' }
+            });
+          }
         }
 
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
