@@ -270,3 +270,42 @@ test('Cloudflare Browser Run refuses unverified automatic checkout', async () =>
   assert.equal(result.ok, false);
   assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
 });
+
+
+test('browser-run URL validation rejects private, loopback, link-local and reserved network targets', async () => {
+  const { isPublicHttps } = await import('../src/commerce/cloudflareBrowserRun.js');
+  for (const value of [
+    'https://localhost/', 'https://service.local/', 'https://service.internal/',
+    'https://127.0.0.1/', 'https://127.1/', 'https://0x7f000001/',
+    'https://10.0.0.1/', 'https://172.16.0.1/', 'https://192.168.1.1/',
+    'https://169.254.169.254/latest/meta-data/', 'https://100.64.0.1/',
+    'https://224.0.0.1/', 'https://198.18.0.1/', 'https://203.0.113.8/',
+    'https://[::1]/', 'https://[::]/', 'https://[fc00::1]/',
+    'https://[fe80::1]/', 'https://[ff02::1]/', 'https://[2001:db8::1]/',
+    'https://user:pass@example.com/', 'http://example.com/'
+  ]) assert.equal(isPublicHttps(value), false, value);
+  assert.equal(isPublicHttps('https://example.co.za/path'), true);
+  assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
+});
+
+test('browser-run discovery and catalog scripts apply the same strict HTTPS request guard', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  const scripts = [];
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: {
+      script: async code => {
+        scripts.push(code);
+        return new Response(JSON.stringify({ success: true, result: { candidates: [], items: [], checkedAt: 1 } }));
+      }
+    }
+  });
+  await bridge.discover({ query: 'shop', area: 'Sandton' });
+  await bridge.catalog({ channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za' });
+  assert.equal(scripts.length, 2);
+  for (const code of scripts) {
+    assert.match(code, /isSafeRequestUrl/);
+    assert.match(code, /metadata\.google\.internal/);
+    assert.match(code, /!\['https:', 'data:', 'blob:'\]/);
+  }
+  assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
+});
