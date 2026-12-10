@@ -3689,11 +3689,18 @@ Do not create another payment. Your order is not paid until Paystack confirms it
             callbackUrl: this.env?.PAYSTACK_CALLBACK_URL,
             metadata: { order_id: order.order_id, customer_phone: waId, restaurant_id: order.restaurant_id }
           });
+          if (Number(payment.amountCents) !== Number(order.customer_total_cents)) {
+            await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_AMOUNT_MISMATCH');
+            return { text: 'Paystack returned an amount that does not match the approved order. The payment session is locked for reconciliation. Do not pay it.' };
+          }
           const saved = await menuService.savePaymentInitialization({
             orderId, customerPhone: waId, email, reference: payment.reference,
             authorizationUrl: payment.authorizationUrl
           });
-          if (!saved) return { text: 'The payment link was created but I could not safely attach it to this order. Please contact support before paying.' };
+          if (!saved) {
+            await menuService.markPaymentInitializationUncertain(orderId, 'PAYSTACK_SESSION_NOT_PERSISTED');
+            return { text: 'Paystack created a payment session, but mrAI could not safely attach it to the order. The order is locked. Do not pay; contact support.' };
+          }
           return {
             text: `💳 *Your restaurant order is ready for payment*\n\nOrder: *${orderId}*\nTotal: *R${(payment.amountCents / 100).toFixed(2)}*\n\nPay securely using this Paystack link:\n${payment.authorizationUrl}\n\nYour order is not paid until Paystack confirms it. I will update you after verification.`
           };
