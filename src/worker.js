@@ -1399,7 +1399,7 @@ export default {
       const refunds = new FoodRefundService(env.DB);
       const result = await refunds.requestRefund({
         orderId: body.orderId,
-        approvedBy: body.approvedBy,
+        approvedBy: env?.FOOD_REFUNDS_APPROVER_ID,
         reason: body.reason,
         splitRecoveryReference: body.splitRecoveryReference
       });
@@ -1426,7 +1426,7 @@ export default {
       const refunds = new FoodRefundService(env.DB);
       const claim = await refunds.claimApprovedRefund({
         orderId: body.orderId,
-        reviewedBy: body.reviewedBy
+        reviewedBy: env?.FOOD_REFUNDS_REVIEWER_ID
       });
       if (!claim.claimed) {
         return new Response(JSON.stringify({
