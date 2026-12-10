@@ -424,6 +424,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
 test('Lever missing answers pause an approved application outside the dispatch queue', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
+  let candidateNoticeSql = '';
   const db = {
     prepare(sql) {
       return {
@@ -435,6 +436,7 @@ test('Lever missing answers pause an approved application outside the dispatch q
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
+            if (sql.includes('INSERT INTO employment_candidate_notifications')) candidateNoticeSql = sql;
             if (sql.includes("SET status='SUBMITTING'")) {
               if (status !== 'QUEUED') return { meta: { changes: 0 } };
               status = 'SUBMITTING';
@@ -458,7 +460,7 @@ test('Lever missing answers pause an approved application outside the dispatch q
       return { success: true, submitted: true, reference: 'lever-confirmed-10', channel: 'LEVER_API' };
     } }
   });
-  const paused = await engine.dispatchQueuedWork({ limit: 1 });
+  const paused = await engine.dispatchQueuedWork({ limit: 1, notifyCandidate: true });
   assert.equal(paused.lastApplicationStatus, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.equal(paused.missingQuestions[0].label, 'Why this role?');
   assert.equal(paused.applicationsAwaitingCandidateAnswers, 1);
