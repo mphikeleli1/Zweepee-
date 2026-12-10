@@ -22,10 +22,10 @@ function fakeDb() {
             },
             async run() {
               if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
-                const [provider, messageId, receivedAt, token, updatedAt] = args;
+                const [provider, messageId, receivedAt, token, updatedAt, payloadJson] = args;
                 const key = provider + ':' + messageId;
                 if (events.has(key)) return { meta: { changes: 0 } };
-                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, updatedAt });
+                events.set(key, { provider, messageId, receivedAt, status: 'PROCESSING', token, updatedAt, payloadJson: payloadJson ? JSON.parse(payloadJson) : null });
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='PROCESSING'") && sql.includes("status='RETRYABLE'")) {
@@ -134,4 +134,18 @@ test('invalid providers and overlong IDs fail closed', async () => {
 
 test('durable deduplication fails closed when D1 is unavailable', async () => {
   await assert.rejects(() => claimWhatsAppInboundEvent(null, 'GREEN_API', 'message-1'), /DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE/);
+});
+test('normalized inbound payload is durably retained for later reconciliation', async () => {
+  const db = fakeDb();
+  const result = await claimWhatsAppInboundEvent(db, 'GREEN_API', 'message-payload', {
+    sender: '+27123456789', messageText: 'Please order food', buttonPayload: 'CONFIRM',
+    location: { latitude: -26.2, longitude: 28.0 }
+  });
+  assert.equal(result.claimed, true);
+  const saved = db.events.get('GREEN_API:message-payload').payloadJson;
+  assert.equal(saved.sender, '+27123456789');
+  assert.equal(saved.messageText, 'Please order food');
+  assert.equal(saved.buttonPayload, 'CONFIRM');
+  assert.equal(saved.location.latitude, -26.2);
+  assert.equal(saved.location.longitude, 28.0);
 });
