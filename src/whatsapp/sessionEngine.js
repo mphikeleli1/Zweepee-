@@ -5197,7 +5197,7 @@ export class WhatsAppSessionEngine {
         config
       });
 
-      const txId = `tx_clarified_${Date.now()}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.cart = [matchedItem];
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;
@@ -5744,7 +5744,7 @@ export class WhatsAppSessionEngine {
         courierQuoteCents: quotes.cheapestQuote.rawQuoteCents
       });
 
-      const txId = `tx_fast_${Date.now()}`;
+      const txId = `food-${crypto.randomUUID()}`;
       session.cart = [explicitItem];
       session.deliveryQuote = quotes.cheapestQuote;
       session.pricing = pricing;
