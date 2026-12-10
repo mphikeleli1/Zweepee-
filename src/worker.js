@@ -88,7 +88,7 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
     return { ok: false, code: 'INVALID_BODY' };
   }
   const declared = request.headers.get('content-length');
-  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
     return { ok: false, code: Number(declared) > maxBytes ? 'BODY_TOO_LARGE' : 'INVALID_CONTENT_LENGTH' };
   }
   const reader = request.body.getReader();
