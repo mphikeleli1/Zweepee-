@@ -249,6 +249,33 @@ test('Paystack receives one flat split for restaurant and courier with platform 
   }
 });
 
+test('Paystack payment verification uses bounded non-redirecting requests and checks exact reference, amount and currency', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({
+      status: true,
+      data: { status: 'success', reference: 'mrai-food-order-0001', amount: 12400, currency: 'ZAR', paid_at: '2026-12-10T10:00:00.000Z' }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await gateway.verifyFoodPayment({
+      reference: 'mrai-food-order-0001', expectedAmountCents: 12400
+    });
+    assert.equal(request.url, 'https://api.paystack.co/transaction/verify/mrai-food-order-0001');
+    assert.equal(request.options.redirect, 'error');
+    assert.ok(request.options.signal);
+    assert.equal(request.options.headers.Authorization, 'Bearer sk_live_unit_test_secret');
+    assert.equal(result.verified, true);
+    assert.equal(result.amountCents, 12400);
+    assert.equal(result.currency, 'ZAR');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Paystack payout onboarding and payment verification fail closed on incomplete input', async () => {
   const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
   await assert.rejects(() => gateway.createPayoutSubaccount({
