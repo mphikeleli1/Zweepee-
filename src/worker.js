@@ -1164,6 +1164,18 @@ export default {
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
     const runId = String(scheduledAt);
     const tasks = [];
+    const inboundDedupeCleanupTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
+      work: async () => {
+        if (!env?.DB?.prepare) throw new Error('D1_UNAVAILABLE');
+        const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const result = await env.DB.prepare(
+          'DELETE FROM whatsapp_inbound_events WHERE received_at < ?'
+        ).bind(cutoff).run();
+        return { deleted: Number(result?.meta?.changes || 0) };
+      }
+    });
+    tasks.push(inboundDedupeCleanupTask);
     let draftResult = null;
     let govPostsResult = null;
     let seekerRoleTerms = [];
