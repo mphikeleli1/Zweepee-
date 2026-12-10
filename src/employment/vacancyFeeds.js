@@ -307,6 +307,9 @@ export class LeverPublicVacancyFeed {
         // or genuinely no jobs). Never interpret it as proof that every saved job
         // was withdrawn; that could mass-close a whole employer's active listings.
         const syncStartedAt = Date.now();
+        // Reconcile removals only when every returned record was structurally usable.
+        // A partial/malformed provider snapshot must never close jobs we could not inspect.
+        let snapshotReliable = payload.length > 0;
 
         for (const posting of payload) {
           const postingId = String(posting?.id || '').trim();
@@ -324,8 +327,13 @@ export class LeverPublicVacancyFeed {
             const apply = new URL(applyUrl);
             validApply = apply.protocol === 'https:' && ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname);
           } catch {}
-          if (!postingId || !title || !location || !validHosted || !validApply ||
-              (posting?.state && String(posting.state).toLowerCase() !== 'published')) {
+          if (!postingId || !title || !location || !validHosted || !validApply) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          // A known non-published state is evidence the posting is no longer live.
+          if (posting?.state && String(posting.state).toLowerCase() !== 'published') {
             summary.skipped++;
             continue;
           }
@@ -384,9 +392,9 @@ export class LeverPublicVacancyFeed {
           summary.fetched++;
           summary.stored += Number(saved.meta?.changes || 0);
         }
-        // Only reconcile removals when the provider returned at least one posting.
-        // Empty snapshots are not reliable enough evidence to close all existing jobs.
-        if (payload.length > 0) {
+        // Only reconcile removals after a non-empty, structurally complete snapshot.
+        // Empty or partially malformed snapshots are not safe evidence of job removal.
+        if (snapshotReliable) {
           await db.prepare(`
             UPDATE employment_vacancies
             SET status = 'CLOSED', updated_at = ?
