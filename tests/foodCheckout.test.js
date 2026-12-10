@@ -306,7 +306,13 @@ test('Paystack success event requires real reference, amount, currency, status a
     { ...valid, data: { ...valid.data, amount: 19800.5 } },
     { ...valid, data: { ...valid.data, currency: 'USD' } },
     { ...valid, data: { ...valid.data, status: 'pending' } },
-    { ...valid, data: { ...valid.data, id: undefined } }
+    { ...valid, data: { ...valid.data, id: undefined } },
+    { ...valid, data: { ...valid.data, id: '' } },
+    { ...valid, data: { ...valid.data, id: '0' } },
+    { ...valid, data: { ...valid.data, id: 0 } },
+    { ...valid, data: { ...valid.data, id: -1 } },
+    { ...valid, data: { ...valid.data, id: 1.5 } },
+    { ...valid, data: { ...valid.data, id: '12x' } }
   ]) {
     assert.equal(isValidPaystackSuccessEvent(invalid), false);
   }
