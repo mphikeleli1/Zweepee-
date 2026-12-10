@@ -36,7 +36,17 @@ export class JobSeekerOnboardingEngine {
     const key = `job_onboard:${waId}`;
     if (this.kvUsers) {
       const data = await this.kvUsers.get(key);
-      if (data) return JSON.parse(data);
+      if (data) {
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+              typeof parsed.step === 'string' && parsed.data && typeof parsed.data === 'object' &&
+              !Array.isArray(parsed.data)) return parsed;
+        } catch {}
+        // Corrupt or structurally invalid state must not trap ordinary WhatsApp
+        // messages inside a broken onboarding flow. Remove only this bad state.
+        await this.kvUsers.delete(key);
+      }
     }
     return this.inMemoryStates.get(key) || { step: 'AWAITING_INTENT', data: {} };
   }
