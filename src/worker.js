@@ -1330,7 +1330,9 @@ export default {
 
     if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
       const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
-      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
+      const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
+          !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
