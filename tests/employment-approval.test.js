@@ -110,6 +110,51 @@ test('candidate-reported external application is tracked without claiming provid
 });
 
 
+test('application approval atomically rechecks vacancy freshness after reading it', async () => {
+  let approvalUpdateSql = '';
+  let approvalUpdateArgs = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => ({
+              application_id: 'app_approval_race',
+              status: 'AWAITING_APPROVAL',
+              application_ref: 'MR-RACE',
+              candidate_id: 'candidate_race',
+              vacancy_status: 'ACTIVE',
+              source_verified: 1,
+              expires_at: null,
+              title: 'Driver',
+              company_name: 'Example',
+              application_url: 'https://example.com/apply'
+            }),
+            run: async () => {
+              if (sql.includes("SET status='QUEUED', approval_status='APPROVED'")) {
+                approvalUpdateSql = sql;
+                approvalUpdateArgs = args;
+                // The vacancy may close after the initial SELECT. Atomic EXISTS rejects it.
+                return { meta: { changes: 0 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('+27820000011', 'MR-RACE');
+  assert.ok(approvalUpdateSql.includes('employment_vacancies'));
+  assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
+  assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
+  assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
+  assert.equal(approvalUpdateArgs.length, 4);
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
+});
+
 test('application approval is atomic and cannot be approved twice', async () => {
   let updateCount = 0;
   let eventCount = 0;
