@@ -21,8 +21,11 @@ function settlementFixture({ settlementStatus = 'success', txStatus = 'success',
     assert.equal(options.method, 'GET');
     assert.equal(options.headers.Authorization, 'Bearer sk_live_test_key');
     const parsed = new URL(url);
+    if (parsed.pathname === '/subaccount') {
+      return response({ status: true, data: [{ id: 555, subaccount_code: 'ACCT_RESTAURANT123' }], meta: { pageCount: 1 } });
+    }
     if (parsed.pathname === '/settlement') {
-      assert.equal(parsed.searchParams.get('subaccount'), 'ACCT_RESTAURANT123');
+      assert.equal(parsed.searchParams.get('subaccount'), '555');
       assert.equal(parsed.searchParams.get('perPage'), '100');
       return response({ status: true, data: [{
         id: 7001, status: settlementStatus, settlement_date: '2026-12-02T00:00:00.000Z'
