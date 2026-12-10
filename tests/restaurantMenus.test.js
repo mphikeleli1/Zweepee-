@@ -843,3 +843,30 @@ test('expired-order notice completion only advances a claimed notice', async () 
   assert.equal(write.args[0], 'UNCERTAIN');
   assert.equal(await service.finishFoodExpiryNotice('order-1', 'owner', 'PENDING'), false);
 });
+
+
+test('restaurant decision after quote expiry queues durable notices for both customer and owner', async () => {
+  const writes = [];
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('SELECT o.*, m.paystack_subaccount_code')
+          ? { order_id: 'food-expired-123', restaurant_id: 'rest_1',
+              customer_phone: '+27821111111', quote_expires_at: Date.now() - 1000,
+              status: 'PENDING_RESTAURANT' }
+          : { owner_phone: '+27820000000' },
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).decideOrder(
+    '+27820000000', 'food-expired-123', 'ACCEPTED_BY_RESTAURANT'
+  );
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'QUOTE_EXPIRED');
+  assert.equal(result.customerPhone, '+27821111111');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].sql, /status='EXPIRED'/);
+  assert.match(writes[0].sql, /food_expiry_customer_notice_state='PENDING'/);
+  assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
+});
