@@ -119,26 +119,16 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     this.brand = brand;
     this.env = env;
     this.fetchImpl = fetchImpl;
-    this.browserRun = new CloudflareBrowserRunBridge(env);
+    // Retailer browsing remains disabled until the outbound DNS/IP boundary is independently verified.
+    this.browserRun = null;
   }
 
   isConfigured() {
-    return this.browserRun.isConfigured() || Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
+    return Boolean(this.env.CLICK_COLLECT_AUTOMATION_URL &&
       this.env.CLICK_COLLECT_AUTOMATION_TOKEN);
   }
 
   async call(operation, payload = {}) {
-    if (this.browserRun.isConfigured()) {
-      if (operation === 'discover') return this.browserRun.discoverBrand({
-        brandName: this.brand.name, orderUrl: this.brand.orderUrl || ('https://' + this.brand.hosts[0]),
-        allowedHosts: this.brand.hosts, area: payload.area
-      });
-      if (operation === 'catalog') return this.browserRun.catalog({
-        channelUrl: payload.channelUrl, verifiedHost: this.brand.hosts[0]
-      });
-      if (operation === 'place_order') return this.browserRun.placeOrder(payload);
-      if (operation === 'status') return this.browserRun.status(payload);
-    }
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
