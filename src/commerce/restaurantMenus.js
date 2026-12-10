@@ -142,46 +142,56 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) > 0;
   }
 
-  async updateItemAvailability(ownerPhone, itemQuery, available) {
+  async updateMenuItem(ownerPhone, itemQuery, mutate) {
     if (!this.db) return { updated: false, itemName: null };
-    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
-      .bind(String(ownerPhone)).first();
-    if (!row) return { updated: false, itemName: null };
-    let items = [];
-    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, itemName: null }; }
+    const owner = String(ownerPhone || '').trim();
     const query = String(itemQuery || '').toLowerCase().trim();
-    if (!query) return { updated: false, ambiguous: false, itemName: null };
-    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
-    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
-    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-    const item = matches[0];
-    item.available = available;
-    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, updated_at=? WHERE owner_phone=?')
-      .bind(JSON.stringify(items), Date.now(), String(ownerPhone)).run();
-    return { updated: true, ambiguous: false, itemName: item.name };
+    if (!owner || !query) return { updated: false, ambiguous: false, itemName: null };
+    // Optimistic compare-and-set: never overwrite another owner's concurrent
+    // price/stock edit with a stale JSON snapshot.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const row = await this.db.prepare(
+        'SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1'
+      ).bind(owner).first();
+      if (!row) return { updated: false, itemName: null };
+      const original = String(row.items_json || '[]');
+      let items;
+      try { items = JSON.parse(original); } catch { return { updated: false, itemName: null }; }
+      if (!Array.isArray(items)) return { updated: false, itemName: null };
+      const exact = items.filter(entry => String(entry?.name || '').toLowerCase() === query);
+      const matches = exact.length ? exact : items.filter(entry =>
+        String(entry?.name || '').toLowerCase().includes(query) && query.length >= 3);
+      if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
+      const item = matches[0];
+      const extra = mutate(item);
+      const updatedJson = JSON.stringify(items);
+      const now = Date.now();
+      const result = await this.db.prepare(
+        'UPDATE restaurant_menus SET items_json=?, confirmed_at=COALESCE(?, confirmed_at), updated_at=? WHERE owner_phone=? AND items_json=?'
+      ).bind(updatedJson, extra.confirmedAt ?? null, now, owner, original).run();
+      if (Number(result?.meta?.changes || 0) === 1) {
+        return { updated: true, ambiguous: false, itemName: item.name, ...extra };
+      }
+    }
+    return { updated: false, ambiguous: false, conflict: true, reason: 'CONCURRENT_MENU_UPDATE' };
+  }
+
+  async updateItemAvailability(ownerPhone, itemQuery, available) {
+    if (typeof available !== 'boolean') throw new TypeError('Availability must be an explicit boolean.');
+    return this.updateMenuItem(ownerPhone, itemQuery, item => {
+      item.available = available;
+      return {};
+    });
   }
 
   async updateItemPrice(ownerPhone, itemQuery, priceCents) {
-    if (!this.db) return { updated: false, ambiguous: false, itemName: null };
     if (!Number.isSafeInteger(priceCents) || priceCents <= 0 || priceCents > 10000000) {
       throw new TypeError('A valid positive price in cents is required.');
     }
-    const row = await this.db.prepare('SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1')
-      .bind(String(ownerPhone)).first();
-    if (!row) return { updated: false, ambiguous: false, itemName: null };
-    let items = [];
-    try { items = JSON.parse(row.items_json || '[]'); } catch { return { updated: false, ambiguous: false, itemName: null }; }
-    const query = String(itemQuery || '').toLowerCase().trim();
-    if (!query) return { updated: false, ambiguous: false, itemName: null };
-    const exact = items.filter(entry => String(entry.name || '').toLowerCase() === query);
-    const matches = exact.length ? exact : items.filter(entry => String(entry.name || '').toLowerCase().includes(query) && query.length >= 3);
-    if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-    const item = matches[0];
-    item.priceCents = priceCents;
-    const now = Date.now();
-    await this.db.prepare('UPDATE restaurant_menus SET items_json=?, confirmed_at=?, updated_at=? WHERE owner_phone=?')
-      .bind(JSON.stringify(items), now, now, String(ownerPhone)).run();
-    return { updated: true, ambiguous: false, itemName: item.name, priceCents, confirmedAt: now };
+    return this.updateMenuItem(ownerPhone, itemQuery, item => {
+      item.priceCents = priceCents;
+      return { priceCents, confirmedAt: Date.now() };
+    });
   }
 
   async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
