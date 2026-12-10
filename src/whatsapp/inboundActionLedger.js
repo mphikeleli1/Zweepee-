@@ -81,3 +81,9 @@ export function createInboundActionTrackedTransport(adapter, db, provider, messa
     }
   });
 }
+
+// Whole-event replay is safe only when no outbound side-effect claim exists.
+// Unknown/malformed counts fail closed.
+export function isInboundEventReplaySafe(actionCount) {
+  return Number.isSafeInteger(actionCount) && actionCount === 0;
+}
