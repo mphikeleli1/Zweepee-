@@ -138,20 +138,35 @@ export class EmploymentJourneyEngine {
     }
     // Absence of a consent field means "no change", not "revoke". Explicit
     // revocation is handled by revokeCandidateMandate and explicit false values.
-    const authorised = typeof profile.applicationMandate === 'boolean'
-      ? profile.applicationMandate
-      : Number(existingCandidate?.application_mandate) === 1;
-    const outreachConsent = typeof profile.employerOutreachConsent === 'boolean'
-      ? profile.employerOutreachConsent
-      : Number(existingCandidate?.employer_outreach_consent) === 1;
     const timestamp = now();
-    const consentVersion = profile.consentVersion || existingCandidate?.consent_version || null;
-    const consentAt = authorised
-      ? (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || timestamp)
-      : (Number(existingCandidate?.consent_at) || Number(profile.consentAt) || null);
-    const consentRevokedAt = profile.applicationMandate === false && Number(existingCandidate?.application_mandate) === 1
-      ? timestamp
-      : (existingCandidate?.consent_revoked_at || null);
+    const revokedAt = Number(existingCandidate?.consent_revoked_at) || 0;
+    const suppliedConsentAt = Number(profile.consentAt) || 0;
+    // A stale KV/profile snapshot must never restore permission after revocation.
+    // Re-consent is accepted only when the candidate has just answered YES in
+    // the explicit EMPLOYMENT_MANDATE step (which stamps a newer consentAt).
+    const freshExplicitConsent = profile.applicationMandate === true &&
+      suppliedConsentAt > 0 && suppliedConsentAt > revokedAt;
+    const authorised = revokedAt > 0
+      ? (Number(existingCandidate?.application_mandate) === 1 || freshExplicitConsent)
+      : (typeof profile.applicationMandate === 'boolean'
+          ? profile.applicationMandate
+          : Number(existingCandidate?.application_mandate) === 1);
+    const outreachConsent = revokedAt > 0 && !freshExplicitConsent
+      ? false
+      : (typeof profile.employerOutreachConsent === 'boolean'
+          ? profile.employerOutreachConsent
+          : Number(existingCandidate?.employer_outreach_consent) === 1);
+    const consentVersion = freshExplicitConsent
+      ? (profile.consentVersion || 'employment-search-and-prepare-v2')
+      : (existingCandidate?.consent_version || profile.consentVersion || null);
+    const consentAt = freshExplicitConsent
+      ? suppliedConsentAt
+      : (Number(existingCandidate?.consent_at) || (authorised ? timestamp : Number(profile.consentAt) || null));
+    const consentRevokedAt = freshExplicitConsent
+      ? null
+      : (profile.applicationMandate === false && Number(existingCandidate?.application_mandate) === 1
+          ? timestamp
+          : (existingCandidate?.consent_revoked_at || null));
     await this.db.prepare(`
       INSERT INTO employment_candidates (
         candidate_id, phone_number, full_name, target_role, location, profile_json,
