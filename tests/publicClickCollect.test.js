@@ -78,21 +78,14 @@ test('adapter sends a generic public customer checkout task, not a restaurant AP
   assert.equal(request.body.operation, 'discover');
 });
 
-test('catalog only returns identified, priced, available live menu items', async () => {
+test('fixed-brand catalogue stays disabled even when legacy automation is configured', async () => {
+  let calls = 0;
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, checkedAt: Date.now(), items: [
-        { id: 'a', name: 'Burger meal', priceCents: 8990, available: true },
-        { id: 'b', name: 'Unknown price', available: true },
-        { id: 'c', name: 'Sold out', priceCents: 5000, available: false }
-      ]
-    }))
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
   });
-  const items = await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' });
-  assert.equal(items.length, 1);
-  assert.equal(items[0].priceCents, 8990);
-  assert.equal(items[0].source, 'LIVE_PUBLIC_CHANNEL');
+  assert.deepEqual(await adapter.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+  assert.equal(calls, 0);
 });
 
 test('public checkout rejects oversized baskets, duplicate lines and excessive quantities', async () => {
@@ -345,27 +338,19 @@ test('open-world discovery rejects unverified identities and unrelated channel h
   assert.equal(result.code, 'BUSINESS_OR_CHANNEL_NOT_VERIFIED');
 });
 
-test('open-world catalog exposes only live available items with verified prices', async () => {
+test('open-world catalogue stays disabled even when legacy automation is configured', async () => {
+  let calls = 0;
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
-    fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, checkedAt: Date.now(),
-      items: [
-        { id: '1', name: 'Bouquet of roses', priceCents: 12500, available: true },
-        { id: '2', name: 'Unknown price', available: true },
-        { id: '3', name: 'Sold out prawns', priceCents: 20000, available: false }
-      ]
-    }))
+    fetchImpl: async () => { calls++; return new Response(JSON.stringify({ ok: true, checkedAt: Date.now(), items: [{ id: '1', name: 'Meal', priceCents: 8990, available: true }] })); }
   });
-  const items = await adapter.fetchCatalog({
+  assert.deepEqual(await adapter.fetchCatalog({
     businessId: '42', businessName: 'Mama Zanele Seafood', area: 'Berea',
     channelUrl: 'https://orders.mamazaneseafood.co.za/menu',
     verifiedHost: 'mamazaneseafood.co.za', identityEvidenceId: 'proof',
-    category: 'Seafood'
-  });
-  assert.equal(items.length, 1);
-  assert.equal(items[0].name, 'Bouquet of roses');
-  assert.equal(items[0].storeName, 'Mama Zanele Seafood');
+    fulfilment: 'CLICK_AND_COLLECT'
+  }), []);
+  assert.equal(calls, 0);
 });
 
 test('open-world order requires explicit customer approval and durable real order evidence', async () => {
