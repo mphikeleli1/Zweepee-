@@ -205,6 +205,24 @@ test('fixed-brand and open-world catalogues reject missing, stale and future pri
   }
 });
 
+test('fixed and open-world adapters never invoke legacy automation for retailer catalogues', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fetchImpl = async () => { calls++; return new Response(JSON.stringify({ ok: true, items: [] })); };
+  const fixed = new PublicClickCollectAdapter('kfc', { env, fetchImpl });
+  const open = new AnyPublicBusinessAdapter({ env, fetchImpl });
+  assert.deepEqual(await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+  assert.deepEqual(await open.fetchCatalog({
+    businessId: 'biz-1', businessName: 'Example Shop', area: 'Sandton',
+    channelUrl: 'https://shop.example.co.za/menu', verifiedHost: 'example.co.za',
+    identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
+  }), []);
+  assert.equal(calls, 0);
+});
+
 test('order submission requires explicit approval and verified provider evidence', async () => {
   const adapter = new PublicClickCollectAdapter('mcdonalds', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
