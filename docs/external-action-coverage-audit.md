@@ -39,6 +39,10 @@ The following code exists but no call site was found in the Worker/session-engin
 5. Generic execution reconciliation is now exposed through authenticated `GET /api/v26/execution/operations/review` and evidence-backed `POST /api/v26/execution/operations/review/resolve`. The queue lists Google/universal `UNKNOWN` records and legacy `EXECUTION_UNCERTAIN` plus stale `EXECUTING` records. It exposes only safe metadata, never encrypted operation/submission payloads. Resolution is conditional and audited in the same D1 batch; it can mark an action completed or failed, but never replays it. Configure the dedicated `EXECUTION_OPERATIONS_REVIEW_TOKEN` and apply migration 0044 before use.
 6. No production deployment is implied by this audit. Migrations 0042–0044 are on the draft PR branch and must be applied through the controlled main-branch deployment process before these controls are live.
 
+## Follow-up fix (2026-12-10)
+
+- Whole-event WhatsApp retry now checks the outbound action ledger in the correct `WHATSAPP_INBOUND` branch. If any outbound action exists, whole-event replay is rejected with HTTP 409 until each action is reconciled individually. The check fails closed for missing or malformed counts. This closes a misplaced-guard defect that previously left the intended protection unreachable.
+
 ## Audit conclusion
 
 The active food transaction, Google Workspace, employment application, and notification paths have domain-specific durable claims and fail-closed uncertainty handling. The new inbound action ledger closes the previously identified gap for WhatsApp sends made during inbound handling. Dormant payment/travel adapters are explicitly not counted as covered. This inventory is a branch-level code audit, not a claim that every future integration or provider has been live-tested.
