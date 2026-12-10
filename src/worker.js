@@ -1137,6 +1137,7 @@ export default {
           event: eventType,
           transactionReference: payload?.data?.transaction_reference || payload?.data?.transaction?.reference,
           refundReference: payload?.data?.refund_reference || payload?.data?.reference,
+          refundId: payload?.data?.id,
           amountCents: Number(payload?.data?.amount),
           currency: payload?.data?.currency
         });
