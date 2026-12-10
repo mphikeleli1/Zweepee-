@@ -394,7 +394,7 @@ test('Paystack placeholder operations never fabricate payment, refund or settlem
   }), /No payment link was created/);
   await assert.rejects(() => gateway.processRefund({
     reference: 'pay-ref-test', amountCents: 10000
-  }), /No refund has been submitted or confirmed/);
+  }), /verified transaction reference, positive amount and audit notes are required/i);
   await assert.rejects(() => gateway.processSplitSettlement({
     transactionId: 'tx-test-001', merchantAmountCents: 8000,
     courierAmountCents: 1000, platformMarginCents: 1000
