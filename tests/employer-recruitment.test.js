@@ -118,7 +118,8 @@ test('ambiguous WhatsApp notification send is quarantined instead of retried', a
   assert.ok(updates.some((entry) => /status = 'UNCERTAIN'/.test(entry.sql)));
   assert.ok(updates.some((entry) => /SEND_OUTCOME_UNKNOWN/.test(entry.sql)));
 });
-\ntest('concurrent employer status update returns conflict and does not claim success', async () => {
+
+test('concurrent employer status update returns conflict and does not claim success', async () => {
   const token = 'mrai_emp_example-token';
   const env = { DB: {
     prepare: (sql) => ({ bind: () => ({
