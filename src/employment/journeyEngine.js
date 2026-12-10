@@ -1014,6 +1014,20 @@ export class EmploymentJourneyEngine {
             'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
             null
           );
+          if (notifyCandidate && Number(paused.meta?.changes || 0) === 1) {
+            const firstQuestion = submitted.missingFields[0];
+            const label = firstQuestion?.label || firstQuestion?.text || firstQuestion?.fieldName || 'an additional employer question';
+            const timestamp = now();
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              VALUES (?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?)
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `The employer needs additional answers for your approved application to ${row.title} at ${row.company_name}. No application has been submitted. Please reply in WhatsApp to answer: ${label}`,
+              timestamp, timestamp
+            ).run();
+          }
           if (Number(paused.meta?.changes || 0) === 1) {
             await this.savePendingLeverQuestions(row.phone_number, {
               applicationId: row.application_id,
