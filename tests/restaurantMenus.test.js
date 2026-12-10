@@ -552,6 +552,8 @@ test('courier booking claim requires a verified Paystack split', async () => {
   assert.equal(claimed, true);
   assert.match(write.sql, /payment_split_state='VERIFIED'/);
   assert.match(write.sql, /payment_status='PAID'/);
+  assert.match(write.sql, /courier_booking_attempt_count=courier_booking_attempt_count\+1/);
+  assert.match(write.sql, /courier_booking_attempt_count < 3/);
 });
 
 test('releases a courier booking claim only from an in-flight or uncertain paid order with no booking', async () => {
@@ -570,6 +572,21 @@ test('releases a courier booking claim only from an in-flight or uncertain paid 
   assert.match(write.sql, /status='PAID'/);
   assert.match(write.sql, /courier_booking_state IN \('PROCESSING','UNCERTAIN'\)/);
   assert.match(write.sql, /payment_split_state='VERIFIED'/);
+  assert.match(write.sql, /courier_booking_attempt_count < 3/);
+});
+
+test('reads the durable courier booking attempt count', async () => {
+  const db = { prepare: sql => ({ bind: (...args) => ({ first: async () => ({ courier_booking_attempt_count: 2 }) }) }) };
+  assert.equal(await new RestaurantMenuService(db).getCourierBookingAttemptCount('paid-order-1'), 2);
+});
+
+test('marks a courier booking retry limit as terminal only after three attempts', async () => {
+  let write;
+  const db = { prepare: sql => ({ bind: (...args) => ({ run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; } }) }) };
+  assert.equal(await new RestaurantMenuService(db).markCourierBookingRetryExhausted('paid-order-1'), true);
+  assert.match(write.sql, /courier_booking_state='REJECTED'/);
+  assert.match(write.sql, /courier_booking_attempt_count >= 3/);
+  assert.match(write.sql, /courier_booking_id IS NULL/);
 });
 
 test('does not reapply duplicate courier status webhooks', async () => {
