@@ -459,36 +459,29 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
   assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
 });
 
-test('browser-run catalog reads live structured ZAR products under verified-host guardrails', async () => {
+test('browser-run retailer catalogue navigation remains disabled until DNS/IP egress is verified', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
-  const scripts = [];
-  const guardrails = [];
+  let acquired = 0;
   const bridge = new CloudflareBrowserRunBridge({
-    BROWSER: {
-      acquire: async options => {
-        guardrails.push(options.guardrails);
-        return { sessionId: 'browser-session-test' };
-      },
-      script: async (code, options) => {
-        assert.equal(options.sessionId, 'browser-session-test');
-        scripts.push(code);
-        return new Response(JSON.stringify({ success: true, result: {
-          title: 'Example shop', url: 'https://example.co.za/catalog',
-          items: [{ id: 'meal-1', name: 'Meal', priceCents: 12990, available: true, currency: 'ZAR' }],
-          checkedAt: Date.now()
-        } }));
-      },
-      closeSession: async () => {}
-    }
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
   });
-  const catalogue = await bridge.catalog({ channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za' });
-  assert.equal(scripts.length, 1);
-  assert.deepEqual(guardrails, [{ allowedDomains: ['example.co.za', '*.example.co.za'] }]);
-  assert.ok(scripts[0].includes('application/ld+json'));
-  assert.equal(catalogue.ok, true);
-  assert.equal(catalogue.items[0].priceCents, 12990);
-  assert.equal(catalogue.checkedAt > 0, true);
-  assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
+  const result = await bridge.catalog({
+    channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
+});
+test('browser-run retailer catalogue does not acquire a browser for unsafe roots either', async () => {
+  const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
+  const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
 });
 test('browser-run rejects public-suffix roots that would allow unrelated businesses', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
