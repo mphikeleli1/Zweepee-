@@ -32,7 +32,7 @@ export function isPublicHostname(input) {
 export function isPublicHttps(value) {
   try {
     const url = new URL(String(value || ''));
-    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
     return isPublicHostname(url.hostname);
   } catch { return false; }
 }
