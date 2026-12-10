@@ -143,7 +143,7 @@ export async function submitEmployerRegistration({ request, env }) {
 export async function reviewEmployerRegistration({ request, env }) {
   const adminToken = clean(env?.EMPLOYER_INTEGRATION_ADMIN_TOKEN);
   if (!adminToken) return { status: 503, body: { success: false, status: 'EMPLOYER_CREDENTIAL_ADMIN_NOT_CONFIGURED' } };
-  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\\s+/i, '');
+  const supplied = clean(request.headers.get('authorization')).replace(/^Bearer\s+/i, '');
   if (!constantTimeEqual(supplied, adminToken)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
   if (!env?.DB?.prepare || !env?.DB?.batch) return { status: 503, body: { success: false, status: 'EMPLOYER_DATABASE_NOT_CONFIGURED' } };
 
