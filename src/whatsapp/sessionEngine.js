@@ -3551,41 +3551,42 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
-    // Public restaurant click-and-collect discovery. Natural customer phrasing such as
-    // "get me KFC" must reach the same verified branch/menu path as "find KFC in Sandton".
-    // No branch, catalogue, price or order is invented when the public channel is unavailable.
+    // Public restaurant click-and-collect discovery. Natural phrasing such as "get me KFC"
+    // enters the same verified branch/menu path as "find KFC in Sandton".
     if (!buttonPayload) {
       const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
         .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
         .sort((a, b) => b.alias.length - a.alias.length);
-      const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\    // Public restaurant click-and-collect discovery: no restaurant API or partnership.
-    if (!buttonPayload) {
-      const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
-        .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
-        .sort((a, b) => b.alias.length - a.alias.length);
-      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\s+(' + brandPattern + ')(?:\s+(?:in|near)\s+(.+))?$', 'i'));
-      if (publicOrderMatch) {
-        const matchedAlias = brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase());
-        const brandId = matchedAlias?.id;
-        const area = String(publicOrderMatch[2] || '').trim();
-        if (!area) return { text: 'Which area or suburb should I check for a participating collection branch?' };
+      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\\s+')).join('|');
+      const publicOrderMatch = menuText.match(new RegExp('^(?:get me|can i get|could i get|find|order(?: me)?(?: from)?|click and collect at|click & collect at)\s+(' + brandPattern + ')(?:\s+(?:in|near)\s+(.+))?[.!?]*$', 'i'));
+      const pendingBrandId = session.pendingPublicRestaurantBrand || null;
+      if (publicOrderMatch || pendingBrandId) {
+        const matchedAlias = publicOrderMatch
+          ? brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase())
+          : null;
+        const brandId = matchedAlias?.id || pendingBrandId;
+        const savedArea = String(session.activeAddress || userProfile.address || '').trim();
+        const area = String(publicOrderMatch?.[2] || (pendingBrandId ? menuText : '') || savedArea).trim();
+        if (!area) {
+          session.pendingPublicRestaurantBrand = brandId;
+          await this.saveSession(waId, session);
+          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + (CLICK_COLLECT_BRANDS[brandId]?.name || 'restaurant') + ' branch?' };
+        }
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
         const adapter = this.commerce.publicClickCollect.get(brandId);
         const branch = await adapter.discover({ area });
         if (!branch.available) {
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The public checkout browser service is not configured yet. No branch or live menu can be verified.'
-            : 'I could not verify a usable customer-facing collection channel for that area.';
-          return { text: reason + ' I will not invent availability or prices.' };
+            ? 'I have your ' + (CLICK_COLLECT_BRANDS[brandId]?.name || 'restaurant') + ' request, but the verified public ordering connection is not configured yet. I cannot retrieve a live branch or menu.'
+            : 'I could not verify a usable customer ordering channel for that area.';
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
         }
         const items = await adapter.fetchCatalog({ area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I found a public collection channel for ' + branch.brandName + ' in ' + area + ', but could not retrieve a verified live menu. No order has been placed.\\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\\nLive product catalogue checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.' };
+        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
-    }');
-      const brandPattern = brandAliases.map(({ alias }) => escapeRegex(alias).replace(/\\s+/g, '\\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:get me|can i get|could i get|find|order(?: me)?(?: from)?|click and collect at|click & collect at)\\s+(' + brandPattern + ')(?:\\s+(?:in|near)\\s+(.+))?[.!?]*
-
+    }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
     if (!buttonPayload) {
