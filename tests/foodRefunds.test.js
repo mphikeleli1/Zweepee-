@@ -42,8 +42,8 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('SET status=?, paystack_refund_id')) {
-              if (refund.status !== 'PROCESSING' || refund.paystack_refund_id ||
-                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+              if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED'].includes(refund.status) ||
+                  refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
               refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
