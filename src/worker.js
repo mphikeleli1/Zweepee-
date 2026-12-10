@@ -1119,6 +1119,22 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
+          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+            const revoked = await employment.revokeCandidateMandate(sender);
+            if (revoked.success) {
+              if (hasSavedJobState) {
+                onboardingState.data ||= {};
+                onboardingState.data.applicationMandate = false;
+                onboardingState.data.consentAt = null;
+                onboardingState.data.consentRevokedAt = Date.now();
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              }
+              employmentReply = 'Your job-application permission has been revoked. Any applications still waiting in the queue have been cancelled. An application already being submitted to an employer may not be recallable; check *MY JOB APPLICATIONS* for its recorded status.';
+            } else {
+              employmentReply = revoked.status === 'CANDIDATE_NOT_FOUND'
+                ? 'I could not find a registered job profile to revoke.'
+                : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
+            }
           } else if (/^enable job applications$/i.test(incoming)) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
