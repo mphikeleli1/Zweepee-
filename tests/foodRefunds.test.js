@@ -191,7 +191,7 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   const acknowledged = await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   });
-  assert.equal(acknowledged, true);
+  assert.equal(acknowledged, false); // Webhook already stored the provider ID.
   assert.equal(getRefund().status, 'PROCESSED');
   assert.equal(getRefund().paystack_refund_id, 98765);
 });
