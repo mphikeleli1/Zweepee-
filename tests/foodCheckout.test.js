@@ -16,14 +16,14 @@ test('food delivery pricing applies 20 percent only to courier cost', () => {
   assert.equal(result.platformSettlementCents, 800);
 });
 
-test('delivery pricing always adds 20% to courier quote regardless of goods subtotal', () => {
+test('delivery pricing applies 10% below R100 goods and 20% from R100 upward', () => {
   const result = calculateFoodDeliveryPrice({
     foodSubtotalCents: 8000,
     courierQuoteCents: 4000
   });
-  assert.equal(result.marginRatePercent, 20);
-  assert.equal(result.courierMarginCents, 800);
-  assert.equal(result.customerTotalCents, 12800);
+  assert.equal(result.marginRatePercent, 10);
+  assert.equal(result.courierMarginCents, 400);
+  assert.equal(result.customerTotalCents, 12400);
   assert.equal(result.courierSettlementCents, 4000);
   assert.equal(result.platformSettlementCents, 800);
 });
@@ -167,7 +167,7 @@ test('food split payment requires a distinct payout account for each partner', a
   }), /Distinct restaurant and courier/);
 });
 
-test('Paystack delivery split enforces 20% of courier quote even below R100 goods', async () => {
+test('Paystack delivery split enforces 10% below R100 and 20% from R100 goods', async () => {
   const gateway = new PaystackPaymentGateway('sk_live_unit_test_secret');
   const originalFetch = globalThis.fetch;
   let request;
@@ -184,21 +184,21 @@ test('Paystack delivery split enforces 20% of courier quote even below R100 good
       reference: 'food-order-low-0001',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 800,
+      courierMarginCents: 400,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
     });
-    assert.equal(request.body.amount, 12800);
-    assert.equal(result.amountCents, 12800);
+    assert.equal(request.body.amount, 12400);
+    assert.equal(result.amountCents, 12400);
     await assert.rejects(() => gateway.initializeFoodSplitPayment({
       email: 'customer@example.com',
       reference: 'food-order-low-0002',
       foodSubtotalCents: 8000,
       courierCostCents: 4000,
-      courierMarginCents: 400,
+      courierMarginCents: 800,
       restaurantSubaccount: 'ACCT_RESTAURANT',
       courierSubaccount: 'ACCT_COURIER'
-    }), /20% of the verified courier quote/);
+    }), /10% of the verified courier quote/);
   } finally {
     globalThis.fetch = originalFetch;
   }
