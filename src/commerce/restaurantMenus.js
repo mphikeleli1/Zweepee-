@@ -3,6 +3,17 @@ const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
 const searchTokens = (value) => String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(token => token && !SEARCH_FILLER.has(token));
 
+function normalizePaystackTransactionId(value) {
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value <= 0) return null;
+    return String(value);
+  }
+  const id = String(value ?? '').trim();
+  if (!/^[1-9][0-9]{0,19}$/.test(id)) return null;
+  try { return BigInt(id) <= 18446744073709551615n ? id : null; }
+  catch { return null; }
+}
+
 export function parseRestaurantMenu(text) {
   const items = [];
   for (const line of String(text || '').split(/[\n;]+/)) {
@@ -132,7 +143,7 @@ export class RestaurantMenuService {
       .bind(String(reference)).first();
   }
 
-  async markPaymentVerified({ reference, amountCents, eventId, paidAt = Date.now(),
+  async markPaymentVerified({ reference, amountCents, eventId, providerTransactionId, paidAt = Date.now(),
     actualRestaurantShareCents, actualCourierShareCents, actualIntegrationShareCents,
     actualPaystackShareCents, paystackFeeCents = null }) {
     const actualRestaurant = Number(actualRestaurantShareCents);
@@ -140,7 +151,8 @@ export class RestaurantMenuService {
     const actualIntegration = Number(actualIntegrationShareCents);
     const actualPaystack = Number(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId ||
+    const transactionId = normalizePaystackTransactionId(providerTransactionId);
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId || !transactionId ||
         !Number.isSafeInteger(actualRestaurant) || actualRestaurant <= 0 ||
         !Number.isSafeInteger(actualCourier) || actualCourier <= 0 ||
         !Number.isSafeInteger(actualIntegration) || actualIntegration < 0 ||
@@ -167,18 +179,18 @@ export class RestaurantMenuService {
       SET payment_status='PAID', payment_split_state='VERIFIED',
           actual_restaurant_share_cents=?, actual_courier_share_cents=?,
           actual_integration_share_cents=?, actual_paystack_share_cents=?,
-          paystack_fee_cents=?, fee_reconciliation_state=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?,
           payment_event_id=?, paid_at=?, status='PAID', updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
       .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
-        fee === null ? 'UNKNOWN' : 'REPORTED', String(eventId), Number(paidAt), Date.now(),
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, String(eventId), Number(paidAt), Date.now(),
         row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, duplicate: true, reason: 'PAYMENT_RACE' };
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
   }
 
-  async markPaymentSplitMismatch({ reference, amountCents, eventId, paidAt = Date.now(),
+  async markPaymentSplitMismatch({ reference, amountCents, eventId, providerTransactionId, paidAt = Date.now(),
     actualRestaurantShareCents = null, actualCourierShareCents = null,
     actualIntegrationShareCents = null, actualPaystackShareCents = null, paystackFeeCents = null }) {
     const observed = value => value === null || value === undefined || value === ''
@@ -188,7 +200,8 @@ export class RestaurantMenuService {
     const actualIntegration = observed(actualIntegrationShareCents);
     const actualPaystack = observed(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : observed(paystackFeeCents);
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
+    const transactionId = normalizePaystackTransactionId(providerTransactionId);
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId || !transactionId) {
       return { updated: false, reason: 'INVALID_PAYMENT' };
     }
     const row = await this.getOrderByPaymentReference(reference);
@@ -203,7 +216,7 @@ export class RestaurantMenuService {
       SET payment_status='PAID', payment_split_state='MISMATCH',
           actual_restaurant_share_cents=?, actual_courier_share_cents=?,
           actual_integration_share_cents=?, actual_paystack_share_cents=?,
-          paystack_fee_cents=?, fee_reconciliation_state=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?,
           payment_event_id=?, paid_at=?, status='PAID',
           courier_booking_state='UNCERTAIN',
           courier_booking_error='PAYSTACK_SPLIT_MISMATCH',
@@ -211,7 +224,7 @@ export class RestaurantMenuService {
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
       .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
-        fee === null ? 'UNKNOWN' : 'REPORTED', String(eventId), Number(paidAt), Date.now(),
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, String(eventId), Number(paidAt), Date.now(),
         row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return { updated: false, reason: 'PAYMENT_RACE' };
