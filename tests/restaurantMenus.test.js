@@ -197,13 +197,14 @@ test('hides restaurant menus whose prices were last confirmed more than 30 days 
 
 test('creates a pending restaurant order only against an active owner-managed restaurant', async () => {
   const writes = [];
+  const quoteExpiresAt = Date.now() + 60000;
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
         first: async () => sql.includes('SELECT owner_phone, restaurant_name')
           ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE', pickup_address: '12 Main Road, Sandton, Johannesburg', confirmed_at: Date.now(), items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }, { id: 'menu_2', name: 'Chips', priceCents: 2500 }]) }
           : sql.includes('SELECT * FROM restaurant_orders')
-            ? { order_id: args[0], transaction_id: 'food-12345678', customer_phone: '+27821111111', restaurant_id: 'rest_1', item_price_cents: 9000, items_json: JSON.stringify([{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }, { id: 'rest_1_menu_2', name: 'Chips', priceCents: 2500, quantity: 1 }]), delivery_address: '10 Main Road, Sandton, Johannesburg', customer_total_cents: 13400, restaurant_name: 'Local Grill', status: 'PENDING_RESTAURANT' }
+            ? { order_id: args[0], transaction_id: 'food-12345678', customer_phone: '+27821111111', restaurant_id: 'rest_1', item_price_cents: 9000, items_json: JSON.stringify([{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }, { id: 'rest_1_menu_2', name: 'Chips', priceCents: 2500, quantity: 1 }]), delivery_address: '10 Main Road, Sandton, Johannesburg', customer_total_cents: 13400, courier_provider: 'Pingo', courier_quote_id: 'quote-1', courier_amount_cents: 4000, quote_expires_at: quoteExpiresAt, pickup_address: '12 Main Road, Sandton, Johannesburg', restaurant_name: 'Local Grill', status: 'PENDING_RESTAURANT' }
             : null,
         run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
       })
@@ -224,7 +225,7 @@ test('creates a pending restaurant order only against an active owner-managed re
     courierQuoteId: 'quote-1',
     courierAmountCents: 4000,
     customerTotalCents: 13400,
-    quoteExpiresAt: Date.now() + 60000
+    quoteExpiresAt
   });
   assert.equal(order.ownerPhone, '+27820000000');
   assert.equal(order.status, 'PENDING_RESTAURANT');
