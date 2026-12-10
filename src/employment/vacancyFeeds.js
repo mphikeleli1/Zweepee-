@@ -294,6 +294,10 @@ export class LeverPublicVacancyFeed {
         const response = await this.fetch(url.toString(), {
           headers: { Accept: 'application/json' },
           redirect: 'error',
+          // Lever postings are public and contain no credentials; short edge caching
+          // reduces repeat origin requests during retries without delaying the
+          // six-hour scheduled refresh materially.
+          cf: { cacheTtl: 900, cacheEverything: true },
           signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) throw new Error('Lever public postings HTTP ' + response.status);
