@@ -82,6 +82,38 @@ export async function readJsonBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
+
+export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
+  if (!request?.body || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    return { ok: false, code: 'INVALID_BODY' };
+  }
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    return { ok: false, code: Number(declared) > maxBytes ? 'BODY_TOO_LARGE' : 'INVALID_CONTENT_LENGTH' };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, code: 'BODY_TOO_LARGE' };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return { ok: true, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return { ok: false, code: 'INVALID_BODY' };
+  }
+}
+
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
   const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
   if (!match) return false;
@@ -543,7 +575,9 @@ export default {
     // events are detected by typeWebhook; unrelated status notifications are ignored.
     if ((path === '/api/v25/webhook/whatsapp' || path === '/api/v25/webhook/greenapi') && method === 'POST') {
       try {
-        const rawWebhookBody = await request.text();
+        const rawWebhook = await readTextBodyLimited(request, 1024 * 1024);
+        if (!rawWebhook.ok) return new Response(rawWebhook.code, { status: rawWebhook.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+        const rawWebhookBody = rawWebhook.value;
         if (path === '/api/v25/webhook/whatsapp') {
           if (!await verifyMetaWebhookSignature(rawWebhookBody, request.headers.get('x-hub-signature-256'), env?.META_APP_SECRET)) return new Response('Invalid webhook signature', { status: 401 });
         } else {
@@ -827,7 +861,9 @@ export default {
         });
       }
       const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
-      const rawBody = await request.text();
+      const rawPaymentBody = await readTextBodyLimited(request, 256 * 1024);
+      if (!rawPaymentBody.ok) return new Response(rawPaymentBody.code, { status: rawPaymentBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const rawBody = rawPaymentBody.value;
       const sig = request.headers.get('x-paystack-signature');
 
       if (!await paystack.verifyWebhookSignature(rawBody, sig)) {
@@ -1002,7 +1038,9 @@ export default {
     }
 
     if (path === '/api/v25/webhook/payfast' && method === 'POST') {
-      const rawText = await request.text();
+      const rawPayFastBody = await readTextBodyLimited(request, 64 * 1024);
+      if (!rawPayFastBody.ok) return new Response(rawPayFastBody.code, { status: rawPayFastBody.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const rawText = rawPayFastBody.value;
       const params = Object.fromEntries(new URLSearchParams(rawText));
       const payfast = new PayFastPaymentGateway(env?.PAYFAST_MERCHANT_ID, env?.PAYFAST_MERCHANT_KEY, env?.PAYFAST_PASSPHRASE);
 
