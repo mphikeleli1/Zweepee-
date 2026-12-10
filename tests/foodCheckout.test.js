@@ -4,7 +4,7 @@ import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/comme
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -493,4 +493,67 @@ test('WhatsApp inbound duplicate is acknowledged only after durable completion',
   const uncertain = getWhatsAppDuplicateInboundResponse({ record: { status: 'UNCERTAIN' } });
   assert.equal(uncertain.status, 503);
   assert.match(await uncertain.text(), /INBOUND_EVENT_REQUIRES_RECONCILIATION/);
+});
+
+
+test('Paystack food split validation requires exact saved subaccounts and every share', () => {
+  const order = {
+    paystack_restaurant_subaccount_code: 'ACCT_REST123456',
+    paystack_courier_subaccount_code: 'ACCT_COUR123456',
+    expected_restaurant_share_cents: 12000,
+    expected_courier_share_cents: 3000,
+    expected_platform_share_cents: 1000
+  };
+  const payment = {
+    amount: 16000,
+    split: {
+      formula: {
+        type: 'flat',
+        bearer_type: 'account',
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', share: 12000 },
+          { subaccount_code: 'ACCT_COUR123456', share: 3000 }
+        ]
+      },
+      shares: {
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', amount: 12000 },
+          { subaccount_code: 'ACCT_COUR123456', amount: 3000 }
+        ],
+        integration: 600,
+        paystack: 400
+      }
+    }
+  };
+
+  assert.equal(isValidFoodSplitPayment(order, payment), true);
+  assert.equal(isValidFoodSplitPayment(order, { ...payment, split: null }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: { ...payment.split, shares: { ...payment.split.shares, integration: 700 } }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: {
+      ...payment.split,
+      shares: {
+        ...payment.split.shares,
+        subaccounts: [
+          { subaccount_code: 'ACCT_REST123456', amount: 11999 },
+          { subaccount_code: 'ACCT_COUR123456', amount: 3001 }
+        ]
+      }
+    }
+  }), false);
+  assert.equal(isValidFoodSplitPayment(order, {
+    ...payment,
+    split: {
+      ...payment.split,
+      formula: { ...payment.split.formula, bearer_type: 'subaccount' }
+    }
+  }), false);
+  assert.equal(isValidFoodSplitPayment({
+    ...order,
+    paystack_courier_subaccount_code: order.paystack_restaurant_subaccount_code
+  }, payment), false);
 });
