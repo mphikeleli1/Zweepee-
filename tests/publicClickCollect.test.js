@@ -28,6 +28,10 @@ test('national chain discovery explicitly prioritises major food, grocery, pharm
   assert.ok(request.priorityChains.includes('Chicken Licken'));
 });
 
+test('KFC has a verified official ordering handoff when mrAI automation is unavailable', () => {
+  assert.equal(CLICK_COLLECT_BRANDS.kfc.orderUrl, 'https://order.kfc.co.za');
+});
+
 test('broad South African restaurant categories are registered without restaurant API credentials', () => {
   assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
   assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Pizza'));
