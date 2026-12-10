@@ -1185,20 +1185,31 @@ export default {
               }
             }
           }
-          // Notify once on the first payment attempt, or later when booking
-          // succeeds/expires. Repeated transient failures must not spam users.
+          // Notify both parties. Persist acknowledgements so the scheduled
+          // reconciler does not send the same alert again after a webhook retry.
           if (paid.updated || booking?.success || booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
+            const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+            const message = booking?.success
+              ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
+              : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
+                ? `⚠️ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. No courier booking is claimed. Support must arrange the next step.`
+                : `⚠️ *Payment verified — courier needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted. This attempt is locked against duplicate booking. Support must reconcile it before another attempt.`;
             try {
-              const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-              const message = booking?.success
-                ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
-                : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
-                  ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
-                  : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant must not dispatch. This attempt is locked against duplicate booking; support must reconcile the courier before another attempt.`;
               await whatsapp.sendMessage(order.customer_phone, { text: message });
-              if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
+              await env.DB.prepare(`UPDATE restaurant_orders SET courier_customer_alerted_at=COALESCE(courier_customer_alerted_at,?), updated_at=?
+                WHERE order_id=?`).bind(Date.now(), Date.now(), order.order_id).run();
             } catch (notifyError) {
-              console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
+              console.error('[food-order-notification] customer alert outcome uncertain:', notifyError?.message || 'unknown');
+            }
+            try {
+              const ownerMessage = booking?.success
+                ? `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.`
+                : `⚠️ Paid order *${order.order_id}* has no confirmed courier booking. Do not prepare or hand over the order. Support must reconcile the courier outcome before any further action.`;
+              await whatsapp.sendMessage(order.owner_phone, { text: ownerMessage });
+              await env.DB.prepare(`UPDATE restaurant_orders SET courier_owner_alerted_at=COALESCE(courier_owner_alerted_at,?), updated_at=?
+                WHERE order_id=?`).bind(Date.now(), Date.now(), order.order_id).run();
+            } catch (notifyError) {
+              console.error('[food-order-notification] restaurant alert outcome uncertain:', notifyError?.message || 'unknown');
             }
           }
           // A transient courier error must keep the Paystack event retryable.
