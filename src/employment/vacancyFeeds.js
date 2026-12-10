@@ -321,7 +321,7 @@ export class LeverPublicVacancyFeed {
           let validApply = false;
           try {
             const hosted = new URL(hostedUrl);
-            const hostedPath = hosted.pathname.replace(/\\/$/, '');
+            const hostedPath = hosted.pathname.endsWith('/') ? hosted.pathname.slice(0, -1) : hosted.pathname;
             validHosted = hosted.protocol === 'https:' &&
               ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname) &&
               hosted.username === '' && hosted.password === '' && hosted.port === '' &&
@@ -329,7 +329,7 @@ export class LeverPublicVacancyFeed {
           } catch {}
           try {
             const apply = new URL(applyUrl);
-            const applyPath = apply.pathname.replace(/\\/$/, '');
+            const applyPath = apply.pathname.endsWith('/') ? apply.pathname.slice(0, -1) : apply.pathname;
             validApply = apply.protocol === 'https:' &&
               ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname) &&
               apply.username === '' && apply.password === '' && apply.port === '' &&
