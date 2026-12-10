@@ -276,13 +276,13 @@ test('employer registration approval verifies company and representative separat
   assert.equal(approved.body.integrationStatus, 'NOT_CONNECTED');
   assert.equal(batches.length, 1);
   assert.match(batches[0][0].sql, /UPDATE employment_employer_registration_requests/);
-  assert.match(batches[0][0].sql, /review_token = \\?/);
+  assert.match(batches[0][0].sql, /review_token = \?/);
   assert.match(batches[0][1].sql, /INSERT INTO employment_employers/);
-  assert.match(batches[0][1].sql, /review_token = \\?/);
-  assert.match(batches[0][2].sql, /review_token = \\?/);
-  assert.match(batches[0][0].sql, /company_verified_at/);
-  assert.match(batches[0][0].sql, /representative_verified_at/);
-  assert.doesNotMatch(batches[0][0].sql, /integration_verified_at/);
+  assert.match(batches[0][1].sql, /review_token = \?/);
+  assert.match(batches[0][2].sql, /review_token = \?/);
+  assert.match(batches[0][1].sql, /company_verified_at/);
+  assert.match(batches[0][1].sql, /representative_verified_at/);
+  assert.doesNotMatch(batches[0][1].sql, /integration_verified_at/);
 });
 
 
@@ -305,8 +305,8 @@ test('concurrent employer registration review cannot report a losing decision as
   });
   assert.equal(response.status, 409);
   assert.equal(response.body.status, 'EMPLOYER_REGISTRATION_REVIEWED_CONCURRENTLY');
-  assert.match(statements[0].sql, /WHERE request_id = \\? AND status = 'PENDING_REVIEW'/);
-  assert.match(statements[1].sql, /status = 'REJECTED' AND review_token = \\?/);
+  assert.match(statements[0].sql, /WHERE request_id = \? AND status = 'PENDING_REVIEW'/);
+  assert.match(statements[1].sql, /status = 'REJECTED' AND review_token = \?/);
 });
 
 test('Lever public-board ownership can only be linked to an employer with both identity checks complete', async () => {
