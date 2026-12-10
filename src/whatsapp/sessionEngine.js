@@ -4379,6 +4379,7 @@ export class WhatsAppSessionEngine {
               phoneCall: {
                 toNumber: dec.payload.to,
                 purpose: dec.payload.text,
+                actionId: dec.payload.actionId,
                 authorized: true
               }
             };
