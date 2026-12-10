@@ -36,6 +36,15 @@ test('same payment event remains recognised after courier booking is recorded', 
   assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-123'), true);
 });
 
+test('only explicit provider proof that no booking was created enables a Paystack retry', () => {
+  assert.equal(isRetryableCourierBookingFailure({
+    success: false, errorCode: 'COURIER_BOOKING_SAFE_TO_RETRY'
+  }), true);
+  assert.equal(isRetryableCourierBookingFailure({
+    success: false, errorCode: 'COURIER_BOOKING_REJECTED'
+  }), false);
+});
+
 test('ambiguous courier outcomes and persistence failures are never automatically retried', () => {
   assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' }), false);
   assert.equal(isRetryableCourierBookingFailure({ success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' }), false);
