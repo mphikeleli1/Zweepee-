@@ -108,11 +108,14 @@ export class RestaurantMenuService {
     const column = recipient === 'customer' ? 'food_expiry_customer_notice_state'
       : recipient === 'owner' ? 'food_expiry_owner_notice_state' : null;
     if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const now = Date.now();
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET ${column}='PROCESSING', updated_at=?
-      WHERE order_id=? AND status='EXPIRED' AND payment_status='NOT_STARTED'
+      WHERE order_id=?
+        AND ((status='EXPIRED' AND payment_status='NOT_STARTED')
+          OR (status='PAYMENT_PENDING' AND payment_status='PENDING' AND quote_expires_at<=?))
         AND ${column}='PENDING'`)
-      .bind(Date.now(), String(orderId)).run();
+      .bind(now, String(orderId), now).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
