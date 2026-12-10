@@ -213,6 +213,10 @@ test('fixed and open-world adapters never invoke legacy automation for retailer 
     channelUrl: 'https://shop.example.co.za/menu', verifiedHost: 'example.co.za',
     identityEvidenceId: 'identity-1', fulfilment: 'CLICK_AND_COLLECT'
   }), []);
+  const fixedDirect = await fixed.call('catalog', { channelUrl: 'https://kfc.co.za/order' });
+  const openDirect = await open.call('catalog', { channelUrl: 'https://shop.example.co.za/menu' });
+  assert.equal(fixedDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(openDirect.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
   assert.equal(calls, 0);
 });
 
