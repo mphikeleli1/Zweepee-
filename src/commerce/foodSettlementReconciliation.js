@@ -4,6 +4,7 @@ const MAX_TRANSACTION_PAGES = 10;
 const PER_PAGE = 100;
 
 function normalizeId(value) {
+  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value <= 0)) return null;
   const id = String(value ?? '').trim();
   if (!/^[1-9][0-9]{0,19}$/.test(id)) return null;
   try { return BigInt(id) <= 18446744073709551615n ? id : null; }
