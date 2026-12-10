@@ -330,11 +330,19 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
     })
   };
   const result = await new RestaurantMenuService(db).markPaymentSplitMismatch({
-    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now()
+    reference: order.payment_reference, amountCents: 13400, eventId: '987654321', paidAt: Date.now(),
+    actualRestaurantShareCents: 8999, actualCourierShareCents: 4000,
+    actualIntegrationShareCents: 250, actualPaystackShareCents: 151, paystackFeeCents: 325
   });
   assert.equal(result.updated, true);
   assert.match(updateSql, /payment_split_state='MISMATCH'/);
   assert.match(updateSql, /courier_booking_state='UNCERTAIN'/);
+  assert.equal(updateArgs[0], 8999);
+  assert.equal(updateArgs[1], 4000);
+  assert.equal(updateArgs[2], 250);
+  assert.equal(updateArgs[3], 151);
+  assert.equal(updateArgs[4], 325);
+  assert.equal(updateArgs[5], 'REPORTED');
   assert.equal(updateArgs[6], '987654321');
   assert.equal(updateArgs[10], order.payment_reference);
   assert.equal(updateArgs[11], 13400);
