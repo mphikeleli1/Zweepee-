@@ -12,8 +12,8 @@ test('catalogue navigation fails closed until DNS/IP egress protection is proven
   });
 
   const result = await bridge.catalog({
-    channelUrl: 'https://shop.example/products',
-    verifiedHost: 'shop.example'
+    channelUrl: 'https://shop.example.com/products',
+    verifiedHost: 'shop.example.com'
   });
 
   assert.deepEqual(result, {
