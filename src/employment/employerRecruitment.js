@@ -208,28 +208,29 @@ export async function updateEmployerApplicationStatus({ request, env }) {
   }
   const timestamp = now();
   const auditId = id('recruitment_audit');
+  const changeToken = id('status_change');
   const batchResults = await env.DB.batch([
-    env.DB.prepare(`UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ? WHERE application_id = ? AND status = ?`)
-      .bind(nextStatus, timestamp, timestamp, applicationId, previous),
+    env.DB.prepare(`UPDATE employment_applications SET status = ?, last_checked_at = ?, updated_at = ?, status_change_token = ? WHERE application_id = ? AND status = ?`)
+      .bind(nextStatus, timestamp, timestamp, changeToken, applicationId, previous),
     // Only write audit/outbox rows if this exact compare-and-swap update won.
     // The timestamp is unique to this attempt and prevents a losing concurrent
     // update from emitting a false status-change event.
     env.DB.prepare(`INSERT INTO employment_application_events
       (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
       SELECT ?, ?, ?, ?, ?, ?
-      WHERE EXISTS (SELECT 1 FROM employment_applications WHERE application_id = ? AND status = ? AND updated_at = ?)`)
-      .bind(id('application_event'), applicationId, nextStatus, detail || null, null, timestamp, applicationId, nextStatus, timestamp),
+      WHERE EXISTS (SELECT 1 FROM employment_applications WHERE application_id = ? AND status = ? AND status_change_token = ?)`)
+      .bind(id('application_event'), applicationId, nextStatus, detail || null, null, timestamp, applicationId, nextStatus, changeToken),
     env.DB.prepare(`INSERT INTO employment_recruitment_audit
       (audit_id, employer_id, application_id, action, previous_status, new_status, actor, occurred_at)
       SELECT ?, ?, ?, 'STATUS_CHANGED', ?, ?, ?, ?
-      WHERE EXISTS (SELECT 1 FROM employment_applications WHERE application_id = ? AND status = ? AND updated_at = ?)`)
-      .bind(auditId, employer.employer_id, applicationId, previous, nextStatus, employer.token_id, timestamp, applicationId, nextStatus, timestamp),
+      WHERE EXISTS (SELECT 1 FROM employment_applications WHERE application_id = ? AND status = ? AND status_change_token = ?)`)
+      .bind(auditId, employer.employer_id, applicationId, previous, nextStatus, employer.token_id, timestamp, applicationId, nextStatus, changeToken),
     env.DB.prepare(`INSERT INTO employment_candidate_notifications
       (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
       SELECT ?, a.application_id, a.candidate_id, 'APPLICATION_STATUS', ?, 'QUEUED', ?, ?
       FROM employment_applications a
-      WHERE a.application_id = ? AND a.status = ? AND a.updated_at = ?`)
-      .bind(id('candidate_notification'), `Your application ${application.application_id} has an update: ${nextStatus.replace(/_/g, ' ')}.`, timestamp, timestamp, applicationId, nextStatus, timestamp)
+      WHERE a.application_id = ? AND a.status = ? AND a.status_change_token = ?`)
+      .bind(id('candidate_notification'), `Your application ${application.application_id} has an update: ${nextStatus.replace(/_/g, ' ')}.`, timestamp, timestamp, applicationId, nextStatus, changeToken)
   ]);
   if (Number(batchResults?.[0]?.meta?.changes || 0) !== 1) {
     return { status: 409, body: { success: false, status: 'APPLICATION_STATUS_CHANGED_CONCURRENTLY' } };
