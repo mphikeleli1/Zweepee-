@@ -97,7 +97,6 @@ export async function fetchFoodSettlementEvidence({
       }
       let page = 1;
       let pageCountForSettlement = null;
-      let matchedInSettlement = false;
       while (page <= MAX_TRANSACTION_PAGES) {
         const txUrl = new URL(`https://api.paystack.co/settlement/${settlementId}/transactions`);
         txUrl.searchParams.set('perPage', String(PER_PAGE));
@@ -141,9 +140,8 @@ export async function fetchFoodSettlementEvidence({
             settlementDate: settlement.settlement_date || null,
             currency
           });
-          matchedInSettlement = true;
         }
-        if (matchedInSettlement || page >= pages) break;
+        if (page >= pages) break;
         if (pageCountForSettlement > MAX_TRANSACTION_PAGES) {
           scanComplete = false;
           reason = 'SETTLEMENT_TRANSACTION_PAGE_LIMIT_REACHED';
