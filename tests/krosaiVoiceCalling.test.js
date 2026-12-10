@@ -85,7 +85,7 @@ test('KrosAI: never reports a rejected or unconfirmed call as successful', async
     env: configured, userId: '27820000000', toNumber: '+27820000000', purpose: 'test', actionId, authorized: true,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ accepted: true }) })
   });
-  assert.equal(unconfirmed.status, 'KROSAI_UNCONFIRMED_RESPONSE');
+  assert.equal(unconfirmed.status, 'KROSAI_OUTCOME_UNCERTAIN');
 });
 
 test('KrosAI: blocks international and premium-rate destinations', async () => {
