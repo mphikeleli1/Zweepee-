@@ -72,6 +72,8 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
     items: [{ category: 'Food' }]
   });
   assert.equal(request.options.headers.Authorization, 'Bearer test-token');
+  assert.equal(request.options.redirect, 'error');
+  assert.ok(request.options.signal instanceof AbortSignal);
   assert.equal(request.body.currency, 'ZAR');
   assert.equal(result.cheapestQuote.isLive, true);
   assert.equal(result.cheapestQuote.providerQuoteId, 'q-123');
@@ -365,6 +367,8 @@ test('courier booking adapter confirms only a matching provider booking', async 
     items: [{ name: 'Burger', category: 'Food', quantity: 1 }]
   });
   assert.equal(request.options.headers['Idempotency-Key'], 'food-order-123');
+  assert.equal(request.options.redirect, 'error');
+  assert.ok(request.options.signal instanceof AbortSignal);
   assert.equal(request.body.quoteId, 'quote-123');
   assert.equal(result.success, true);
   assert.equal(result.bookingId, 'booking-123');
