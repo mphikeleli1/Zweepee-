@@ -192,7 +192,25 @@ export function extractMetaWhatsAppMessages(body) {
 }
 
 export function isRetryableCourierBookingFailure(booking) {
-  return booking?.success !== true && booking?.errorCode !== 'COURIER_QUOTE_EXPIRED';
+  // Only an explicit provider response that guarantees no booking was created
+  // may be retried. Timeouts, 5xx, malformed acknowledgements and persistence
+  // failures are ambiguous and require reconciliation instead.
+  return booking?.success !== true && booking?.errorCode === 'COURIER_BOOKING_SAFE_TO_RETRY';
+}
+
+export function getFoodOrderItems(order) {
+  try {
+    const parsed = JSON.parse(String(order?.items_json || '[]'));
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
+      typeof item?.name === 'string' && item.name.trim() &&
+      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.quantity === 1)) {
+      return parsed.map(item => ({ name: item.name, quantity: 1, category: 'Food' }));
+    }
+  } catch {}
+  if (typeof order?.item_name === 'string' && order.item_name.trim()) {
+    return [{ name: order.item_name, quantity: 1, category: 'Food' }];
+  }
+  return [];
 }
 
 export function isSameVerifiedRestaurantPayment(order, amountCents, eventId) {
@@ -1124,7 +1142,7 @@ export default {
             providerQuoteId: order.courier_quote_id,
             pickupLocation: order.pickup_address,
             dropoffLocation: order.delivery_address,
-            items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+            items: getFoodOrderItems(order)
           })
             : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
           if (!booking?.success) {
@@ -1388,7 +1406,7 @@ export default {
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
       const now = Date.now();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
-        item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
+        item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
         courier_customer_alerted_at, courier_owner_alerted_at, courier_booking_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED')
@@ -1436,7 +1454,7 @@ export default {
           orderId: order.order_id, providerId: order.courier_provider,
           providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
           dropoffLocation: order.delivery_address,
-          items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
+          items: getFoodOrderItems(order)
         });
         if (!booking?.success) {
           if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
