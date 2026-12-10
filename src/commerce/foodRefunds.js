@@ -4,50 +4,82 @@ const clean = value => String(value ?? '').trim();
 export class FoodRefundService {
   constructor(db) { this.db = db; }
 
-  async claimApprovedRefund({ orderId, approvedBy, reviewedBy, reason, splitRecoveryReference }) {
+  async requestRefund({ orderId, approvedBy, reason, splitRecoveryReference }) {
     const id = clean(orderId);
     const approver = clean(approvedBy);
-    const reviewer = clean(reviewedBy);
     const note = clean(reason);
     const recovery = clean(splitRecoveryReference);
     if (!this.db || !/^[A-Za-z0-9._:-]{8,100}$/.test(id) ||
-        approver.length < 2 || reviewer.length < 2 || approver.toLowerCase() === reviewer.toLowerCase() ||
-        note.length < 10 || note.length > 500 ||
+        approver.length < 2 || note.length < 10 || note.length > 500 ||
         recovery.length < 6 || recovery.length > 128) {
-      return { claimed: false, reason: 'INVALID_TWO_PERSON_APPROVAL_OR_RECOVERY_EVIDENCE' };
+      return { requested: false, reason: 'INVALID_APPROVAL_OR_RECOVERY_EVIDENCE' };
     }
-
     const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
       .bind(id).first();
-    if (!order) return { claimed: false, reason: 'ORDER_NOT_FOUND' };
-    const paidAt = Number(order.paid_at);
-    const refundWindowStart = new Date();
-    refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
-    if (order.status !== 'PAID' || order.payment_status !== 'PAID' || !clean(order.payment_reference) ||
-        order.courier_booking_state !== 'REJECTED' || order.courier_booking_id ||
-        !Number.isSafeInteger(paidAt) || paidAt < refundWindowStart.getTime() || paidAt > Date.now() + 60 * 1000 ||
-        !Number.isSafeInteger(Number(order.customer_total_cents)) || Number(order.customer_total_cents) <= 0) {
-      return { claimed: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
+    if (!order) return { requested: false, reason: 'ORDER_NOT_FOUND' };
+    if (!this.isEligibleOrder(order)) {
+      return { requested: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
     }
-
     const refundReference = ('MFR_' + id.replace(/[^A-Za-z0-9_-]/g, '_')).slice(0, 64);
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(refundReference)) {
-      return { claimed: false, reason: 'INVALID_REFUND_REFERENCE' };
+      return { requested: false, reason: 'INVALID_REFUND_REFERENCE' };
     }
     const now = Date.now();
     const inserted = await this.db.prepare(`INSERT OR IGNORE INTO food_refunds
       (order_id, payment_reference, refund_reference, amount_cents, currency, status,
-       approved_by, reviewed_by, approval_reason, split_recovery_reference, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'ZAR', 'PROCESSING', ?, ?, ?, ?, ?, ?)`)
+       approved_by, approval_reason, split_recovery_reference, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'ZAR', 'AWAITING_REVIEW', ?, ?, ?, ?, ?)`)
       .bind(id, String(order.payment_reference), refundReference, Number(order.customer_total_cents),
-        approver, reviewer, note, recovery, now, now).run();
-
+        approver, note, recovery, now, now).run();
     const saved = await this.db.prepare('SELECT * FROM food_refunds WHERE order_id=? LIMIT 1')
       .bind(id).first();
-    if (!saved) return { claimed: false, reason: 'REFUND_LEDGER_WRITE_FAILED' };
+    if (!saved) return { requested: false, reason: 'REFUND_LEDGER_WRITE_FAILED' };
     if (Number(inserted?.meta?.changes || 0) !== 1) {
-      return { claimed: false, duplicate: true, refund: saved };
+      return { requested: false, duplicate: true, refund: saved };
     }
+    return { requested: true, refund: saved };
+  }
+
+  isEligibleOrder(order) {
+    const paidAt = Number(order?.paid_at);
+    const refundWindowStart = new Date();
+    refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
+    return order?.status === 'PAID' && order?.payment_status === 'PAID' &&
+      !!clean(order?.payment_reference) && order?.courier_booking_state === 'REJECTED' &&
+      !order?.courier_booking_id && Number.isSafeInteger(paidAt) &&
+      paidAt >= refundWindowStart.getTime() && paidAt <= Date.now() + 60 * 1000 &&
+      Number.isSafeInteger(Number(order?.customer_total_cents)) && Number(order.customer_total_cents) > 0;
+  }
+
+  async claimApprovedRefund({ orderId, reviewedBy }) {
+    const id = clean(orderId);
+    const reviewer = clean(reviewedBy);
+    if (!this.db || !/^[A-Za-z0-9._:-]{8,100}$/.test(id) || reviewer.length < 2) {
+      return { claimed: false, reason: 'INVALID_REVIEWER_OR_ORDER_ID' };
+    }
+    const row = await this.getRefundByOrder(id);
+    if (!row) return { claimed: false, reason: 'REFUND_REQUEST_NOT_FOUND' };
+    if (row.status !== 'AWAITING_REVIEW') {
+      return { claimed: false, duplicate: true, refund: row, reason: 'REFUND_NOT_AWAITING_REVIEW' };
+    }
+    if (String(row.approved_by).toLowerCase() === reviewer.toLowerCase()) {
+      return { claimed: false, reason: 'REVIEWER_MUST_DIFFER_FROM_APPROVER' };
+    }
+    const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
+      .bind(id).first();
+    if (!order || !this.isEligibleOrder(order) ||
+        String(order.payment_reference) !== String(row.payment_reference) ||
+        Number(order.customer_total_cents) !== Number(row.amount_cents)) {
+      return { claimed: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
+    }
+    const result = await this.db.prepare(`UPDATE food_refunds
+      SET status='PROCESSING', reviewed_by=?, updated_at=?
+      WHERE order_id=? AND status='AWAITING_REVIEW' AND lower(approved_by)<>lower(?)`)
+      .bind(reviewer, Date.now(), id, reviewer).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { claimed: false, duplicate: true, reason: 'REFUND_REVIEW_ALREADY_CLAIMED' };
+    }
+    const saved = await this.getRefundByOrder(id);
     return {
       claimed: true,
       refund: saved,
