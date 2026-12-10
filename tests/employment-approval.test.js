@@ -421,7 +421,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
   assert.equal((await newSessionEngine.getPendingLeverQuestions('27820000009')).pending, null);
 });
 
-test('Lever missing answers return an approved application to the queue for safe resubmission', async () => {
+test('Lever missing answers pause an approved application outside the dispatch queue', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
   const db = {
@@ -438,7 +438,7 @@ test('Lever missing answers return an approved application to the queue for safe
             if (sql.includes("SET status='SUBMITTING'")) {
               if (status !== 'QUEUED') return { meta: { changes: 0 } };
               status = 'SUBMITTING';
-            } else if (sql.includes("SET status='QUEUED'")) status = 'QUEUED';
+            } else if (sql.includes("SET status='AWAITING_CANDIDATE_ANSWERS'")) status = 'AWAITING_CANDIDATE_ANSWERS';
             else if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
             return { meta: { changes: 1 } };
           }
@@ -461,12 +461,14 @@ test('Lever missing answers return an approved application to the queue for safe
   const paused = await engine.dispatchQueuedWork({ limit: 1 });
   assert.equal(paused.lastApplicationStatus, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.equal(paused.missingQuestions[0].label, 'Why this role?');
-  assert.equal(status, 'QUEUED');
+  assert.equal(paused.applicationsAwaitingCandidateAnswers, 1);
+  assert.equal(status, 'AWAITING_CANDIDATE_ANSWERS');
 
-  const resumed = await engine.dispatchQueuedWork({ limit: 1 });
-  assert.equal(resumed.applicationsSubmitted, 1);
-  assert.equal(status, 'SUBMITTED');
-  assert.equal(adapterCalls, 2);
+  // A later cron/manual dispatch must not keep retrying the same unanswered form.
+  const nextDispatch = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(nextDispatch.applicationsSubmitted, 0);
+  assert.equal(status, 'AWAITING_CANDIDATE_ANSWERS');
+  assert.equal(adapterCalls, 1);
 });
 
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
