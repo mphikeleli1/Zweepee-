@@ -48,8 +48,8 @@ test('South African vacancy feed collector parses Atom entries and link href att
   assert.equal(writes[0].args[0], writes[1].args[0]);
   assert.equal(writes[0].args[0].startsWith('govposts_'), true);
   assert.equal(writes[0].args[1], 'Community Service Administrator');
-  assert.equal(writes[0].args[5], 'Public service vacancy in Gauteng.');
-  assert.equal(writes[0].args[6], 'https://example.gov.za/jobs/atom-123');
+  assert.equal(writes[0].args[4], 'Public service vacancy in Gauteng.');
+  assert.equal(writes[0].args[5], 'https://example.gov.za/jobs/atom-123');
 });
 
 test('vacancy feed collector reports missing D1 without failing', async () => {
