@@ -1114,7 +1114,8 @@ export default {
         // If payment was committed but courier booking failed transiently,
         // Paystack's retry for the same verified event must resume delivery.
         // The courier adapter uses orderId as its provider idempotency key.
-        if (paid.updated || (paid.duplicate && !order.courier_booking_id)) {
+        if ((paid.updated || (paid.duplicate && !order.courier_booking_id)) &&
+            await restaurantOrders.claimCourierBooking(order.order_id)) {
           const courier = new TransportAggregator({ env });
           booking = Number(order.quote_expires_at) > Date.now()
             ? await courier.bookLiveDelivery({
@@ -1126,6 +1127,13 @@ export default {
             items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
           })
             : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+          if (!booking?.success) {
+            if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
+              await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
+            } else {
+              await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+            }
+          }
           if (booking?.success) {
             const recorded = await restaurantOrders.recordCourierBooking({
               orderId: order.order_id, bookingId: booking.bookingId,
@@ -1147,7 +1155,7 @@ export default {
                 ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
                 : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
                   ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
-                  : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch. mrAI is retrying with the same order reference.`;
+                  : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant must not dispatch. This attempt is locked against duplicate booking; support must reconcile the courier before another attempt.`;
               await whatsapp.sendMessage(order.customer_phone, { text: message });
               if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
             } catch (notifyError) {
@@ -1383,14 +1391,16 @@ export default {
         item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
         courier_customer_alerted_at, courier_owner_alerted_at
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL
+          AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
           AND (quote_expires_at>? OR courier_customer_alerted_at IS NULL OR courier_owner_alerted_at IS NULL)
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
       for (const order of pendingCourierOrders.results || []) {
+        if (!await menuService.claimCourierBooking(order.order_id)) continue;
         if (Number(order.quote_expires_at) <= now) {
+          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
           const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
             .bind(order.restaurant_id).first();
           if (!order.courier_customer_alerted_at) {
@@ -1425,12 +1435,20 @@ export default {
           dropoffLocation: order.delivery_address,
           items: [{ name: order.item_name, quantity: 1, category: 'Food' }]
         });
-        if (!booking?.success) continue;
+        if (!booking?.success) {
+          if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
+          else await menuService.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+          continue;
+        }
         const saved = await menuService.recordCourierBooking({
           orderId: order.order_id, bookingId: booking.bookingId,
           trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
         });
-        if (!saved.updated) continue;
+        if (!saved.updated) {
+          // The provider may already have booked the courier. Leave PROCESSING locked
+          // for reconciliation; never submit the same delivery again automatically.
+          continue;
+        }
         try {
           const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
           await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
