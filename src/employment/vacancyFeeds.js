@@ -214,7 +214,15 @@ export class AdzunaSouthAfricaFeed {
           const location = String(ad?.location?.display_name || '').trim();
           const link = String(ad?.redirect_url || '').trim();
           const sourceId = String(ad?.id || '').trim();
-          const postedAt = ad?.created ? Date.parse(ad.created) : Date.now();
+          const postedAt = ad?.created ? Date.parse(ad.created) : NaN;
+          const now = Date.now();
+          // Never refresh a vacancy's 30-day lifetime using a missing, invalid,
+          // stale, or implausibly future provider timestamp.
+          if (!Number.isFinite(postedAt) || postedAt > now + 24 * 60 * 60 * 1000 ||
+              postedAt < now - 30 * 86400000 || postedAt + 30 * 86400000 <= now) {
+            summary.skipped++;
+            continue;
+          }
           if (!title || !company || !location || !sourceId || !/^https:\/\//i.test(link)) {
             summary.skipped++;
             continue;
@@ -228,7 +236,7 @@ export class AdzunaSouthAfricaFeed {
           const vacancyId = 'adzuna_za_' + sourceId;
           if (seenVacancies.has(vacancyId)) { summary.skipped++; continue; }
           seenVacancies.add(vacancyId);
-          const expiresAt = Number.isFinite(postedAt) ? postedAt + (30 * 86400000) : Date.now() + (30 * 86400000);
+          const expiresAt = postedAt + (30 * 86400000);
           const salaryMinCents = Number.isFinite(Number(ad?.salary_min)) && ad.salary_min != null
             ? Math.round(Number(ad.salary_min) * 100) : null;
           const salaryMaxCents = Number.isFinite(Number(ad?.salary_max)) && ad.salary_max != null
@@ -253,7 +261,7 @@ export class AdzunaSouthAfricaFeed {
             vacancyId, title.slice(0, 300), company.slice(0, 200), location.slice(0, 200),
             String(ad.description || ad.description_snippet || '').slice(0, 6000),
             salaryMinCents, salaryMaxCents, link, sourceId,
-            Number.isFinite(postedAt) ? postedAt : Date.now(), expiresAt,
+            postedAt, expiresAt,
             JSON.stringify({ provider: 'Adzuna', searchTerm: term, category: ad.category?.label || null }),
             Date.now(), Date.now()
           ).run();
