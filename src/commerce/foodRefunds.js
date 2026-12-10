@@ -1,6 +1,16 @@
 const REFUND_STATUSES = new Set(['PENDING','PROCESSING','NEEDS_ATTENTION','FAILED','PROCESSED']);
 const clean = value => String(value ?? '').trim();
 
+async function makeRefundReference(orderId) {
+  if (!globalThis.crypto?.subtle || typeof TextEncoder === 'undefined') {
+    throw new Error('Secure refund-reference generation is unavailable.');
+  }
+  const bytes = new TextEncoder().encode(String(orderId));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return 'MFR_' + hex;
+}
+
 export class FoodRefundService {
   constructor(db) { this.db = db; }
 
@@ -20,8 +30,13 @@ export class FoodRefundService {
     if (!this.isEligibleOrder(order)) {
       return { requested: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
     }
-    const refundReference = ('MFR_' + id.replace(/[^A-Za-z0-9_-]/g, '_')).slice(0, 64);
-    if (!/^[A-Za-z0-9_-]{8,64}$/.test(refundReference)) {
+    let refundReference;
+    try {
+      refundReference = await makeRefundReference(id);
+    } catch {
+      return { requested: false, reason: 'SECURE_REFUND_REFERENCE_UNAVAILABLE' };
+    }
+    if (!/^MFR_[a-f0-9]{64}$/.test(refundReference)) {
       return { requested: false, reason: 'INVALID_REFUND_REFERENCE' };
     }
     const now = Date.now();
