@@ -146,9 +146,9 @@ export class FoodRefundService {
       PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
       UNCERTAIN: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
       PENDING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
-      NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'NEEDS_ATTENTION'],
-      FAILED: [],
-      PROCESSED: []
+      NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+      FAILED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION', 'FAILED'],
+      PROCESSED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION']
     }[status] || [];
     if (!allowedCurrentStatuses.includes(String(row.status))) {
       return { updated: false, duplicate: row.status === status,
