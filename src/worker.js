@@ -114,6 +114,21 @@ export async function readTextBodyLimited(request, maxBytes = 256 * 1024) {
   }
 }
 
+export async function claimWhatsAppInboundEvent(db, provider, messageId) {
+  const source = String(provider || '');
+  const id = String(messageId || '').trim();
+  if (!id) return { claimed: true, deduplicated: false };
+  if (!['GREEN_API', 'META_WEBHOOK'].includes(source) || id.length > 256) {
+    return { claimed: false, deduplicated: true, reason: 'INVALID_EVENT_ID' };
+  }
+  if (!db?.prepare) throw new Error('DURABLE_INBOUND_DEDUPLICATION_UNAVAILABLE');
+  const result = await db.prepare(`INSERT OR IGNORE INTO whatsapp_inbound_events
+    (provider, message_id, received_at) VALUES (?, ?, ?)`)
+    .bind(source, id, Date.now()).run();
+  const inserted = Number(result?.meta?.changes || 0) === 1;
+  return { claimed: inserted, deduplicated: true, duplicate: !inserted };
+}
+
 export async function verifyGreenApiWebhookAuthorization(expectedToken, authorization) {
   const match = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i) : null;
   if (!match) return false;
