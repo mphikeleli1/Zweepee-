@@ -86,11 +86,50 @@ export async function fetchFoodSettlementEvidence({
     return { state: 'UNKNOWN', scanComplete: false, matches: [], reason: 'INVALID_SETTLEMENT_LOOKUP_INPUT' };
   }
 
+  let settlementAccountFilter = 'none';
+  if (accountRole !== 'platform') {
+    const subaccounts = [];
+    try {
+      const firstPage = await getPaystackJson(
+        'https://api.paystack.co/subaccount?perPage=100&page=1', secretKey, fetchImpl
+      );
+      const pageCount = Number(firstPage.meta?.pageCount);
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 5) {
+        return { state: 'UNKNOWN', scanComplete: false, matches: [], reason: 'SUBACCOUNT_LOOKUP_PAGINATION_UNSAFE' };
+      }
+      subaccounts.push(...firstPage.data);
+      for (let page = 2; page <= pageCount; page++) {
+        const next = await getPaystackJson(
+          `https://api.paystack.co/subaccount?perPage=100&page=${page}`, secretKey, fetchImpl
+        );
+        subaccounts.push(...next.data);
+      }
+      const matchesForCode = subaccounts.filter(item =>
+        String(item?.subaccount_code || '') === String(accountCode)
+      );
+      if (matchesForCode.length !== 1) {
+        return {
+          state: 'UNKNOWN', scanComplete: false, matches: [],
+          reason: matchesForCode.length ? 'DUPLICATE_SUBACCOUNT_CODE' : 'SUBACCOUNT_NOT_FOUND'
+        };
+      }
+      settlementAccountFilter = normalizeId(matchesForCode[0].id);
+      if (!settlementAccountFilter) {
+        return { state: 'UNKNOWN', scanComplete: false, matches: [], reason: 'INVALID_SUBACCOUNT_ID' };
+      }
+    } catch (error) {
+      return {
+        state: 'UNKNOWN', scanComplete: false, matches: [],
+        reason: String(error?.message || 'PAYSTACK_SUBACCOUNT_LOOKUP_FAILED').slice(0, 100)
+      };
+    }
+  }
+
   const paidAt = Number(order.paid_at);
   const from = new Date(Math.max(0, paidAt - 24 * 60 * 60 * 1000)).toISOString();
   const to = new Date(Math.max(now, paidAt)).toISOString();
   const params = new URLSearchParams({
-    perPage: String(PER_PAGE), page: '1', from, to, subaccount: accountCode
+    perPage: String(PER_PAGE), page: '1', from, to, subaccount: settlementAccountFilter
   });
   let scanComplete = true;
   let reason = null;
