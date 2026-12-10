@@ -153,6 +153,16 @@ export class CloudflareBrowserRunBridge {
   constructor(env = {}) {
     this.browser = env.BROWSER || null;
     this.cache = env.CATALOG_CACHE_KV || null;
+    this.inFlight = new Map();
+  }
+
+  async withSingleFlight(key, work) {
+    const existing = this.inFlight.get(key);
+    if (existing) return existing;
+    const pending = Promise.resolve().then(work);
+    this.inFlight.set(key, pending);
+    try { return await pending; }
+    finally { if (this.inFlight.get(key) === pending) this.inFlight.delete(key); }
   }
 
   async readCache(kind, identity, ttlSeconds) {
@@ -219,17 +229,21 @@ export class CloudflareBrowserRunBridge {
     const identity = `${String(query || '').trim().toLowerCase()}|${String(area || '').trim().toLowerCase()}`;
     const cached = await this.readCache('discovery', identity, CACHE_TTLS.discovery);
     if (cached) return { ...cached, cacheHit: true };
-    // Search-engine results are untrusted. Do not visit arbitrary result URLs
-    // during discovery; require a human to select a candidate first. The
-    // subsequent catalogue session is constrained to that selected hostname.
-    const result = await this.run(DISCOVER_SCRIPT, { query, area }, ['google.com', '*.google.com']);
-    if (!result.ok) return result;
-    const candidates = (result.result?.candidates || []).filter(item => {
-      try { return isPublicHttps(item.url); } catch { return false; }
-    }).slice(0, 5);
-    const response = { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt || Date.now() };
-    await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);
-    return { ...response, cacheHit: false };
+    return this.withSingleFlight('discovery:' + identity, async () => {
+      const secondLook = await this.readCache('discovery', identity, CACHE_TTLS.discovery);
+      if (secondLook) return { ...secondLook, cacheHit: true };
+      // Search-engine results are untrusted. Do not visit arbitrary result URLs
+      // during discovery; require a human to select a candidate first. The
+      // subsequent catalogue session is constrained to that selected hostname.
+      const result = await this.run(DISCOVER_SCRIPT, { query, area }, ['google.com', '*.google.com']);
+      if (!result.ok) return result;
+      const candidates = (result.result?.candidates || []).filter(item => {
+        try { return isPublicHttps(item.url); } catch { return false; }
+      }).slice(0, 5);
+      const response = { ok: true, needsHumanSelection: true, candidates, checkedAt: result.result?.checkedAt || Date.now() };
+      await this.writeCache('discovery', identity, response, CACHE_TTLS.discovery);
+      return { ...response, cacheHit: false };
+    });
   }
 
   async catalog({ channelUrl, verifiedHost }) {
@@ -242,22 +256,26 @@ export class CloudflareBrowserRunBridge {
     const identity = `${allowed}|${normalizedUrl.toString()}`;
     const cached = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
     if (cached) return { ...cached, cacheHit: true };
-    // Browser Run enforces hostname allowlists before outbound navigation. Keep
-    // the session restricted to the verified business host and its subdomains.
-    const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
-    if (!result.ok) return result;
-    const items = Array.isArray(result.result?.items) ? result.result.items : [];
-    const response = {
-      ok: true,
-      title: String(result.result?.title || '').slice(0, 160),
-      url: String(result.result?.url || channelUrl),
-      items: items.filter(item => item && typeof item.id === 'string' &&
-        typeof item.name === 'string' && Number.isSafeInteger(item.priceCents) &&
-        item.priceCents > 0 && item.available === true && item.currency === 'ZAR').slice(0, 80),
-      checkedAt: Number(result.result?.checkedAt) || Date.now()
-    };
-    await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
-    return { ...response, cacheHit: false };
+    return this.withSingleFlight('catalog:' + identity, async () => {
+      const secondLook = await this.readCache('catalog', identity, CACHE_TTLS.catalog);
+      if (secondLook) return { ...secondLook, cacheHit: true };
+      // Browser Run enforces hostname allowlists before outbound navigation. Keep
+      // the session restricted to the verified business host and its subdomains.
+      const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
+      if (!result.ok) return result;
+      const items = Array.isArray(result.result?.items) ? result.result.items : [];
+      const response = {
+        ok: true,
+        title: String(result.result?.title || '').slice(0, 160),
+        url: String(result.result?.url || channelUrl),
+        items: items.filter(item => item && typeof item.id === 'string' &&
+          typeof item.name === 'string' && Number.isSafeInteger(item.priceCents) &&
+          item.priceCents > 0 && item.available === true && item.currency === 'ZAR').slice(0, 80),
+        checkedAt: Number(result.result?.checkedAt) || Date.now()
+      };
+      await this.writeCache('catalog', identity, response, CACHE_TTLS.catalog);
+      return { ...response, cacheHit: false };
+    });
   }
 
   async placeOrder() {
