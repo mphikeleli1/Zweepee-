@@ -65,6 +65,39 @@ test('catalog only returns identified, priced, available live menu items', async
   assert.equal(items[0].source, 'LIVE_PUBLIC_CHANNEL');
 });
 
+test('public checkout rejects oversized baskets, duplicate lines and excessive quantities', async () => {
+  let calls = 0;
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  const fixed = new PublicClickCollectAdapter('kfc', {
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const open = new AnyPublicBusinessAdapter({
+    env, fetchImpl: async () => { calls += 1; return new Response('{}'); }
+  });
+  const discovery = {
+    businessId: '42', businessName: 'Example Kitchen',
+    channelUrl: 'https://orders.example-kitchen.co.za/menu',
+    verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+    fulfilment: 'CLICK_AND_COLLECT'
+  };
+  const common = { customerApprovalId: 'approval-1', idempotencyKey: 'order-1' };
+  const invalidBaskets = [
+    Array.from({ length: 21 }, (_, i) => ({ id: 'item-' + i, quantity: 1 })),
+    [{ id: 'item-1', quantity: 21 }],
+    [{ id: 'item-1', quantity: 1 }, { id: 'item-1', quantity: 2 }]
+  ];
+  for (const items of invalidBaskets) {
+    assert.equal((await fixed.placeOrder({
+      ...common, channelUrl: 'https://kfc.co.za/order', items
+    })).code, 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED');
+    assert.equal((await open.placeOrder(discovery, { ...common, items })).code, 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED');
+  }
+  assert.equal(calls, 0);
+});
+
 test('fixed-brand and open-world checkout refuse order submission without a valid idempotency key', async () => {
   let calls = 0;
   const env = {
