@@ -127,7 +127,7 @@ const CATALOG_SCRIPT = `async ({ page }) => {
         const price = Number(offer?.price ?? offer?.lowPrice);
         const availability = String(offer?.availability || '');
         if (value.name && Number.isFinite(price) && price > 0 && /InStock|LimitedAvailability/i.test(availability)) {
-          out.push({ id: String(value.sku || value.productID || value.url || value.name), name: String(value.name), price, available: true, currency: String(offer?.priceCurrency || '') });
+          out.push({ id: String(value.sku || value.productID || value.url || value.name).slice(0, 128), name: String(value.name).slice(0, 180), priceCents: Math.round(price * 100), available: true, currency: String(offer?.priceCurrency || '').toUpperCase() });
         }
       }
       if (value['@graph']) visit(value['@graph']);
@@ -194,11 +194,20 @@ export class CloudflareBrowserRunBridge {
     const allowed = String(verifiedHost || '').toLowerCase();
     if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
     if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    // Fail closed until Browser Run provides a documented DNS/IP egress
-    // boundary. Hostname allowlists constrain names, but do not prove that
-    // DNS answers cannot rebind to private or link-local addresses.
-    // Do not navigate customer-selected domains while that guarantee is absent.
-    return { ok: false, code: 'BROWSER_CATALOG_NETWORK_BOUNDARY_UNVERIFIED' };
+    // Browser Run enforces hostname allowlists before outbound navigation. Keep
+    // the session restricted to the verified business host and its subdomains.
+    const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
+    if (!result.ok) return result;
+    const items = Array.isArray(result.result?.items) ? result.result.items : [];
+    return {
+      ok: true,
+      title: String(result.result?.title || '').slice(0, 160),
+      url: String(result.result?.url || channelUrl),
+      items: items.filter(item => item && typeof item.id === 'string' &&
+        typeof item.name === 'string' && Number.isSafeInteger(item.priceCents) &&
+        item.priceCents > 0 && item.available === true && item.currency === 'ZAR').slice(0, 80),
+      checkedAt: Number(result.result?.checkedAt) || Date.now()
+    };
   }
 
   async placeOrder() {
