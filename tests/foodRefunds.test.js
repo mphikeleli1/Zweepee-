@@ -230,6 +230,20 @@ test('read-only reconciliation recovers an uncertain refund without resubmitting
   assert.equal(getRefund().paystack_refund_id, 98765);
 });
 
+test('refund reconciliation cannot revive a failed refund with an older pending status', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  getRefund().status = 'FAILED';
+  const result = await service.reconcileSubmission(approval.orderId, {
+    refundId: 98765, refundReference: getRefund().refund_reference,
+    amountCents: 12500, currency: 'ZAR', status: 'pending'
+  });
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'REFUND_STATUS_REGRESSION');
+  assert.equal(getRefund().status, 'FAILED');
+});
+
 test('ambiguous refund submission is quarantined and cannot be claimed again', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
