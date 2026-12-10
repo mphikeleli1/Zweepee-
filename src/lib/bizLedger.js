@@ -6,20 +6,69 @@
 import { fmt } from './quoteRuleBook.js';
 
 const mem = new Map();
-const keyOf = (waId) => `ledger:${waId}`;
+const keyOf = (waId) => `ledger:${String(waId || '').trim()}`;
 const pad = (n) => String(n).padStart(4, '0');
 const PREFIX = { QUOTE: 'QUO', INVOICE: 'INV' };
+const emptyLedger = () => ({ seq: { QUOTE: 0, INVOICE: 0 }, docs: [] });
+
+function requireLedgerOwner(waId) {
+  const owner = String(waId || '').trim();
+  if (!owner || owner.length > 128) throw new TypeError('A valid ledger owner is required.');
+  return owner;
+}
+
+function normalizeLedger(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.docs)) {
+    const error = new Error('Business ledger data is not in a recognised format.');
+    error.code = 'LEDGER_DATA_CORRUPT';
+    throw error;
+  }
+  const seq = { QUOTE: 0, INVOICE: 0 };
+  for (const kind of Object.keys(seq)) {
+    const supplied = Number(value.seq?.[kind]);
+    seq[kind] = Number.isSafeInteger(supplied) && supplied >= 0 ? supplied : 0;
+    const prefix = PREFIX[kind];
+    for (const doc of value.docs) {
+      const match = String(doc?.no || '').match(new RegExp('^' + prefix + '-(\\\\d+)$'));
+      if (match) seq[kind] = Math.max(seq[kind], Number(match[1]));
+    }
+  }
+  return { ...value, seq, docs: value.docs };
+}
 
 export async function loadLedger(kv, waId) {
+  const owner = requireLedgerOwner(waId);
   let raw = null;
-  try { raw = kv ? await kv.get(keyOf(waId)) : mem.get(keyOf(waId)); } catch { raw = null; }
-  try { const l = raw ? JSON.parse(raw) : null; if (l && Array.isArray(l.docs)) return l; } catch { /* fall through */ }
-  return { seq: { QUOTE: 0, INVOICE: 0 }, docs: [] };
+  if (kv) {
+    try { raw = await kv.get(keyOf(owner)); }
+    catch (cause) {
+      const error = new Error('Business ledger could not be read; existing records were not changed.');
+      error.code = 'LEDGER_READ_FAILED';
+      error.cause = cause;
+      throw error;
+    }
+  } else {
+    raw = mem.get(keyOf(owner)) ?? null;
+  }
+  if (raw == null) return emptyLedger();
+  let parsed;
+  try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; }
+  catch (cause) {
+    const error = new Error('Business ledger data is unreadable; existing records were not changed.');
+    error.code = 'LEDGER_DATA_CORRUPT';
+    error.cause = cause;
+    throw error;
+  }
+  return normalizeLedger(parsed);
 }
+
 export async function saveLedger(kv, waId, ledger) {
-  ledger.docs = ledger.docs.slice(-500);
-  const raw = JSON.stringify(ledger);
-  if (kv) await kv.put(keyOf(waId), raw); else mem.set(keyOf(waId), raw);
+  const owner = requireLedgerOwner(waId);
+  const safeLedger = normalizeLedger(ledger);
+  safeLedger.docs = safeLedger.docs.slice(-500);
+  const raw = JSON.stringify(safeLedger);
+  if (kv) await kv.put(keyOf(owner), raw);
+  else mem.set(keyOf(owner), raw);
 }
 export const nextNumber = (ledger, kind) => `${PREFIX[kind]}-${pad((ledger.seq[kind] || 0) + 1)}`;
 
