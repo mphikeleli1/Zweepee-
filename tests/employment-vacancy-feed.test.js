@@ -244,3 +244,29 @@ test('Lever feed rejects oversized provider responses before parsing', async () 
   assert.match(result.errors[0].error, /2 MiB safety limit/);
   assert.equal(cancelled, true);
 });
+
+
+test('Lever empty board snapshot does not mass-close existing vacancies', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => null,
+            run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => []
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.sites, 1);
+  assert.equal(result.fetched, 0);
+  assert.equal(writes.length, 0, 'an empty provider snapshot must not trigger employer creation or vacancy closure');
+});
