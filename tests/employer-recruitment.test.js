@@ -82,12 +82,42 @@ test('candidate application updates are delivered from a retryable WhatsApp outb
     }
   });
   assert.deepEqual(result, { sent: 1, failed: 0, skipped: 0 });
-  assert.equal(updates.length, 2);
+  assert.equal(updates.length, 3);
   assert.match(updates[0].sql, /status = 'SENDING'/);
-  assert.match(updates[1].sql, /status = 'SENT'/);
+  assert.match(updates[1].sql, /status = 'SENDING'/);\n  assert.match(updates[2].sql, /status = 'SENT'/);
 });
 
-test('concurrent employer status update returns conflict and does not claim success', async () => {
+
+test('employer admin endpoints reject oversized JSON bodies before parsing', async () => {
+  const env = {
+    EMPLOYER_INTEGRATION_ADMIN_TOKEN: 'a-secure-admin-token-that-is-long-enough',
+    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ hit_count: 1 }) }) }) }
+  };
+  const response = await issueEmployerRecruitmentToken({ request: new Request('https://mrai.test', {
+    method: 'POST',
+    headers: { authorization: 'Bearer a-secure-admin-token-that-is-long-enough', 'content-type': 'application/json' },
+    body: JSON.stringify({ employerId: 'emp_acme', padding: 'x'.repeat(40 * 1024) })
+  }), env });
+  assert.equal(response.status, 413);
+  assert.equal(response.body.status, 'REQUEST_BODY_TOO_LARGE');
+});
+
+test('ambiguous WhatsApp notification send is quarantined instead of retried', async () => {
+  const updates = [];
+  const db = { prepare: (sql) => ({ bind: (...args) => ({
+    all: async () => ({ results: [{ notification_id: 'n2', application_id: 'a2', candidate_id: 'c2', message_text: 'Application update.', attempts: 0, phone_number: '+27820000000' }] }),
+    run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const result = await dispatchCandidateEmploymentNotifications({
+    db,
+    env: { GREEN_API_INSTANCE_ID: 'instance', GREEN_API_TOKEN: 'secret', GREEN_API_URL: 'https://api.green-api.com' },
+    fetchImpl: async () => new Response('provider error', { status: 500 })
+  });
+  assert.equal(result.failed, 1);
+  assert.ok(updates.some((entry) => /status = 'UNCERTAIN'/.test(entry.sql)));
+  assert.ok(updates.some((entry) => /SEND_OUTCOME_UNKNOWN/.test(entry.sql)));
+});
+\ntest('concurrent employer status update returns conflict and does not claim success', async () => {
   const token = 'mrai_emp_example-token';
   const env = { DB: {
     prepare: (sql) => ({ bind: () => ({
