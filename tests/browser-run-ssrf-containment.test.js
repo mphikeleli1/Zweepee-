@@ -142,3 +142,33 @@ test('public ordering cache failures never block a fresh browser lookup', async 
   assert.equal(result.cacheHit, false);
   assert.equal(acquisitions, 1);
 });
+
+
+test('concurrent identical catalogue requests share one Browser Run session', async () => {
+  let acquisitions = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: {
+      async acquire() { acquisitions++; return { sessionId: 'shared-session' }; },
+      async script() {
+        await gate;
+        return new Response(JSON.stringify({ success: true, result: {
+          title: 'Shop', url: 'https://shop.example.com/menu', items: [],
+          checkedAt: Date.now()
+        } }));
+      },
+      async closeSession() {}
+    }
+  });
+  const input = { channelUrl: 'https://shop.example.com/menu', verifiedHost: 'shop.example.com' };
+  const first = bridge.catalog(input);
+  const second = bridge.catalog(input);
+  await Promise.resolve();
+  await Promise.resolve();
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+  assert.equal(acquisitions, 1);
+});
