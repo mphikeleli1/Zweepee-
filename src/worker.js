@@ -1839,7 +1839,7 @@ export default {
             await menuService.claimFoodExpiryNotice(order.order_id, 'customer')) {
           try {
             await whatsapp.sendMessage(order.customer_phone, { text:
-              `⌛ *Food order expired — no payment taken*\\n\\nOrder: *${order.order_id}*\\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.` });
+              `⌛ *Food order expired — no payment taken*\n\nOrder: *${order.order_id}*\nThe delivery quote expired before payment was started. This order is closed. No payment was collected. Please create a new order for a fresh courier quote.` });
             await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishFoodExpiryNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -1853,7 +1853,7 @@ export default {
           } else {
             try {
               await whatsapp.sendMessage(order.owner_phone, { text:
-                `⌛ *Food order expired — do not prepare*\\n\\nOrder: *${order.order_id}*\\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.` });
+                `⌛ *Food order expired — do not prepare*\n\nOrder: *${order.order_id}*\nThe courier quote expired before payment was started. The order is closed and no payment was collected. Do not prepare or hand over food for this order.` });
               await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'SENT');
             } catch (error) {
               await menuService.finishFoodExpiryNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
