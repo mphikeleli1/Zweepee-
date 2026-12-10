@@ -29,6 +29,19 @@ export function isPublicHostname(input) {
   return true;
 }
 
+const PUBLIC_SUFFIX_HOSTS = new Set([
+  'com', 'net', 'org', 'gov', 'edu', 'co.uk', 'org.uk', 'gov.uk', 'ac.uk',
+  'com.au', 'net.au', 'org.au', 'co.nz', 'com.br', 'com.cn', 'com.sg', 'co.in', 'co.jp',
+  'co.za', 'org.za', 'gov.za', 'ac.za', 'net.za', 'web.za', 'school.za', 'law.za', 'mil.za'
+]);
+
+export function isRegistrablePublicHostname(input) {
+  const host = String(input || '').toLowerCase().replace(/\\.$/, '');
+  if (!isPublicHostname(host) || host.includes(':') || /^[0-9.]+$/.test(host)) return false;
+  const labels = host.split('.');
+  return labels.length >= 2 && labels.every(label => label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) && !PUBLIC_SUFFIX_HOSTS.has(host);
+}
+
 export function isPublicHttps(value) {
   try {
     const url = new URL(String(value || ''));
@@ -162,6 +175,7 @@ export class CloudflareBrowserRunBridge {
     if (!isPublicHttps(channelUrl)) return { ok: false, code: 'UNSAFE_PUBLIC_URL' };
     const host = new URL(channelUrl).hostname.toLowerCase();
     const allowed = String(verifiedHost || '').toLowerCase();
+    if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
     if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
     const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
     if (!result.ok) return result;
