@@ -40,7 +40,7 @@ test('confirms one exact successful transaction in a successful account settleme
     secretKey: 'sk_live_test_key', order, accountRole: 'restaurant',
     accountCode: 'ACCT_RESTAURANT123', fetchImpl: settlementFixture()
   });
-  assert.equal(result.state, 'SETTLED');
+  assert.equal(result.state, 'SETTLED', JSON.stringify(result));
   assert.equal(result.scanComplete, true);
   assert.equal(result.matches.length, 1);
   assert.equal(result.matches[0].settlementId, '7001');
@@ -50,6 +50,9 @@ test('confirms one exact successful transaction in a successful account settleme
 test('does not call a missing transaction settled', async () => {
   const fetchImpl = async url => {
     const parsed = new URL(url);
+    if (parsed.pathname === '/subaccount') {
+      return response({ status: true, data: [{ id: 555, subaccount_code: 'ACCT_RESTAURANT123' }], meta: { pageCount: 1 } });
+    }
     if (parsed.pathname === '/settlement') {
       return response({ status: true, data: [{ id: 7001, status: 'success' }], meta: { pageCount: 1 } });
     }
@@ -81,6 +84,9 @@ test('scans later settlement pages to detect duplicate transaction inclusion', a
     accountCode: 'ACCT_RESTAURANT123',
     fetchImpl: async url => {
       const parsed = new URL(url);
+      if (parsed.pathname === '/subaccount') {
+        return response({ status: true, data: [{ id: 555, subaccount_code: 'ACCT_RESTAURANT123' }], meta: { pageCount: 1 } });
+      }
       if (parsed.pathname === '/settlement') {
         return response({ status: true, data: [{ id: 7001, status: 'success' }], meta: { pageCount: 1 } });
       }
