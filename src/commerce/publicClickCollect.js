@@ -44,6 +44,7 @@ const safeHttpsUrl = (value, allowedHosts) => {
 };
 
 const validMoney = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
+const validIdempotencyKey = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.trim());
 
 export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   constructor(brandId, { env = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -133,6 +134,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   async placeOrder(orderData = {}) {
     const channelUrl = safeHttpsUrl(orderData.channelUrl, this.brand.hosts);
     if (!channelUrl) return { success: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
+    if (!validIdempotencyKey(orderData.idempotencyKey)) {
+      return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
+    }
     if (!String(orderData.customerApprovalId || '').trim() ||
         !Array.isArray(orderData.items) || !orderData.items.length ||
         orderData.items.some(item => !String(item.id || '').trim() ||
@@ -146,7 +150,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       customerApprovalId: String(orderData.customerApprovalId),
       customer: orderData.customer || {},
       fulfilment: 'CLICK_AND_COLLECT',
-      idempotencyKey: String(orderData.idempotencyKey || '')
+      idempotencyKey: orderData.idempotencyKey.trim()
     });
     if (!result.ok) return { success: false, code: result.code };
     if (!String(result.orderReference || '').trim() ||
@@ -311,6 +315,9 @@ export class AnyPublicBusinessAdapter {
     if (!channelUrl || !discovery?.identityEvidenceId || discovery.fulfilment !== 'CLICK_AND_COLLECT') {
       return { success: false, code: 'BUSINESS_OR_CHANNEL_NOT_VERIFIED' };
     }
+    if (!validIdempotencyKey(orderData.idempotencyKey)) {
+      return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
+    }
     if (!String(orderData.customerApprovalId || '').trim() ||
         !Array.isArray(orderData.items) || !orderData.items.length ||
         orderData.items.some(item => !String(item.id || '').trim() ||
@@ -326,7 +333,7 @@ export class AnyPublicBusinessAdapter {
       customerApprovalId: orderData.customerApprovalId,
       customer: orderData.customer || {},
       fulfilment: discovery.fulfilment,
-      idempotencyKey: String(orderData.idempotencyKey || '')
+      idempotencyKey: orderData.idempotencyKey.trim()
     });
     if (!result.ok) return { success: false, code: result.code };
     if (!String(result.orderReference || '').trim() ||
