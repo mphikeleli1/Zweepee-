@@ -301,7 +301,7 @@ export class RestaurantMenuService {
     let currentMenu;
     try { currentMenu = JSON.parse(restaurant.items_json || '[]'); } catch { currentMenu = null; }
     if (!Array.isArray(currentMenu) || !items.every(item => currentMenu.some(current =>
-      String(current?.id || '') === String(item.id || '') &&
+      (String(current?.id || '') === String(item.id || '') || `${order.restaurantId}_${String(current?.id || '')}` === String(item.id || '')) &&
       String(current?.name || '').trim() === String(item.name).trim() &&
       Number(current?.priceCents) === item.priceCents && current?.available !== false))) {
       throw new Error('One or more restaurant items changed or became unavailable. A fresh basket is required.');
