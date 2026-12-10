@@ -655,11 +655,11 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   });
   const result = await engine.dispatchQueuedWork({ limit: 1 });
   assert.match(claimSql, /employment_vacancies/);
-  assert.match(claimSql, /v\\.status='ACTIVE'/);
-  assert.match(claimSql, /v\\.source_verified=1/);
-  assert.match(claimSql, /v\\.expires_at IS NULL OR v\\.expires_at > \\?/);
+  assert.ok(claimSql.includes("v.status='ACTIVE'"));
+  assert.ok(claimSql.includes('v.source_verified=1'));
+  assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
   assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
-  assert.match(expirySql, /COALESCE\\(v\\.source_verified, 0\\) <> 1/);
+  assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
   assert.equal(eventWrites, 1, 'the stale application must have an audit event');
