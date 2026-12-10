@@ -341,3 +341,50 @@ test('accepts a forward courier status transition once', async () => {
   assert.equal(result.updated, true);
   assert.equal(writes.length, 1);
 });
+
+
+test('concurrent menu price edit retries against the latest snapshot and preserves another edit', async () => {
+  const first = [{ id: 'one', name: 'Chicken burger', priceCents: 6500 }];
+  const concurrent = [{ id: 'one', name: 'Chicken burger', priceCents: 6500, available: false }];
+  const writes = [];
+  let reads = 0;
+  const db = {
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => ({ items_json: JSON.stringify(reads++ === 0 ? first : concurrent) }),
+        run: async () => {
+          writes.push({ sql, args });
+          return { meta: { changes: writes.length === 1 ? 0 : 1 } };
+        }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateItemPrice('owner', 'Chicken burger', 7500);
+  assert.equal(result.updated, true);
+  assert.equal(writes.length, 2);
+  const saved = JSON.parse(writes[1].args[0]);
+  assert.equal(saved[0].priceCents, 7500);
+  assert.equal(saved[0].available, false);
+  assert.match(writes[1].sql, /items_json=\?/);
+});
+
+test('menu edit reports a conflict instead of overwriting after repeated concurrent changes', async () => {
+  const writes = [];
+  const db = {
+    prepare: () => ({
+      bind: (...args) => ({
+        first: async () => ({ items_json: JSON.stringify([{ id: 'one', name: 'Chicken burger', priceCents: 6500 }]) }),
+        run: async () => { writes.push(args); return { meta: { changes: 0 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'Chicken burger', false);
+  assert.equal(result.updated, false);
+  assert.equal(result.conflict, true);
+  assert.equal(writes.length, 4);
+});
+
+test('menu availability requires an explicit boolean', async () => {
+  const service = new RestaurantMenuService({ prepare: () => { throw new Error('must not query'); } });
+  await assert.rejects(() => service.updateItemAvailability('owner', 'Chicken burger', 'false'), /explicit boolean/);
+});
