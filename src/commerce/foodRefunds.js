@@ -8,7 +8,7 @@ async function makeRefundReference(orderId) {
   const bytes = new TextEncoder().encode(String(orderId));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  return 'MFR_' + hex;
+  return 'MFR_' + hex.slice(0, 56);
 }
 
 export class FoodRefundService {
@@ -36,7 +36,7 @@ export class FoodRefundService {
     } catch {
       return { requested: false, reason: 'SECURE_REFUND_REFERENCE_UNAVAILABLE' };
     }
-    if (!/^MFR_[a-f0-9]{64}$/.test(refundReference)) {
+    if (!/^MFR_[a-f0-9]{56}$/.test(refundReference)) {
       return { requested: false, reason: 'INVALID_REFUND_REFERENCE' };
     }
     const now = Date.now();
