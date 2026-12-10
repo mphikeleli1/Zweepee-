@@ -312,6 +312,9 @@ test('Paystack payment session stores the exact two-subaccount split for webhook
   });
   assert.equal(result, true);
   assert.match(savedSql, /payment_split_state='UNVERIFIED'/);
+  assert.match(savedSql, /quote_expires_at>\?/);
+  assert.ok(Number.isSafeInteger(savedArgs[savedArgs.length - 1]));
+  assert.ok(savedArgs[savedArgs.length - 1] > 0);
   assert.ok(savedArgs.includes('ACCT_RESTAURANT123'));
   assert.ok(savedArgs.includes('ACCT_COURIER123'));
   assert.ok(savedArgs.includes(9000));
