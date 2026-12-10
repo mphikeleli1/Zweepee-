@@ -1517,41 +1517,63 @@ export default {
             reconciliationRequired: true, reason: 'PAYSTACK_SPLIT_MISMATCH'
           });
           return new Response(JSON.stringify({
-            status: 'accepted', p        const fulfillment = await fulfillVerifiedFoodOrder({
+            status: 'accepted', paymentRecorded: !!splitMismatch.updated,
+            fulfillmentStarted: false, reconciliationRequired: true,
+            reason: 'PAYSTACK_SPLIT_MISMATCH'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        const paid = await restaurantOrders.markPaymentVerified({
+          reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
+          paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
+          actualRestaurantShareCents: settlementEvidence.actualRestaurantShareCents,
+          actualCourierShareCents: settlementEvidence.actualCourierShareCents,
+          actualIntegrationShareCents: settlementEvidence.actualIntegrationShareCents,
+          actualPaystackShareCents: settlementEvidence.actualPaystackShareCents,
+          paystackFeeCents: settlementEvidence.paystackFeeCents
+        });
+        if (!paid.updated && !paid.duplicate) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency).toUpperCase(), Date.now(),
+              `Verified charge could not be applied to the order: ${String(paid.reason || 'unknown').slice(0, 500)}`).run();
+          await idempotency.complete(`paystack_${eventId}`, { processed: false, reconciliationRequired: true, reason: paid.reason });
+          return new Response(JSON.stringify({ status: 'accepted', paymentRecorded: false, reconciliationRequired: true, reason: paid.reason }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        const order = paid.order || foodOrder;
+        const fulfillment = await fulfillVerifiedFoodOrder({
           env, restaurantOrders, order, paymentReference: txId
         });
         const booking = fulfillment.booking;
-at no booking was created. Reset the durable claim before asking
-          // Paystack to redeliver this same verified payment event.
-          if (isRetryableCourierBookingFailure(booking)) {
-            const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
-            if (!reset) {
-              const attempts = await restaurantOrders.getCourierBookingAttemptCount(order.order_id);
-              if (attempts === 3) {
-                await restaurantOrders.markCourierBookingRetryExhausted(order.order_id);
-                await idempotency.complete(`paystack_${eventId}`, {
-                  processed: true, orderId: order.order_id, paymentRecorded: true,
-                  courierBooked: false, reconciliationRequired: true,
-                  courierError: 'COURIER_RETRY_LIMIT_REACHED'
-                });
-                return new Response(JSON.stringify({
-                  status: 'accepted', orderId: order.order_id, paymentRecorded: true,
-                  courierBooked: false, reconciliationRequired: true,
-                  courierError: 'COURIER_RETRY_LIMIT_REACHED'
-                }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-              }
-              throw new Error('COURIER_SAFE_RETRY_STATE_RESET_FAILED');
+        if (isRetryableCourierBookingFailure(booking)) {
+          const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
+          if (!reset) {
+            const attempts = await restaurantOrders.getCourierBookingAttemptCount(order.order_id);
+            if (attempts === 3) {
+              await restaurantOrders.markCourierBookingRetryExhausted(order.order_id);
+              await idempotency.complete(`paystack_${eventId}`, {
+                processed: true, orderId: order.order_id, paymentRecorded: true,
+                courierBooked: false, reconciliationRequired: true,
+                courierError: 'COURIER_RETRY_LIMIT_REACHED'
+              });
+              return new Response(JSON.stringify({
+                status: 'accepted', orderId: order.order_id, paymentRecorded: true,
+                courierBooked: false, reconciliationRequired: true,
+                courierError: 'COURIER_RETRY_LIMIT_REACHED'
+              }), { status: 202, headers: { 'Content-Type': 'application/json' } });
             }
-            await idempotency.release(`paystack_${eventId}`);
-            return new Response(JSON.stringify({
-              status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
-              courierBooked: false, courierError: booking.errorCode
-            }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+            throw new Error('COURIER_SAFE_RETRY_STATE_RESET_FAILED');
           }
-          // All courier success and failure notices are sent by the durable
-          // scheduled outbox. Do not send inline here: that would bypass its
-          // per-recipient claim and permit duplicate or lost notifications.
+          await idempotency.release(`paystack_${eventId}`);
+          return new Response(JSON.stringify({
+            status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
+            courierBooked: false, courierError: booking.errorCode
+          }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
         }
+        // All courier success and failure notices are sent by the durable
+        // scheduled outbox. Do not send inline here: that would bypass its
+        // per-recipient claim and permit duplicate or lost notifications.
         const courierBooked = !!(booking?.success || order.courier_booking_id);
         await idempotency.complete(`paystack_${eventId}`, {
           processed: true, orderId: order.order_id, paymentRecorded: true,
