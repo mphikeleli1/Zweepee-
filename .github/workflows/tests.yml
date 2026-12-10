@@ -1,9 +1,10 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2]
+    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 jobs:
   test:
     runs-on: ubuntu-latest
