@@ -20,6 +20,7 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { withWhatsAppSessionLock } from './whatsapp/sessionLock.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { FoodRefundService } from './commerce/foodRefunds.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
 import { ExternalAgentInteropAdapter } from './network/interop.js';
 import { AgentMatchingEngine } from './network/matching.js';
@@ -1092,9 +1093,28 @@ export default {
         return new Response('Invalid JSON payload', { status: 400 });
       }
 
+      // Refund lifecycle events are authenticated with the same Paystack
+      // signature. They update the one-shot refund ledger; they never trigger
+      // another refund submission.
+      const eventType = payload?.event;
+      if (['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType)) {
+        const refundService = new FoodRefundService(env?.DB);
+        const result = await refundService.applyWebhook({
+          event: eventType,
+          transactionReference: payload?.data?.transaction_reference || payload?.data?.transaction?.reference,
+          refundReference: payload?.data?.refund_reference || payload?.data?.reference,
+          amountCents: Number(payload?.data?.amount),
+          currency: payload?.data?.currency
+        });
+        return new Response(JSON.stringify({
+          status: result.updated ? 'refund_status_updated' : 'refund_event_not_matched',
+          updated: result.updated,
+          reason: result.reason
+        }), { status: result.updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
+      }
+
       // Never infer a successful payment from a missing event, reference or amount.
       // Paystack sends many event types; only charge.success is a payment signal.
-      const eventType = payload?.event;
       if (eventType !== 'charge.success') {
         return new Response(JSON.stringify({ status: 'ignored', eventProcessed: eventType || null }), {
           headers: { 'Content-Type': 'application/json' }
@@ -1306,6 +1326,62 @@ export default {
         paymentRecorded: false,
         message: 'PayFast order notifications are not enabled for restaurant checkout.'
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
+      const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const refunds = new FoodRefundService(env.DB);
+      const claim = await refunds.claimApprovedRefund({
+        orderId: body.orderId,
+        approvedBy: body.approvedBy,
+        reviewedBy: body.reviewedBy,
+        reason: body.reason,
+        splitRecoveryReference: body.splitRecoveryReference
+      });
+      if (!claim.claimed) {
+        return new Response(JSON.stringify({
+          status: claim.duplicate ? 'already_claimed_no_resubmission' : 'not_submitted',
+          reason: claim.reason || null,
+          refund: claim.refund ? {
+            status: claim.refund.status,
+            refundReference: claim.refund.refund_reference,
+            providerRefundReference: claim.refund.paystack_refund_reference || null
+          } : undefined
+        }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const paystack = new PaystackPaymentGateway(env?.PAYSTACK_SECRET_KEY);
+      try {
+        const provider = await paystack.processRefund({
+          transactionReference: claim.transactionReference,
+          amountCents: claim.amountCents,
+          customerNote: 'Refund for an unfulfilled mrAI food order.',
+          merchantNote: `Order ${body.orderId}; approved by ${String(body.approvedBy).slice(0, 80)}; reviewed by ${String(body.reviewedBy).slice(0, 80)}; recovery evidence ${String(body.splitRecoveryReference).slice(0, 100)}; reason: ${String(body.reason).slice(0, 250)}`
+        });
+        const saved = await refunds.finishSubmission(body.orderId, provider);
+        return new Response(JSON.stringify({
+          status: saved ? 'refund_submitted' : 'refund_webhook_or_persistence_race',
+          providerStatus: provider.status,
+          refundReference: provider.refundReference,
+          amountCents: provider.amountCents,
+          confirmedRefund: provider.status === 'processed'
+        }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await refunds.markSubmissionUncertain(body.orderId);
+        console.error('[food-refund] submission outcome uncertain:', error?.message || 'unknown');
+        return new Response(JSON.stringify({
+          status: 'refund_submission_uncertain',
+          message: 'Do not resubmit. Reconcile the Paystack refund by transaction reference before taking further action.'
+        }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
