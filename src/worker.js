@@ -1682,6 +1682,65 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
+    if (path === '/api/v25/food/operations/review' && method === 'GET') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Operations ledger unavailable' }), {
+        status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-review', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many review requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const staleBefore = Date.now() - 5 * 60 * 1000;
+      const [orders, inbound] = await Promise.all([
+        env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
+          courier_booking_state, restaurant_notification_state, restaurant_notification_error,
+          courier_booking_customer_notice_state, courier_booking_customer_notice_error,
+          courier_booking_owner_notice_state, courier_booking_owner_notice_error,
+          courier_failure_customer_notice_state, courier_failure_customer_notice_error,
+          courier_failure_owner_notice_state, courier_failure_owner_notice_error,
+          food_expiry_customer_notice_state, food_expiry_customer_notice_error,
+          food_expiry_owner_notice_state, food_expiry_owner_notice_error, updated_at
+          FROM restaurant_orders
+          WHERE restaurant_notification_state='UNCERTAIN'
+            OR courier_booking_state='UNCERTAIN'
+            OR courier_booking_customer_notice_state='UNCERTAIN'
+            OR courier_booking_owner_notice_state='UNCERTAIN'
+            OR courier_failure_customer_notice_state='UNCERTAIN'
+            OR courier_failure_owner_notice_state='UNCERTAIN'
+            OR food_expiry_customer_notice_state='UNCERTAIN'
+            OR food_expiry_owner_notice_state='UNCERTAIN'
+            OR (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?)
+            OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
+            OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
+        env.DB.prepare(`SELECT provider, status, updated_at, last_error
+          FROM whatsapp_inbound_events
+          WHERE status='UNCERTAIN'
+            OR (status='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore).all()
+      ]);
+      return new Response(JSON.stringify({
+        status: 'read_only_review',
+        generatedAt: Date.now(),
+        automaticReplay: false,
+        orders: orders.results || [],
+        inboundEvents: inbound.results || [],
+        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds.'
+      }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
       const expected = env?.COURIER_WEBHOOK_TOKEN || '';
