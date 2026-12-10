@@ -6,7 +6,9 @@ import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 function makeDb(orderOverrides = {}) {
   const order = {
     order_id: 'food-order-123',
+    status: 'PAID',
     payment_status: 'PAID',
+    paid_at: Date.now(),
     payment_reference: 'food-payment-123',
     customer_total_cents: 12500,
     courier_booking_state: 'REJECTED',
@@ -87,8 +89,10 @@ test('refund claim requires two distinct approvers and split-recovery evidence',
 test('refund claim is allowed only for paid orders with a rejected, unbooked courier', async () => {
   for (const overrides of [
     { payment_status: 'PENDING' },
+    { status: 'DELIVERED' },
     { courier_booking_state: 'UNCERTAIN' },
-    { courier_booking_id: 'booking-already-exists' }
+    { courier_booking_id: 'booking-already-exists' },
+    { paid_at: Date.now() - 400 * 24 * 60 * 60 * 1000 }
   ]) {
     const { db } = makeDb(overrides);
     const result = await new FoodRefundService(db).claimApprovedRefund(approval);
