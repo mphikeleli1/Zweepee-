@@ -29,8 +29,9 @@ function normalizeLedger(value) {
     seq[kind] = Number.isSafeInteger(supplied) && supplied >= 0 ? supplied : 0;
     const prefix = PREFIX[kind];
     for (const doc of value.docs) {
-      const match = String(doc?.no || '').match(new RegExp('^' + prefix + '-(\\\\d+)$'));
-      if (match) seq[kind] = Math.max(seq[kind], Number(match[1]));
+      const number = String(doc?.no || '');
+      const suffix = number.startsWith(prefix + '-') ? number.slice(prefix.length + 1) : '';
+      if (/^\\d+$/.test(suffix)) seq[kind] = Math.max(seq[kind], Number(suffix));
     }
   }
   return { ...value, seq, docs: value.docs };
