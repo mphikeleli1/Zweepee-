@@ -269,6 +269,9 @@ export class AnyPublicBusinessAdapter {
   }
 
   async call(operation, payload = {}) {
+    if (operation === 'catalog') {
+      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+    }
     if (this.browserRun.isConfigured()) {
       if (operation === 'discover_any') return this.browserRun.discover(payload);
       if (operation === 'catalog') return this.browserRun.catalog(payload);
