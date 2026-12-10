@@ -1457,7 +1457,7 @@ export default {
         o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
         m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
-        WHERE o.restaurant_notification_state='PENDING'
+        WHERE o.restaurant_notification_state='PENDING' AND o.status='PENDING_RESTAURANT'
         ORDER BY o.created_at ASC LIMIT 20`).all();
       for (const notice of pendingRestaurantNotices.results || []) {
         const claim = await env.DB.prepare(`UPDATE restaurant_orders
