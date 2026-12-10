@@ -260,7 +260,7 @@ export class CloudflareBrowserRunBridge {
         branch: null, links, checkedAt: Date.now() };
     }`;
     const result = await this.run(script, {
-      url: target, hosts: JSON.stringify(allowed), brand: String(brandName || '')
+      url: target, hosts: allowed, brand: String(brandName || '')
     }, allowed.flatMap(host => [host, '*.' + host]));
     if (!result.ok) return result;
     const value = result.result || {};
