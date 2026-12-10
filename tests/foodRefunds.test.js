@@ -149,6 +149,23 @@ test('refund webhooks require the exact unique refund reference after pending', 
   assert.equal(getRefund().status, 'PROCESSED');
 });
 
+test('read-only reconciliation recovers an uncertain refund without resubmitting it', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await service.claimApprovedRefund(approval);
+  await service.markSubmissionUncertain(approval.orderId);
+  const result = await service.reconcileSubmission(approval.orderId, {
+    refundId: 98765,
+    refundReference: getRefund().refund_reference,
+    amountCents: 12500,
+    currency: 'ZAR',
+    status: 'processing'
+  });
+  assert.equal(result.updated, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+  assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
 test('ambiguous refund submission is quarantined and cannot be claimed again', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
@@ -210,6 +227,31 @@ test('Paystack refund rejects a mismatched transaction or refund reference', asy
       customerNote: 'Refund for unfulfilled order.',
       merchantNote: 'Approved and reviewed by two operators.'
     }), /verifiable refund acknowledgement/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Paystack refund reconciliation is read-only and matches the unique reference', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = '';
+  globalThis.fetch = async url => {
+    requestedUrl = String(url);
+    return new Response(JSON.stringify({
+      status: true,
+      data: [{
+        id: 98765, reference: 'MFR_food-order-123', amount: 12500,
+        currency: 'ZAR', status: 'processed'
+      }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await new PaystackPaymentGateway('sk_live_test_key')
+      .getRefundByReference('MFR_food-order-123');
+    assert.equal(requestedUrl, 'https://api.paystack.co/refund?reference=MFR_food-order-123');
+    assert.equal(result.found, true);
+    assert.equal(result.status, 'processed');
+    assert.equal(result.refundId, 98765);
   } finally {
     globalThis.fetch = originalFetch;
   }
