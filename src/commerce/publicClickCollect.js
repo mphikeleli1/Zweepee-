@@ -45,6 +45,10 @@ const safeHttpsUrl = (value, allowedHosts) => {
 
 const validMoney = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
 const validIdempotencyKey = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.trim());
+const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
+const isFreshCatalog = checkedAt => Number.isSafeInteger(Number(checkedAt)) &&
+  Number(checkedAt) > 0 && Number(checkedAt) <= Date.now() + 30 * 1000 &&
+  Date.now() - Number(checkedAt) <= MAX_PUBLIC_CATALOG_AGE_MS;
 
 export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   constructor(brandId, { env = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -113,7 +117,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
     if (!verifiedUrl) return [];
     const result = await this.call('catalog', { area, branchQuery, channelUrl: verifiedUrl });
-    if (!result.ok || !Array.isArray(result.items)) return [];
+    if (!result.ok || !Array.isArray(result.items) || !isFreshCatalog(result.checkedAt)) return [];
     return result.items.filter(item =>
       item && String(item.name || '').trim() && validMoney(item.priceCents) &&
       Number(item.priceCents) <= 10000000 &&
@@ -127,7 +131,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
       storeName: this.brand.name,
       available: item.available !== false,
       source: 'LIVE_PUBLIC_CHANNEL',
-      checkedAt: Number(result.checkedAt) || Date.now()
+      checkedAt: Number(result.checkedAt)
     })).filter(item => item.id);
   }
 
@@ -292,7 +296,7 @@ export class AnyPublicBusinessAdapter {
       verifiedHost: discovery.verifiedHost,
       identityEvidenceId: discovery.identityEvidenceId
     });
-    if (!result.ok || !Array.isArray(result.items)) return [];
+    if (!result.ok || !Array.isArray(result.items) || !isFreshCatalog(result.checkedAt)) return [];
     return result.items.filter(item =>
       item && String(item.id || '').trim() && String(item.name || '').trim() &&
       validMoney(item.priceCents) && Number(item.priceCents) <= 10000000 &&
