@@ -155,8 +155,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
         brandName: this.brand.name,
         allowedHosts: this.brand.hosts,
         ...payload
-      })
-        redirect: 'error',
+      }),
+      redirect: 'error',
         signal: AbortSignal.timeout(20_000)
       });
     } catch {
@@ -307,8 +307,8 @@ export class AnyPublicBusinessAdapter {
         businessType: 'ANY',
         supportedCategories: ['PHARMACY', 'HEALTH_AND_BEAUTY', 'FLOWERS', 'PET_SUPPLIES', 'GROCERIES', 'HARDWARE', 'ELECTRONICS', 'CLOTHING', 'HOME_AND_GARDEN', 'SPORTS', 'BOOKS_AND_STATIONERY', 'FOOD_AND_BEVERAGE', 'GENERAL_RETAIL'],
         ...payload
-      })
-        redirect: 'error',
+      }),
+      redirect: 'error',
         signal: AbortSignal.timeout(20_000)
       });
     } catch {
