@@ -4,6 +4,7 @@ import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { CLICK_COLLECT_BRANDS } from '../commerce/publicClickCollect.js';
+import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
@@ -3551,32 +3552,36 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
-    // Public restaurant click-and-collect discovery: no restaurant API or partnership.
+    // Public restaurant click-and-collect discovery. Natural customer language is
+    // parsed deterministically; an unanswered area is retained for the next message.
     if (!buttonPayload) {
-      const brandAliases = Object.entries(CLICK_COLLECT_BRANDS)
-        .flatMap(([id, brand]) => (brand.aliases || [brand.name]).map(alias => ({ id, alias })))
-        .sort((a, b) => b.alias.length - a.alias.length);
-      const brandPattern = brandAliases.map(({ alias }) => alias.replace(/\s+/g, '\s+')).join('|');
-      const publicOrderMatch = menuText.match(new RegExp('^(?:find|order from|click and collect at|click & collect at)\s+(' + brandPattern + ')(?:\s+(?:in|near)\s+(.+))?$', 'i'));
-      if (publicOrderMatch) {
-        const matchedAlias = brandAliases.find(({ alias }) => alias.toLowerCase() === publicOrderMatch[1].toLowerCase());
-        const brandId = matchedAlias?.id;
-        const area = String(publicOrderMatch[2] || '').trim();
-        if (!area) return { text: 'Which area or suburb should I check for a participating collection branch?' };
-        const adapter = this.commerce.publicClickCollect.get(brandId);
-        const branch = await adapter.discover({ area });
+      const restaurantRequest = parsePublicRestaurantRequest(menuText, {
+        pendingBrandId: session.pendingPublicRestaurantBrand || null,
+        savedArea: session.activeAddress || ''
+      });
+      if (restaurantRequest) {
+        const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
+        if (restaurantRequest.needsArea) {
+          session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
+          await this.saveSession(waId, session);
+          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
+        }
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
+        const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
+        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+        const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The public checkout browser service is not configured yet. No branch or live menu can be verified.'
-            : 'I could not verify a usable customer-facing collection channel for that area.';
-          return { text: reason + ' I will not invent availability or prices.' };
+            ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
+            : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
         }
-        const items = await adapter.fetchCatalog({ area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I found a public collection channel for ' + branch.brandName + ' in ' + area + ', but could not retrieve a verified live menu. No order has been placed.\\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || area) + '*\\nLive product catalogue checked: ' + new Date().toISOString() + '\\n\\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\\n') + '\\n\\nTell me what you want. I will show you the full basket and ask for approval before placing anything.' };
+        const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
+        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
       }
     }
-
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
     if (!buttonPayload) {
