@@ -3728,6 +3728,7 @@ Do not create another payment. Your order is not paid until Paystack confirms it
             NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
             NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
             QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
+            MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
             ALREADY_DECIDED: 'That order has already been actioned.'
           };
           return { text: messages[result.reason] || 'I could not update that order.' };
