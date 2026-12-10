@@ -1,9 +1,9 @@
 name: Tests
 on:
   push:
-    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening]
+    branches: [main, feat/adaptive-trades-quoting-v2, security/critical-hardening, feature/mrai-whatsapp-branding]
   pull_request:
-    branches: [main]
+    branches: [main, security/critical-hardening]
   workflow_dispatch:
 jobs:
   test:

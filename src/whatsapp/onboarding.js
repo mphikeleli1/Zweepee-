@@ -1,4 +1,5 @@
 import { detectLanguage, translate } from '../lib/i18n.js';
+import { renderMrAIWelcome, brandWhatsAppText } from './branding.js';
 
 export class UniversalPassportEngine {
   static FIXED_PASSPORT_FIELDS = Object.freeze([
@@ -88,15 +89,10 @@ export class UserOnboardingEngine {
     const detectedLang = detectLanguage(text);
 
     if (!onboardingStep || onboardingStep === 'ONBOARDING_START') {
-      const welcomeHeader = 'Welcome to mrAI';
       return {
         nextStep: 'ONBOARDING_AWAITING_NAME',
         draftProfile: { preferredLanguage: detectedLang },
-        screen: {
-          text: `*mrAI*\n\n${welcomeHeader}\n\n` +
-            `Your personal assistant, ready when you are. I can help you find jobs, make bookings, shop, handle paperwork and much more.\n\n` +
-            `First, what should I call you?`
-        }
+        screen: { text: renderMrAIWelcome(), brand: 'MRAI_WELCOME' }
       };
     }
 
@@ -150,7 +146,7 @@ export class UserOnboardingEngine {
       return {
         nextStep: 'ONBOARDING_COMPLETED',
         completedProfile: isSkip ? {} : { preferences: prefs },
-        screen: { text: `You're all set. What would you like help with today?` }
+        screen: { text: brandWhatsAppText(`You're all set. What would you like help with today?`) }
       };
     }
 
@@ -160,7 +156,7 @@ export class UserOnboardingEngine {
       return {
         nextStep: 'ONBOARDING_COMPLETED',
         completedProfile: isSkip ? {} : { preferences: prefs },
-        screen: { text: `Thanks. Your mrAI assistant is ready. What would you like help with today?` }
+        screen: { text: brandWhatsAppText(`Thanks. Your mrAI assistant is ready. What would you like help with today?`) }
       };
     }
 

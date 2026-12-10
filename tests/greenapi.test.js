@@ -89,7 +89,31 @@ test('Green-API sends plain text to the normalized chat ID', async () => {
   assert.equal(result.messageId, 'message-1');
   assert.equal(captured.url, 'https://api.example.test/waInstance123/sendMessage/secret-token');
   assert.deepEqual(JSON.parse(captured.options.body), {
-    chatId: '27820001111@c.us', message: 'Hello\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n1️⃣ Start\n\n_Reply with the option you want._'
+    chatId: '27820001111@c.us', message: 'Hello\n\n━━━━━━━━━━━━━━━━\n*👇 YOUR OPTIONS*\n\n1️⃣ Start\n\n_Reply with the option you want._\n\n— mrAI™'
+  });
+});
+
+test('Green-API sends the branded first welcome as an image with caption', async () => {
+  let captured;
+  const adapter = new WhatsAppTransportAdapter('GREEN_API', {
+    GREEN_API_INSTANCE_ID: '123', GREEN_API_TOKEN: 'secret-token', GREEN_API_URL: 'https://api.example.test/'
+  }, async (url, options) => {
+    captured = { url, options };
+    return new Response(JSON.stringify({ idMessage: 'image-message-1' }), { status: 200 });
+  });
+  const result = await adapter.sendMessage('27820001111', {
+    text: 'Welcome to *mrAI™*',
+    brand: 'MRAI_WELCOME',
+    imageUrl: 'https://mrai.example.test/assets/mrai-logo.jpg'
+  });
+  assert.equal(result.messageId, 'image-message-1');
+  assert.equal(result.media, 'IMAGE');
+  assert.equal(captured.url, 'https://api.example.test/waInstance123/sendFileByUrl/secret-token');
+  assert.deepEqual(JSON.parse(captured.options.body), {
+    chatId: '27820001111@c.us',
+    urlFile: 'https://mrai.example.test/assets/mrai-logo.jpg',
+    fileName: 'mrai-logo.jpg',
+    caption: 'Welcome to *mrAI™*\n\n— mrAI™'
   });
 });
 
