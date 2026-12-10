@@ -776,10 +776,10 @@ test('expires only unpaid pending or accepted orders after the courier quote dea
   const now = 1800000000000;
   const count = await new RestaurantMenuService(db).expireUnpaidOrders(now);
   assert.equal(count, 2);
-  assert.match(write.sql, /status IN \('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT'\)/);
+  assert.ok(write.sql.includes("status IN ('PENDING_RESTAURANT','ACCEPTED_BY_RESTAURANT')"));
   assert.match(write.sql, /payment_status='NOT_STARTED'/);
   assert.match(write.sql, /payment_initialization_state='NOT_STARTED'/);
-  assert.match(write.sql, /quote_expires_at<=\?/);
+  assert.ok(write.sql.includes('quote_expires_at<=?'));
   assert.match(write.sql, /food_expiry_customer_notice_state='PENDING'/);
   assert.match(write.sql, /food_expiry_owner_notice_state='PENDING'/);
   assert.deepEqual(write.args, [now, now, now]);
