@@ -627,6 +627,7 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
               full_name: 'Candidate', phone_number: '27820000011',
               profile_json: '{}', title: 'Cashier', company_name: 'Example'
             }] } : { results: [] },
+            first: async () => ({ application_id: 'app_stale_race' }),
             run: async () => {
               if (sql.includes("SET status='SUBMITTING'")) {
                 claimSql = sql;
