@@ -342,6 +342,7 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
 
 test('a payment is marked split-verified only after exact split validation succeeds', async () => {
   let updateSql = '';
+  let updateArgs = [];
   const order = {
     order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
