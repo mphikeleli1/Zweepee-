@@ -1718,7 +1718,7 @@ export default {
       if (!['FOOD_ORDER','WHATSAPP_INBOUND'].includes(subjectType) ||
           !subjectId || subjectId.length > 256 || reviewer.length < 2 || reviewer.length > 120 ||
           evidence.length < 8 || evidence.length > 500 ||
-          (subjectType === 'FOOD_ORDER' && !['SENT','PENDING'].includes(resolution)) ||
+          (subjectType === 'FOOD_ORDER' && !['SENT','REJECTED'].includes(resolution)) ||
           (subjectType === 'WHATSAPP_INBOUND' && !['COMPLETED','RETRYABLE'].includes(resolution))) {
         return new Response(JSON.stringify({ error: 'Invalid reconciliation request or evidence' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
@@ -1770,8 +1770,10 @@ export default {
         status: 'resolved', subjectType, subjectId, resolution,
         reconciliationId, reviewer, evidenceRecorded: true,
         warning: resolution === 'RETRYABLE'
-          ? 'The evidence asserts that no side effect occurred. The provider may now redeliver this inbound message.'
-          : null
+          ? 'Only use this when the provider can still redeliver the original message and evidence confirms no side effect occurred.'
+          : resolution === 'REJECTED'
+            ? 'The notification is confirmed not sent. Contact the restaurant through an alternate channel; this endpoint does not resend it.'
+            : null
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
