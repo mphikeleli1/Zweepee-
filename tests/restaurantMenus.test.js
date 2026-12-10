@@ -291,7 +291,9 @@ test('Paystack payment session stores the exact two-subaccount split for webhook
 });
 
 test('Paystack payment session refuses identical subaccounts and invalid split amounts', async () => {
-  const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
+  const db = { prepare: () => ({ bind: (...args) => ({
+    run: async () => ({ meta: { changes: Number(args[11]) === 13400 ? 1 : 0 } })
+  }) }) };
   const service = new RestaurantMenuService(db);
   const base = {
     orderId: 'food-order-123', customerPhone: '+27821111111',
