@@ -858,7 +858,32 @@ export class EmploymentJourneyEngine {
               AND (v.expires_at IS NULL OR v.expires_at > ?)
           )
       `).bind(claimedAt, row.application_id, claimedAt).run();
-      if (Number(claim.meta?.changes || 0) !== 1) continue;
+      if (Number(claim.meta?.changes || 0) !== 1) {
+        // If the vacancy went stale after selection, close this approved queue
+        // item instead of leaving it silently stranded or attempting submission.
+        const expiredAt = now();
+        const expired = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='EXPIRED', approval_status='EXPIRED', updated_at=?
+          WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+            AND EXISTS (
+              SELECT 1 FROM employment_vacancies v
+              WHERE v.vacancy_id=employment_applications.vacancy_id
+                AND (v.status <> 'ACTIVE' OR COALESCE(v.source_verified, 0) <> 1
+                  OR (v.expires_at IS NOT NULL AND v.expires_at <= ?))
+            )
+        `).bind(expiredAt, row.application_id, expiredAt).run();
+        if (Number(expired.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'EXPIRED',
+            'The vacancy became closed, unverified, or expired before the application could be submitted. No external application was sent.',
+            null
+          );
+          result.applicationsExpired = (result.applicationsExpired || 0) + 1;
+        }
+        continue;
+      }
 
       let submitted = null;
       let thrownError = false;
