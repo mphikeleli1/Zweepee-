@@ -333,6 +333,36 @@ test('courier booking adapter confirms only a matching provider booking', async 
   assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
 });
 
+test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      bookingCreated: false, retryable: true
+    }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-retry-1', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_SAFE_TO_RETRY');
+});
+
+test('courier booking does not retry a server error without explicit no-booking evidence', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({ message: 'temporary failure' }), { status: 503 })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-uncertain-1', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
+
 test('courier booking adapter treats mismatched or unconfirmed provider responses as uncertain', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
