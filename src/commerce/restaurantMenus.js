@@ -318,6 +318,28 @@ export class RestaurantMenuService {
     return { updated: Number(result?.meta?.changes || 0) === 1 };
   }
 
+  async claimCourierBookingNotice(orderId, recipient) {
+    const column = recipient === 'customer' ? 'courier_booking_customer_notice_state'
+      : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
+    if (!this.db || !column || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}='PROCESSING', updated_at=?
+      WHERE order_id=? AND courier_booking_id IS NOT NULL AND ${column}='PENDING'`)
+      .bind(Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishCourierBookingNotice(orderId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'courier_booking_customer_notice_state'
+      : recipient === 'owner' ? 'courier_booking_owner_notice_state' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET ${column}=?, updated_at=?
+      WHERE order_id=? AND ${column}='PROCESSING'`)
+      .bind(state, Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async updateCourierStatus({ bookingId, status }) {
     const allowed = { PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 4 };
     const normalized = String(status || '').toUpperCase();
