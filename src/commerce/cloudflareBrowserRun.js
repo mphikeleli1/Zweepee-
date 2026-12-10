@@ -195,17 +195,6 @@ export class CloudflareBrowserRunBridge {
     // Do not navigate customer-selected domains while that guarantee is absent.
     return { ok: false, code: 'BROWSER_CATALOG_NETWORK_BOUNDARY_UNVERIFIED' };
   }
-    if (!isPublicHttps(channelUrl)) return { ok: false, code: 'UNSAFE_PUBLIC_URL' };
-    const host = new URL(channelUrl).hostname.toLowerCase();
-    const allowed = String(verifiedHost || '').toLowerCase();
-    if (!isRegistrablePublicHostname(allowed)) return { ok: false, code: 'UNSAFE_VERIFIED_HOST' };
-    if (host !== allowed && !host.endsWith('.' + allowed)) return { ok: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    const result = await this.run(CATALOG_SCRIPT, { url: channelUrl, host: allowed }, [allowed, '*.' + allowed]);
-    if (!result.ok) return result;
-    return { ok: true, items: (result.result?.items || []).map(item => ({
-      id: item.id, name: item.name, priceCents: Math.round(item.price * 100), available: item.available, category: 'General Retail'
-    })), checkedAt: result.result?.checkedAt };
-  }
 
   async placeOrder() {
     return { ok: false, code: 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED' };
