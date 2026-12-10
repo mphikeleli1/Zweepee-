@@ -1114,11 +1114,11 @@ export default {
           const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
           let employmentReply = null;
 
-          const savedJobTitleQuery = /\\b(?:what|which)\\b.*\\b(?:job title|job titles|role|position)\\b.*\\b(?:saved|stored|profile|have you got)\\b|\\b(?:what|which)\\b.*\\b(?:saved|stored)\\b.*\\b(?:job title|role|position)\\b|\\b(?:job title|role|position)\\b.*\\b(?:in|on) my profile\\b/i.test(incoming);
+          const savedJobTitleQuery = /\b(?:what|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
           if (savedJobTitleQuery && hasSavedJobState) {
             // A profile question previously swallowed as an education answer is not valid profile data.
             const savedEducation = String(onboardingState.data?.highestEducation || '');
-            if (/\\bwhat\\b.*\\b(job title|profile)\\b/i.test(savedEducation)) {
+            if (/\bwhat\b.*\b(job title|profile)\b/i.test(savedEducation)) {
               delete onboardingState.data.highestEducation;
               if (onboardingState.step === 'LANGUAGES') onboardingState.step = 'EDUCATION';
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
