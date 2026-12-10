@@ -4,7 +4,7 @@ import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/comme
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -562,4 +562,41 @@ test('Paystack food split validation requires exact saved subaccounts and every 
     ...order,
     paystack_courier_subaccount_code: order.paystack_restaurant_subaccount_code
   }, payment), false);
+});
+
+
+test('food payment settlement evidence is normalized identically for webhook and operator verification', async () => {
+  const { getFoodPaymentSettlementEvidence } = await import('../src/worker.js');
+  const order = {
+    paystack_restaurant_subaccount_code: 'ACCT_REST123456',
+    paystack_courier_subaccount_code: 'ACCT_COUR123456',
+    expected_restaurant_share_cents: 12000,
+    expected_courier_share_cents: 3000,
+    expected_platform_share_cents: 1000
+  };
+  const paymentData = {
+    amount: 16000, fees: 175,
+    split: {
+      formula: { type: 'flat', bearer_type: 'account', subaccounts: [
+        { subaccount_code: 'ACCT_REST123456', share: 12000 },
+        { subaccount_code: 'ACCT_COUR123456', share: 3000 }
+      ] },
+      shares: { integration: 600, paystack: 400, subaccounts: [
+        { subaccount_code: 'ACCT_REST123456', amount: 12000 },
+        { subaccount_code: 'ACCT_COUR123456', amount: 3000 }
+      ] }
+    }
+  };
+  const evidence = getFoodPaymentSettlementEvidence(order, paymentData);
+  assert.equal(evidence.splitVerified, true);
+  assert.equal(evidence.actualRestaurantShareCents, 12000);
+  assert.equal(evidence.actualCourierShareCents, 3000);
+  assert.equal(evidence.actualIntegrationShareCents, 600);
+  assert.equal(evidence.actualPaystackShareCents, 400);
+  assert.equal(evidence.paystackFeeCents, 175);
+  const invalid = getFoodPaymentSettlementEvidence(order, {
+    ...paymentData, split: { ...paymentData.split, shares: { ...paymentData.split.shares, paystack: 401 } }
+  });
+  assert.equal(invalid.splitVerified, false);
+  assert.equal(invalid.actualPaystackShareCents, 401);
 });
