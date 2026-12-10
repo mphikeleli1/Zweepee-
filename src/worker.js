@@ -1682,6 +1682,94 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
+    if (path === '/api/v25/food/operations/review/resolve' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+        return new Response(JSON.stringify({ error: 'Reconciliation ledger unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-operations-reconcile', {
+        limit: 10, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const subjectType = String(body.subjectType || '').trim().toUpperCase();
+      const subjectId = String(body.subjectId || '').trim();
+      const resolution = String(body.resolution || '').trim().toUpperCase();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidence = String(body.evidenceReference || '').trim();
+      if (!['FOOD_ORDER','WHATSAPP_INBOUND'].includes(subjectType) ||
+          !subjectId || subjectId.length > 256 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidence.length < 8 || evidence.length > 500 ||
+          (subjectType === 'FOOD_ORDER' && !['SENT','PENDING'].includes(resolution)) ||
+          (subjectType === 'WHATSAPP_INBOUND' && !['COMPLETED','RETRYABLE'].includes(resolution))) {
+        return new Response(JSON.stringify({ error: 'Invalid reconciliation request or evidence' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const now = Date.now();
+      const reconciliationId = crypto.randomUUID();
+      let audit, update;
+      if (subjectType === 'FOOD_ORDER') {
+        audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
+          (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
+          SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
+          FROM restaurant_orders WHERE order_id=? AND restaurant_notification_state='UNCERTAIN'`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, subjectId);
+        update = env.DB.prepare(`UPDATE restaurant_orders SET restaurant_notification_state=?,
+          restaurant_notification_error=NULL, updated_at=?
+          WHERE order_id=? AND restaurant_notification_state='UNCERTAIN'`)
+          .bind(resolution, now, subjectId);
+      } else {
+        const parts = subjectId.split(':');
+        if (parts.length !== 2 || !['GREEN_API','META_WEBHOOK'].includes(parts[0]) || !parts[1]) {
+          return new Response(JSON.stringify({ error: 'Inbound subjectId must be PROVIDER:MESSAGE_ID' }), {
+            status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+        audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
+          (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
+          SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
+          FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND status='UNCERTAIN'`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1]);
+        update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
+          processing_token=NULL, updated_at=?, last_error=NULL
+          WHERE provider=? AND message_id=? AND status='UNCERTAIN'`)
+          .bind(resolution, now, parts[0], parts[1]);
+      }
+      const results = await env.DB.batch([audit, update]);
+      const changed = Number(results?.[1]?.meta?.changes || 0);
+      if (changed !== 1 || Number(results?.[0]?.meta?.changes || 0) !== 1) {
+        return new Response(JSON.stringify({ error: 'Record is no longer uncertain or does not exist; refresh the review queue.' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      return new Response(JSON.stringify({
+        status: 'resolved', subjectType, subjectId, resolution,
+        reconciliationId, reviewer, evidenceRecorded: true,
+        warning: resolution === 'RETRYABLE'
+          ? 'The evidence asserts that no side effect occurred. The provider may now redeliver this inbound message.'
+          : null
+      }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v25/food/operations/review' && method === 'GET') {
       const supplied = request.headers.get('x-mrai-food-operations-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
@@ -1725,7 +1813,7 @@ export default {
             OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
             OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
           ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
-        env.DB.prepare(`SELECT provider, status, updated_at, last_error
+        env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
             OR (status='PROCESSING' AND updated_at<?)
