@@ -240,11 +240,32 @@ export class RestaurantMenuService {
     if (!this.db || !String(orderId || '').trim()) return false;
     const now = Date.now();
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?, updated_at=?
+      SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?,
+          courier_booking_attempt_count=courier_booking_attempt_count+1, updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
-        AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'`)
+        AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
+        AND courier_booking_attempt_count < 3`)
       .bind(now, now, String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async getCourierBookingAttemptCount(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return null;
+    const row = await this.db.prepare('SELECT courier_booking_attempt_count FROM restaurant_orders WHERE order_id=? LIMIT 1')
+      .bind(String(orderId)).first();
+    const count = Number(row?.courier_booking_attempt_count);
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+
+  async markCourierBookingRetryExhausted(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='REJECTED', courier_booking_error='COURIER_RETRY_LIMIT_REACHED', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+        AND courier_booking_state='PROCESSING' AND courier_booking_attempt_count >= 3`)
+      .bind(Date.now(), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
@@ -275,7 +296,8 @@ export class RestaurantMenuService {
           courier_booking_error='PROVIDER_CONFIRMED_NO_BOOKING_RETRYABLE', updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
-        AND courier_booking_id IS NULL AND courier_booking_state IN ('PROCESSING','UNCERTAIN')`)
+        AND courier_booking_id IS NULL AND courier_booking_state IN ('PROCESSING','UNCERTAIN')
+        AND courier_booking_attempt_count < 3`)
       .bind(Date.now(), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
