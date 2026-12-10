@@ -946,9 +946,10 @@ export class EmploymentJourneyEngine {
         const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
         if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
             Array.isArray(submitted?.missingFields) && submitted.missingFields.length) {
-          // This is a recoverable candidate-input pause, not a failed application.
-          // Keep the explicit approval and return the row to the approved queue.
-          await this.db.prepare("UPDATE employment_applications SET status='QUEUED', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
+          // Pause outside the dispatch queue until the candidate supplies the
+          // missing answers. Re-queueing here would repeatedly call the ATS
+          // every cron cycle without any new candidate input.
+          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
             .bind(now(), row.application_id).run();
           await this.recordApplicationEvent(
             row.application_id,
@@ -956,6 +957,9 @@ export class EmploymentJourneyEngine {
             'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
             null
           );
+          if (Number(paused.meta?.changes || 0) === 1) {
+            result.applicationsAwaitingCandidateAnswers = (result.applicationsAwaitingCandidateAnswers || 0) + 1;
+          }
           result.lastApplicationStatus = failureStatus;
           result.missingFields = Array.isArray(submitted.missing) ? submitted.missing : [];
           result.missingQuestions = submitted.missingFields;
