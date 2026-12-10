@@ -262,7 +262,8 @@ export function isValidPaystackSuccessEvent(payload) {
     Number.isSafeInteger(payload?.data?.amount) && payload.data.amount > 0 &&
     String(payload?.data?.currency || '').toUpperCase() === 'ZAR' &&
     payload?.data?.status === 'success' &&
-    (typeof payload?.data?.id === 'string' || Number.isSafeInteger(payload?.data?.id));
+    ((Number.isSafeInteger(payload?.data?.id) && payload.data.id > 0) ||
+      (typeof payload?.data?.id === 'string' && /^[1-9][0-9]{0,19}$/.test(payload.data.id)));
 }
 
 export function getPaystackDuplicateWebhookResponse(lock) {
