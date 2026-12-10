@@ -181,29 +181,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     };
   }
 
-  async fetchCatalog({ area, branchQuery, channelUrl } = {}) {
-    // No retailer browser/automation catalogue path is enabled until its DNS/IP
-    // egress boundary is independently verified.
+  async fetchCatalog() {
+    // Retailer browsing remains disabled until DNS/IP egress is independently verified.
     return [];
-    const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
-    if (!verifiedUrl) return [];
-    const result = await this.call('catalog', { area, branchQuery, channelUrl: verifiedUrl });
-    if (!result.ok || !Array.isArray(result.items) || !isFreshCatalog(result.checkedAt)) return [];
-    return result.items.filter(item =>
-      item && String(item.name || '').trim() && validMoney(item.priceCents) &&
-      Number(item.priceCents) <= 10000000 &&
-      item.available === true
-    ).map(item => ({
-      id: String(item.id || ''),
-      name: String(item.name).trim(),
-      priceCents: Number(item.priceCents),
-      category: 'Food',
-      storeId: this.brandId,
-      storeName: this.brand.name,
-      available: item.available !== false,
-      source: 'LIVE_PUBLIC_CHANNEL',
-      checkedAt: Number(result.checkedAt)
-    })).filter(item => item.id);
   }
 
   async placeOrder(orderData = {}) {
@@ -358,35 +338,9 @@ export class AnyPublicBusinessAdapter {
     };
   }
 
-  async fetchCatalog(discovery) {
-    // Apply the same fail-closed rule to open-world retailers and legacy runners.
+  async fetchCatalog() {
+    // Applies to open-world retailers and legacy automation runners as well.
     return [];
-    const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
-    if (!channelUrl || !discovery?.identityEvidenceId) return [];
-    const result = await this.call('catalog', {
-      businessId: discovery.businessId,
-      businessName: discovery.businessName,
-      area: discovery.area,
-      channelUrl,
-      verifiedHost: discovery.verifiedHost,
-      identityEvidenceId: discovery.identityEvidenceId
-    });
-    if (!result.ok || !Array.isArray(result.items) || !isFreshCatalog(result.checkedAt)) return [];
-    return result.items.filter(item =>
-      item && String(item.id || '').trim() && String(item.name || '').trim() &&
-      validMoney(item.priceCents) && Number(item.priceCents) <= 10000000 &&
-      item.available === true
-    ).map(item => ({
-      id: String(item.id),
-      name: String(item.name).trim(),
-      priceCents: Number(item.priceCents),
-      category: String(item.category || discovery.category || 'General Retail'),
-      storeId: String(discovery.businessId || discovery.verifiedHost),
-      storeName: discovery.businessName,
-      available: true,
-      source: 'LIVE_PUBLIC_CHANNEL',
-      checkedAt: Number(result.checkedAt) || Date.now()
-    }));
   }
 
   async placeOrder(discovery, orderData = {}) {
