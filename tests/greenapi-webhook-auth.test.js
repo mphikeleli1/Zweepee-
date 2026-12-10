@@ -15,8 +15,13 @@ test('Green-API webhook rejects missing, wrong-scheme, and incorrect credentials
   assert.equal(await verifyGreenApiWebhookAuthorization(token, 'Bearer wrong-token'), false);
 });
 
+test('Green-API webhook preserves legacy no-token delivery when no secret is configured', async () => {
+  assert.equal(await verifyGreenApiWebhookAuthorization(undefined, null), true);
+  assert.equal(await verifyGreenApiWebhookAuthorization('', ''), true);
+  assert.equal(await verifyGreenApiWebhookAuthorization(undefined, `Bearer ${token}`), false);
+});
+
 test('Green-API webhook rejects weak or missing configured secrets', async () => {
-  assert.equal(await verifyGreenApiWebhookAuthorization('', `Bearer ${token}`), false);
   assert.equal(await verifyGreenApiWebhookAuthorization('short', 'Bearer short'), false);
 });
 
