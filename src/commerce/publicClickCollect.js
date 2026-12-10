@@ -18,7 +18,7 @@ export const NATIONAL_CHAIN_TARGETS = Object.freeze([
 ]);
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
-  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
+  kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], orderUrl: 'https://order.kfc.co.za', category: 'Chicken' },
   burger_king: { name: 'Burger King', aliases: ['Burger King'], hosts: ['burgerking.co.za'], category: 'Burgers' },
   hungry_lion: { name: 'Hungry Lion', aliases: ['Hungry Lion'], hosts: ['hungrylion.co.za'], category: 'Chicken' },
   steers: { name: 'Steers', aliases: ['Steers'], hosts: ['steers.co.za'], category: 'Burgers' },
