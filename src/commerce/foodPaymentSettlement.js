@@ -105,6 +105,13 @@ export async function settleVerifiedFoodOrder({
       const attempts = await restaurantOrders.getCourierBookingAttemptCount(settledOrder.order_id);
       if (attempts === 3) {
         await restaurantOrders.markCourierBookingRetryExhausted(settledOrder.order_id);
+        await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+          (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+          VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+          ON CONFLICT(provider, provider_event_id) DO UPDATE SET
+            status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note`)
+          .bind(String(eventId), reference, amountCents, Date.now(),
+            'Payment is verified but courier retry limit is exhausted; human reconciliation is required.').run();
         if (sourceName === 'OPERATOR_RECOVERY') await writeOperatorAudit(env, {
           transactionId, order: settledOrder, reviewer, evidenceReference,
           previousState: persisted.payment_status, resolvedState: 'PAYMENT_VERIFIED_COURIER_RETRY_EXHAUSTED'
@@ -133,9 +140,12 @@ export async function settleVerifiedFoodOrder({
   const latestOrder = await restaurantOrders.getOrderByPaymentReference(reference);
   const finalOrder = latestOrder || settledOrder;
   const courierBooked = !!(booking?.success || finalOrder.courier_booking_id);
-  const reconciliationRequired = !courierBooked && finalOrder.courier_booking_state === 'UNCERTAIN';
+  const reconciliationRequired = !courierBooked &&
+    ['UNCERTAIN', 'REJECTED', 'RETRY_EXHAUSTED'].includes(String(finalOrder.courier_booking_state || '').toUpperCase());
   if (sourceName === 'OPERATOR_RECOVERY') {
     const state = courierBooked ? 'PAYMENT_VERIFIED_COURIER_BOOKED' :
+      finalOrder.courier_booking_state === 'REJECTED' ? 'PAYMENT_VERIFIED_COURIER_REJECTED' :
+      finalOrder.courier_booking_state === 'RETRY_EXHAUSTED' ? 'PAYMENT_VERIFIED_COURIER_RETRY_EXHAUSTED' :
       reconciliationRequired ? 'PAYMENT_VERIFIED_COURIER_QUARANTINED' : 'PAYMENT_VERIFIED_FULFILLMENT_PENDING';
     await env.DB.prepare(`INSERT INTO payment_reconciliation_events
       (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
