@@ -1290,15 +1290,21 @@ export default {
           if (isRetryableCourierBookingFailure(booking)) {
             const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
             if (!reset) {
-              await idempotency.complete(`paystack_${eventId}`, {
-                processed: true, orderId: order.order_id, paymentRecorded: true,
-                courierBooked: false, reconciliationRequired: true,
-                courierError: 'SAFE_RETRY_STATE_RESET_FAILED'
-              });
-              return new Response(JSON.stringify({
-                status: 'accepted', orderId: order.order_id, paymentRecorded: true,
-                courierBooked: false, reconciliationRequired: true
-              }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+              const attempts = await restaurantOrders.getCourierBookingAttemptCount(order.order_id);
+              if (attempts === 3) {
+                await restaurantOrders.markCourierBookingRetryExhausted(order.order_id);
+                await idempotency.complete(`paystack_${eventId}`, {
+                  processed: true, orderId: order.order_id, paymentRecorded: true,
+                  courierBooked: false, reconciliationRequired: true,
+                  courierError: 'COURIER_RETRY_LIMIT_REACHED'
+                });
+                return new Response(JSON.stringify({
+                  status: 'accepted', orderId: order.order_id, paymentRecorded: true,
+                  courierBooked: false, reconciliationRequired: true,
+                  courierError: 'COURIER_RETRY_LIMIT_REACHED'
+                }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+              }
+              throw new Error('COURIER_SAFE_RETRY_STATE_RESET_FAILED');
             }
             await idempotency.release(`paystack_${eventId}`);
             return new Response(JSON.stringify({
@@ -1917,8 +1923,18 @@ export default {
           items: getFoodOrderItems(order)
         });
         if (!booking?.success) {
-          if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
-          else await menuService.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+          if (isRetryableCourierBookingFailure(booking)) {
+            const reset = await menuService.releaseCourierBookingForSafeRetry(order.order_id);
+            if (!reset) {
+              const attempts = await menuService.getCourierBookingAttemptCount(order.order_id);
+              if (attempts === 3) await menuService.markCourierBookingRetryExhausted(order.order_id);
+              else await menuService.markCourierBookingUncertain(order.order_id, 'SAFE_RETRY_STATE_RESET_FAILED');
+            }
+          } else if (booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
+            await menuService.markCourierBookingRejected(order.order_id, booking.errorCode);
+          } else {
+            await menuService.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
+          }
           continue;
         }
         const saved = await menuService.recordCourierBooking({
