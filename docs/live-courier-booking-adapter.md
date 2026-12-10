@@ -39,4 +39,15 @@ The provider must return a confirmed booking:
 
 Only a matching provider ID, booking ID, explicit `BOOKED` or `CONFIRMED` status, and positive integer ETA are accepted. Tracking links are retained only when HTTPS. Provider errors and malformed responses fail closed.
 
+For a retryable rejection, the provider may return HTTP 409, 429, or 503 with this exact evidence:
+
+```json
+{
+  "bookingCreated": false,
+  "retryable": true
+}
+```
+
+mrAI retries only when both fields are the boolean value `false` and `true` respectively. A status code by itself, a timeout, a network error, a 5xx response without this evidence, or a malformed response is **uncertain** and is quarantined for reconciliation. The provider must guarantee that `bookingCreated: false` means no booking was created for the supplied order/idempotency key.
+
 **Important:** This is an adapter contract and validation layer, not a live connection to a courier. Do not configure it with a quote-only endpoint. Call booking only after the customer payment has been verified against the stored order amount and reference. Use the same order ID for retries so the provider can deduplicate requests.
