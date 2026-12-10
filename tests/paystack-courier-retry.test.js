@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure, isValidFoodSplitPayment } from '../src/worker.js';
+import { TransportAggregator } from '../src/transport/aggregator.js';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
   const order = {
@@ -34,6 +35,38 @@ test('same payment event remains recognised after courier booking is recorded', 
     courier_booking_id: 'booking-1'
   };
   assert.equal(isSameVerifiedRestaurantPayment(order, 12500, 'evt-123'), true);
+});
+
+test('courier adapter treats unproven 4xx rejection as uncertain, not refundable failure', async () => {
+  const adapter = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    fetchImpl: async () => new Response(JSON.stringify({ error: 'conflict' }), {
+      status: 409, headers: { 'Content-Type': 'application/json' }
+    })
+  });
+  const result = await adapter.bookLiveDelivery({
+    orderId: 'food-order-123', providerId: 'courier-a', providerQuoteId: 'quote-1',
+    pickupLocation: 'Pickup', dropoffLocation: 'Dropoff',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
+
+test('courier adapter marks terminal rejection only with explicit no-booking proof', async () => {
+  const adapter = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      bookingCreated: false, retryable: false, error: 'quote invalid'
+    }), { status: 422, headers: { 'Content-Type': 'application/json' } })
+  });
+  const result = await adapter.bookLiveDelivery({
+    orderId: 'food-order-456', providerId: 'courier-a', providerQuoteId: 'quote-1',
+    pickupLocation: 'Pickup', dropoffLocation: 'Dropoff',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_REJECTED');
 });
 
 test('only explicit provider proof that no booking was created enables a Paystack retry', () => {
