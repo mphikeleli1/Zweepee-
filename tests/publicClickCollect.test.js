@@ -317,10 +317,13 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
     { allowedDomains: ['google.com', '*.google.com'] },
     { allowedDomains: ['example.co.za', '*.example.co.za'] }
   ]);
-  for (const code of scripts) {
-    assert.match(code, /isSafeRequestUrl/);
-    assert.match(code, /metadata\.google\.internal/);
-    assert.match(code, /!\['https:', 'data:', 'blob:'\]/);
-  }
+  // Discovery only reads Google results; it must not navigate to arbitrary
+  // result hosts. Catalogue navigation is protected by Browser Run's hostname
+  // allowlist and the in-page URL guard.
+  assert.match(scripts[0], /google\\.com\\/search/);
+  assert.doesNotMatch(scripts[0], /page\\.goto\\(target/);
+  assert.match(scripts[1], /isSafeRequestUrl/);
+  assert.match(scripts[1], /metadata\\.google\\.internal/);
+  assert.match(scripts[1], /!\\['https:', 'data:', 'blob:'\\]/);
   assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
 });
