@@ -201,6 +201,7 @@ test('Lever public feed attaches vacancies to an independently verified employer
       id: 'posting-verified',
       text: 'Electrician',
       state: 'published',
+      createdAt: Date.now() - 86400000,
       categories: { location: 'Cape Town, Western Cape' },
       hostedUrl: 'https://jobs.lever.co/acmeza/posting-verified',
       applyUrl: 'https://jobs.lever.co/acmeza/posting-verified/apply'
@@ -437,6 +438,7 @@ test('Lever partially malformed snapshot does not close previously saved vacanci
         id: 'valid-posting',
         text: 'Warehouse Assistant',
         state: 'published',
+        createdAt: Date.now() - 86400000,
         categories: { location: 'Johannesburg' },
         hostedUrl: 'https://jobs.lever.co/exampleco/valid-posting',
         applyUrl: 'https://jobs.lever.co/exampleco/valid-posting/apply'
