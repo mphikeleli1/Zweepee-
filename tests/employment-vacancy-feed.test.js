@@ -227,3 +227,19 @@ test('Adzuna feed rejects oversized provider responses before parsing', async ()
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0].error, /2 MiB safety limit/);
 });
+
+
+test('Lever feed rejects oversized provider responses before parsing', async () => {
+  let cancelled = false;
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    headers: { get: () => String(3 * 1024 * 1024) },
+    body: { cancel: async () => { cancelled = true; } },
+    json: async () => { throw new Error('must not parse oversized body'); }
+  }));
+  const result = await feed.collect({ prepare() {} }, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.success, true);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /2 MiB safety limit/);
+  assert.equal(cancelled, true);
+});
