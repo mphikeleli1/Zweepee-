@@ -136,6 +136,8 @@ export class PaystackPaymentGateway {
 
     const response = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json'
