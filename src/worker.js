@@ -428,15 +428,22 @@ export default {
           !evidenceReference || evidenceReference.length > 500 || /[\r\n<>]/.test(evidenceReference)) {
         return new Response(JSON.stringify({ error: 'Valid system, executionId, resolution, reviewer and evidenceReference are required.' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      const previousState = system === 'UNIVERSAL' ? 'UNKNOWN' : 'EXECUTION_UNCERTAIN';
-      const targetState = system === 'UNIVERSAL'
-        ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED')
-        : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
+      let previousState = 'UNKNOWN';
+      let update;
       const now = new Date().toISOString();
+      if (system === 'LEGACY') {
+        const legacy = await env.DB.prepare("SELECT status, updated_at FROM agent_executions WHERE execution_id=?").bind(executionId).first();
+        const staleCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        if (!legacy || (legacy.status !== 'EXECUTION_UNCERTAIN' && !(legacy.status === 'EXECUTING' && String(legacy.updated_at || '') <= staleCutoff))) {
+          return new Response(JSON.stringify({ error: 'Execution is no longer eligible for reconciliation. Refresh the review queue.' }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        }
+        previousState = legacy.status;
+        update = env.DB.prepare("UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status=? AND updated_at=?").bind(resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evidenceReference, now, now, executionId, legacy.status, legacy.updated_at);
+      } else {
+        update = env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', now, now, executionId);
+      }
+      const targetState = system === 'UNIVERSAL' ? (resolution === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED') : (resolution === 'COMPLETED' ? 'COMPLETED' : 'FAILED');
       const reconciliationId = crypto.randomUUID();
-      const update = system === 'UNIVERSAL'
-        ? env.DB.prepare("UPDATE mrai_executions SET state=?, error_code=NULL, verified_at=?, updated_at=? WHERE id=? AND state='UNKNOWN'").bind(targetState, now, now, executionId)
-        : env.DB.prepare("UPDATE agent_executions SET status=?, provider_reference=COALESCE(provider_reference, ?), proof_status='OPERATOR_RECONCILED', completed_at=?, updated_at=? WHERE execution_id=? AND status IN ('EXECUTION_UNCERTAIN','EXECUTING')").bind(targetState, evidenceReference, now, now, executionId);
       const audit = env.DB.prepare("INSERT INTO execution_operations_reconciliation_audit (reconciliation_id, system, execution_id, previous_state, resolved_state, reviewer, evidence_reference, created_at) VALUES (?,?,?,?,?,?,?,?)").bind(reconciliationId, system, executionId, previousState, targetState, reviewer, evidenceReference, now);
       const results = await env.DB.batch([update, audit]);
       if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
