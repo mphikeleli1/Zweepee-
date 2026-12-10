@@ -637,7 +637,7 @@ test('courier failure notices are claimed once per recipient', async () => {
 
 test('courier failure notice completion only advances a claimed notice', async () => {
   let write;
-  const db = { prepare: sql => ({ bind: (...args) => ({ run: async () => { write = { sql, args }; return { meta: { changes: 1 }; } }) }) };
+  const db = { prepare: sql => ({ bind: (...args) => ({ run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; } }) }) };
   const service = new RestaurantMenuService(db);
   assert.equal(await service.finishCourierFailureNotice('paid-order-1', 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
   assert.match(write.sql, /courier_failure_customer_notice_state='PROCESSING'/);
