@@ -247,6 +247,37 @@ test('Lever feed rejects oversized provider responses before parsing', async () 
 });
 
 
+test('Lever IDs that would be altered by sanitising are rejected to prevent key collisions', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => null,
+            run: async () => { writes.push(sql); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const feed = new LeverPublicVacancyFeed(async () => ({
+    ok: true,
+    json: async () => [{
+      id: 'posting/one',
+      text: 'Driver',
+      state: 'published',
+      categories: { location: 'Soweto' },
+      hostedUrl: 'https://jobs.lever.co/exampleco/posting-one',
+      applyUrl: 'https://jobs.lever.co/exampleco/posting-one/apply'
+    }]
+  }));
+  const result = await feed.collect(db, { sites: ['exampleco:Example Co'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0, 'malformed provider IDs must not create or reconcile vacancy records');
+});
+
 test('Lever partially malformed snapshot does not close previously saved vacancies', async () => {
   const writes = [];
   const db = {
