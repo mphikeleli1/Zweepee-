@@ -52,7 +52,7 @@ test('catalog only returns identified, priced, available live menu items', async
   const adapter = new PublicClickCollectAdapter('kfc', {
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, items: [
+      ok: true, checkedAt: Date.now(), items: [
         { id: 'a', name: 'Burger meal', priceCents: 8990, available: true },
         { id: 'b', name: 'Unknown price', available: true },
         { id: 'c', name: 'Sold out', priceCents: 5000, available: false }
@@ -95,6 +95,37 @@ test('fixed-brand and open-world checkout refuse order submission without a vali
     customerApprovalId: 'approval-1', items: [{ id: 'meal-1', quantity: 1 }]
   })).code, 'IDEMPOTENCY_KEY_REQUIRED');
   assert.equal(calls, 0);
+});
+
+test('fixed-brand and open-world catalogues reject missing, stale and future price timestamps', async () => {
+  const env = {
+    CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run',
+    CLICK_COLLECT_AUTOMATION_TOKEN: 'test'
+  };
+  for (const checkedAt of [undefined, 1, Date.now() + 10 * 60 * 1000]) {
+    const fixed = new PublicClickCollectAdapter('kfc', {
+      env,
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, checkedAt,
+        items: [{ id: 'meal-1', name: 'Meal', priceCents: 9990, available: true }]
+      }))
+    });
+    assert.deepEqual(await fixed.fetchCatalog({ channelUrl: 'https://kfc.co.za/order' }), []);
+
+    const open = new AnyPublicBusinessAdapter({
+      env,
+      fetchImpl: async () => new Response(JSON.stringify({
+        ok: true, checkedAt,
+        items: [{ id: 'meal-1', name: 'Meal', priceCents: 9990, available: true }]
+      }))
+    });
+    assert.deepEqual(await open.fetchCatalog({
+      businessId: '42', businessName: 'Example Kitchen', area: 'Sandton',
+      channelUrl: 'https://orders.example-kitchen.co.za/menu',
+      verifiedHost: 'example-kitchen.co.za', identityEvidenceId: 'proof',
+      category: 'Food'
+    }), []);
+  }
 });
 
 test('order submission requires explicit approval and verified provider evidence', async () => {
@@ -195,7 +226,7 @@ test('open-world catalog exposes only live available items with verified prices'
   const adapter = new AnyPublicFoodBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
     fetchImpl: async () => new Response(JSON.stringify({
-      ok: true, checkedAt: 123,
+      ok: true, checkedAt: Date.now(),
       items: [
         { id: '1', name: 'Bouquet of roses', priceCents: 12500, available: true },
         { id: '2', name: 'Unknown price', available: true },
