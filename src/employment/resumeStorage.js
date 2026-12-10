@@ -371,6 +371,8 @@ async function digestHex(value) {
  * Only PDF/DOC/DOCX files are accepted; no public URL is created.
  */
 export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fetch) {
+  const ownerId = String(waId || '').trim();
+  if (!ownerId || ownerId.length > 128) return { success: false, status: 'RESUME_OWNER_REQUIRED' };
   const store = env?.RESUMES_KV;
   if (!store?.put) return { success: false, status: 'RESUME_STORAGE_NOT_CONFIGURED' };
   const url = trustedMediaUrl(media?.url);
@@ -411,7 +413,7 @@ export async function saveJobResume(env, media, waId, fetchImpl = globalThis.fet
       return { success: false, status: 'RESUME_FILE_INVALID' };
     }
 
-    const ownerHash = await digestHex(String(waId || ''));
+    const ownerHash = await digestHex(ownerId);
     const key = `job-resumes/${ownerHash}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
     const contentType = extension === 'pdf' ? 'application/pdf'
       : extension === 'doc' ? 'application/msword'
