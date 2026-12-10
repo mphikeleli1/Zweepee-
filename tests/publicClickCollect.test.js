@@ -290,7 +290,7 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
   assert.equal(isPublicHttps('https://[2606:4700:4700::1111]/'), true);
 });
 
-test('browser-run discovery and catalog scripts apply the same strict HTTPS request guard', async () => {
+test('browser-run discovery remains available while catalogue navigation fails closed', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   const scripts = [];
   const guardrails = [];
@@ -305,33 +305,20 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
       script: async (code, options) => {
         assert.ok(options.sessionId);
         scripts.push(code);
-        return new Response(JSON.stringify({ success: true, result: { candidates: [], items: [], checkedAt: 1 } }));
+        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 1 } }));
       },
       closeSession: async () => {}
     }
   });
   await bridge.discover({ query: 'shop', area: 'Sandton' });
-  await bridge.catalog({ channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za' });
-  assert.equal(scripts.length, 2);
-  assert.deepEqual(guardrails, [
-    { allowedDomains: ['google.com', '*.google.com'] },
-    { allowedDomains: ['example.co.za', '*.example.co.za'] }
-  ]);
-  // Discovery only reads Google results; it must not navigate to arbitrary
-  // result hosts. Catalogue navigation is protected by Browser Run's hostname
-  // allowlist and the in-page URL guard.
+  const catalogue = await bridge.catalog({ channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za' });
+  assert.equal(scripts.length, 1);
+  assert.deepEqual(guardrails, [{ allowedDomains: ['google.com', '*.google.com'] }]);
   assert.ok(scripts[0].includes('google.com/search'));
   assert.equal(scripts[0].includes('page.goto(target'), false);
-  assert.ok(scripts[1].includes('isSafeRequestUrl'));
-  assert.ok(scripts[1].includes('metadata.google.internal'));
-  assert.ok(scripts[1].includes("u.protocol !== 'https:'"));
-  assert.ok(scripts[1].includes('const allowedHost = "example.co.za"'));
-  assert.ok(scripts[1].includes('isSafeRequestUrl(route.request().url(), allowedHost)'));
-  assert.ok(scripts[1].includes("host === root || host.endsWith('.' + root)"));
-  assert.equal(scripts[1].includes("['https:', 'data:', 'blob:']"), false);
-  assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
+  assert.equal(catalogue.code, 'BROWSER_CATALOG_NETWORK_BOUNDARY_UNVERIFIED');
+  assert.equal(await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' }).then(x => x.code), 'UNSAFE_PUBLIC_URL');
 });
-
 test('browser-run rejects public-suffix roots that would allow unrelated businesses', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   const bridge = new CloudflareBrowserRunBridge({ BROWSER: { acquire: async () => { throw new Error('must not acquire'); } } });
