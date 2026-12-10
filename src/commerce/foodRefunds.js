@@ -40,12 +40,27 @@ export class FoodRefundService {
       return { requested: false, reason: 'INVALID_REFUND_REFERENCE' };
     }
     const now = Date.now();
+    const refundWindowStartAt = (() => {
+      const date = new Date(now);
+      date.setFullYear(date.getFullYear() - 1);
+      return date.getTime();
+    })();
+    // Re-check eligibility inside the INSERT statement. The earlier read is
+    // only for preparing the approval; it must not authorize a stale order.
     const inserted = await this.db.prepare(`INSERT OR IGNORE INTO food_refunds
       (order_id, payment_reference, refund_reference, amount_cents, currency, status,
        approved_by, approval_reason, split_recovery_reference, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'ZAR', 'AWAITING_REVIEW', ?, ?, ?, ?, ?)`)
+      SELECT ?, ?, ?, ?, 'ZAR', 'AWAITING_REVIEW', ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM restaurant_orders
+        WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND courier_booking_state='REJECTED'
+          AND courier_booking_id IS NULL AND payment_reference=?
+          AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
+      )`)
       .bind(id, String(order.payment_reference), refundReference, Number(order.customer_total_cents),
-        approver, note, recovery, now, now).run();
+        approver, note, recovery, now, now, id, String(order.payment_reference),
+        Number(order.customer_total_cents), refundWindowStartAt, now + 60 * 1000).run();
     const saved = await this.db.prepare('SELECT * FROM food_refunds WHERE order_id=? LIMIT 1')
       .bind(id).first();
     if (!saved) return { requested: false, reason: 'REFUND_LEDGER_WRITE_FAILED' };
@@ -88,10 +103,29 @@ export class FoodRefundService {
         Number(order.customer_total_cents) !== Number(row.amount_cents)) {
       return { claimed: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND' };
     }
+    const claimTime = Date.now();
+    const refundWindowStartAt = (() => {
+      const date = new Date(claimTime);
+      date.setFullYear(date.getFullYear() - 1);
+      return date.getTime();
+    })();
+    // Eligibility is checked again atomically at the moment the one-shot
+    // execution claim is acquired, not just in the preceding SELECT.
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status='PROCESSING', reviewed_by=?, updated_at=?
-      WHERE order_id=? AND status='AWAITING_REVIEW' AND lower(approved_by)<>lower(?)`)
-      .bind(reviewer, Date.now(), id, reviewer).run();
+      WHERE order_id=? AND status='AWAITING_REVIEW' AND lower(approved_by)<>lower(?)
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=food_refunds.order_id
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED'
+            AND o.courier_booking_state='REJECTED'
+            AND o.courier_booking_id IS NULL
+            AND o.payment_reference=food_refunds.payment_reference
+            AND o.customer_total_cents=food_refunds.amount_cents
+            AND o.paid_at>=? AND o.paid_at<=?
+        )`)
+      .bind(reviewer, claimTime, id, reviewer, refundWindowStartAt, claimTime + 60 * 1000).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return { claimed: false, duplicate: true, reason: 'REFUND_REVIEW_ALREADY_CLAIMED' };
     }
