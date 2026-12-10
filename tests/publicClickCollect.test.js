@@ -279,7 +279,7 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
   for (const value of [
     'https://localhost/', 'https://service.local/', 'https://service.internal/',
     'https://127.0.0.1/', 'https://127.1/', 'https://0x7f000001/',
-    'https://10.0.0.1/', 'https://172.16.0.1/', 'https://192.168.1.1/',
+    'https://10.0.0.1/', 'https://172.16.0.1/', 'https://192.168.1.1/', 'https://192.0.2.1/',
     'https://169.254.169.254/latest/meta-data/', 'https://100.64.0.1/',
     'https://224.0.0.1/', 'https://198.18.0.1/', 'https://198.51.100.8/', 'https://192.88.99.1/', 'https://203.0.113.8/',
     'https://[::1]/', 'https://[::]/', 'https://[fc00::1]/',
