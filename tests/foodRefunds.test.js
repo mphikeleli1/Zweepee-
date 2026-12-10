@@ -48,13 +48,8 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('SET status=?, paystack_refund_reference')) {
-              const event = args[6], suppliedReference = args[7];
+              const suppliedReference = args[6];
               if (args[4] !== refund.payment_reference || Number(args[5]) !== refund.amount_cents) return { meta: { changes: 0 } };
-              if (event === 'refund.pending' && suppliedReference === '') {
-                if (!['PROCESSING','PENDING','UNCERTAIN'].includes(refund.status)) return { meta: { changes: 0 } };
-                refund.status = args[0];
-                return { meta: { changes: 1 } };
-              }
               if (suppliedReference !== refund.refund_reference ||
                   !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
                 return { meta: { changes: 0 } };
