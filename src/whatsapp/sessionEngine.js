@@ -3572,6 +3572,9 @@ export class WhatsAppSessionEngine {
         if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
+          if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
+            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' };
+          }
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
