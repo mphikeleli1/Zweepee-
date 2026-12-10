@@ -191,3 +191,39 @@ test('Lever public feed attaches vacancies to an independently verified employer
   assert.equal(saved[0].args[3], 'Acme Engineering (Pty) Ltd');
   assert.match(saved[1].sql, /UPDATE employment_vacancies[\s\S]*status = 'CLOSED'/);
 });
+
+test('Adzuna search deduplicates terms and bounds calls and provider response size', async () => {
+  const requested = [];
+  const feed = new AdzunaSouthAfricaFeed(async (url) => {
+    requested.push(new URL(url));
+    return {
+      ok: true,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ results: [] })
+    };
+  });
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true,
+    searchTerms: ['driver', 'driver', 'warehouse', 'admin', 'cleaner', 'security'],
+    maxTerms: 10
+  });
+  assert.equal(result.success, true);
+  assert.equal(requested.length, 3);
+  assert.ok(requested.every(url => url.searchParams.get('results_per_page') === '25'));
+});
+
+test('Adzuna feed rejects oversized provider responses before parsing', async () => {
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    headers: { get: () => String(3 * 1024 * 1024) },
+    body: { cancel: async () => {} },
+    text: async () => { throw new Error('must not read oversized body'); }
+  }));
+  const result = await feed.collect({ prepare() {} }, {
+    appId: 'id', appKey: 'key', commercialPermission: true,
+    searchTerms: ['driver']
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].error, /2 MiB safety limit/);
+});
