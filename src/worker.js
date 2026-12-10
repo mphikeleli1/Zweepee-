@@ -1203,7 +1203,7 @@ export default {
           ? payload.data.fees : null;
         if (!isValidFoodSplitPayment(foodOrder, payload.data)) {
           const splitMismatch = await restaurantOrders.markPaymentSplitMismatch({
-            reference: txId, amountCents, eventId: String(eventId),
+            reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
             paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
             actualRestaurantShareCents: actualSubaccountCredits.get(verifiedRestaurantCode),
             actualCourierShareCents: actualSubaccountCredits.get(verifiedCourierCode),
@@ -1229,7 +1229,7 @@ export default {
           }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
         const paid = await restaurantOrders.markPaymentVerified({
-          reference: txId, amountCents, eventId: String(eventId),
+          reference: txId, amountCents, eventId: String(eventId), providerTransactionId: payload.data.id,
           paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
           actualRestaurantShareCents: actualSubaccountCredits.get(verifiedRestaurantCode),
           actualCourierShareCents: actualSubaccountCredits.get(verifiedCourierCode),
