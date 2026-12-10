@@ -1060,7 +1060,8 @@ export default {
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
-          const onboardingActive = onboardingState.step !== 'COMPLETED' || onboardingState.isPaused;
+          const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const onboardingActive = hasSavedJobState && (onboardingState.step !== 'COMPLETED' || onboardingState.isPaused);
           const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
           let employmentReply = null;
 
