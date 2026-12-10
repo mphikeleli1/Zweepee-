@@ -725,7 +725,7 @@ export default {
             inboundMessageId = typeof metaMessage?.id === 'string' ? metaMessage.id : null;
             sender = metaMessage?.from;
             messageText = metaMessage?.text?.body || '';
-            buttonPayload = metaMessage?.interactive?.button_reply?.id || null;
+            buttonPayload = metaMessage?.interactive?.button_reply?.id || metaMessage?.interactive?.list_reply?.id || null;
             locationObj = metaMessage?.location || null;
           }
           const messageResult = await (async () => {
@@ -1010,8 +1010,8 @@ export default {
           }
             })();
           if (messageResult?.status === 503) return messageResult;
-          if (inboundEventClaim?.claimed) processed++;
-          else if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
+          if (inboundMessageId && inboundEventClaim && !inboundEventClaim.claimed) duplicates++;
+          else processed++;
         }
         return new Response(JSON.stringify({ success: true, processed, duplicates }), { headers: { 'Content-Type': 'application/json' } });
       } catch (err) {
