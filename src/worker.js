@@ -231,6 +231,20 @@ export function isValidPaystackSuccessEvent(payload) {
     (typeof payload?.data?.id === 'string' || Number.isSafeInteger(payload?.data?.id));
 }
 
+export function getPaystackDuplicateWebhookResponse(lock) {
+  const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (status === 'COMPLETED') {
+    return new Response('Duplicate event already completed', { status: 200 });
+  }
+  // A duplicate delivery while another invocation owns the lease is NOT
+  // proof that processing completed. Ask Paystack to retry after the lease
+  // can be reclaimed if the original Worker crashes.
+  return new Response('Payment event is still processing; retry required', {
+    status: 503,
+    headers: { 'Retry-After': '60' }
+  });
+}
+
 export function isValidFoodSplitPayment(order, paymentData) {
   const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
   const courierCode = String(order?.paystack_courier_subaccount_code || '');
@@ -1171,7 +1185,7 @@ export default {
       const idempotency = new IdempotencyManager(env?.DB, env?.SESSIONS_KV);
       const lock = await idempotency.checkAndLock(`paystack_${eventId}`);
       if (lock.isDuplicate) {
-        return new Response('Duplicate event ignored', { status: 200 });
+        return getPaystackDuplicateWebhookResponse(lock);
       }
 
       try {
