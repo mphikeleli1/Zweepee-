@@ -324,6 +324,10 @@ test('browser-run discovery and catalog scripts apply the same strict HTTPS requ
   assert.equal(scripts[0].includes('page.goto(target'), false);
   assert.ok(scripts[1].includes('isSafeRequestUrl'));
   assert.ok(scripts[1].includes('metadata.google.internal'));
-  assert.ok(scripts[1].includes("!['https:', 'data:', 'blob:']"));
+  assert.ok(scripts[1].includes("u.protocol !== 'https:'"));
+  assert.ok(scripts[1].includes('const allowedHost = "example.co.za"'));
+  assert.ok(scripts[1].includes('isSafeRequestUrl(route.request().url(), allowedHost)'));
+  assert.ok(scripts[1].includes("host === root || host.endsWith('.' + root)"));
+  assert.equal(scripts[1].includes("['https:', 'data:', 'blob:']"), false);
   assert.equal((await bridge.catalog({ channelUrl: 'http://example.co.za/catalog', verifiedHost: 'example.co.za' })).code, 'UNSAFE_PUBLIC_URL');
 });
