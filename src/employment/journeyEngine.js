@@ -276,6 +276,7 @@ export class EmploymentJourneyEngine {
     const value = String(answer || '').trim();
     if (!key || !value || value.length > 1000) return { success: false, status: 'INVALID_ANSWER' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
     const candidate = await this.db.prepare(
       'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
@@ -293,7 +294,63 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
     ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
-    return { success: true, status: 'ANSWERS_SAVED' };
+
+    // Resume only the exact approved application whose required questions have
+    // all been answered. A candidate's answer never creates new approval.
+    const applicationId = String(question.applicationId || '').trim();
+    if (!applicationId) return { success: true, status: 'ANSWERS_SAVED' };
+    const pendingByApplication = profile.leverPendingApplications &&
+      typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
+      ? profile.leverPendingApplications : {};
+    const pending = pendingByApplication[applicationId];
+    if (!pending || !Array.isArray(pending.questions) || !pending.questions.length) {
+      return { success: true, status: 'ANSWERS_SAVED_NO_PENDING_APPLICATION' };
+    }
+    const answered = (item) => {
+      const mapName = item.kind === 'personal' ? 'leverPersonalInformation'
+        : item.kind === 'url' ? 'leverUrls' : 'leverAnswers';
+      const map = profile[mapName] && typeof profile[mapName] === 'object' ? profile[mapName] : {};
+      const candidates = [item.fieldId, item.fieldName, item.label, item.text]
+        .map((entry) => String(entry || '').trim()).filter(Boolean);
+      return candidates.some((alias) => typeof map[alias] === 'string' && map[alias].trim().length > 0);
+    };
+    if (!pending.questions.every(answered)) {
+      return { success: true, status: 'ANSWERS_SAVED_MORE_REQUIRED' };
+    }
+    const resumedAt = now();
+    const resumed = await this.db.prepare(`
+      UPDATE employment_applications
+      SET status='QUEUED', updated_at=?
+      WHERE application_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
+        AND approval_status='APPROVED'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=employment_applications.candidate_id
+            AND c.phone_number=? AND c.application_mandate=1
+        )
+        AND EXISTS (
+          SELECT 1 FROM employment_vacancies v
+          WHERE v.vacancy_id=employment_applications.vacancy_id
+            AND v.status='ACTIVE' AND v.source_verified=1
+            AND (v.expires_at IS NULL OR v.expires_at > ?)
+        )
+    `).bind(resumedAt, applicationId, phoneNumber, resumedAt).run();
+    if (Number(resumed.meta?.changes || 0) !== 1) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    const remaining = { ...pendingByApplication };
+    delete remaining[applicationId];
+    profile.leverPendingApplications = remaining;
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    await this.recordApplicationEvent(
+      applicationId,
+      'CANDIDATE_ANSWERS_COMPLETED',
+      'All required employer-form answers were supplied. The previously approved application returned to the submission queue.',
+      null
+    );
+    return { success: true, status: 'APPLICATION_RESUMED' };
   }
 
   async savePendingLeverQuestions(phone, pending) {
@@ -958,6 +1015,11 @@ export class EmploymentJourneyEngine {
             null
           );
           if (Number(paused.meta?.changes || 0) === 1) {
+            await this.savePendingLeverQuestions(row.phone_number, {
+              applicationId: row.application_id,
+              questions: submitted.missingFields,
+              index: 0
+            });
             result.applicationsAwaitingCandidateAnswers = (result.applicationsAwaitingCandidateAnswers || 0) + 1;
           }
           result.lastApplicationStatus = failureStatus;
