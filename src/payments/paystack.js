@@ -246,8 +246,58 @@ export class PaystackPaymentGateway {
     throw new Error('Payment request creation is not implemented. No payment link was created.');
   }
 
-  async processRefund() {
-    throw new Error('Refund processing is not implemented. No refund has been submitted or confirmed.');
+  async processRefund({ transactionReference, amountCents, customerNote, merchantNote }) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to submit a refund.');
+    }
+    const reference = String(transactionReference || '').trim();
+    const amount = Number(amountCents);
+    if (!/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
+        !Number.isSafeInteger(amount) || amount <= 0 ||
+        String(customerNote || '').trim().length < 5 ||
+        String(merchantNote || '').trim().length < 5) {
+      throw new TypeError('A verified transaction reference, positive amount and audit notes are required.');
+    }
+
+    // This call is deliberately one-shot. The caller must durably claim the
+    // order's refund before invoking it and quarantine any ambiguous outcome.
+    const response = await fetch('https://api.paystack.co/refund', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        transaction: reference,
+        amount,
+        currency: 'ZAR',
+        customer_note: String(customerNote).trim().slice(0, 120),
+        merchant_note: String(merchantNote).trim().slice(0, 500)
+      })
+    });
+    const result = await readPaystackJsonLimited(response);
+    const refund = result?.data || {};
+    const transactionReferenceReturned = String(
+      refund?.transaction?.reference || refund?.transaction_reference || ''
+    );
+    const status = String(refund.status || '').toLowerCase();
+    if (!response.ok || result.status !== true ||
+        transactionReferenceReturned !== reference ||
+        Number(refund.amount) !== amount ||
+        String(refund.currency || '').toUpperCase() !== 'ZAR' ||
+        !Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
+        !String(refund.reference || '').trim() ||
+        !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
+      throw new Error('Paystack did not return a verifiable refund acknowledgement.');
+    }
+    return {
+      success: true,
+      refundId: Number(refund.id),
+      refundReference: String(refund.reference),
+      amountCents: Number(refund.amount),
+      currency: 'ZAR',
+      status
+    };
   }
 
   async processSplitSettlement() {
