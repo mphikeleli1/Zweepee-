@@ -12,6 +12,14 @@ function fakeDb() {
       return {
         bind(...args) {
           return {
+            async first() {
+              if (sql.includes('SELECT status FROM whatsapp_inbound_events')) {
+                const [provider, messageId] = args;
+                const row = events.get(provider + ':' + messageId);
+                return row ? { status: row.status } : null;
+              }
+              throw new Error('Unexpected SELECT in fake D1: ' + sql);
+            },
             async run() {
               if (sql.includes('INSERT OR IGNORE INTO whatsapp_inbound_events')) {
                 const [provider, messageId, receivedAt, token, updatedAt] = args;
