@@ -201,9 +201,9 @@ test('creates a pending restaurant order only against an active owner-managed re
     prepare: (sql) => ({
       bind: (...args) => ({
         first: async () => sql.includes('SELECT owner_phone, restaurant_name')
-          ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE', pickup_address: '12 Main Road, Sandton, Johannesburg', confirmed_at: Date.now(), items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]) }
+          ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE', pickup_address: '12 Main Road, Sandton, Johannesburg', confirmed_at: Date.now(), items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }, { id: 'menu_2', name: 'Chips', priceCents: 2500 }]) }
           : sql.includes('SELECT * FROM restaurant_orders')
-            ? { order_id: args[0], transaction_id: 'food-12345678', customer_phone: '+27821111111', restaurant_id: 'rest_1', item_price_cents: 6500, items_json: JSON.stringify([{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }]), delivery_address: '10 Main Road, Sandton, Johannesburg', customer_total_cents: 10900, restaurant_name: 'Local Grill', status: 'PENDING_RESTAURANT' }
+            ? { order_id: args[0], transaction_id: 'food-12345678', customer_phone: '+27821111111', restaurant_id: 'rest_1', item_price_cents: 9000, items_json: JSON.stringify([{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }, { id: 'rest_1_menu_2', name: 'Chips', priceCents: 2500, quantity: 1 }]), delivery_address: '10 Main Road, Sandton, Johannesburg', customer_total_cents: 13400, restaurant_name: 'Local Grill', status: 'PENDING_RESTAURANT' }
             : null,
         run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
       })
@@ -215,15 +215,15 @@ test('creates a pending restaurant order only against an active owner-managed re
     transactionId: 'food-12345678',
     customerPhone: '+27821111111',
     restaurantId: 'rest_1',
-    itemName: 'Chicken burger',
-    itemPriceCents: 6500,
-    items: [{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }],
+    itemName: 'Chicken burger, Chips',
+    itemPriceCents: 9000,
+    items: [{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 1 }, { id: 'rest_1_menu_2', name: 'Chips', priceCents: 2500, quantity: 1 }],
     deliveryAddress: '10 Main Road, Sandton, Johannesburg',
     pickupAddress: '12 Main Road, Sandton, Johannesburg',
     courierProvider: 'Pingo',
     courierQuoteId: 'quote-1',
     courierAmountCents: 4000,
-    customerTotalCents: 10900,
+    customerTotalCents: 13400,
     quoteExpiresAt: Date.now() + 60000
   });
   assert.equal(order.ownerPhone, '+27820000000');
