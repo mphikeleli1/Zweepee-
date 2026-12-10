@@ -116,11 +116,15 @@ export class SouthAfricanVacancyFeed {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const xml = await readTextLimited(response);
         if (!/<(?:rss|feed)(?:\s|>)/i.test(xml)) throw new Error('Response was not an RSS/Atom feed');
-        const entries = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]);
+        const entries = [
+          ...[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].map(m => m[1]),
+          ...[...xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi)].map(m => m[1])
+        ];
         for (const item of entries) {
           const title = tag(item, 'title');
-          const link = tag(item, 'link') || tag(item, 'guid');
-          const description = tag(item, 'description');
+          const atomLink = item.match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?\s*>/i)?.[1] || '';
+          const link = tag(item, 'link') || tag(item, 'guid') || atomLink;
+          const description = tag(item, 'description') || tag(item, 'summary') || tag(item, 'content');
           const published = tag(item, 'pubDate') || tag(item, 'published') || tag(item, 'updated');
           const postedAt = published ? Date.parse(published) : Date.now();
           if (!title || !link || !/^https:\/\//i.test(link)) { summary.skipped++; continue; }
