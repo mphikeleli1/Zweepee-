@@ -1,29 +1,73 @@
 const BLOCKED_HOSTS = new Set([
   'localhost', 'localhost.localdomain', 'metadata.google.internal',
-  'metadata', '169.254.169.254', '::1'
+  'metadata', 'metadata.azure.internal'
 ]);
 
-function isPublicHttps(value) {
+export function isPublicHostname(input) {
+  const host = String(input || '').toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+  if (!host || BLOCKED_HOSTS.has(host) ||
+      ['.localhost', '.local', '.internal', '.test', '.invalid', '.example'].some(suffix => host.endsWith(suffix))) return false;
+  if (/^[0-9.]+$/.test(host)) {
+    const parts = host.split('.');
+    if (parts.length !== 4 || parts.some(part => !/^\\d+$/.test(part) || Number(part) > 255)) return false;
+    const [a, b] = parts.map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && (b === 0 || b === 168)) ||
+        (a === 198 && (b === 18 || b === 19)) ||
+        (a === 203 && b === 0)) return false;
+    return true;
+  }
+  if (host.includes(':')) {
+    if (!/^[23][0-9a-f]{0,3}:/i.test(host)) return false;
+    if (/^2001:db8:/i.test(host) || /^2001:0{0,3}0:/i.test(host)) return false;
+    return true;
+  }
+  return true;
+}
+
+export function isPublicHttps(value) {
   try {
     const url = new URL(String(value || ''));
     if (url.protocol !== 'https:' || url.username || url.password) return false;
-    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (BLOCKED_HOSTS.has(host) || host.endsWith('.localhost') || host.endsWith('.local')) return false;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
-    if (host === '0.0.0.0' || host === '::' || (host.includes(':') && /^(fc|fd|fe80)/i.test(host))) return false;
-    return true;
+    return isPublicHostname(url.hostname);
   } catch { return false; }
 }
+
+const BROWSER_HOST_GUARD = `function isPublicHost(input) {
+  const host = String(input || '').toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+  const blocked = new Set(['localhost','localhost.localdomain','metadata','metadata.google.internal','metadata.azure.internal']);
+  if (!host || blocked.has(host) || ['.localhost','.local','.internal','.test','.invalid','.example'].some(s => host.endsWith(s))) return false;
+  if (/^[0-9.]+$/.test(host)) {
+    const p = host.split('.');
+    if (p.length !== 4 || p.some(x => !/^\\d+$/.test(x) || Number(x) > 255)) return false;
+    const [a,b] = p.map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168)) || (a === 198 && (b === 18 || b === 19)) || (a === 203 && b === 0)) return false;
+    return true;
+  }
+  if (host.includes(':')) return /^[23][0-9a-f]{0,3}:/i.test(host) && !/^2001:db8:/i.test(host) && !/^2001:0{0,3}0:/i.test(host);
+  return true;
+}
+function isSafeRequestUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (!['https:', 'data:', 'blob:'].includes(u.protocol) || u.username || u.password) return false;
+    if (u.protocol === 'data:' || u.protocol === 'blob:') return true;
+    return isPublicHost(u.hostname);
+  } catch { return false; }
+}`;
 
 const DISCOVER_SCRIPT = `async ({ page }) => {
   const query = __QUERY__;
   const area = __AREA__;
   const searchUrl = 'https://www.google.com/search?q=' + encodeURIComponent(query + ' click and collect ' + area + ' South Africa');
+  ${BROWSER_HOST_GUARD}
   await page.route('**/*', async route => {
-    const requestUrl = new URL(route.request().url());
-    const host = requestUrl.hostname.toLowerCase();
-    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local') || (host.includes(':') && /^(?:\\[)?(?:fc|fd|fe80|::1)/i.test(host));
-    if (!['https:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
+    if (!isSafeRequestUrl(route.request().url())) return route.abort();
     return route.continue();
   });
   await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
@@ -82,11 +126,9 @@ const DISCOVER_SCRIPT = `async ({ page }) => {
 
 const CATALOG_SCRIPT = `async ({ page }) => {
   const url = __URL__;
+  ${BROWSER_HOST_GUARD}
   await page.route('**/*', async route => {
-    const requestUrl = new URL(route.request().url());
-    const host = requestUrl.hostname.toLowerCase();
-    const privateHost = /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/i.test(host) || host.endsWith('.localhost') || host.endsWith('.local');
-    if (!['https:', 'http:', 'data:', 'blob:'].includes(requestUrl.protocol) || privateHost || host === 'metadata.google.internal') return route.abort();
+    if (!isSafeRequestUrl(route.request().url())) return route.abort();
     return route.continue();
   });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
