@@ -1,6 +1,22 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
 import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
+// High-priority South African chains. These are discovery targets, NOT claims of live
+// ordering support. The browser must verify the actual brand, branch, customer channel,
+// live catalogue and fulfilment before any offer or order is shown.
+export const NATIONAL_CHAIN_TARGETS = Object.freeze([
+  'KFC', "McDonald's", 'Steers', "Nando's", 'Debonairs Pizza', 'Burger King',
+  'Hungry Lion', 'Chicken Licken', 'Fishaways', 'Ocean Basket', 'Spur',
+  "Roman's Pizza", 'Pizza Hut', 'Panarottis', 'RocoMamas', 'Wimpy', 'Galito\'s',
+  'Pedros', 'Mochachos', 'Barcelos', 'Simply Asia', 'Kauai',
+  'Shoprite', 'Checkers', 'Checkers Hyper', 'Pick n Pay', 'Woolworths',
+  'SPAR', 'Boxer Superstores', "Food Lover's Market", 'Makro',
+  'Dis-Chem', 'Clicks', 'Medirite', 'Game', 'Builders Warehouse',
+  'Cashbuild', 'PEP', 'Ackermans', 'Mr Price', 'Jet', 'Truworths',
+  'Edgars', 'The Foschini Group', 'Incredible Connection', 'HiFi Corp',
+  'Takealot', 'Decathlon', ' @Home', 'Baby City', 'Toys R Us'
+]);
+
 export const CLICK_COLLECT_BRANDS = Object.freeze({
   kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
   burger_king: { name: 'Burger King', aliases: ['Burger King'], hosts: ['burgerking.co.za'], category: 'Burgers' },
@@ -303,7 +319,8 @@ export class AnyPublicBusinessAdapter {
       query: String(query || '').trim(),
       area: String(area).trim(),
       fulfilment,
-      include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection']
+      include: ['national_chains', 'regional_chains', 'independent_retailers', 'shopping_centres', 'local_shops', 'specialist_stores', 'online_retailers_with_branch_collection'],
+      priorityChains: NATIONAL_CHAIN_TARGETS
     });
     if (!result.ok) return { available: false, code: result.code };
     if (result.needsHumanSelection) return { available: false, code: 'HUMAN_SELECTION_REQUIRED', candidates: result.candidates || [] };
