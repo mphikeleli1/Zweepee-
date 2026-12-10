@@ -483,14 +483,17 @@ test('browser-run retailer catalogue does not acquire a browser for unsafe roots
   assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
   assert.equal(acquired, 0);
 });
-test('browser-run rejects public-suffix roots that would allow unrelated businesses', async () => {
+test('browser-run catalogue fail-closed behavior also covers public-suffix inputs', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
-  const bridge = new CloudflareBrowserRunBridge({ BROWSER: { acquire: async () => { throw new Error('must not acquire'); } } });
+  let acquired = 0;
+  const bridge = new CloudflareBrowserRunBridge({
+    BROWSER: { acquire: async () => { acquired++; throw new Error('must not acquire'); } }
+  });
   const result = await bridge.catalog({ channelUrl: 'https://attacker.co.za/menu', verifiedHost: 'co.za' });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'UNSAFE_VERIFIED_HOST');
+  assert.equal(result.code, 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED');
+  assert.equal(acquired, 0);
 });
-
 test('open-world discovery rejects a public suffix presented as a verified business domain', async () => {
   const adapter = new AnyPublicBusinessAdapter({
     env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
