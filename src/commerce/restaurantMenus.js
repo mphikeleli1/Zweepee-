@@ -642,7 +642,12 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'NOT_AUTHORISED' };
     }
     if (Number(row.quote_expires_at) <= Date.now()) {
-      await this.db.prepare("UPDATE restaurant_orders SET status='EXPIRED', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT'")
+      await this.db.prepare(`UPDATE restaurant_orders
+        SET status='EXPIRED',
+            food_expiry_customer_notice_state='PENDING',
+            food_expiry_owner_notice_state='PENDING',
+            updated_at=?
+        WHERE order_id=? AND status='PENDING_RESTAURANT'`)
         .bind(Date.now(), String(orderId)).run();
       return { updated: false, reason: 'QUOTE_EXPIRED', customerPhone: row.customer_phone };
     }
