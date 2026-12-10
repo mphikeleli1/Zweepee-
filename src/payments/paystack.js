@@ -303,6 +303,38 @@ export class PaystackPaymentGateway {
     };
   }
 
+  async getRefundByReference(refundReference) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required to reconcile a refund.');
+    }
+    const reference = String(refundReference || '').trim();
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(reference)) {
+      throw new TypeError('A valid stable refund reference is required.');
+    }
+    const response = await fetch(`https://api.paystack.co/refund?reference=${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${this.secretKey}` }
+    });
+    const result = await readPaystackJsonLimited(response);
+    if (!response.ok || result.status !== true || !Array.isArray(result.data)) {
+      throw new Error('Paystack refund reconciliation lookup failed.');
+    }
+    const matches = result.data.filter(item => String(item?.reference || '') === reference);
+    if (matches.length === 0) return { found: false, refundReference: reference };
+    if (matches.length !== 1) throw new Error('Paystack returned duplicate records for a supposedly unique refund reference.');
+    const refund = matches[0];
+    const status = String(refund.status || '').toLowerCase();
+    if (!Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
+        !Number.isSafeInteger(Number(refund.amount)) || Number(refund.amount) <= 0 ||
+        String(refund.currency || '').toUpperCase() !== 'ZAR' ||
+        !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
+      throw new Error('Paystack returned an invalid refund reconciliation record.');
+    }
+    return {
+      found: true, refundId: Number(refund.id), refundReference: reference,
+      amountCents: Number(refund.amount), currency: 'ZAR', status
+    };
+  }
+
   async processSplitSettlement() {
     throw new Error('Manual split settlement is not implemented. Paystack must confirm the configured split; no settlement is claimed.');
   }
