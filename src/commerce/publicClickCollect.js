@@ -129,6 +129,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async call(operation, payload = {}) {
+    if (operation === 'catalog') {
+      return { ok: false, code: 'RETAILER_BROWSING_DISABLED_UNTIL_DNS_IP_EGRESS_VERIFIED' };
+    }
     if (!this.isConfigured()) {
       return { ok: false, code: 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' };
     }
