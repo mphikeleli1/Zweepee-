@@ -247,11 +247,13 @@ test('Cloudflare Browser Run binding is used without an external browser token',
   let closed = false;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: {
+      acquire: async options => {
+        assert.deepEqual(options.guardrails, { allowedDomains: ['google.com', '*.google.com'] });
+        return { sessionId: 'browser-session-test' };
+      },
       script: async (code, options) => {
-        invoked = code.includes('google.com/search') && options.library === 'playwright';
-        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 123 } }), {
-          headers: { 'cf-browser-session-id': 'browser-session-test' }
-        });
+        invoked = code.includes('google.com/search') && options.library === 'playwright' && options.sessionId === 'browser-session-test';
+        return new Response(JSON.stringify({ success: true, result: { candidates: [], checkedAt: 123 } }));
       },
       closeSession: async id => { closed = id === 'browser-session-test'; }
     }
@@ -291,17 +293,30 @@ test('browser-run URL validation rejects private, loopback, link-local and reser
 test('browser-run discovery and catalog scripts apply the same strict HTTPS request guard', async () => {
   const { CloudflareBrowserRunBridge } = await import('../src/commerce/cloudflareBrowserRun.js');
   const scripts = [];
+  const guardrails = [];
+  let sessionCounter = 0;
   const bridge = new CloudflareBrowserRunBridge({
     BROWSER: {
-      script: async code => {
+      acquire: async options => {
+        guardrails.push(options.guardrails);
+        sessionCounter += 1;
+        return { sessionId: 'browser-session-' + sessionCounter };
+      },
+      script: async (code, options) => {
+        assert.ok(options.sessionId);
         scripts.push(code);
         return new Response(JSON.stringify({ success: true, result: { candidates: [], items: [], checkedAt: 1 } }));
-      }
+      },
+      closeSession: async () => {}
     }
   });
   await bridge.discover({ query: 'shop', area: 'Sandton' });
   await bridge.catalog({ channelUrl: 'https://example.co.za/catalog', verifiedHost: 'example.co.za' });
   assert.equal(scripts.length, 2);
+  assert.deepEqual(guardrails, [
+    { allowedDomains: ['google.com', '*.google.com'] },
+    { allowedDomains: ['example.co.za', '*.example.co.za'] }
+  ]);
   for (const code of scripts) {
     assert.match(code, /isSafeRequestUrl/);
     assert.match(code, /metadata\.google\.internal/);
