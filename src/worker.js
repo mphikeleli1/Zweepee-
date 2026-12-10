@@ -1731,12 +1731,15 @@ export default {
         audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
-          FROM restaurant_orders WHERE order_id=? AND restaurant_notification_state='UNCERTAIN'`)
-          .bind(reconciliationId, resolution, reviewer, evidence, now, subjectId);
+          FROM restaurant_orders WHERE order_id=? AND (
+            restaurant_notification_state='UNCERTAIN' OR
+            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, subjectId, now - 5 * 60 * 1000);
         update = env.DB.prepare(`UPDATE restaurant_orders SET restaurant_notification_state=?,
           restaurant_notification_error=NULL, updated_at=?
-          WHERE order_id=? AND restaurant_notification_state='UNCERTAIN'`)
-          .bind(resolution, now, subjectId);
+          WHERE order_id=? AND (restaurant_notification_state='UNCERTAIN' OR
+            (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?))`)
+          .bind(resolution, now, subjectId, now - 5 * 60 * 1000);
       } else {
         const parts = subjectId.split(':');
         if (parts.length !== 2 || !['GREEN_API','META_WEBHOOK'].includes(parts[0]) || !parts[1]) {
@@ -1747,12 +1750,14 @@ export default {
         audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'WHATSAPP_INBOUND', provider || ':' || message_id, status, ?, ?, ?, ?
-          FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND status='UNCERTAIN'`)
-          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1]);
+          FROM whatsapp_inbound_events WHERE provider=? AND message_id=? AND (
+            status='UNCERTAIN' OR (status='PROCESSING' AND updated_at<?))`)
+          .bind(reconciliationId, resolution, reviewer, evidence, now, parts[0], parts[1], now - 5 * 60 * 1000);
         update = env.DB.prepare(`UPDATE whatsapp_inbound_events SET status=?,
           processing_token=NULL, updated_at=?, last_error=NULL
-          WHERE provider=? AND message_id=? AND status='UNCERTAIN'`)
-          .bind(resolution, now, parts[0], parts[1]);
+          WHERE provider=? AND message_id=? AND (status='UNCERTAIN' OR
+            (status='PROCESSING' AND updated_at<?))`)
+          .bind(resolution, now, parts[0], parts[1], now - 5 * 60 * 1000);
       }
       const results = await env.DB.batch([audit, update]);
       const changed = Number(results?.[1]?.meta?.changes || 0);
