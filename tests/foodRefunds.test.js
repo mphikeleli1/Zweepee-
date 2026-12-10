@@ -332,3 +332,27 @@ test('Paystack refund reconciliation is read-only and matches the unique referen
     globalThis.fetch = originalFetch;
   }
 });
+
+test('refund request and execution claims re-check order eligibility atomically in SQL', async () => {
+  const base = makeDb();
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return base.db.prepare(sql);
+    }
+  };
+  const service = new FoodRefundService(db);
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  const claimed = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
+  assert.equal(claimed.claimed, true);
+  const insert = statements.find(sql => sql.includes('INSERT OR IGNORE INTO food_refunds'));
+  const claim = statements.find(sql => sql.includes("SET status='PROCESSING', reviewed_by"));
+  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL[\s\S]*payment_split_state='VERIFIED'/);
+  assert.match(claim, /AND EXISTS\s*\([\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL[\s\S]*payment_split_state='VERIFIED'/);
+  assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
+  assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
+});
