@@ -132,13 +132,31 @@ export class RestaurantMenuService {
       .bind(String(reference)).first();
   }
 
-  async markPaymentVerified({ reference, amountCents, eventId, paidAt = Date.now() }) {
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
-      return { updated: false, reason: 'INVALID_PAYMENT' };
+  async markPaymentVerified({ reference, amountCents, eventId, paidAt = Date.now(),
+    actualRestaurantShareCents, actualCourierShareCents, actualIntegrationShareCents,
+    actualPaystackShareCents, paystackFeeCents = null }) {
+    const actualRestaurant = Number(actualRestaurantShareCents);
+    const actualCourier = Number(actualCourierShareCents);
+    const actualIntegration = Number(actualIntegrationShareCents);
+    const actualPaystack = Number(actualPaystackShareCents);
+    const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId ||
+        !Number.isSafeInteger(actualRestaurant) || actualRestaurant <= 0 ||
+        !Number.isSafeInteger(actualCourier) || actualCourier <= 0 ||
+        !Number.isSafeInteger(actualIntegration) || actualIntegration < 0 ||
+        !Number.isSafeInteger(actualPaystack) || actualPaystack < 0 ||
+        (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))) {
+      return { updated: false, reason: 'INVALID_PAYMENT_SETTLEMENT' };
     }
     const row = await this.getOrderByPaymentReference(reference);
     if (!row) return { updated: false, reason: 'ORDER_NOT_FOUND' };
     if (Number(row.customer_total_cents) !== Number(amountCents)) return { updated: false, reason: 'AMOUNT_MISMATCH' };
+    if (actualRestaurant !== Number(row.expected_restaurant_share_cents) ||
+        actualCourier !== Number(row.expected_courier_share_cents) ||
+        actualIntegration + actualPaystack !== Number(row.expected_platform_share_cents) ||
+        actualRestaurant + actualCourier + actualIntegration + actualPaystack !== Number(amountCents)) {
+      return { updated: false, reason: 'SETTLEMENT_SPLIT_MISMATCH' };
+    }
     if (row.payment_status === 'PAID' || row.status === 'PAID' || row.status === 'COURIER_BOOKED' || row.status === 'DELIVERED') {
       return { updated: false, duplicate: true, reason: 'ALREADY_PAID', order: row };
     }
@@ -147,10 +165,15 @@ export class RestaurantMenuService {
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET payment_status='PAID', payment_split_state='VERIFIED',
+          actual_restaurant_share_cents=?, actual_courier_share_cents=?,
+          actual_integration_share_cents=?, actual_paystack_share_cents=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?,
           payment_event_id=?, paid_at=?, status='PAID', updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
-      .bind(String(eventId), Number(paidAt), Date.now(), row.order_id, String(reference), Number(amountCents)).run();
+      .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
+        fee === null ? 'UNKNOWN' : 'REPORTED', String(eventId), Number(paidAt), Date.now(),
+        row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, duplicate: true, reason: 'PAYMENT_RACE' };
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
   }
