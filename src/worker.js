@@ -845,31 +845,51 @@ export default {
           })
             : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
           if (booking?.success) {
-            await restaurantOrders.recordCourierBooking({
+            const recorded = await restaurantOrders.recordCourierBooking({
               orderId: order.order_id, bookingId: booking.bookingId,
               trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
             });
+            if (!recorded.updated) {
+              const latestOrder = await restaurantOrders.getOrderByPaymentReference(txId);
+              if (latestOrder?.courier_booking_id !== booking.bookingId) {
+                booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
+              }
+            }
           }
-          try {
-            const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-            const message = booking?.success
-              ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
-              : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
-                ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
-                : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch the meal. mrAI will retry the courier booking.`;
-            await whatsapp.sendMessage(order.customer_phone, { text: message });
-            if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
-          } catch (notifyError) {
-            console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
+          // Notify once on the first payment attempt, or later when booking
+          // succeeds/expires. Repeated transient failures must not spam users.
+          if (paid.updated || booking?.success || booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
+            try {
+              const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+              const message = booking?.success
+                ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
+                : booking?.errorCode === 'COURIER_QUOTE_EXPIRED'
+                  ? `✅ *Payment verified — delivery needs attention*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before booking. The restaurant has been told not to dispatch. Support must arrange the next step; no courier booking is claimed.`
+                  : `✅ *Payment verified*\n\nOrder: *${order.order_id}*\nYour payment is confirmed. The courier booking is not confirmed yet, so the restaurant should not dispatch. mrAI is retrying with the same order reference.`;
+              await whatsapp.sendMessage(order.customer_phone, { text: message });
+              if (booking?.success) await whatsapp.sendMessage(order.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes. Do not hand over the order until courier collection.` });
+            } catch (notifyError) {
+              console.error('[food-order-notification] WhatsApp send failed:', notifyError?.message || 'unknown');
+            }
+          }
+          // A transient courier error must keep the Paystack event retryable.
+          // The same orderId is sent as the courier provider's Idempotency-Key.
+          if (!booking?.success && booking?.errorCode !== 'COURIER_QUOTE_EXPIRED') {
+            await idempotency.release(`paystack_${eventId}`);
+            return new Response(JSON.stringify({
+              status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
+              courierBooked: false, courierError: booking?.errorCode || 'COURIER_BOOKING_UNCONFIRMED'
+            }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
           }
         }
+        const courierBooked = !!(booking?.success || order.courier_booking_id);
         await idempotency.complete(`paystack_${eventId}`, {
           processed: true, orderId: order.order_id, paymentRecorded: true,
-          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+          courierBooked, courierError: booking?.errorCode || null
         });
         return new Response(JSON.stringify({
           status: 'success', orderId: order.order_id, paymentRecorded: true,
-          courierBooked: !!booking?.success, courierError: booking?.errorCode || null
+          courierBooked, courierError: booking?.errorCode || null
         }), { headers: { 'Content-Type': 'application/json' } });
       }
 
