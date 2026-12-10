@@ -14,7 +14,7 @@ export class UserPassportDO {
       if (request.method === 'POST') {
         if (!request.body) return new Response('Invalid JSON body', { status: 400 });
         const declared = request.headers.get('content-length');
-        if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > 16 * 1024)) {
+        if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 16 * 1024)) {
           return new Response('Request body too large or invalid', { status: Number(declared) > 16 * 1024 ? 413 : 400 });
         }
         const reader = request.body.getReader();
