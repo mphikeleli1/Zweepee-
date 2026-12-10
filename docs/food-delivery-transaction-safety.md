@@ -31,7 +31,7 @@ This document describes the food-delivery path currently implemented in mrAI. It
 - Signed webhook handling and operator recovery call the same `settleVerifiedFoodOrder` coordinator. It validates the exact saved split, records provider transaction evidence, applies the payment with the order's compare-and-set guard, and then uses the same durable one-time courier claim and order-ID provider idempotency key.
 - The Paystack transaction ID is stored separately from the source-scoped idempotency key: webhook deliveries use `CHARGE_<transactionId>`; operator recovery uses `VERIFY_<transactionId>`. A late webhook after operator recovery recognises the same verified transaction, and an operator retry after a webhook does the same. Neither path can create a second courier claim.
 - Missing or mismatched split evidence records the verified charge as paid-but-quarantined and never starts courier booking. Courier timeouts, ambiguous acknowledgements and persistence failures remain quarantined. A retry is released only when the courier adapter explicitly proves no booking was created; the three-attempt cap remains in force.
-- Operator actions write a durable `FOOD_ORDER` reconciliation audit row with reviewer and evidence reference. Duplicate recovery uses a deterministic transaction-scoped audit identity, so repeated requests do not create duplicate audit entries.
+- Operator actions write a durable `FOOD_ORDER` reconciliation audit row with reviewer and evidence reference. The audit identity is deterministic per provider transaction and resolved outcome: identical retries do not duplicate an audit row, while a later safe-retry or fulfillment outcome is preserved as a separate state transition.
 
 
 ## Paystack settlement reconciliation
