@@ -1,0 +1,50 @@
+# Food delivery transaction safety
+
+This document describes the food-delivery path currently implemented in mrAI. It is deliberately conservative: an ambiguous external result is quarantined instead of retried.
+
+## Customer basket
+
+- A basket contains 1–20 distinct menu lines from one restaurant.
+- Every line must still match the restaurant's current owner-confirmed menu, price, availability and pickup address when the order is persisted.
+- The basket subtotal is the sum of its verified line prices. Goods carry 0% markup.
+- Courier margin is 10% when the goods subtotal is below R100 and 20% at or above R100. The boundary is exactly 10,000 cents.
+- A live, identified and unexpired courier quote is required. The quote is not a booking.
+- The customer approves the final all-inclusive total before a restaurant request is created.
+
+## Restaurant decision and payment
+
+1. The order is inserted once using a unique order/transaction ID. A reused transaction ID must match the same customer, restaurant, basket, addresses, courier quote, expiry and amounts.
+2. The restaurant owner registered to that restaurant must accept or reject the order. Expired quote requests cannot be accepted.
+3. Paystack initialization has a durable single-use claim. A repeated command reuses a saved checkout URL or refuses to create another session. An interrupted/ambiguous initialization is quarantined.
+4. The Paystack webhook must have a valid signature and exact reference, amount, ZAR currency, successful status and event ID. A verified mismatch is placed in the reconciliation table.
+5. The restaurant and courier split is computed from the verified goods subtotal, courier quote and tiered margin. Paystack's returned reference and checkout host are checked; provider response bodies are bounded.
+
+## Courier booking
+
+- Booking starts only after the payment event is verified and recorded.
+- A D1 compare-and-set claim allows one booking attempt per order.
+- A provider timeout, 5xx, oversized/malformed acknowledgement, missing booking evidence or persistence failure is not treated as a safe retry.
+- Stale PROCESSING claims become UNCERTAIN. They are not replayed.
+- A confirmed booking is stored before the order is reported as courier-booked.
+- Paid orders with expired quotes, rejected bookings or uncertain outcomes are escalated to both customer and restaurant. Neither party is told to dispatch without a confirmed booking.
+
+The Idempotency-Key is sent as the order ID, but mrAI does not assume that a generic courier endpoint honours it. Local single-attempt locking is the duplicate-prevention boundary.
+
+## Restaurant order notification
+
+- New order notices have a durable PENDING → PROCESSING → SENT / UNCERTAIN / REJECTED state.
+- The live webhook claims before sending. The scheduled worker can recover a notice left PENDING if the original request died before dispatch.
+- Stale PROCESSING notices become UNCERTAIN rather than being sent again. This avoids duplicate order requests after an ambiguous WhatsApp send.
+
+## Explicit launch blockers
+
+This code hardens the local transaction path; it does not create missing provider capabilities.
+
+- There is no implemented automatic refund workflow. If payment succeeds but courier booking cannot be confirmed, the order needs controlled human reconciliation and refund handling.
+- The generic courier adapter contract still needs to be proven against the actual courier partner, including whether it supports lookup/reconciliation by order ID, cancellation, and a guaranteed no-booking response.
+- There is no live end-to-end test against production Paystack, restaurant accounts, courier APIs or WhatsApp. Automated tests are not proof of provider settlement or delivery.
+- Current baskets support distinct items from one restaurant, one unit per line. Multi-restaurant checkout, quantity editing and menu pagination are not yet implemented.
+
+## Required migrations
+
+Apply migrations 0027_food_courier_booking_safety.sql through 0030_food_order_notification_state.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
