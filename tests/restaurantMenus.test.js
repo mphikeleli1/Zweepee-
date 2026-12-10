@@ -411,8 +411,8 @@ test('refuses to mark a payment verified when persisted settlement shares differ
   assert.equal(writes, 0);
 });
 
-test('rejects unsafe or malformed Paystack transaction IDs before writing payment evidence', async () => {
-  let writes = 0;
+test('keeps a verified payment recordable when Paystack transaction ID is unavailable, but marks settlement unknown', async () => {
+  let savedArgs = [];
   const order = {
     order_id: 'food-order-123', payment_reference: 'mrai-food-12345678',
     customer_total_cents: 13400, payment_status: 'PENDING', status: 'PAYMENT_PENDING',
@@ -420,23 +420,22 @@ test('rejects unsafe or malformed Paystack transaction IDs before writing paymen
     expected_platform_share_cents: 400
   };
   const db = {
-    prepare: () => ({ bind: () => ({
+    prepare: () => ({ bind: (...args) => ({
       first: async () => order,
-      run: async () => { writes++; return { meta: { changes: 1 } }; }
+      run: async () => { savedArgs = args; return { meta: { changes: 1 } }; }
     }) })
   };
-  const service = new RestaurantMenuService(db);
   const base = {
     reference: order.payment_reference, amountCents: 13400, eventId: '987654321',
     actualRestaurantShareCents: 9000, actualCourierShareCents: 4000,
     actualIntegrationShareCents: 250, actualPaystackShareCents: 150
   };
-  for (const providerTransactionId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '0', '00123', 'abc', '18446744073709551616']) {
-    const result = await service.markPaymentVerified({ ...base, providerTransactionId });
-    assert.equal(result.updated, false);
-    assert.equal(result.reason, 'INVALID_PAYMENT_SETTLEMENT');
+  for (const providerTransactionId of [undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '0', '00123', 'abc', '18446744073709551616']) {
+    const result = await new RestaurantMenuService(db).markPaymentVerified({ ...base, providerTransactionId });
+    assert.equal(result.updated, true);
+    assert.equal(savedArgs[6], null);
+    assert.equal(savedArgs[7], 'UNKNOWN');
   }
-  assert.equal(writes, 0);
 });
 
 test('records missing Paystack fee evidence as unknown rather than zero', async () => {
