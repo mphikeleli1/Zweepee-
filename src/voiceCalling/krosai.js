@@ -151,8 +151,16 @@ export async function startKrosAiOutboundCall({
       .bind(Date.now(), String(actionId)).run();
     return { success: false, status: 'KROSAI_OUTCOME_UNCERTAIN' };
   }
-  await env.DB.prepare("UPDATE outbound_call_actions SET status='ACCEPTED', provider_call_id=?, updated_at=? WHERE action_id=? AND status='PROCESSING'")
-    .bind(String(callId).slice(0, 160), Date.now(), String(actionId)).run();
+  let recorded;
+  try {
+    recorded = await env.DB.prepare("UPDATE outbound_call_actions SET status='ACCEPTED', provider_call_id=?, updated_at=? WHERE action_id=? AND status='PROCESSING'")
+      .bind(String(callId).slice(0, 160), Date.now(), String(actionId)).run();
+  } catch (_) {
+    return { success: false, status: 'KROSAI_OUTCOME_UNCERTAIN' };
+  }
+  if (Number(recorded?.meta?.changes || 0) !== 1) {
+    return { success: false, status: 'KROSAI_OUTCOME_UNCERTAIN' };
+  }
 
   return { success: true, status: 'CALL_REQUEST_ACCEPTED', callId: String(callId) };
 }
