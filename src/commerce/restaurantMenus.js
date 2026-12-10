@@ -592,9 +592,21 @@ export class RestaurantMenuService {
         return { updated: false, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
       }
     }
-    const result = await this.db.prepare(
-      "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
-    ).bind(decision, Date.now(), String(orderId), Date.now()).run();
+    const result = decision === 'ACCEPTED_BY_RESTAURANT'
+      ? await this.db.prepare(`UPDATE restaurant_orders SET status=?, updated_at=?
+          WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?
+            AND EXISTS (
+              SELECT 1 FROM restaurant_menus m
+              WHERE m.restaurant_id=restaurant_orders.restaurant_id
+                AND m.status='ACTIVE' AND m.items_json=? AND m.confirmed_at=?
+                AND m.pickup_address=?
+            )`)
+          .bind(decision, Date.now(), String(orderId), Date.now(),
+            String(row.current_items_json), Number(row.menu_confirmed_at),
+            String(row.current_pickup_address || '')).run()
+      : await this.db.prepare(
+          "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
+        ).bind(decision, Date.now(), String(orderId), Date.now()).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, reason: 'ALREADY_DECIDED' };
     return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
   }
