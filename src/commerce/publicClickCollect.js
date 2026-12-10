@@ -1,5 +1,5 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
-import { CloudflareBrowserRunBridge } from './cloudflareBrowserRun.js';
+import { CloudflareBrowserRunBridge, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
 export const CLICK_COLLECT_BRANDS = Object.freeze({
   kfc: { name: 'KFC', aliases: ['KFC'], hosts: ['kfc.co.za'], category: 'Chicken' },
@@ -188,7 +188,7 @@ const verifiedPublicChannel = (value, verifiedHost) => {
   try {
     const url = new URL(String(value || ''));
     const host = String(verifiedHost || '').toLowerCase();
-    return url.protocol === 'https:' && host &&
+    return isRegistrablePublicHostname(host) && url.protocol === 'https:' && host &&
       (url.hostname.toLowerCase() === host || url.hostname.toLowerCase().endsWith('.' + host))
       ? url.toString() : null;
   } catch { return null; }
