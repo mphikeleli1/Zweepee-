@@ -6,7 +6,7 @@ function trustedMediaUrl(raw) {
     const url = new URL(raw);
     const host = url.hostname.toLowerCase();
     const trusted = TRUSTED_MEDIA_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain));
-    return url.protocol === 'https:' && trusted ? url : null;
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && trusted ? url : null;
   } catch {
     return null;
   }
@@ -93,6 +93,7 @@ function pdfTextFromContent(source) {
 export async function extractPdfText(bytes) {
   const source = new TextDecoder('latin1').decode(bytes);
   const streams = [];
+  let totalDecodedBytes = 0;
   const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let match;
   while ((match = streamPattern.exec(source))) {
@@ -105,9 +106,10 @@ export async function extractPdfText(bytes) {
       content = await decompressBounded(rawBytes, 'deflate', MAX_PDF_STREAM_BYTES);
       if (!content) continue;
     }
-    if (content.length > MAX_PDF_TOTAL_DECOMPRESSED_BYTES) continue;
+    if (content.length > MAX_PDF_TOTAL_DECOMPRESSED_BYTES - totalDecodedBytes) break;
+    totalDecodedBytes += content.length;
     streams.push(new TextDecoder('latin1').decode(content));
-    if (streams.reduce((sum, item) => sum + item.length, 0) >= MAX_PDF_TOTAL_DECOMPRESSED_BYTES) break;
+    if (totalDecodedBytes >= MAX_PDF_TOTAL_DECOMPRESSED_BYTES) break;
   }
   return streams.map(pdfTextFromContent).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 50000);
 }
@@ -131,7 +133,7 @@ function zipEntries(bytes) {
   const entries = view.getUint16(eocd + 10, true);
   let cursor = view.getUint32(eocd + 16, true);
   const found = [];
-  for (let i = 0; i < entries && cursor + 46 <= bytes.length; i++) {
+  for (let i = 0; i < Math.min(entries, 256) && cursor + 46 <= bytes.length; i++) {
     if (view.getUint32(cursor, true) !== 0x02014b50) break;
     const method = view.getUint16(cursor + 10, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -139,12 +141,22 @@ function zipEntries(bytes) {
     const extraLength = view.getUint16(cursor + 30, true);
     const commentLength = view.getUint16(cursor + 32, true);
     const localOffset = view.getUint32(cursor + 42, true);
+    const centralEnd = cursor + 46 + nameLength + extraLength + commentLength;
+    if (centralEnd > bytes.length) break;
     const name = new TextDecoder().decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+      cursor = centralEnd;
+      continue;
+    }
     const localNameLength = view.getUint16(localOffset + 26, true);
     const localExtraLength = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    if (dataStart > bytes.length || compressedSize > bytes.length - dataStart) {
+      cursor = centralEnd;
+      continue;
+    }
     found.push({ name, method, compressed: bytes.subarray(dataStart, dataStart + compressedSize) });
-    cursor += 46 + nameLength + extraLength + commentLength;
+    cursor = centralEnd;
   }
   return found;
 }
