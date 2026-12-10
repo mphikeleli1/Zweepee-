@@ -43,6 +43,7 @@ This document describes the food-delivery path currently implemented in mrAI. It
 - Both the payment webhook and scheduled recovery path retry only when the authenticated adapter explicitly proves that no booking was created and the failure is retryable (HTTP 409, 429 or 503 with `bookingCreated: false` and `retryable: true`). The durable claim is reset before retry. After three submissions, the order is marked REJECTED for human reconciliation; time passing alone never authorizes another booking.
 - Stale PROCESSING claims become UNCERTAIN. They are not replayed.
 - A confirmed booking is stored before the order is reported as courier-booked.
+- Customer and restaurant booking confirmations have separate durable one-attempt states. The scheduled worker sends only PENDING notices after a booking ID is stored. Successful sends become SENT; ambiguous send outcomes or stale PROCESSING claims become UNCERTAIN and are not blindly resent. A missing restaurant contact is REJECTED for human correction.
 - Paid orders with expired quotes, rejected bookings or uncertain outcomes are escalated to both customer and restaurant. Neither party is told to dispatch without a confirmed booking.
 
 The Idempotency-Key is sent as the order ID, but mrAI does not assume that a generic courier endpoint honours it. Local compare-and-set locking plus the capped attempt counter is the duplicate-prevention boundary.
@@ -71,4 +72,4 @@ This code hardens the local transaction path; it does not create missing provide
 
 ## Required migrations
 
-Apply migrations 0027_food_courier_booking_safety.sql through 0036_food_courier_retry_limit.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
+Apply migrations 0027_food_courier_booking_safety.sql through 0037_food_courier_booking_notices.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
