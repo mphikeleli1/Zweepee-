@@ -2,6 +2,43 @@ import { consumeApiRateLimit } from '../security/apiRateLimit.js';
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const json = (value) => { try { return JSON.parse(value || '{}'); } catch { return {}; } };
 const now = () => Date.now();
+const EMPLOYER_JSON_MAX_BYTES = 32 * 1024;
+
+async function readEmployerJsonLimited(request) {
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > EMPLOYER_JSON_MAX_BYTES)) {
+    return { ok: false, status: Number(declared) > EMPLOYER_JSON_MAX_BYTES ? 413 : 400 };
+  }
+  if (!request.body) return { ok: false, status: 400 };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > EMPLOYER_JSON_MAX_BYTES) {
+        await reader.cancel('Employer request body too large');
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, status: 400 };
+    return { ok: true, value: parsed };
+  } catch {
+    try { await reader.cancel('Invalid employer JSON'); } catch {}
+    return { ok: false, status: 400 };
+  }
+}
+
+function employerBodyError(status) {
+  return { status, body: { success: false, status: status === 413 ? 'REQUEST_BODY_TOO_LARGE' : 'INVALID_JSON' } };
+}
 const id = (prefix) => prefix + '_' + crypto.randomUUID();
 const b64url = (bytes) => {
   let binary = '';
@@ -29,8 +66,9 @@ export async function issueEmployerRecruitmentToken({ request, env }) {
   const rate = await consumeApiRateLimit(env.DB, request, 'employer-admin-issue', { limit: 8, windowMs: 5 * 60 * 1000, identity: clean(request.headers.get('authorization')) });
   if (!rate.allowed) return { status: 429, body: { success: false, status: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds } };
   if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
-  let body;
-  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const parsedBody = await readEmployerJsonLimited(request);
+  if (!parsedBody.ok) return employerBodyError(parsedBody.status);
+  const body = parsedBody.value;
   const employerId = clean(body?.employerId);
   const label = clean(body?.label) || 'Recruitment access';
   if (!/^[a-zA-Z0-9_-]{3,120}$/.test(employerId) || label.length > 80) {
@@ -87,8 +125,9 @@ export async function revokeEmployerRecruitmentToken({ request, env }) {
   const rate = await consumeApiRateLimit(env.DB, request, 'employer-admin-revoke', { limit: 8, windowMs: 5 * 60 * 1000, identity: clean(request.headers.get('authorization')) });
   if (!rate.allowed) return { status: 429, body: { success: false, status: 'RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds } };
   if (!admin(request, env)) return { status: 401, body: { success: false, status: 'UNAUTHORISED' } };
-  let body;
-  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const parsedBody = await readEmployerJsonLimited(request);
+  if (!parsedBody.ok) return employerBodyError(parsedBody.status);
+  const body = parsedBody.value;
   const tokenId = clean(body?.tokenId);
   if (!tokenId) return { status: 400, body: { success: false, status: 'TOKEN_ID_REQUIRED' } };
   const result = await env.DB.prepare(`
@@ -145,8 +184,9 @@ export async function updateEmployerApplicationStatus({ request, env }) {
   if (!env?.DB?.prepare) return { status: 503, body: { success: false, status: 'DATABASE_NOT_CONFIGURED' } };
   const employer = await authenticateEmployer(request, env);
   if (!employer) return { status: 401, body: { success: false, status: 'EMPLOYER_ACCESS_INVALID_OR_EXPIRED' } };
-  let body;
-  try { body = await request.json(); } catch { return { status: 400, body: { success: false, status: 'INVALID_JSON' } }; }
+  const parsedBody = await readEmployerJsonLimited(request);
+  if (!parsedBody.ok) return employerBodyError(parsedBody.status);
+  const body = parsedBody.value;
   const applicationId = clean(body?.applicationId);
   const nextStatus = clean(body?.status).toUpperCase();
   const detail = clean(body?.detail).slice(0, 1000);
@@ -211,18 +251,23 @@ export async function dispatchCandidateEmploymentNotifications({ db, env, limit 
       n.attempts, c.phone_number
     FROM employment_candidate_notifications n
     JOIN employment_candidates c ON c.candidate_id = n.candidate_id
-    WHERE (n.status IN ('QUEUED', 'FAILED') AND n.attempts < 5)
-       OR (n.status = 'SENDING' AND n.updated_at < ?)
+    WHERE n.status = 'QUEUED' AND n.attempts < 5
     ORDER BY n.created_at ASC LIMIT ?
-  `).bind(Date.now() - 15 * 60 * 1000, Math.min(100, Math.max(1, Number(limit) || 20))).all();
+  `).bind(Math.min(100, Math.max(1, Number(limit) || 20))).all();
   const result = { sent: 0, failed: 0, skipped: 0 };
+  // A stale SENDING row means the provider outcome is unknown. Never resend it
+  // automatically: the provider may already have accepted the first message.
+  await db.prepare(`
+    UPDATE employment_candidate_notifications
+    SET status = 'UNCERTAIN', last_error_code = 'SEND_OUTCOME_UNKNOWN', updated_at = ?
+    WHERE status = 'SENDING' AND updated_at < ?
+  `).bind(Date.now(), Date.now() - 15 * 60 * 1000).run();
   for (const row of rows.results || []) {
     const claim = await db.prepare(`
       UPDATE employment_candidate_notifications
       SET status = 'SENDING', attempts = attempts + 1, updated_at = ?
-      WHERE notification_id = ? AND attempts < 5
-        AND (status IN ('QUEUED', 'FAILED') OR (status = 'SENDING' AND updated_at < ?))
-    `).bind(Date.now(), row.notification_id, Date.now() - 15 * 60 * 1000).run();
+      WHERE notification_id = ? AND attempts < 5 AND status = 'QUEUED'
+    `).bind(Date.now(), row.notification_id).run();
     if (!Number(claim.meta?.changes || 0)) { result.skipped++; continue; }
     try {
       const { WhatsAppTransportAdapter } = await import('../whatsapp/transport.js');
@@ -238,7 +283,7 @@ export async function dispatchCandidateEmploymentNotifications({ db, env, limit 
       const code = String(error?.message || 'WHATSAPP_SEND_FAILED').slice(0, 120);
       await db.prepare(`
         UPDATE employment_candidate_notifications
-        SET status = 'FAILED', last_error_code = ?, updated_at = ?
+        SET status = 'UNCERTAIN', last_error_code = ?, updated_at = ?
         WHERE notification_id = ? AND status = 'SENDING'
       `).bind(code, Date.now(), row.notification_id).run();
       result.failed++;
