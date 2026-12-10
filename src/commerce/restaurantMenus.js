@@ -352,7 +352,9 @@ export class RestaurantMenuService {
       'SELECT * FROM restaurant_orders WHERE transaction_id=? LIMIT 1'
     ).bind(order.transactionId).first();
     if (!saved) throw new Error('The restaurant order could not be saved.');
-    if (String(saved.customer_phone) !== String(order.customerPhone) ||
+    if (String(saved.order_id) !== String(order.orderId) ||
+        String(saved.transaction_id) !== String(order.transactionId) ||
+        String(saved.customer_phone) !== String(order.customerPhone) ||
         String(saved.restaurant_id) !== String(order.restaurantId) ||
         Number(saved.item_price_cents) !== itemSubtotalCents ||
         String(saved.items_json || '') !== JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))) ||
