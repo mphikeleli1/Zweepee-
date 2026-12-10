@@ -46,6 +46,13 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. The native Cloudflare Browser Run binding is configured and the bridge can now read limited live structured product data (JSON-LD Product offers) from a previously verified public HTTPS channel. Discovery still returns candidate links for human selection; it does not yet verify a selected business/branch end-to-end. Product extraction does not yet cover ordinary JavaScript-rendered menus or site-specific modifiers. Automatic checkout submission and status tracking remain deliberately disabled in the native bridge. This is not live ordering yet.
 
 
+
+## Cost controls
+
+The native Browser Run bridge reuses the existing `CATALOG_CACHE_KV` binding. Successful public discovery results are cached for 10 minutes by normalized query and area; validated catalogue results are cached for 60 seconds by verified host and exact customer-facing URL. Cache keys use SHA-256 so unrelated businesses or queries cannot collide into the same cache entry. Only successful, filtered results are cached. Cache read/write failures fall through to the normal live lookup and never block the customer.
+
+A cache hit avoids acquiring a browser session. A cache miss is bounded by a 20-second Browser Run script timeout, and every acquired session is closed in a `finally` block. The short catalogue TTL is intentional: prices and availability must remain fresh, and the existing five-minute catalogue freshness check remains authoritative before checkout. No cache is used to confirm an order, payment, courier booking, or order status.
+
 ## Cloudflare Browser Run bridge
 
 The universal adapter can use the Worker's native `BROWSER` binding through `src/commerce/cloudflareBrowserRun.js`; no separate browser server or Browser Run API token is needed. The Worker config enables the binding and uses a current compatibility date. The bridge searches public web results and returns candidate links for customer selection. Search results are never treated as proof of identity or availability. Once a public channel has been independently verified, the bridge can read its live structured catalogue under a Cloudflare-enforced hostname allowlist. Discovery still requires customer selection/verification where the business identity and branch cannot be proven automatically.
