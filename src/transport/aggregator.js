@@ -142,7 +142,7 @@ export class TransportAggregator {
         })
       });
       if (!response.ok) {
-        return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+        return { success: false, errorCode: response.status >= 500 ? 'COURIER_BOOKING_OUTCOME_UNCERTAIN' : 'COURIER_BOOKING_REJECTED' };
       }
       const payload = await response.json();
       const booking = payload?.booking;
@@ -152,7 +152,7 @@ export class TransportAggregator {
           String(booking?.providerId || '') !== String(providerId) ||
           !['BOOKED', 'CONFIRMED'].includes(status) ||
           !Number.isSafeInteger(booking?.etaMinutes) || booking.etaMinutes <= 0) {
-        return { success: false, errorCode: 'COURIER_BOOKING_RESPONSE_INVALID' };
+        return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
       }
       let trackingUrl = null;
       if (booking.trackingUrl) {
@@ -171,7 +171,7 @@ export class TransportAggregator {
         bookedAt: booking.bookedAt || null
       };
     } catch {
-      return { success: false, errorCode: 'COURIER_BOOKING_PROVIDER_UNAVAILABLE' };
+      return { success: false, errorCode: 'COURIER_BOOKING_OUTCOME_UNCERTAIN' };
     }
   }
 
