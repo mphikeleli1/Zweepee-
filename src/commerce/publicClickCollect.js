@@ -43,6 +43,45 @@ const safeHttpsUrl = (value, allowedHosts) => {
   } catch { return null; }
 };
 
+async function readPublicCheckoutJsonLimited(response, maxBytes = 256 * 1024) {
+  const declared = Number(response?.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+  let body;
+  if (response?.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    body = new TextDecoder().decode(bytes);
+  } else {
+    body = await response.text();
+    if (new TextEncoder().encode(body).byteLength > maxBytes) {
+      throw new Error('PUBLIC_CHECKOUT_RESPONSE_TOO_LARGE');
+    }
+  }
+  const parsed = JSON.parse(body);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('PUBLIC_CHECKOUT_RESPONSE_INVALID');
+  }
+  return parsed;
+}
+
 const validMoney = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
 const validIdempotencyKey = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.trim());
 const MAX_PUBLIC_CATALOG_AGE_MS = 5 * 60 * 1000;
@@ -95,7 +134,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
         ...payload
       })
     });
-    const result = await response.json().catch(() => ({}));
+    let result;
+    try { result = await readPublicCheckoutJsonLimited(response); }
+    catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
     if (!response.ok || result?.ok !== true) {
       return { ok: false, code: result?.code || 'PUBLIC_CHECKOUT_AUTOMATION_FAILED' };
     }
@@ -247,7 +288,9 @@ export class AnyPublicBusinessAdapter {
         ...payload
       })
     });
-    const result = await response.json().catch(() => ({}));
+    let result;
+    try { result = await readPublicCheckoutJsonLimited(response); }
+    catch { return { ok: false, code: 'PUBLIC_CHECKOUT_RESPONSE_INVALID' }; }
     return response.ok && result?.ok === true
       ? result
       : { ok: false, code: result?.code || 'PUBLIC_CHECKOUT_AUTOMATION_FAILED' };
