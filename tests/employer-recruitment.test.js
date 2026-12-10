@@ -84,7 +84,8 @@ test('candidate application updates are delivered from a retryable WhatsApp outb
   assert.deepEqual(result, { sent: 1, failed: 0, skipped: 0 });
   assert.equal(updates.length, 3);
   assert.match(updates[0].sql, /status = 'SENDING'/);
-  assert.match(updates[1].sql, /status = 'SENDING'/);\n  assert.match(updates[2].sql, /status = 'SENT'/);
+  assert.match(updates[1].sql, /status = 'SENDING'/);
+  assert.match(updates[2].sql, /status = 'SENT'/);
 });
 
 
