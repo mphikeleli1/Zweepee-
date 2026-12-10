@@ -3672,7 +3672,15 @@ export class WhatsAppSessionEngine {
           return { text: 'Payment is not enabled yet: the restaurant and courier Paystack payout accounts must both be configured. No payment link has been created.' };
         }
         const marginCents = Number(order.customer_total_cents) - Number(order.item_price_cents) - Number(order.courier_amount_cents);
-        const claimed = await menuService.claimPaymentInitialization(orderId, waId);
+        const paymentReference = `mrai-food-${order.order_id}`;
+        const claimed = await menuService.claimPaymentInitialization({
+          orderId, customerPhone: waId, email, reference: paymentReference,
+          restaurantSubaccount: order.paystack_subaccount_code,
+          courierSubaccount,
+          expectedRestaurantShareCents: Number(order.item_price_cents),
+          expectedCourierShareCents: Number(order.courier_amount_cents),
+          expectedPlatformShareCents: marginCents
+        });
         if (!claimed) {
           const latest = await menuService.getCustomerOrder(orderId, waId);
           if (latest?.payment_status === 'PAID') {
@@ -3689,7 +3697,7 @@ export class WhatsAppSessionEngine {
         try {
           const payment = await this.paystack.initializeFoodSplitPayment({
             email,
-            reference: `mrai-food-${order.order_id}`,
+            reference: paymentReference,
             foodSubtotalCents: Number(order.item_price_cents),
             courierCostCents: Number(order.courier_amount_cents),
             courierMarginCents: marginCents,
