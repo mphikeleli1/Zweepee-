@@ -1185,6 +1185,28 @@ export default {
               }
             }
           }
+          // Retry only when the authenticated courier adapter explicitly proves
+          // that no booking was created. Reset the durable claim before asking
+          // Paystack to redeliver this same verified payment event.
+          if (isRetryableCourierBookingFailure(booking)) {
+            const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(order.order_id);
+            if (!reset) {
+              await idempotency.complete(`paystack_${eventId}`, {
+                processed: true, orderId: order.order_id, paymentRecorded: true,
+                courierBooked: false, reconciliationRequired: true,
+                courierError: 'SAFE_RETRY_STATE_RESET_FAILED'
+              });
+              return new Response(JSON.stringify({
+                status: 'accepted', orderId: order.order_id, paymentRecorded: true,
+                courierBooked: false, reconciliationRequired: true
+              }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+            }
+            await idempotency.release(`paystack_${eventId}`);
+            return new Response(JSON.stringify({
+              status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
+              courierBooked: false, courierError: booking.errorCode
+            }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+          }
           // Notify both parties. Persist acknowledgements so the scheduled
           // reconciler does not send the same alert again after a webhook retry.
           if (paid.updated || booking?.success || booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
@@ -1211,15 +1233,6 @@ export default {
             } catch (notifyError) {
               console.error('[food-order-notification] restaurant alert outcome uncertain:', notifyError?.message || 'unknown');
             }
-          }
-          // A transient courier error must keep the Paystack event retryable.
-          // The same orderId is sent as the courier provider's Idempotency-Key.
-          if (isRetryableCourierBookingFailure(booking)) {
-            await idempotency.release(`paystack_${eventId}`);
-            return new Response(JSON.stringify({
-              status: 'retry_required', orderId: order.order_id, paymentRecorded: true,
-              courierBooked: false, courierError: booking?.errorCode || 'COURIER_BOOKING_UNCONFIRMED'
-            }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
           }
         }
         const courierBooked = !!(booking?.success || order.courier_booking_id);
