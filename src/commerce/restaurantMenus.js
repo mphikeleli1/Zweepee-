@@ -94,6 +94,35 @@ export class RestaurantMenuService {
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
   }
 
+  async claimCourierBooking(orderId) {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const now = Date.now();
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?, updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'`)
+      .bind(now, now, String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markCourierBookingUncertain(orderId, reason = 'PROVIDER_OUTCOME_UNKNOWN') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='UNCERTAIN', courier_booking_error=?, updated_at=?
+      WHERE order_id=? AND courier_booking_state='PROCESSING' AND courier_booking_id IS NULL`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markCourierBookingRejected(orderId, reason = 'PROVIDER_REJECTED') {
+    if (!this.db || !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='REJECTED', courier_booking_error=?, updated_at=?
+      WHERE order_id=? AND courier_booking_state='PROCESSING' AND courier_booking_id IS NULL`)
+      .bind(String(reason).slice(0, 120), Date.now(), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async recordCourierBooking({ orderId, bookingId, trackingUrl, etaMinutes }) {
     if (!this.db || !String(bookingId || '').trim() || !Number.isSafeInteger(etaMinutes) || etaMinutes <= 0) {
       return { updated: false, reason: 'INVALID_BOOKING' };
@@ -101,8 +130,10 @@ export class RestaurantMenuService {
     const safeTracking = /^https:\/\//i.test(String(trackingUrl || '')) ? String(trackingUrl) : null;
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
-          delivery_status='BOOKED', status='COURIER_BOOKED', updated_at=?
-      WHERE order_id=? AND status='PAID' AND payment_status='PAID' AND courier_booking_id IS NULL`)
+          delivery_status='BOOKED', courier_booking_state='BOOKED', courier_booking_error=NULL,
+          status='COURIER_BOOKED', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
       .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1 };
   }
