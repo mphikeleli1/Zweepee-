@@ -67,7 +67,7 @@ test('employer status changes enforce employer ownership and legal transitions',
   const changeToken = statements[0].args[3];
   assert.ok(changeToken);
   assert.equal(statements[1].args[8], changeToken);
-  assert.equal(statements[2].args[8], changeToken);
+  assert.equal(statements[2].args[9], changeToken);
   assert.equal(statements[3].args[6], changeToken);
 });
 
