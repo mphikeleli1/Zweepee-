@@ -945,6 +945,7 @@ export default {
             userId: sender,
             toNumber: callRequest.toNumber,
             purpose: callRequest.purpose,
+            actionId: callRequest.actionId,
             authorized: callRequest.authorized === true,
             metadata: { source: 'whatsapp' }
           });
@@ -954,7 +955,10 @@ export default {
             CALL_LIMITER_UNAVAILABLE: 'Calling is temporarily unavailable because the safety limit could not be checked. No call was placed.',
             DAILY_CALL_LIMIT_REACHED: 'You have reached the daily outbound calling limit. No further call was placed today.',
             INVALID_PHONE_NUMBER: 'The call could not be placed because the phone number configuration is invalid.',
-            KROSAI_NETWORK_ERROR: 'KrosAI could not be reached. No call was confirmed; please check before trying again.',
+            KROSAI_OUTCOME_UNCERTAIN: 'I cannot confirm whether KrosAI accepted this call. I have locked this approval to prevent a duplicate. Support must reconcile the provider record before another attempt.',
+            ACTION_LEDGER_UNAVAILABLE: 'Calling is paused because mrAI cannot securely record this approved action. No call was submitted.',
+            ACTION_ALREADY_ACCEPTED: 'This approved call action was already accepted by KrosAI. I will not submit it again.',
+            ACTION_ALREADY_CLAIMED: 'This approved call action has already been used or is awaiting reconciliation. I will not submit it again.',
             KROSAI_CALL_REJECTED: 'KrosAI rejected the call request. No call was confirmed.',
             KROSAI_UNCONFIRMED_RESPONSE: 'KrosAI did not return a call reference, so I cannot confirm that the request was accepted.'
           };
