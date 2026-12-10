@@ -246,13 +246,15 @@ export class PaystackPaymentGateway {
     throw new Error('Payment request creation is not implemented. No payment link was created.');
   }
 
-  async processRefund({ transactionReference, amountCents, customerNote, merchantNote }) {
+  async processRefund({ transactionReference, refundReference, amountCents, customerNote, merchantNote }) {
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required to submit a refund.');
     }
     const reference = String(transactionReference || '').trim();
     const amount = Number(amountCents);
+    const stableRefundReference = String(refundReference || '').trim();
     if (!/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
+        !/^[A-Za-z0-9_-]{8,64}$/.test(stableRefundReference) ||
         !Number.isSafeInteger(amount) || amount <= 0 ||
         String(customerNote || '').trim().length < 5 ||
         String(merchantNote || '').trim().length < 5) {
@@ -270,6 +272,7 @@ export class PaystackPaymentGateway {
       body: JSON.stringify({
         transaction: reference,
         amount,
+        reference: stableRefundReference,
         currency: 'ZAR',
         customer_note: String(customerNote).trim().slice(0, 120),
         merchant_note: String(merchantNote).trim().slice(0, 500)
@@ -286,7 +289,7 @@ export class PaystackPaymentGateway {
         Number(refund.amount) !== amount ||
         String(refund.currency || '').toUpperCase() !== 'ZAR' ||
         !Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
-        !String(refund.reference || '').trim() ||
+        String(refund.reference || '') !== stableRefundReference ||
         !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
       throw new Error('Paystack did not return a verifiable refund acknowledgement.');
     }
