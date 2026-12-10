@@ -46,9 +46,9 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('SET status=?, paystack_refund_id')) {
-              if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED'].includes(refund.status) ||
+              if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED'].includes(refund.status) ||
                   refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
-              refund.status = args[0];
+              if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
               return { meta: { changes: 1 } };
@@ -173,6 +173,24 @@ test('refund submission stores provider ID and only accepts the reserved referen
   assert.equal(await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   }), false);
+});
+
+test('refund webhook may arrive before Paystack submission acknowledgement without losing final status', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  const event = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(event.updated, true);
+  assert.equal(getRefund().status, 'PROCESSED');
+  const acknowledged = await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+  assert.equal(acknowledged, true);
+  assert.equal(getRefund().status, 'PROCESSED');
+  assert.equal(getRefund().paystack_refund_id, 98765);
 });
 
 test('refund webhooks require the exact unique refund reference after pending', async () => {
