@@ -1141,10 +1141,6 @@ export default {
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || onboardingActive || resumeJobSearch) {
-            if (resumeJobSearch) {
-              onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-            }
             if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
