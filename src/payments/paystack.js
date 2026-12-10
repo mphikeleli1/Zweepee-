@@ -212,10 +212,10 @@ export class PaystackPaymentGateway {
       throw new TypeError('A payment reference and expected amount are required.');
     }
 
-    const response = await fetch(\`https://api.paystack.co/transaction/verify/\${encodeURIComponent(reference)}\`, {
+    const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
-      headers: { Authorization: \`Bearer \${this.secretKey}\` }
+      headers: { Authorization: `Bearer ${this.secretKey}` }
     });
     const result = await readPaystackJsonLimited(response);
     const data = result.data || {};
