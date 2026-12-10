@@ -62,7 +62,13 @@ test('employer status changes enforce employer ownership and legal transitions',
   assert.match(statements[2].sql, /employment_recruitment_audit/);
   assert.match(statements[2].sql, /WHERE EXISTS/);
   assert.match(statements[3].sql, /employment_candidate_notifications/);
-  assert.match(statements[3].sql, /a.updated_at = \?/);
+
+  assert.match(statements[3].sql, /a.status_change_token = \\?/);
+  const changeToken = statements[0].args[3];
+  assert.ok(changeToken);
+  assert.equal(statements[1].args[8], changeToken);
+  assert.equal(statements[2].args[8], changeToken);
+  assert.equal(statements[3].args[6], changeToken);
 });
 
 
