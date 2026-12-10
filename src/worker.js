@@ -1389,18 +1389,20 @@ export default {
       const now = Date.now();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        courier_customer_alerted_at, courier_owner_alerted_at
+        courier_customer_alerted_at, courier_owner_alerted_at, courier_booking_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
+          AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED')
           AND (quote_expires_at>? OR courier_customer_alerted_at IS NULL OR courier_owner_alerted_at IS NULL)
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
       for (const order of pendingCourierOrders.results || []) {
-        if (!await menuService.claimCourierBooking(order.order_id)) continue;
         if (Number(order.quote_expires_at) <= now) {
-          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+          if (order.courier_booking_state === 'NOT_STARTED') {
+            if (!await menuService.claimCourierBooking(order.order_id)) continue;
+            await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+          }
           const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
             .bind(order.restaurant_id).first();
           if (!order.courier_customer_alerted_at) {
@@ -1429,6 +1431,7 @@ export default {
           }
           continue;
         }
+        if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
         const booking = await courier.bookLiveDelivery({
           orderId: order.order_id, providerId: order.courier_provider,
           providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
