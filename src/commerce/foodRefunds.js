@@ -60,9 +60,9 @@ export class FoodRefundService {
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND status='PROCESSING' AND paystack_refund_id IS NULL`)
+      WHERE order_id=? AND refund_reference=? AND status='PROCESSING' AND paystack_refund_id IS NULL`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
-        Date.now(), clean(orderId)).run();
+        Date.now(), clean(orderId), clean(provider.refundReference)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
