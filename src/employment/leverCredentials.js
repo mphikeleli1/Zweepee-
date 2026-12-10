@@ -5,7 +5,7 @@ const clean = (value) => typeof value === 'string' ? value.trim() : '';
 async function readJsonBodyLimited(request, maxBytes = 32 * 1024) {
   if (!request?.body) return { ok: false, status: 400 };
   const declared = request.headers.get('content-length');
-  if (declared !== null && (!/^\\d+$/.test(declared) || Number(declared) > maxBytes)) {
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
     return { ok: false, status: Number(declared) > maxBytes ? 413 : 400 };
   }
   const reader = request.body.getReader();
