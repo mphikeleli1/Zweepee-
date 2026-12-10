@@ -556,3 +556,27 @@ test('registrable host validation rejects unlisted shared public suffixes and ho
     assert.equal(isRegistrablePublicHostname(host), true, host);
   }
 });
+
+test('fixed-chain adapters use native Cloudflare Browser Run without external automation credentials', async () => {
+  let acquired = 0;
+  const adapter = new PublicClickCollectAdapter('kfc', {
+    env: { BROWSER: {
+      acquire: async options => {
+        acquired++;
+        assert.deepEqual(options.guardrails, { allowedDomains: ['kfc.co.za', '*.kfc.co.za'] });
+        return { sessionId: 'kfc-browser-session' };
+      },
+      script: async (code) => new Response(JSON.stringify({ success: true, result: {
+        title: 'KFC South Africa', url: 'https://order.kfc.co.za/',
+        brandVerified: true, orderingChannelVisible: true, branch: 'Sandton',
+        checkedAt: Date.now()
+      } })),
+      closeSession: async () => {}
+    } }
+  });
+  const result = await adapter.discover({ area: 'Sandton' });
+  assert.equal(result.available, true);
+  assert.equal(result.brandName, 'KFC');
+  assert.equal(result.channelUrl, 'https://order.kfc.co.za/');
+  assert.equal(acquired, 1);
+});
