@@ -208,6 +208,30 @@ test('Adzuna rejects provider IDs that would collide after sanitising', async ()
   assert.equal(saved.length, 0);
 });
 
+test('Adzuna never stores vacancies with invalid, stale, or implausibly future dates', async () => {
+  const writes = [];
+  const db = { prepare() { return { bind() { return { run: async () => { writes.push(true); return { meta: { changes: 1 } }; } }; } }; } };
+  const oldDate = new Date(Date.now() - 31 * 86400000).toISOString();
+  const farFuture = new Date(Date.now() + 2 * 86400000).toISOString();
+  const feed = new AdzunaSouthAfricaFeed(async () => ({
+    ok: true,
+    json: async () => ({
+      results: [
+        { ...sample.results[0], id: 'old-job', created: oldDate },
+        { ...sample.results[0], id: 'future-job', created: farFuture },
+        { ...sample.results[0], id: 'bad-date-job', created: 'not-a-date' },
+        { ...sample.results[0], id: 'missing-date-job', created: undefined }
+      ]
+    })
+  }));
+  const result = await feed.collect(db, {
+    appId: 'id', appKey: 'key', commercialPermission: true, searchTerms: ['driver']
+  });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 4);
+  assert.equal(writes.length, 0);
+});
+
 test('Adzuna treats a missing results array as a provider schema error', async () => {
   const feed = new AdzunaSouthAfricaFeed(async () => ({
     ok: true,
