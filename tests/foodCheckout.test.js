@@ -370,3 +370,35 @@ test('Paystack placeholder operations never fabricate payment, refund or settlem
     courierAmountCents: 1000, platformMarginCents: 1000
   }), /no settlement is claimed/i);
 });
+
+
+test('courier quote adapter rejects oversized provider responses', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response('{}', {
+      status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
+    })
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food' }]
+  });
+  assert.equal(result.cheapestQuote, null);
+  assert.equal(result.errorCode, 'COURIER_PROVIDER_UNAVAILABLE');
+});
+
+test('courier booking treats oversized acknowledgements as uncertain, not safe to retry', async () => {
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response('{}', {
+      status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
+    })
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-large-response', providerId: 'pingo', providerQuoteId: 'quote-1',
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ name: 'Meal', category: 'Food', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
+});
