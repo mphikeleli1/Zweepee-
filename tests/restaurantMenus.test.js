@@ -264,6 +264,54 @@ test('rejects reuse of a transaction ID with a different order ID', async () => 
   }), /already bound to a different customer order/i);
 });
 
+test('Paystack payment session stores the exact two-subaccount split for webhook verification', async () => {
+  let savedSql = '';
+  let savedArgs = [];
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { savedSql = sql; savedArgs = args; return { meta: { changes: 1 } }; }
+  }) }) };
+  const result = await new RestaurantMenuService(db).savePaymentInitialization({
+    orderId: 'food-order-123', customerPhone: '+27821111111',
+    email: 'customer@example.com', reference: 'mrai-food-12345678',
+    authorizationUrl: 'https://checkout.paystack.com/abc123',
+    restaurantSubaccount: 'ACCT_RESTAURANT123',
+    courierSubaccount: 'ACCT_COURIER123',
+    expectedRestaurantShareCents: 9000,
+    expectedCourierShareCents: 4000,
+    expectedPlatformShareCents: 400
+  });
+  assert.equal(result, true);
+  assert.match(savedSql, /payment_split_state='UNVERIFIED'/);
+  assert.ok(savedArgs.includes('ACCT_RESTAURANT123'));
+  assert.ok(savedArgs.includes('ACCT_COURIER123'));
+  assert.ok(savedArgs.includes(9000));
+  assert.ok(savedArgs.includes(4000));
+  assert.ok(savedArgs.includes(400));
+  assert.ok(savedArgs.includes(13400));
+});
+
+test('Paystack payment session refuses identical subaccounts and invalid split amounts', async () => {
+  const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
+  const service = new RestaurantMenuService(db);
+  const base = {
+    orderId: 'food-order-123', customerPhone: '+27821111111',
+    email: 'customer@example.com', reference: 'mrai-food-12345678',
+    authorizationUrl: 'https://checkout.paystack.com/abc123',
+    restaurantSubaccount: 'ACCT_RESTAURANT123',
+    courierSubaccount: 'ACCT_COURIER123',
+    expectedRestaurantShareCents: 9000,
+    expectedCourierShareCents: 4000,
+    expectedPlatformShareCents: 400
+  };
+  await assert.rejects(() => service.savePaymentInitialization({
+    ...base, courierSubaccount: base.restaurantSubaccount
+  }), /valid Paystack subaccounts/i);
+  const mismatched = await service.savePaymentInitialization({
+    ...base, expectedPlatformShareCents: 401
+  });
+  assert.equal(mismatched, false);
+});
+
 test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
   const service = new RestaurantMenuService({ prepare: () => { throw new Error('DB must not be called'); } });
   const input = {
