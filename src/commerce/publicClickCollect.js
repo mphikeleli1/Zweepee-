@@ -182,6 +182,9 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
   }
 
   async fetchCatalog({ area, branchQuery, channelUrl } = {}) {
+    // No retailer browser/automation catalogue path is enabled until its DNS/IP
+    // egress boundary is independently verified.
+    return [];
     const verifiedUrl = safeHttpsUrl(channelUrl, this.brand.hosts);
     if (!verifiedUrl) return [];
     const result = await this.call('catalog', { area, branchQuery, channelUrl: verifiedUrl });
@@ -356,6 +359,8 @@ export class AnyPublicBusinessAdapter {
   }
 
   async fetchCatalog(discovery) {
+    // Apply the same fail-closed rule to open-world retailers and legacy runners.
+    return [];
     const channelUrl = verifiedPublicChannel(discovery?.channelUrl, discovery?.verifiedHost);
     if (!channelUrl || !discovery?.identityEvidenceId) return [];
     const result = await this.call('catalog', {
