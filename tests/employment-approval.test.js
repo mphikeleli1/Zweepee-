@@ -24,7 +24,7 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.equal(result.status, 'MANDATE_REVOKED');
   assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
   assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
-  assert.ok(statements.some(({sql}) => sql.includes("status IN ('QUEUED', 'AWAITING_CANDIDATE_ANSWERS')")));
+  assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')") && sql.includes("approval_status='REVOKED'")));
 });
 
 test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
@@ -184,10 +184,12 @@ test('application approval atomically rechecks vacancy freshness after reading i
   const engine = new EmploymentJourneyEngine(db);
   const result = await engine.approveApplication('+27820000011', 'MR-RACE');
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
+  assert.ok(approvalUpdateSql.includes('employment_candidates'));
+  assert.ok(approvalUpdateSql.includes('c.application_mandate=1'));
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 4);
+  assert.equal(approvalUpdateArgs.length, 5);
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
