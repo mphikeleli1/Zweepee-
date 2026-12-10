@@ -576,3 +576,36 @@ test('universal destination journey state survives a fresh engine and explicit c
   assert.equal(cleared.state.pendingOrchestration, null);
   assert.equal(cleared.state.activeOrchestrationTaskId, null);
 });
+
+test('stale SUBMITTING applications become visible uncertainty and are never queued for automatic replay', async () => {
+  const stale = [{ application_id: 'app_crashed', updated_at: 1000 }];
+  const statements = [];
+  let state = 'SUBMITTING';
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          all: async () => sql.includes("status='SUBMITTING'")
+            ? { results: stale } : { results: [] },
+          first: async () => sql.includes('SELECT application_id FROM employment_applications')
+            ? { application_id: 'app_crashed' } : null,
+          run: async () => {
+            if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) {
+              if (state !== 'SUBMITTING') return { meta: { changes: 0 } };
+              state = 'SUBMISSION_UNCERTAIN';
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 1 } };
+          }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reconcileStaleSubmissions({ staleAfterMs: 60 * 1000 });
+  assert.deepEqual(result, { success: true, reconciled: 1 });
+  assert.equal(state, 'SUBMISSION_UNCERTAIN');
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events') &&
+    entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
+});
