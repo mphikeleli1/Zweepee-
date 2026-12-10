@@ -152,7 +152,7 @@ export class RestaurantMenuService {
     const actualPaystack = Number(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
     const transactionId = normalizePaystackTransactionId(providerTransactionId);
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId || !transactionId ||
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId ||
         !Number.isSafeInteger(actualRestaurant) || actualRestaurant <= 0 ||
         !Number.isSafeInteger(actualCourier) || actualCourier <= 0 ||
         !Number.isSafeInteger(actualIntegration) || actualIntegration < 0 ||
@@ -179,12 +179,13 @@ export class RestaurantMenuService {
       SET payment_status='PAID', payment_split_state='VERIFIED',
           actual_restaurant_share_cents=?, actual_courier_share_cents=?,
           actual_integration_share_cents=?, actual_paystack_share_cents=?,
-          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?, settlement_reconciliation_state=?,
           payment_event_id=?, paid_at=?, status='PAID', updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
       .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
-        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, String(eventId), Number(paidAt), Date.now(),
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, transactionId ? 'NOT_CHECKED' : 'UNKNOWN',
+        String(eventId), Number(paidAt), Date.now(),
         row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, duplicate: true, reason: 'PAYMENT_RACE' };
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
@@ -201,7 +202,7 @@ export class RestaurantMenuService {
     const actualPaystack = observed(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : observed(paystackFeeCents);
     const transactionId = normalizePaystackTransactionId(providerTransactionId);
-    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId || !transactionId) {
+    if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
       return { updated: false, reason: 'INVALID_PAYMENT' };
     }
     const row = await this.getOrderByPaymentReference(reference);
@@ -216,7 +217,7 @@ export class RestaurantMenuService {
       SET payment_status='PAID', payment_split_state='MISMATCH',
           actual_restaurant_share_cents=?, actual_courier_share_cents=?,
           actual_integration_share_cents=?, actual_paystack_share_cents=?,
-          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?, settlement_reconciliation_state=?,
           payment_event_id=?, paid_at=?, status='PAID',
           courier_booking_state='UNCERTAIN',
           courier_booking_error='PAYSTACK_SPLIT_MISMATCH',
@@ -224,7 +225,8 @@ export class RestaurantMenuService {
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
       .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
-        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, String(eventId), Number(paidAt), Date.now(),
+        fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, transactionId ? 'NOT_CHECKED' : 'UNKNOWN',
+        String(eventId), Number(paidAt), Date.now(),
         row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return { updated: false, reason: 'PAYMENT_RACE' };
