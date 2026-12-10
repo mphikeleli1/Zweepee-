@@ -1388,7 +1388,7 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/reconcile' && method === 'GET') {
-      const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+      const authorization = request.headers.get('authorization') || '';\n      const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
       const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
       if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
           !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
