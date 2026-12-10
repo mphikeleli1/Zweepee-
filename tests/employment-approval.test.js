@@ -610,10 +610,12 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
     entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
 });
 
-test('application dispatcher rechecks vacancy status and expiry in the atomic claim', async () => {
+test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
   let adapterCalls = 0;
   let claimSql = '';
   let claimArgs = [];
+  let expirySql = '';
+  let eventWrites = 0;
   const db = {
     prepare(sql) {
       return {
@@ -632,6 +634,11 @@ test('application dispatcher rechecks vacancy status and expiry in the atomic cl
                 // Simulate the vacancy being closed after selection but before claim.
                 return { meta: { changes: 0 } };
               }
+              if (sql.includes("SET status='EXPIRED'")) {
+                expirySql = sql;
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) eventWrites++;
               return { meta: { changes: 1 } };
             }
           };
@@ -645,11 +652,14 @@ test('application dispatcher rechecks vacancy status and expiry in the atomic cl
       return { success: true, submitted: true, reference: 'must-not-submit' };
     } }
   });
-  await engine.dispatchQueuedWork({ limit: 1 });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
   assert.match(claimSql, /employment_vacancies/);
-  assert.match(claimSql, /v\.status='ACTIVE'/);
-  assert.match(claimSql, /v\.source_verified=1/);
-  assert.match(claimSql, /v\.expires_at IS NULL OR v\.expires_at > \?/);
+  assert.match(claimSql, /v\\.status='ACTIVE'/);
+  assert.match(claimSql, /v\\.source_verified=1/);
+  assert.match(claimSql, /v\\.expires_at IS NULL OR v\\.expires_at > \\?/);
   assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.match(expirySql, /COALESCE\\(v\\.source_verified, 0\\) <> 1/);
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
+  assert.equal(result.applicationsExpired, 1);
+  assert.equal(eventWrites, 1, 'the stale application must have an audit event');
 });
