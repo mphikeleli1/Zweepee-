@@ -246,7 +246,7 @@ test('fixed-brand automatic checkout remains disabled until end-to-end verificat
     items: [{ id: 'meal-1', quantity: 1 }]
   });
   assert.equal(result.success, false);
-  assert.equal(result.code, 'ORDER_CONFIRMATION_NOT_VERIFIED');
+  assert.equal(result.code, 'HUMAN_CHECKOUT_FLOW_NOT_YET_VERIFIED');
 });
 
 test('order submission never reports success for unverified or rejected responses', async () => {
