@@ -128,8 +128,12 @@ export async function settleVerifiedFoodOrder({
     return { ok: true, paymentRecorded: true, courierBooked: false,
       retryRequired: true, courierError: booking.errorCode };
   }
-  const courierBooked = !!(booking?.success || settledOrder.courier_booking_id);
-  const reconciliationRequired = !courierBooked && settledOrder.courier_booking_state === 'UNCERTAIN';
+  // Re-read after the courier claim/provider call so a concurrent webhook or
+  // operator sees the winning booking state rather than a stale pre-claim row.
+  const latestOrder = await restaurantOrders.getOrderByPaymentReference(reference);
+  const finalOrder = latestOrder || settledOrder;
+  const courierBooked = !!(booking?.success || finalOrder.courier_booking_id);
+  const reconciliationRequired = !courierBooked && finalOrder.courier_booking_state === 'UNCERTAIN';
   if (sourceName === 'OPERATOR_RECOVERY') {
     const state = courierBooked ? 'PAYMENT_VERIFIED_COURIER_BOOKED' :
       reconciliationRequired ? 'PAYMENT_VERIFIED_COURIER_QUARANTINED' : 'PAYMENT_VERIFIED_FULFILLMENT_PENDING';
@@ -141,7 +145,7 @@ export async function settleVerifiedFoodOrder({
       .bind(String(eventId), reference, amountCents,
         courierBooked ? 'RECONCILED' : 'NEEDS_RECONCILIATION', Date.now(),
         `Operator ${String(reviewer).slice(0,120)}; evidence ${String(evidenceReference).slice(0,500)}; transaction ${transactionId}; ${state}.`).run();
-    await writeOperatorAudit(env, { transactionId, order: settledOrder, reviewer, evidenceReference,
+    await writeOperatorAudit(env, { transactionId, order: finalOrder, reviewer, evidenceReference,
       previousState: persisted.payment_status, resolvedState: state });
   }
   return { ok: true, paymentRecorded: true, splitVerified: true,
