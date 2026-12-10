@@ -3,6 +3,29 @@ import assert from 'node:assert/strict';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 
+test('revoking job-application permission disables mandate and cancels queued work', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ candidate_id: 'candidate_revoke' }),
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.revokeCandidateMandate('27820000015');
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'MANDATE_REVOKED');
+  assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at')));
+  assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
+});
+
 test('job-search consent does not authorise automatic CV sharing or blanket applications', async () => {
   const engine = new JobSeekerOnboardingEngine(null);
   await engine.saveOnboardingState('27820000000', {
