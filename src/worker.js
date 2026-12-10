@@ -1560,6 +1560,16 @@ export default {
           status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-settlement-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
       const orderId = String(url.searchParams.get('orderId') || '').trim();
       const accountRole = String(url.searchParams.get('account') || '').trim().toLowerCase();
       if (!orderId || orderId.length > 128 || !['restaurant', 'courier', 'platform'].includes(accountRole)) {
