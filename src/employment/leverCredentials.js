@@ -1,6 +1,7 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
+import { consumeApiRateLimit } from '../security/apiRateLimit.js';
 
 async function readJsonBodyLimited(request, maxBytes = 32 * 1024) {
   if (!request?.body) return { ok: false, status: 400 };
@@ -69,7 +70,7 @@ function constantTimeEqual(a, b) {
 }
 
 export async function submitEmployerRegistration({ request, env }) {
-  if (!env?.DB?.prepare || !env?.USERS_KV?.put) {
+  if (!env?.DB?.prepare) {
     return { status: 503, body: { success: false, status: 'EMPLOYER_REGISTRATION_NOT_CONFIGURED' } };
   }
   const parsedBody = await readJsonBodyLimited(request);
@@ -101,11 +102,18 @@ export async function submitEmployerRegistration({ request, env }) {
       return { status: 400, body: { success: false, status: 'INVALID_COMPANY_WEBSITE' } };
     }
   }
-  const ip = clean(request.headers.get('cf-connecting-ip')) || 'unknown';
-  const rateKey = 'employer-registration-rate:' + btoa(unescape(encodeURIComponent(ip + '|' + email))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 100);
-  const prior = await env.USERS_KV.get(rateKey);
-  if (prior) return { status: 429, body: { success: false, status: 'REGISTRATION_RATE_LIMITED' } };
-  await env.USERS_KV.put(rateKey, '1', { expirationTtl: 3600 });
+  // D1's atomic increment protects the IP bucket across Worker isolates;
+  // the email bucket also limits repeated submissions for one contact.
+  let rate;
+  try {
+    rate = await consumeApiRateLimit(env.DB, request, 'employer-registration', {
+      limit: 5, windowMs: 60 * 60 * 1000, identity: email
+    });
+  } catch (error) {
+    console.error('[employer-registration] durable rate limit unavailable:', error?.message || 'unknown');
+    return { status: 503, body: { success: false, status: 'REGISTRATION_RATE_LIMIT_UNAVAILABLE' } };
+  }
+  if (!rate.allowed) return { status: 429, body: { success: false, status: 'REGISTRATION_RATE_LIMITED', retryAfterSeconds: rate.retryAfterSeconds || 3600 } };
   const duplicate = await env.DB.prepare(`
     SELECT request_id FROM employment_employer_registration_requests
     WHERE contact_email = ? AND status IN ('PENDING_REVIEW', 'APPROVED')
