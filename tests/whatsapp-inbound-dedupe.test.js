@@ -112,9 +112,9 @@ test('provider namespaces are independent', async () => {
   assert.equal((await claimWhatsAppInboundEvent(db, 'META_WEBHOOK', 'same-id')).claimed, true);
 });
 
-test('messages without provider IDs remain processable but are not deduplicated', async () => {
+test('messages without provider IDs are rejected rather than processed without deduplication', async () => {
   assert.deepEqual(await claimWhatsAppInboundEvent(null, 'GREEN_API', null), {
-    claimed: true, deduplicated: false, token: null
+    claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID'
   });
 });
 
