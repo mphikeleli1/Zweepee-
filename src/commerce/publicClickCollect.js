@@ -202,7 +202,8 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     });
     if (!result.ok) return { success: false, code: result.code };
     if (!String(result.orderReference || '').trim() ||
-        !['SUBMITTED', 'ACCEPTED', 'READY_FOR_COLLECTION'].includes(result.status)) {
+        !['SUBMITTED', 'ACCEPTED', 'READY_FOR_COLLECTION'].includes(result.status) ||
+        !String(result.evidenceId || '').trim()) {
       return { success: false, code: 'ORDER_CONFIRMATION_NOT_VERIFIED' };
     }
     return {
