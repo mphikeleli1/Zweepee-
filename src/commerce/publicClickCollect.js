@@ -1,5 +1,5 @@
 import { CommerceAdapterInterface } from './adapters/interface.js';
-import { isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
+import { CloudflareBrowserRunBridge, isPublicHttps, isRegistrablePublicHostname } from './cloudflareBrowserRun.js';
 
 // High-priority South African chains. These are discovery targets, NOT claims of live
 // ordering support. The browser must verify the actual brand, branch, customer channel,
@@ -167,7 +167,7 @@ export class PublicClickCollectAdapter extends CommerceAdapterInterface {
     if (!result.ok) return { available: false, code: result.code };
     const channelUrl = safeHttpsUrl(result.channelUrl, this.brand.hosts);
     if (!channelUrl) return { available: false, code: 'UNVERIFIED_CUSTOMER_CHANNEL' };
-    if (this.browserRun.isConfigured() &&
+    if (this.browserRun?.isConfigured() &&
         (result.brandVerified !== true || result.orderingChannelVisible !== true)) {
       return { available: false, code: 'BRAND_OR_ORDERING_CHANNEL_NOT_VERIFIED' };
     }
