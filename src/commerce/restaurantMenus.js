@@ -178,7 +178,15 @@ export class RestaurantMenuService {
     return { updated: true, order: { ...row, payment_status: 'PAID', status: 'PAID' } };
   }
 
-  async markPaymentSplitMismatch({ reference, amountCents, eventId, paidAt = Date.now() }) {
+  async markPaymentSplitMismatch({ reference, amountCents, eventId, paidAt = Date.now(),
+    actualRestaurantShareCents = null, actualCourierShareCents = null,
+    actualIntegrationShareCents = null, actualPaystackShareCents = null, paystackFeeCents = null }) {
+    const observed = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const actualRestaurant = observed(actualRestaurantShareCents);
+    const actualCourier = observed(actualCourierShareCents);
+    const actualIntegration = observed(actualIntegrationShareCents);
+    const actualPaystack = observed(actualPaystackShareCents);
+    const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : observed(paystackFeeCents);
     if (!this.db || !Number.isSafeInteger(Number(amountCents)) || Number(amountCents) <= 0 || !eventId) {
       return { updated: false, reason: 'INVALID_PAYMENT' };
     }
@@ -192,14 +200,18 @@ export class RestaurantMenuService {
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET payment_status='PAID', payment_split_state='MISMATCH',
+          actual_restaurant_share_cents=?, actual_courier_share_cents=?,
+          actual_integration_share_cents=?, actual_paystack_share_cents=?,
+          paystack_fee_cents=?, fee_reconciliation_state=?,
           payment_event_id=?, paid_at=?, status='PAID',
           courier_booking_state='UNCERTAIN',
           courier_booking_error='PAYSTACK_SPLIT_MISMATCH',
           updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
-      .bind(String(eventId), Number(paidAt), Date.now(), row.order_id,
-        String(reference), Number(amountCents)).run();
+      .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
+        fee === null ? 'UNKNOWN' : 'REPORTED', String(eventId), Number(paidAt), Date.now(),
+        row.order_id, String(reference), Number(amountCents)).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return { updated: false, reason: 'PAYMENT_RACE' };
     }
