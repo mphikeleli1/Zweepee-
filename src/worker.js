@@ -1114,7 +1114,13 @@ export default {
           const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
           let employmentReply = null;
 
-          if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
+          const savedJobTitleQuery = /\\b(?:what|which)\\b.*\\b(?:job title|job titles|role|position)\\b.*\\b(?:saved|stored|profile|have you got)\\b|\\b(?:what|which)\\b.*\\b(?:saved|stored)\\b.*\\b(?:job title|role|position)\\b|\\b(?:job title|role|position)\\b.*\\b(?:in|on) my profile\\b/i.test(incoming);
+          if (savedJobTitleQuery && hasSavedJobState) {
+            const savedTitle = onboardingState.data?.targetRole;
+            employmentReply = savedTitle
+              ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
+              : 'I do not have a job title saved in your profile yet.';
+          } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
             employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
