@@ -3731,6 +3731,16 @@ Do not create another payment. Your order is not paid until Paystack confirms it
             MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
             ALREADY_DECIDED: 'That order has already been actioned.'
           };
+          if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
+            return {
+              text: messages[result.reason] || 'I could not update that order.',
+              outbound: [{
+                to: result.customerPhone,
+                ref: orderDecision[2],
+                text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderDecision[2]}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
+              }]
+            };
+          }
           return { text: messages[result.reason] || 'I could not update that order.' };
         }
         const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
