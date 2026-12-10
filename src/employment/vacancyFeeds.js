@@ -372,10 +372,24 @@ export class LeverPublicVacancyFeed {
           }
 
           const createdAt = Number(posting.createdAt);
-          const postedAt = Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now();
-          const closingAt = Number(posting.closingAt);
-          const expiresAt = Number.isFinite(closingAt) && closingAt > 0 ? closingAt : null;
-          if (expiresAt && expiresAt <= Date.now()) { summary.skipped++; continue; }
+          const now = Date.now();
+          // Do not invent a posting date: that could make an undated old job
+          // appear newly published and eligible for candidate applications.
+          if (!Number.isFinite(createdAt) || createdAt <= 0 || createdAt > now + 86400000) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const postedAt = createdAt;
+          const hasClosingAt = posting.closingAt != null && posting.closingAt !== '';
+          const closingAt = hasClosingAt ? Number(posting.closingAt) : null;
+          if (hasClosingAt && (!Number.isFinite(closingAt) || closingAt <= 0)) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const expiresAt = hasClosingAt ? closingAt : null;
+          if (expiresAt && expiresAt <= now) { summary.skipped++; continue; }
 
           const salary = posting.salaryRange || {};
           const currency = String(salary.currency || '').toUpperCase();
