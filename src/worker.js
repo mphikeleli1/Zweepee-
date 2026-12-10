@@ -1426,6 +1426,43 @@ export default {
       // silently dropped or retried using an invalid quote.
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
       const now = Date.now();
+      // Recover order requests that were persisted before the WhatsApp send path
+      // ran. A stale PROCESSING claim is quarantined, never resent blindly.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET restaurant_notification_state='UNCERTAIN',
+            restaurant_notification_error='STALE_NOTIFICATION_CLAIM',
+            updated_at=?
+        WHERE restaurant_notification_state='PROCESSING'
+          AND restaurant_notification_attempted_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
+        m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.restaurant_notification_state='PENDING'
+        ORDER BY o.created_at ASC LIMIT 20`).all();
+      for (const notice of pendingRestaurantNotices.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET restaurant_notification_state='PROCESSING', restaurant_notification_attempted_at=?, updated_at=?
+          WHERE order_id=? AND restaurant_notification_state='PENDING'`)
+          .bind(Date.now(), Date.now(), notice.order_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function' ? await whatsapp.checkWhatsapp(notice.owner_phone) : null;
+          if (exists === false) {
+            await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='REJECTED', restaurant_notification_error='OWNER_NUMBER_NOT_ON_WHATSAPP', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+              .bind(Date.now(), notice.order_id).run();
+            continue;
+          }
+          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
+          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+            .bind(Date.now(), notice.order_id).run();
+        } catch (error) {
+          await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='UNCERTAIN', restaurant_notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
+            .bind(Date.now(), notice.order_id).run();
+          console.error('[food-order-notification] scheduled send uncertain:', error?.message || 'unknown');
+        }
+      }
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
         courier_customer_alerted_at, courier_owner_alerted_at, courier_booking_state
