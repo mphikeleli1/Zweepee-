@@ -12,12 +12,9 @@ The universal discovery request advertises pharmacy, health and beauty, flowers,
 
 ## Runtime boundary
 
-Cloudflare Workers do not provide a persistent graphical browser. The code therefore calls an independently hosted browser-execution service using:
+The Worker has a Cloudflare Browser Run binding named `BROWSER`. The current bridge in `src/commerce/cloudflareBrowserRun.js` uses that binding directly; it does not require a separate browser server or retailer credentials. The older `CLICK_COLLECT_AUTOMATION_URL` and `CLICK_COLLECT_AUTOMATION_TOKEN` contract remains as a fallback for a separately operated browser runner, but it is not the active native-browser path.
 
-- `CLICK_COLLECT_AUTOMATION_URL`: HTTPS endpoint for the browser worker.
-- `CLICK_COLLECT_AUTOMATION_TOKEN`: bearer token shared only between mrAI and that worker.
-
-This is an mrAI-controlled browser automation bridge, not a retailer integration. It must navigate the same public web/app checkout that an ordinary customer can use. It must search public sources and navigate public customer-facing pages only; it must not call private retailer APIs, bypass access controls, evade CAPTCHAs, or impersonate another person. It must block localhost, private-network and link-local destinations, re-check every redirect, and never treat search snippets or unverified social posts as proof of identity or availability.
+This is an mrAI-controlled customer-side browser, not a retailer integration. It must use public customer-facing pages only; it must not call private retailer APIs, bypass access controls, evade CAPTCHAs, or impersonate another person. Discovery search results remain untrusted and require customer selection. Catalogue navigation is restricted by Browser Run hostname guardrails to the verified business host and subdomains, with an in-page request check as defence in depth. If a site redirects to another provider domain, requires a login/OTP/CAPTCHA, or blocks automation, the operation must stop and hand off to the customer rather than bypass the control.
 
 ## Request contract
 
@@ -46,7 +43,7 @@ If login, OTP, CAPTCHA, unavailable collection, inaccessible checkout, or anothe
 
 ## Current implementation status
 
-The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. The external browser-execution service is not yet deployed/configured. Until it is, discovery, live product catalogues and ordering correctly fail closed. This is not live ordering yet.
+The legacy food-chain registry plus universal open-world retail adapter, WhatsApp business-search command, business-identity/channel verification contract, response validation and category tests are in the repository. The native Cloudflare Browser Run binding is configured and the bridge can now read limited live structured product data (JSON-LD Product offers) from a previously verified public HTTPS channel. Discovery still returns candidate links for human selection; it does not yet verify a selected business/branch end-to-end. Product extraction does not yet cover ordinary JavaScript-rendered menus or site-specific modifiers. Automatic checkout submission and status tracking remain deliberately disabled in the native bridge. This is not live ordering yet.
 
 
 ## Cloudflare Browser Run bridge
