@@ -333,7 +333,7 @@ test('courier booking adapter confirms only a matching provider booking', async 
   assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
 });
 
-test('courier booking adapter rejects mismatched or unconfirmed provider responses', async () => {
+test('courier booking adapter treats mismatched or unconfirmed provider responses as uncertain', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
     fetchImpl: async () => new Response(JSON.stringify({
@@ -350,7 +350,7 @@ test('courier booking adapter rejects mismatched or unconfirmed provider respons
     items: [{ name: 'Burger' }]
   });
   assert.equal(result.success, false);
-  assert.equal(result.errorCode, 'COURIER_BOOKING_RESPONSE_INVALID');
+  assert.equal(result.errorCode, 'COURIER_BOOKING_OUTCOME_UNCERTAIN');
 });
 
 
