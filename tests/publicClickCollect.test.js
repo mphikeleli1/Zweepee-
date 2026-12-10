@@ -2,6 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLICK_COLLECT_BRANDS, AnyPublicBusinessAdapter, AnyPublicFoodBusinessAdapter, PublicClickCollectAdapter, PublicClickCollectNetwork } from '../src/commerce/publicClickCollect.js';
 
+test('national chain discovery explicitly prioritises major food, grocery, pharmacy and retail groups', async () => {
+  const { NATIONAL_CHAIN_TARGETS } = await import('../src/commerce/publicClickCollect.js');
+  for (const name of [
+    'KFC', "McDonald's", 'Steers', "Nando's", 'Debonairs Pizza', 'Burger King',
+    'Hungry Lion', 'Chicken Licken', 'Fishaways', 'Dis-Chem', 'Clicks',
+    'Shoprite', 'Checkers', 'Pick n Pay', 'Woolworths', 'SPAR', 'Boxer Superstores'
+  ]) assert.ok(NATIONAL_CHAIN_TARGETS.includes(name), name);
+
+  let request;
+  const adapter = new AnyPublicBusinessAdapter({
+    env: { CLICK_COLLECT_AUTOMATION_URL: 'https://automation.example.test/run', CLICK_COLLECT_AUTOMATION_TOKEN: 'test' },
+    fetchImpl: async (url, options) => {
+      request = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        ok: true, businessVerified: true, businessName: 'Dis-Chem',
+        channelUrl: 'https://orders.example-pharmacy.co.za/collect',
+        verifiedHost: 'example-pharmacy.co.za', identityEvidenceId: 'proof',
+        fulfilment: 'CLICK_AND_COLLECT'
+      }));
+    }
+  });
+  await adapter.discover({ query: 'Dis-Chem', area: 'Sandton' });
+  assert.ok(request.priorityChains.includes('Dis-Chem'));
+  assert.ok(request.priorityChains.includes('Chicken Licken'));
+});
+
 test('broad South African restaurant categories are registered without restaurant API credentials', () => {
   assert.ok(Object.keys(CLICK_COLLECT_BRANDS).length >= 25);
   assert.ok(Object.values(CLICK_COLLECT_BRANDS).some(brand => brand.category === 'Pizza'));
