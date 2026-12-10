@@ -661,7 +661,7 @@ export default {
         if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
           await completeWhatsAppInboundEvent(env?.DB, inboundProvider, inboundMessageIdForOutcome, inboundEventClaim.token);
         }
-        return await inboundResponse(...args);
+        return new Response(...args);
       };
       try {
         const rawWebhook = await readTextBodyLimited(request, 1024 * 1024);
