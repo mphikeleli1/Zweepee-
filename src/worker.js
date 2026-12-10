@@ -1065,7 +1065,29 @@ export default {
           const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
           let employmentReply = null;
 
-          if (startJobSearch || onboardingActive) {
+          if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const saved = await employment.upsertCandidate({
+              phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
+            });
+            if (!saved.success) {
+              employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
+            } else if (onboardingState.data?.applicationMandate === true) {
+              const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
+              const pending = await employment.getPendingApplications(sender, { limit: 5 });
+              employmentReply = (pending.applications || []).length
+                ? '*Current verified job matches — your decision is required for each one:*\\n' +
+                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                : queued.status === 'NO_MATCHING_VACANCIES'
+                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
+                  : 'Your job search is refreshed. No new applications are waiting for your approval.';
+            } else {
+              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+              employmentReply = matches.vacancies.length
+                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                : 'I could not find a current verified vacancy matching your role and area. Try again later.';
+            }
+          } else if (startJobSearch || onboardingActive) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, startJobSearch ? '' : incoming);
             if (stepResult.completed) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
