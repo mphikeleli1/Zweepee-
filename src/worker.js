@@ -1018,6 +1018,8 @@ export default {
         console.error(`[whatsapp-webhook] batch failed: ${err?.message || 'unknown'}`);
         return new Response(JSON.stringify({ success: false, error: 'Webhook batch could not be parsed safely' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
       }
+    }
+
     if (path === '/api/v25/webhook/paystack' && method === 'POST') {
       // Payment-event deduplication must be atomic and durable across Worker isolates.
       // KV/in-memory fallbacks cannot safely arbitrate concurrent provider retries.
