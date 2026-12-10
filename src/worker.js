@@ -1007,9 +1007,10 @@ export default {
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
       const expected = env?.COURIER_WEBHOOK_TOKEN || '';
-      if (!expected || supplied !== expected) return new Response('Unauthorised', { status: 401 });
-      let body;
-      try { body = await request.json(); } catch { return new Response('Invalid JSON', { status: 400 }); }
+      if (!await constantTimeSecretMatch(expected, supplied)) return new Response('Unauthorised', { status: 401 });
+      const parsed = await readJsonBodyLimited(request, 64 * 1024);
+      if (!parsed.ok) return new Response(parsed.code, { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value;
       const orders = new RestaurantMenuService(env?.DB);
       const result = await orders.updateCourierStatus({
         bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
