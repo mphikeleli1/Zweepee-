@@ -326,9 +326,7 @@ export class AnyPublicBusinessAdapter {
       return { success: false, code: 'IDEMPOTENCY_KEY_REQUIRED' };
     }
     if (!String(orderData.customerApprovalId || '').trim() ||
-        !Array.isArray(orderData.items) || !orderData.items.length ||
-        orderData.items.some(item => !String(item.id || '').trim() ||
-          !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1)) {
+        !validPublicOrderItems(orderData.items)) {
       return { success: false, code: 'CUSTOMER_APPROVAL_AND_VALID_ITEMS_REQUIRED' };
     }
     const result = await this.call('place_order', {
