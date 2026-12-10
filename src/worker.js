@@ -2001,15 +2001,9 @@ export default {
           // for reconciliation; never submit the same delivery again automatically.
           continue;
         }
-        try {
-          const tracking = booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : '';
-          await whatsapp.sendMessage(order.customer_phone, { text: `🚚 *Courier booked for your paid order*\n\nOrder: *${order.order_id}*\nETA: ${booking.etaMinutes} minutes.${tracking}` });
-          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-            .bind(order.restaurant_id).first();
-          if (owner?.owner_phone) await whatsapp.sendMessage(owner.owner_phone, { text: `💳 Payment verified and courier booked for order *${order.order_id}*. ETA: ${booking.etaMinutes} minutes.` });
-        } catch (error) {
-          console.error('[food-order-courier-retry] WhatsApp send failed:', error?.message || 'unknown');
-        }
+        // Confirmation delivery is handled only by the durable notice outbox
+        // on the next scheduled pass. Sending inline here would leave the outbox
+        // PENDING and cause duplicate WhatsApp confirmations.
       }
     } });
     tasks.push(courier_retryTask);
