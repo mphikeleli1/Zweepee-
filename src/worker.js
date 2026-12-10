@@ -1864,12 +1864,20 @@ export default {
         WHERE status='PAID' AND courier_booking_state='PROCESSING'
           AND courier_booking_attempted_at<? AND courier_booking_id IS NULL`)
         .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_failure_owner_notice_state='UNCERTAIN', courier_failure_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        courier_customer_alerted_at, courier_owner_alerted_at, courier_booking_state
+        courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR courier_customer_alerted_at IS NULL OR courier_owner_alerted_at IS NULL)
+          AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
@@ -1934,30 +1942,30 @@ export default {
           const customerMessage = quoteExpired
             ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
             : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
-          if (!order.courier_customer_alerted_at) {
+          if (order.courier_failure_customer_notice_state === 'PENDING' &&
+              await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
             try {
               await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
-              await env.DB.prepare(`UPDATE restaurant_orders SET courier_customer_alerted_at=?, updated_at=?
-                WHERE order_id=? AND courier_customer_alerted_at IS NULL`)
-                .bind(Date.now(), Date.now(), order.order_id).run();
+              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
             } catch (error) {
-              console.error('[food-order-courier-alert] customer alert failed:', error?.message || 'unknown');
+              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
             }
           }
-          if (!order.courier_owner_alerted_at) {
-            if (owner?.owner_phone) {
+          if (order.courier_failure_owner_notice_state === 'PENDING' &&
+              await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
+            if (!owner?.owner_phone) {
+              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+            } else {
               try {
                 await whatsapp.sendMessage(owner.owner_phone, { text: quoteExpired
                   ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
                   : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
-                await env.DB.prepare(`UPDATE restaurant_orders SET courier_owner_alerted_at=?, updated_at=?
-                  WHERE order_id=? AND courier_owner_alerted_at IS NULL`)
-                  .bind(Date.now(), Date.now(), order.order_id).run();
+                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
               } catch (error) {
-                console.error('[food-order-courier-alert] restaurant alert failed:', error?.message || 'unknown');
+                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+                console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
               }
-            } else {
-              console.error('[food-order-courier-alert] restaurant owner contact missing for order:', order.order_id);
             }
           }
           continue;
