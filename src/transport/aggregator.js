@@ -92,6 +92,8 @@ export class TransportAggregator {
     try {
       const response = await this.fetchImpl(url.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pickupLocation, dropoffLocation, items, totalWeightKg, requiredVehicleClass,
@@ -161,6 +163,8 @@ export class TransportAggregator {
     try {
       const response = await this.fetchImpl(url.toString(), {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
