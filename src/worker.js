@@ -1328,12 +1328,37 @@ export default {
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
     }
 
-    if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
+    if (path === '/api/v25/food/refunds/request' && method === 'POST') {
       const authorization = request.headers.get('authorization') || '';
       const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const refunds = new FoodRefundService(env.DB);
+      const result = await refunds.requestRefund({
+        orderId: body.orderId,
+        approvedBy: body.approvedBy,
+        reason: body.reason,
+        splitRecoveryReference: body.splitRecoveryReference
+      });
+      return new Response(JSON.stringify({
+        status: result.requested ? 'awaiting_independent_review' :
+          result.duplicate ? 'already_requested_no_execution' : 'not_requested',
+        reason: result.reason || null,
+        refundReference: result.refund?.refund_reference || null
+      }), { status: result.requested || result.duplicate ? 202 : 409,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
       const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
-      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
-          !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
@@ -1345,10 +1370,7 @@ export default {
       const refunds = new FoodRefundService(env.DB);
       const claim = await refunds.claimApprovedRefund({
         orderId: body.orderId,
-        approvedBy: body.approvedBy,
-        reviewedBy: body.reviewedBy,
-        reason: body.reason,
-        splitRecoveryReference: body.splitRecoveryReference
+        reviewedBy: body.reviewedBy
       });
       if (!claim.claimed) {
         return new Response(JSON.stringify({
@@ -1368,7 +1390,7 @@ export default {
           refundReference: claim.refund.refund_reference,
           amountCents: claim.amountCents,
           customerNote: 'Refund for an unfulfilled mrAI food order.',
-          merchantNote: `Order ${body.orderId}; approved by ${String(body.approvedBy).slice(0, 80)}; reviewed by ${String(body.reviewedBy).slice(0, 80)}; recovery evidence ${String(body.splitRecoveryReference).slice(0, 100)}; reason: ${String(body.reason).slice(0, 250)}`
+          merchantNote: `Order ${body.orderId}; approved by ${String(claim.refund.approved_by).slice(0, 80)}; reviewed by ${String(claim.refund.reviewed_by).slice(0, 80)}; recovery evidence ${String(claim.refund.split_recovery_reference).slice(0, 100)}; reason: ${String(claim.refund.approval_reason).slice(0, 250)}`
         });
         const saved = await refunds.finishSubmission(body.orderId, provider);
         return new Response(JSON.stringify({
@@ -1389,11 +1411,8 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/reconcile' && method === 'GET') {
-      const authorization = request.headers.get('authorization') || '';
-      const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
       const reviewerToken = request.headers.get('x-mrai-refund-review-token') || '';
-      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied) ||
-          !await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, reviewerToken)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
