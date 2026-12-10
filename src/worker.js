@@ -1314,7 +1314,7 @@ export default {
           }
           // Notify both parties. Persist acknowledgements so the scheduled
           // reconciler does not send the same alert again after a webhook retry.
-          if (paid.updated || booking?.success || booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
+          if (!booking?.success && (paid.updated || booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking)) {
             const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
             const message = booking?.success
               ? `✅ *Payment verified — courier booked*\n\nOrder: *${order.order_id}*\nYour payment is confirmed and the courier has accepted the delivery. ETA: ${booking.etaMinutes} minutes.${booking.trackingUrl ? `\nTrack: ${booking.trackingUrl}` : ''}`
@@ -1874,6 +1874,54 @@ export default {
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+      // A successful courier booking is persisted before WhatsApp confirmation.
+      // Claims make each recipient notice one-attempt; stale sends become
+      // UNCERTAIN instead of being duplicated after an ambiguous provider result.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_booking_customer_notice_state='UNCERTAIN', updated_at=?
+        WHERE courier_booking_customer_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET courier_booking_owner_notice_state='UNCERTAIN', updated_at=?
+        WHERE courier_booking_owner_notice_state='PROCESSING' AND updated_at<?
+          AND courier_booking_id IS NOT NULL`).bind(now, now - 5 * 60 * 1000).run();
+      const pendingBookingNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.courier_booking_id, o.courier_tracking_url, o.courier_eta_minutes,
+        o.courier_booking_customer_notice_state, o.courier_booking_owner_notice_state,
+        m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.courier_booking_id IS NOT NULL
+          AND (o.courier_booking_customer_notice_state='PENDING'
+            OR o.courier_booking_owner_notice_state='PENDING')
+        ORDER BY o.updated_at ASC LIMIT 20`).all();
+      const menuService = new RestaurantMenuService(env.DB);
+      for (const notice of pendingBookingNotices.results || []) {
+        const tracking = notice.courier_tracking_url ? `\\nTrack: ${notice.courier_tracking_url}` : '';
+        if (notice.courier_booking_customer_notice_state === 'PENDING' &&
+            await menuService.claimCourierBookingNotice(notice.order_id, 'customer')) {
+          try {
+            await whatsapp.sendMessage(notice.customer_phone, { text: `🚚 *Courier booked for your paid order*\\n\\nOrder: *${notice.order_id}*\\nETA: ${notice.courier_eta_minutes} minutes.${tracking}` });
+            await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-booking-notice] customer outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (notice.courier_booking_owner_notice_state === 'PENDING' &&
+            await menuService.claimCourierBookingNotice(notice.order_id, 'owner')) {
+          if (!notice.owner_phone) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+            continue;
+          }
+          try {
+            await whatsapp.sendMessage(notice.owner_phone, { text: `💳 Payment verified and courier booked for order *${notice.order_id}*. ETA: ${notice.courier_eta_minutes} minutes. Do not hand over the order until courier collection.` });
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'SENT');
+          } catch (error) {
+            await menuService.finishCourierBookingNotice(notice.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-booking-notice] restaurant outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+      }
       for (const order of pendingCourierOrders.results || []) {
         const quoteExpired = Number(order.quote_expires_at) <= now;
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
