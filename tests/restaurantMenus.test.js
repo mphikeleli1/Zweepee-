@@ -348,7 +348,7 @@ test('a payment is marked split-verified only after exact split validation succe
     prepare: sql => ({
       bind: () => ({
         first: async () => order,
-        run: async () => { updateSql = sql; return { meta: { changes: 1 }; }
+        run: async () => { updateSql = sql; return { meta: { changes: 1 } }; }
       })
     })
   };
