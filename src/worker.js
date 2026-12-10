@@ -2115,16 +2115,6 @@ export default {
       const reconciliationId = crypto.randomUUID();
       let audit, update;
       if (subjectType === 'FOOD_ORDER') {
-        if (resolution === 'RETRYABLE') {
-          const existingActions = await env.DB.prepare(`SELECT COUNT(*) AS total
-            FROM whatsapp_inbound_actions WHERE provider=? AND message_id=?`)
-            .bind(parts[0],parts[1]).first();
-          if (Number(existingActions?.total || 0) > 0) {
-            return new Response(JSON.stringify({ error: 'Inbound event has recorded side effects. Resolve each action first; whole-event retry is blocked.' }), {
-              status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-            });
-          }
-        }
         audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
           SELECT ?, 'FOOD_ORDER', order_id, restaurant_notification_state, ?, ?, ?, ?
@@ -2143,6 +2133,16 @@ export default {
           return new Response(JSON.stringify({ error: 'Inbound subjectId must be PROVIDER:MESSAGE_ID' }), {
             status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
           });
+        }
+        if (resolution === 'RETRYABLE') {
+          const existingActions = await env.DB.prepare(`SELECT COUNT(*) AS total
+            FROM whatsapp_inbound_actions WHERE provider=? AND message_id=?`)
+            .bind(parts[0],parts[1]).first();
+          if (Number(existingActions?.total || 0) > 0) {
+            return new Response(JSON.stringify({ error: 'Inbound event has recorded side effects. Resolve each action first; whole-event retry is blocked.' }), {
+              status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+            });
+          }
         }
         audit = env.DB.prepare(`INSERT INTO operations_reconciliation_audit
           (reconciliation_id, subject_type, subject_id, previous_state, resolved_state, reviewer, evidence_reference, created_at)
