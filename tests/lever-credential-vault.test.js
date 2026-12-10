@@ -164,15 +164,10 @@ test('pending employer integration queue is protected and excludes verified or i
 
 test('employer registration accepts complete details but does not mark the company verified', async () => {
   const writes = [];
-  const kv = new Map();
   const env = {
-    USERS_KV: {
-      get: async (key) => kv.get(key) || null,
-      put: async (key, value, options) => { kv.set(key, value); writes.push({ key, options }); }
-    },
     DB: { prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => null,
+        first: async () => sql.includes('api_rate_limit_buckets') ? { hit_count: 1 } : null,
         run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; },
         all: async () => ({ results: [] })
       })
@@ -200,7 +195,7 @@ test('employer registration accepts complete details but does not mark the compa
   assert.ok(insert);
   assert.equal(insert.args[8] > 0, true);
   assert.equal(insert.args[9] > 0, true);
-  assert.equal(writes[0].options.expirationTtl, 3600);
+  assert.equal(writes.filter((entry) => entry.sql?.includes('api_rate_limit_buckets')).length, 0);
 });
 
 test('employer registration rejects unsafe websites and malformed contact details', async () => {
