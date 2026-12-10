@@ -324,7 +324,7 @@ export class LeverPublicVacancyFeed {
             const hostedPath = hosted.pathname.replace(/\\/$/, '');
             validHosted = hosted.protocol === 'https:' &&
               ['jobs.lever.co', 'jobs.eu.lever.co'].includes(hosted.hostname) &&
-              hosted.username === '' && hosted.password === '' &&
+              hosted.username === '' && hosted.password === '' && hosted.port === '' &&
               hostedPath === '/' + site.slug + '/' + postingId;
           } catch {}
           try {
@@ -332,7 +332,7 @@ export class LeverPublicVacancyFeed {
             const applyPath = apply.pathname.replace(/\\/$/, '');
             validApply = apply.protocol === 'https:' &&
               ['jobs.lever.co', 'jobs.eu.lever.co'].includes(apply.hostname) &&
-              apply.username === '' && apply.password === '' &&
+              apply.username === '' && apply.password === '' && apply.port === '' &&
               applyPath === '/' + site.slug + '/' + postingId + '/apply';
           } catch {}
           // Keep provider IDs lossless: sanitising distinct IDs can collapse them
