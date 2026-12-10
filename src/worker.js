@@ -1213,8 +1213,19 @@ export default {
             reason: 'PAYSTACK_SPLIT_MISMATCH'
           }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         }
+        const verifiedRestaurantCode = String(foodOrder.paystack_restaurant_subaccount_code);
+        const verifiedCourierCode = String(foodOrder.paystack_courier_subaccount_code);
+        const actualSubaccountCredits = new Map(payload.data.split.shares.subaccounts.map(item =>
+          [String(item.subaccount_code || ''), Number(item.amount)]));
         const paid = await restaurantOrders.markPaymentVerified({
-          reference: txId, amountCents, eventId: String(eventId), paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now()
+          reference: txId, amountCents, eventId: String(eventId),
+          paidAt: payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now(),
+          actualRestaurantShareCents: actualSubaccountCredits.get(verifiedRestaurantCode),
+          actualCourierShareCents: actualSubaccountCredits.get(verifiedCourierCode),
+          actualIntegrationShareCents: payload.data.split.shares.integration,
+          actualPaystackShareCents: payload.data.split.shares.paystack,
+          paystackFeeCents: Number.isSafeInteger(payload.data.fees) && payload.data.fees >= 0
+            ? payload.data.fees : null
         });
         if (!paid.updated && !paid.duplicate) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
