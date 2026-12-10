@@ -54,3 +54,23 @@ test('rejects menu photos larger than five megabytes', async () => {
   assert.equal(result.ok, false);
   assert.match(result.reason, /smaller than 5 MB/i);
 });
+
+
+test('rejects chunked menu image downloads over five megabytes without buffering them fully', async () => {
+  let aiCalled = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(3 * 1024 * 1024));
+      controller.enqueue(new Uint8Array(3 * 1024 * 1024));
+    }
+  });
+  const result = await extractRestaurantMenuFromImage({
+    AI: { run: async () => { aiCalled = true; return { response: 'Tea - R10' }; } }
+  }, {
+    url: 'https://api.greenapi.com/files/menu.jpg',
+    mimeType: 'image/jpeg'
+  }, async () => new Response(stream, { status: 200 }));
+  assert.equal(result.ok, false);
+  assert.equal(aiCalled, false);
+  assert.match(result.reason, /smaller than 5 MB/i);
+});
