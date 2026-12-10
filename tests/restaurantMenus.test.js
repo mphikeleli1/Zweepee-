@@ -344,9 +344,10 @@ test('a paid charge with a mismatched split is recorded but courier fulfilment i
   assert.equal(updateArgs[4], 325);
   assert.equal(updateArgs[5], 'REPORTED');
   assert.equal(updateArgs[6], '123456789');
-  assert.equal(updateArgs[7], '987654321');
-  assert.equal(updateArgs[11], order.payment_reference);
-  assert.equal(updateArgs[12], 13400);
+  assert.equal(updateArgs[7], 'NOT_CHECKED');
+  assert.equal(updateArgs[8], '987654321');
+  assert.equal(updateArgs[12], order.payment_reference);
+  assert.equal(updateArgs[13], 13400);
 });
 
 test('a payment is marked split-verified only after exact split validation succeeds', async () => {
