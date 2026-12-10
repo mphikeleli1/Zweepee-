@@ -1,6 +1,6 @@
 const MAX_RESPONSE_BYTES = 512 * 1024;
-const MAX_SETTLEMENTS = 20;
-const MAX_TRANSACTION_PAGES = 10;
+const MAX_SETTLEMENTS = 10;
+const MAX_TRANSACTION_PAGES = 5;
 const PER_PAGE = 100;
 
 function normalizeId(value) {
@@ -58,6 +58,7 @@ async function getPaystackJson(url, secretKey, fetchImpl) {
   const response = await fetchImpl(url, {
     method: 'GET',
     redirect: 'error',
+    signal: AbortSignal.timeout(10000),
     headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' }
   });
   const payload = await readProviderJson(response);
@@ -94,7 +95,7 @@ export async function fetchFoodSettlementEvidence({
         'https://api.paystack.co/subaccount?perPage=100&page=1', secretKey, fetchImpl
       );
       const pageCount = Number(firstPage.meta?.pageCount);
-      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 5) {
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 5 || (firstPage.data.length === 0 && pageCount !== 0)) {
         return { state: 'UNKNOWN', scanComplete: false, matches: [], reason: 'SUBACCOUNT_LOOKUP_PAGINATION_UNSAFE' };
       }
       subaccounts.push(...firstPage.data);
@@ -140,7 +141,7 @@ export async function fetchFoodSettlementEvidence({
       `https://api.paystack.co/settlement?${params.toString()}`, secretKey, fetchImpl
     );
     const pageCount = Number(list.meta?.pageCount);
-    if (!Number.isSafeInteger(pageCount) || pageCount < 0) {
+    if (!Number.isSafeInteger(pageCount) || pageCount < 0 || (list.data.length > 0 && pageCount === 0)) {
       return { state: 'UNKNOWN', scanComplete: false, matches, reason: 'INVALID_SETTLEMENT_PAGINATION' };
     }
     if (pageCount > 1) {
@@ -169,7 +170,7 @@ export async function fetchFoodSettlementEvidence({
         txUrl.searchParams.set('page', String(page));
         const transactions = await getPaystackJson(txUrl.toString(), secretKey, fetchImpl);
         const pages = Number(transactions.meta?.pageCount);
-        if (!Number.isSafeInteger(pages) || pages < 0) {
+        if (!Number.isSafeInteger(pages) || pages < 0 || (transactions.data.length > 0 && pages === 0)) {
           scanComplete = false;
           reason = 'INVALID_SETTLEMENT_TRANSACTION_PAGINATION';
           break;
@@ -231,6 +232,9 @@ export async function fetchFoodSettlementEvidence({
     return { state: 'UNKNOWN', scanComplete: false, matches, reason: 'DUPLICATE_SETTLEMENT_TRANSACTION_MATCH' };
   }
   if (matches.length === 1) {
+    if (!scanComplete) {
+      return { state: 'UNKNOWN', scanComplete: false, matches, reason: reason || 'SETTLEMENT_SCAN_INCOMPLETE' };
+    }
     const match = matches[0];
     if (match.settlementStatus === 'success' && match.transactionStatus === 'success') {
       return { state: 'SETTLED', scanComplete, matches, reason };
