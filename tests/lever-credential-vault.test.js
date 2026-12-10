@@ -374,3 +374,20 @@ test('ATS authorisation is blocked until company and representative identities a
   assert.equal(result.status, 409);
   assert.equal(result.body.status, 'COMPANY_AND_REPRESENTATIVE_VERIFICATION_REQUIRED');
 });
+
+
+test('employer registration rejects oversized streamed JSON before processing', async () => {
+  const response = await submitEmployerRegistration({
+    request: new Request('https://mrai.test/api/v25/employer/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyName: 'Example Ltd', companyDescription: 'x'.repeat(40 * 1024) })
+    }),
+    env: {
+      DB: { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({ meta: { changes: 0 } }) }) }) },
+      USERS_KV: { put: async () => {} }
+    }
+  });
+  assert.equal(response.status, 413);
+  assert.equal(response.body.status, 'REQUEST_BODY_TOO_LARGE');
+});
