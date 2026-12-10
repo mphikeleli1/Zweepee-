@@ -5,15 +5,10 @@ import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 
 function makeDb(orderOverrides = {}) {
   const order = {
-    order_id: 'food-order-123',
-    status: 'PAID',
-    payment_status: 'PAID',
-    paid_at: Date.now(),
-    payment_reference: 'food-payment-123',
-    customer_total_cents: 12500,
-    courier_booking_state: 'REJECTED',
-    courier_booking_id: null,
-    ...orderOverrides
+    order_id: 'food-order-123', status: 'PAID', payment_status: 'PAID',
+    paid_at: Date.now(), payment_reference: 'food-payment-123',
+    customer_total_cents: 12500, courier_booking_state: 'REJECTED',
+    courier_booking_id: null, ...orderOverrides
   };
   let refund = null;
   const db = {
@@ -27,14 +22,23 @@ function makeDb(orderOverrides = {}) {
               if (refund) return { meta: { changes: 0 } };
               refund = {
                 order_id: args[0], payment_reference: args[1], refund_reference: args[2],
-                amount_cents: args[3], currency: 'ZAR', status: 'PROCESSING',
-                approved_by: args[4], reviewed_by: args[5], approval_reason: args[6],
-                split_recovery_reference: args[7], created_at: args[8], updated_at: args[9],
+                amount_cents: args[3], currency: 'ZAR', status: 'AWAITING_REVIEW',
+                approved_by: args[4], reviewed_by: null, approval_reason: args[5],
+                split_recovery_reference: args[6], created_at: args[7], updated_at: args[8],
                 paystack_refund_id: null, paystack_refund_reference: null
               };
               return { meta: { changes: 1 } };
             }
             if (!sql.includes('UPDATE food_refunds') || !refund) return { meta: { changes: 0 } };
+            if (sql.includes("SET status='PROCESSING', reviewed_by")) {
+              if (refund.status !== 'AWAITING_REVIEW' ||
+                  String(refund.approved_by).toLowerCase() === String(args[0]).toLowerCase()) {
+                return { meta: { changes: 0 } };
+              }
+              refund.status = 'PROCESSING';
+              refund.reviewed_by = args[0];
+              return { meta: { changes: 1 } };
+            }
             if (sql.includes("SET status='UNCERTAIN'")) {
               if (refund.status !== 'PROCESSING' || refund.paystack_refund_id) return { meta: { changes: 0 } };
               refund.status = 'UNCERTAIN';
@@ -51,8 +55,8 @@ function makeDb(orderOverrides = {}) {
             }
             if (sql.includes('SET status=?, paystack_refund_reference')) {
               const suppliedReference = args[6];
-              if (args[4] !== refund.payment_reference || Number(args[5]) !== refund.amount_cents) return { meta: { changes: 0 } };
-              if (suppliedReference !== refund.refund_reference ||
+              if (args[4] !== refund.payment_reference || Number(args[5]) !== refund.amount_cents ||
+                  suppliedReference !== refund.refund_reference ||
                   !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
@@ -72,21 +76,39 @@ function makeDb(orderOverrides = {}) {
 const approval = {
   orderId: 'food-order-123',
   approvedBy: 'support-admin-a',
-  reviewedBy: 'finance-admin-b',
   reason: 'Restaurant fulfilment failed and customer must receive full refund.',
   splitRecoveryReference: 'merchant-recovery-123'
 };
 
-test('refund claim requires two distinct approvers and split-recovery evidence', async () => {
-  const { db } = makeDb();
+async function requestAndReview(service) {
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  return service.claimApprovedRefund({
+    orderId: approval.orderId,
+    reviewedBy: 'finance-admin-b'
+  });
+}
+
+test('refund request is staged and requires a different reviewer to execute', async () => {
+  const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
-  assert.equal((await service.claimApprovedRefund({ ...approval, reviewedBy: approval.approvedBy })).reason,
-    'INVALID_TWO_PERSON_APPROVAL_OR_RECOVERY_EVIDENCE');
-  assert.equal((await service.claimApprovedRefund({ ...approval, splitRecoveryReference: '' })).reason,
-    'INVALID_TWO_PERSON_APPROVAL_OR_RECOVERY_EVIDENCE');
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  assert.equal(getRefund().status, 'AWAITING_REVIEW');
+  const samePerson = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: approval.approvedBy
+  });
+  assert.equal(samePerson.claimed, false);
+  assert.equal(samePerson.reason, 'REVIEWER_MUST_DIFFER_FROM_APPROVER');
+  const reviewed = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
+  assert.equal(reviewed.claimed, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+  assert.equal(getRefund().reviewed_by, 'finance-admin-b');
 });
 
-test('refund claim is allowed only for paid orders with a rejected, unbooked courier', async () => {
+test('refund request is allowed only for paid orders with rejected unbooked courier inside one year', async () => {
   for (const overrides of [
     { payment_status: 'PENDING' },
     { status: 'DELIVERED' },
@@ -95,17 +117,19 @@ test('refund claim is allowed only for paid orders with a rejected, unbooked cou
     { paid_at: Date.now() - 400 * 24 * 60 * 60 * 1000 }
   ]) {
     const { db } = makeDb(overrides);
-    const result = await new FoodRefundService(db).claimApprovedRefund(approval);
-    assert.equal(result.claimed, false);
+    const result = await new FoodRefundService(db).requestRefund(approval);
+    assert.equal(result.requested, false);
     assert.equal(result.reason, 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND');
   }
 });
 
-test('one order can claim only one refund submission', async () => {
+test('one order can be reviewed for only one refund execution', async () => {
   const { db } = makeDb();
   const service = new FoodRefundService(db);
-  const first = await service.claimApprovedRefund(approval);
-  const second = await service.claimApprovedRefund(approval);
+  const first = await requestAndReview(service);
+  const second = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
   assert.equal(first.claimed, true);
   assert.equal(second.claimed, false);
   assert.equal(second.duplicate, true);
@@ -115,7 +139,7 @@ test('one order can claim only one refund submission', async () => {
 test('refund submission stores provider ID and only accepts the reserved reference', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
-  await service.claimApprovedRefund(approval);
+  await requestAndReview(service);
   assert.equal(await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: 'wrong-reference'
   }), false);
@@ -132,7 +156,7 @@ test('refund submission stores provider ID and only accepts the reserved referen
 test('refund webhooks require the exact unique refund reference after pending', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
-  await service.claimApprovedRefund(approval);
+  await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
   });
@@ -152,14 +176,11 @@ test('refund webhooks require the exact unique refund reference after pending', 
 test('read-only reconciliation recovers an uncertain refund without resubmitting it', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
-  await service.claimApprovedRefund(approval);
+  await requestAndReview(service);
   await service.markSubmissionUncertain(approval.orderId);
   const result = await service.reconcileSubmission(approval.orderId, {
-    refundId: 98765,
-    refundReference: getRefund().refund_reference,
-    amountCents: 12500,
-    currency: 'ZAR',
-    status: 'processing'
+    refundId: 98765, refundReference: getRefund().refund_reference,
+    amountCents: 12500, currency: 'ZAR', status: 'processing'
   });
   assert.equal(result.updated, true);
   assert.equal(getRefund().status, 'PROCESSING');
@@ -169,10 +190,12 @@ test('read-only reconciliation recovers an uncertain refund without resubmitting
 test('ambiguous refund submission is quarantined and cannot be claimed again', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
-  await service.claimApprovedRefund(approval);
+  await requestAndReview(service);
   assert.equal(await service.markSubmissionUncertain(approval.orderId), true);
   assert.equal(getRefund().status, 'UNCERTAIN');
-  const again = await service.claimApprovedRefund(approval);
+  const again = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
   assert.equal(again.claimed, false);
   assert.equal(again.duplicate, true);
 });
@@ -193,10 +216,8 @@ test('Paystack refund sends the exact stable reference and verifies the acknowle
   };
   try {
     const result = await new PaystackPaymentGateway('sk_live_test_key').processRefund({
-      transactionReference: 'food-payment-123',
-      refundReference: 'MFR_food-order-123',
-      amountCents: 12500,
-      customerNote: 'Refund for unfulfilled order.',
+      transactionReference: 'food-payment-123', refundReference: 'MFR_food-order-123',
+      amountCents: 12500, customerNote: 'Refund for unfulfilled order.',
       merchantNote: 'Approved and reviewed by two operators.'
     });
     assert.equal(sent.url, 'https://api.paystack.co/refund');
@@ -221,10 +242,8 @@ test('Paystack refund rejects a mismatched transaction or refund reference', asy
   }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   try {
     await assert.rejects(() => new PaystackPaymentGateway('sk_live_test_key').processRefund({
-      transactionReference: 'food-payment-123',
-      refundReference: 'MFR_food-order-123',
-      amountCents: 12500,
-      customerNote: 'Refund for unfulfilled order.',
+      transactionReference: 'food-payment-123', refundReference: 'MFR_food-order-123',
+      amountCents: 12500, customerNote: 'Refund for unfulfilled order.',
       merchantNote: 'Approved and reviewed by two operators.'
     }), /verifiable refund acknowledgement/i);
   } finally {
