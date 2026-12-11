@@ -40,7 +40,7 @@ import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
-import { buildCv, isCvDeliveryCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -1222,6 +1222,18 @@ export default {
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
               employmentReply = 'Your saved job profile is missing your name. Complete your basic mrAI profile, then send *send my CV* again.';
+            } else if (getCvMissingFields(onboardingState.data || {}).length) {
+              const missing = getCvMissingFields(onboardingState.data || {});
+              const first = missing[0];
+              onboardingState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
+              onboardingState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
+              onboardingState.isPaused = false;
+              if (first === 'targetRole') delete onboardingState.data.targetRole;
+              if (first === 'experienceAndSkills') delete onboardingState.data.experienceAndSkills;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = first === 'targetRole'
+                ? 'I am holding your CV because your saved work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
+                : 'I am holding your CV because your saved work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
             } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
               employmentReply = 'Your job profile is saved, but PDF delivery is not configured for this WhatsApp connection yet. I will not claim the CV was sent.';
             } else {
@@ -1340,6 +1352,19 @@ export default {
                 });
                 if (!saved.success) {
                   employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
+                } else if (getCvMissingFields(stepResult.candidateProfile || {}).length) {
+                  const missing = getCvMissingFields(stepResult.candidateProfile || {});
+                  const first = missing[0];
+                  const repairState = await jobOnboarding.getOnboardingState(sender);
+                  repairState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
+                  repairState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
+                  repairState.isPaused = false;
+                  if (first === 'targetRole') delete repairState.data.targetRole;
+                  if (first === 'experienceAndSkills') delete repairState.data.experienceAndSkills;
+                  await jobOnboarding.saveOnboardingState(sender, repairState);
+                  employmentReply = first === 'targetRole'
+                    ? 'Your job profile is saved, but I am holding the CV because the work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
+                    : 'Your job profile is saved, but I am holding the CV because the work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
                 } else {
                   const cvText = buildCv({
                     name: baseProfile.name,
@@ -1399,7 +1424,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
-          } else if (/^(cv changes|cv not approved)$/i.test(incoming)) {
+          } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
             if (hasSavedJobState) {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
