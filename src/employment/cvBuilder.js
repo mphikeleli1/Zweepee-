@@ -57,6 +57,11 @@ export function isCvDeliveryCommand(value) {
   return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
 }
 
+/** Recognise a candidate rejecting the CV, including a short reply to the review prompt. */
+export function isCvRejectionCommand(value) {
+  return /^(?:cv\\s+)?(?:not\\s+approved|not\\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
+}
+
 /** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
 export function getCvStorage(env) {
   return env?.RESUMES_KV || env?.USERS_KV || null;
