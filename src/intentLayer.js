@@ -141,7 +141,6 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
     ? { is_answer: parsed.active_journey_response.is_answer === true, evidence: str(parsed.active_journey_response.evidence, 200) }
     : { is_answer: false, evidence: '' };
-  const compact = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
   if (userText !== undefined && (!journeyResponse.evidence || compact(userText) !== compact(journeyResponse.evidence))) {
     journeyResponse.is_answer = false;
     journeyResponse.evidence = '';
