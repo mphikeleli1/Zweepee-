@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMessages, INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
+
+test('AI interpretation receives active journey context without changing the user message', () => {
+  const messages = buildMessages('I need something else now', {
+    activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS', knownFields: ['targetRole'] }
+  });
+  assert.match(messages[0].content, /Current conversation state/);
+  assert.match(messages[0].content, /EXPERIENCE_SKILLS/);
+  assert.equal(messages[1].content, 'I need something else now');
+  assert.ok(INTENT_WHITELIST.includes('CV_REQUEST'));
+});
+
+test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
+  const message = 'Please change my CV and add my new job at Shoprite';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'CV_REQUEST',
+      summary: 'update CV with a new job',
+      evidence: 'change my CV and add my new job at Shoprite',
+      entities: { operation: 'change and add work history', section: 'work experience', change: 'new job at Shoprite' },
+      missing: ['job title', 'dates', 'main duties'],
+      confidence: 0.98
+    }]
+  }, message);
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].intent, 'CV_REQUEST');
+  assert.equal(result.tasks[0].entities.change, 'new job at Shoprite');
+  assert.deepEqual(result.tasks[0].missing, ['job title', 'dates', 'main duties']);
+});
