@@ -48,7 +48,8 @@ export function buildMessages(userText, context = null) {
     `Allowed intents: ${INTENT_WHITELIST.join(', ')}.`,
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
-    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"clarifying_question":null}',
+    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":""},"clarifying_question":null}',,
+    'When an active journey is supplied in context, compare the latest message with its exact current question. Set active_journey_response.is_answer=true only when the whole message answers that question and contains no separate new request. Copy exact answer evidence. If it contains a new or multiple requests, set is_answer=false and classify every separate request as tasks. Never force a new request into the active journey.'
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
@@ -136,7 +137,14 @@ export function normalizeInterpretation(parsed, userText) {
     if (!kept.length) kept = [{ intent: 'OTHER', summary: 'no clear request found in the message', evidence: '', entities: {}, missing: [], confidence: 0 }];
   }
   const lang = str(parsed.language, 8).toLowerCase();
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, clarifying_question: str(parsed.clarifying_question, 200) || null };
+  const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
+    ? { is_answer: parsed.active_journey_response.is_answer === true, evidence: str(parsed.active_journey_response.evidence, 200) }
+    : { is_answer: false, evidence: '' };
+  if (userText !== undefined && (!journeyResponse.evidence || !inMessage(userText, journeyResponse.evidence))) {
+    journeyResponse.is_answer = false;
+    journeyResponse.evidence = '';
+  }
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
 
 export async function interpretMessage(env, userText, context = null) {
