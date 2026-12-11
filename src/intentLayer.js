@@ -171,8 +171,50 @@ export async function interpretMessage(env, userText, context = null) {
   for (const model of models) {
     try {
       const out = await env.AI.run(model, { messages: buildMessages(userText, context), max_tokens: 600, temperature: 0.1 });
-      const interpretation = normalizeInterpretation(extractJson(pickText(out)), userText, context);
-      if (interpretation) return { ok: true, interpretation, ms: Date.now() - started, model };
+      const parsed = extractJson(pickText(out));
+      const interpretation = normalizeInterpretation(parsed, userText, context);
+      if (interpretation) {
+        // A model can confuse a new request with an answer to an open question.
+        // Independently classify the same message without journey context before
+        // allowing any active journey to advance.
+        if (context?.activeJourney && interpretation.active_journey_response?.is_answer === true) {
+          let verified = false;
+          for (const verifierModel of models.filter(candidate => candidate !== model)) {
+            try {
+              const verifierOut = await env.AI.run(verifierModel, {
+                messages: buildMessages(userText, null),
+                max_tokens: 600,
+                temperature: 0.1
+              });
+              const verifierParsed = extractJson(pickText(verifierOut));
+              if (!verifierParsed || !Array.isArray(verifierParsed.tasks)) continue;
+              const verifier = normalizeInterpretation(verifierParsed, userText, null);
+              const actionable = (verifier?.tasks || []).filter(task =>
+                task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
+              );
+              if (actionable.length) {
+                interpretation.tasks = actionable;
+                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
+                interpretation.verification = { model: verifierModel, outcome: 'new-request-detected' };
+                verified = true;
+                break;
+              }
+              // A valid independent classification with no actionable request
+              // confirms that the message can be considered as an answer.
+              interpretation.verification = { model: verifierModel, outcome: 'no-new-request' };
+              verified = true;
+              break;
+            } catch (verifyError) {
+              errors.push(`${verifierModel} verification: ${String(verifyError?.message || verifyError).slice(0, 80)}`);
+            }
+          }
+          if (!verified) {
+            errors.push('active journey answer could not be independently verified');
+            continue;
+          }
+        }
+        return { ok: true, interpretation, ms: Date.now() - started, model };
+      }
       errors.push(`${model}: output not usable`);
     } catch (err) {
       errors.push(`${model}: ${String(err?.message || err).slice(0, 80)}`);
