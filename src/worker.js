@@ -1172,11 +1172,15 @@ export default {
           : null;
         const isAnsweringActiveEmploymentJourney = savedEmploymentState &&
           savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused;
-        if (env?.AI && !buttonPayload && !locationObj && incomingForIntent.length > 2 &&
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 2 &&
             !explicitEmploymentControl && !isAnsweringActiveEmploymentJourney) {
-          frontDoorInterpretation = await interpretMessage(env, incomingForIntent);
-          try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
-          if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+          if (env?.AI) {
+            frontDoorInterpretation = await interpretMessage(env, incomingForIntent);
+            try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
+            if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+          } else {
+            frontDoorAiFailure = 'AI binding not configured';
+          }
         }
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
