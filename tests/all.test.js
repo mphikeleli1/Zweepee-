@@ -983,7 +983,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   assert.equal(cv.isATSCompliant, true);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
   assert.ok(cv.cvText.includes('CURRICULUM VITAE'));
-  assert.equal(cv.pdfDownloadUrl, null);\n  assert.equal(cv.pdfGenerated, false);\n  assert.ok(!/Customer Service, Communication|Retail & Customer Operations Assistant|candidate@myai/.test(cv.cvText));
+  assert.equal(cv.pdfDownloadUrl, null);\n  assert.equal(cv.pdfGenerated, false);\n  assert.ok(!/Basic Computer Literacy, Teamwork|Retail & Customer Operations Assistant|candidate@myai/.test(cv.cvText));
 
   // 2. Official Z83 Government Form Auto-Filler
   const z83 = empEngine.fillZ83GovernmentForm({
