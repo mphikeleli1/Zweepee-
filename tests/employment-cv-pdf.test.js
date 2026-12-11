@@ -24,8 +24,16 @@ test('CV renderer safely escapes PDF special characters and paginates long CVs',
 test('CV renderer uses professional typography and a clear visual header', () => {
   const text = new TextDecoder().decode(renderCvPdf('B Candidate\nStore Supervisor\nCONTACT DETAILS\nLocation: Sandton'));
   assert.match(text, /Helvetica-Bold/);
-  assert.match(text, /0\.08 0\.16 0\.28 rg 0 744 595 98 re f/);
+  assert.match(text, /0\.12 0\.62 0\.58 rg 0 836 595 6 re f/);
   assert.match(text, /Store Supervisor/);
+});
+
+
+test('CV renderer uses refined header, section panels and readable body typography', () => {
+  const text = new TextDecoder().decode(renderCvPdf('B Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nPhone: 0820000000'));
+  assert.match(text, /0\\.12 0\\.62 0\\.58 rg 0 836 595 6 re f/);
+  assert.match(text, /0\\.94 0\\.96 0\\.97 rg 50/);
+  assert.match(text, /10\\.5 Tf/);
 });
 
 test('CV renderer rejects empty content', () => {
@@ -95,7 +103,9 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
       qualification: 'BCom degree',
       languages: 'English',
       locationAndTransport: 'Sandton',
-      workType: 'Permanent'
+      workType: 'Permanent',
+      availability: 'Immediately..I’m flexible',
+      salaryExpectation: 'R50K but negotiable'
     }
   });
   assert.match(cv, /Retail experience in business development and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
@@ -107,6 +117,8 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
   assert.match(cv, /- Basic human resources/);
   assert.match(cv, /Holds a BCom degree\./);
   assert.match(cv, /Seeking a Store supervisor opportunity\./);
+  assert.match(cv, /Availability: Immediately; I’m flexible/);
+  assert.doesNotMatch(cv, /Salary expectation|R50K/);
   assert.doesNotMatch(cv, /hav worked|kno merchandising|Not provided yet/);
   assert.doesNotMatch(cv, /manager|supervised staff|years of experience|increased sales/i);
 });
