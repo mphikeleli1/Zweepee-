@@ -30,10 +30,10 @@ test('CV renderer uses professional typography and a clear visual header', () =>
 
 
 test('CV renderer uses refined header, section panels and readable body typography', () => {
-  const text = new TextDecoder().decode(renderCvPdf('B Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nPhone: 0820000000'));
-  assert.match(text, /0\\.12 0\\.62 0\\.58 rg 0 836 595 6 re f/);
-  assert.match(text, /0\\.94 0\\.96 0\\.97 rg 50/);
-  assert.match(text, /10\\.5 Tf/);
+  const text = new TextDecoder().decode(renderCvPdf('B Candidate\nStore Supervisor\nCONTACT DETAILS\nPhone: 0820000000'));
+  assert.match(text, /0\.12 0\.62 0\.58 rg 0 836 595 6 re f/);
+  assert.match(text, /0\.94 0\.96 0\.97 rg 50/);
+  assert.match(text, /10\.5 Tf/);
 });
 
 test('CV renderer rejects empty content', () => {
