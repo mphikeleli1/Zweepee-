@@ -21,6 +21,13 @@ test('CV renderer safely escapes PDF special characters and paginates long CVs',
   assert.ok(!text.includes('undefined'));
 });
 
+test('CV renderer uses professional typography and a clear visual header', () => {
+  const text = new TextDecoder().decode(renderCvPdf('B Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nLocation: Sandton'));
+  assert.match(text, /Helvetica-Bold/);
+  assert.match(text, /0\\.08 0\\.16 0\\.28 rg 0 744 595 98 re f/);
+  assert.match(text, /Store Supervisor/);
+});
+
 test('CV renderer rejects empty content', () => {
   assert.throws(() => renderCvPdf('  '), /CV text is required/);
 });
@@ -58,7 +65,7 @@ test('CV builder uses the specific target role and excludes greetings and comman
     }
   });
   assert.match(cv, /Store Supervisor/);
-  assert.doesNotMatch(cv, /\\bHi\\b|Resume job search/);
+  assert.doesNotMatch(cv, /\bHi\b|Resume job search/);
   assert.match(cv, /BCom degree/);
   assert.match(cv, /English/);
   assert.match(cv, /Sandton/);
