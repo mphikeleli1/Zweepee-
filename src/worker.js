@@ -1159,9 +1159,29 @@ export default {
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
-        // Employment is a first-class WhatsApp journey. Route it before the
-        // general assistant so answers cannot be swallowed by generic chat.
-        const isJobSearchRequest = isJobSearchCommand(String(messageText || '').trim());
+        // Universal AI intent gate: classify the user's request before selecting a
+        // destination. AI may identify multiple tasks; deterministic handlers execute
+        // them. Explicit in-progress employment answers and control commands remain
+        // protected by the journey state machine below.
+        const incomingForIntent = String(messageText || '').trim();
+        const explicitEmploymentControl = /^(?:send my cv|cv approved|cv not approved|not approved|cv changes|enable job applications|stop job applications|revoke job applications|disable job applications|my job applications|resume job search|continue job search|pause job search|cancel job search|exit job search|approve\\s+MR-[A-Z0-9-]+|decline\\s+MR-[A-Z0-9-]+)$/i.test(incomingForIntent);
+        let frontDoorInterpretation = null;
+        let frontDoorAiFailure = null;
+        const savedEmploymentState = env?.USERS_KV && sender
+          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+          : null;
+        const isAnsweringActiveEmploymentJourney = savedEmploymentState &&
+          savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused;
+        if (env?.AI && !buttonPayload && !locationObj && incomingForIntent.length > 2 &&
+            !explicitEmploymentControl && !isAnsweringActiveEmploymentJourney) {
+          frontDoorInterpretation = await interpretMessage(env, incomingForIntent);
+          try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
+          if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+        }
+        const frontDoorTasks = frontDoorInterpretation?.ok
+          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+          : [];
+        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
@@ -1539,11 +1559,13 @@ export default {
           await sessionEngine.saveSession(id, s2);
           return res;
         };
-        // Let the engine consult the AI only for messages it could not otherwise answer.
+        // Reuse the front-door interpretation; never make a second, competing
+        // classification for the same WhatsApp message.
         let aiUsedForReply = false;
         if (env?.AI && env?.USERS_KV) {
           sessionEngine.aiInterpreter = async (txt) => {
             aiUsedForReply = true;
+            if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
             const result = await interpretMessage(env, txt);
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
