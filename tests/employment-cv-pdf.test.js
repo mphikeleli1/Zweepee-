@@ -24,7 +24,7 @@ test('CV renderer safely escapes PDF special characters and paginates long CVs',
 test('CV renderer uses professional typography and a clear visual header', () => {
   const text = new TextDecoder().decode(renderCvPdf('B Candidate\nStore Supervisor\nCONTACT DETAILS\nLocation: Sandton'));
   assert.match(text, /Helvetica-Bold/);
-  assert.match(text, /0\\.08 0\\.16 0\\.28 rg 0 744 595 98 re f/);
+  assert.match(text, /0\.08 0\.16 0\.28 rg 0 744 595 98 re f/);
   assert.match(text, /Store Supervisor/);
 });
 
