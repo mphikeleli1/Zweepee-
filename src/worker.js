@@ -1320,14 +1320,14 @@ export default {
                       await env.RESUMES_KV.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
-                        'Your CV draft is attached. Check every detail and reply *CV APPROVED* only when it is accurate. Nothing is submitted with this CV until you approve it.');
+                        'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
                       cvDelivered = true;
                     } catch (error) {
                       console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
                     }
                   }
                   employmentReply = cvDelivered
-                    ? 'Your job profile is registered and your CV draft has been sent as a PDF. Review it carefully; reply *CV APPROVED* when correct, or tell me what to change. No application is submitted without your separate approval.'
+                    ? 'Your job profile is registered and your CV draft has been sent as a PDF. Review it carefully. Reply *CV APPROVED* only if correct, or *CV NOT APPROVED* if anything is wrong. No application is submitted without your separate approval.'
                     : 'Your job profile is registered. I could not securely deliver the PDF in this chat yet, so I will not claim it was sent. Your answers remain saved.';
                   if (saved.authorised === true) {
                     const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
@@ -1364,7 +1364,7 @@ export default {
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
-            employmentReply = 'Your CV is not approved. Tell me the exact correction you want, and I will not treat this draft as approved.';
+            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
           } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
