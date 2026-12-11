@@ -56,3 +56,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
 export function isCvDeliveryCommand(value) {
   return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
 }
+
+/** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
+export function getCvStorage(env) {
+  return env?.RESUMES_KV || env?.USERS_KV || null;
+}
