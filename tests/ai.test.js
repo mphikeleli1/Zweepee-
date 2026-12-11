@@ -53,14 +53,14 @@ test('AI: falls back to the next model when one is retired, and reads OpenAI-sty
   } } };
   const r = await interpretMessage(env, 'kfc and flowers');
   assert.equal(r.ok, true);
-  assert.equal(calls.length, 2);
-  assert.ok(r.model.includes('llama-3.1-8b-instruct-fp8'));
+  assert.equal(calls.length, 3);
+  assert.equal(r.model, '@cf/openai/gpt-oss-120b');
 });
 
 test('AI: if every model fails the reason names each one', async () => {
   const r = await interpretMessage({ AI: { run: async () => { throw new Error('down'); } } }, 'hello there');
   assert.equal(r.ok, false);
-  assert.ok(r.reason.includes('glm-4.7-flash') && r.reason.includes('fp8'));
+  assert.ok(r.reason.includes('glm-4.7-flash') && r.reason.includes('gpt-oss-120b') && r.reason.includes('gemma-4-26b-a4b-it'));
 });
 
 test('AI grounding: invented tasks with no real quote are discarded', async () => {
@@ -399,7 +399,7 @@ test('ambiguous destination matches require explicit user clarification', () => 
 });
 
 
-test('AI: intent classification never fans out beyond one primary and one fallback model', async () => {
+test('AI: intent classification tries every configured model before safe failure', async () => {
   const calls = [];
   const r = await interpretMessage({ AI: { run: async model => {
     calls.push(model);
@@ -407,4 +407,19 @@ test('AI: intent classification never fans out beyond one primary and one fallba
   } } }, 'hello there');
   assert.equal(r.ok, false);
   assert.equal(calls.length, 2);
+});
+
+
+test('AI: malformed primary output and a retired fallback do not block the final model', async () => {
+  const calls = [];
+  const env = { AI: { run: async (model) => {
+    calls.push(model);
+    if (model === '@cf/zai-org/glm-4.7-flash') return { response: 'not valid JSON' };
+    if (model === '@cf/openai/gpt-oss-120b') throw new Error('model retired');
+    return { response: JSON.stringify(good) };
+  } } };
+  const r = await interpretMessage(env, 'kfc and flowers for my friend');
+  assert.equal(r.ok, true);
+  assert.equal(r.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.equal(calls.length, 3);
 });
