@@ -996,7 +996,9 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
     positionAppliedFor: 'Admin Clerk'
   });
 
-  assert.ok(z83.z83Text.includes('Z83 APPLICATION INFORMATION — DRAFT ONLY'));\n  assert.equal(z83.isOfficialZ83, false);\n  assert.equal(z83.pdfDownloadUrl, null);
+  assert.ok(z83.z83Text.includes('Z83 APPLICATION INFORMATION — DRAFT ONLY'));
+  assert.equal(z83.isOfficialZ83, false);
+  assert.equal(z83.pdfDownloadUrl, null);
   assert.ok(z83.z83Text.includes('Department of Health'));
   assert.ok(z83.z83Text.includes('0001015800088'));
 
