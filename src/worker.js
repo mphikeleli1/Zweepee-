@@ -1403,13 +1403,13 @@ export default {
                     const pending = await employment.getPendingApplications(sender, { limit: 5 });
                     employmentReply += queued.status === 'NO_MATCHING_VACANCIES'
                       ? `${employmentReply ? ' ' : ''}I could not find a verified, current vacancy matching your role and area yet.`
-                      : `${employmentReply ? '\\n\\n' : ''}Current verified matches (nothing is submitted until you approve each one):\\n` +
-                        (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n');
+                      : `${employmentReply ? '\n\n' : ''}Current verified matches (nothing is submitted until you approve each one):\n` +
+                        (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
                   } else {
                     const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
                     employmentReply += matches.vacancies.length
-                      ? `${employmentReply ? '\\n\\n' : ''}Verified vacancies matching your details:\\n` + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
-                      : `${employmentReply ? '\\n\\n' : ''}I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.`;
+                      ? `${employmentReply ? '\n\n' : ''}Verified vacancies matching your details:\n` + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                      : `${employmentReply ? '\n\n' : ''}I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.`;
                   }
                 }
               }
