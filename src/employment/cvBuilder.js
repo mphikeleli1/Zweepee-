@@ -11,10 +11,12 @@ const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
 
 function correctCommonTypos(value) {
   return clean(value)
+    .replace(/\bhav\b/gi, 'have')
+    .replace(/\bhve\b/gi, 'have')
     .replace(/\bkno\b/gi, 'know')
     .replace(/\bknw\b/gi, 'know')
     .replace(/\bmerchandizing\b/gi, 'merchandising')
-    .replace(/\bHR\b/g, 'human resources');
+    .replace(/\bHR\b/gi, 'human resources');
 }
 
 function splitSkillItems(value) {
@@ -92,8 +94,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       : 'knowledge of ' + skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + skills[skills.length - 1].toLowerCase();
     profileParts.push(skillText);
   }
-  let profile = profileParts.join(', ').replace(/, ([^,]+)$/, ', and $1');
-  if (qualification) profile += (profile ? '. ' : '') + 'Holds ' + qualification + '.';
+  let profile = profileParts.join(' and ');
+  if (qualification) profile += (profile ? '. ' : '') + 'Holds a ' + qualification + '.';
   if (role) profile += (profile ? ' ' : '') + 'Seeking a ' + role + ' opportunity.';
   if (profile) lines.push('PROFESSIONAL SUMMARY', profile, '');
 
