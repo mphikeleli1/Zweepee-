@@ -34,7 +34,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1154,7 +1154,7 @@ export default {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
                 activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, knownFields: Object.keys(savedEmploymentState.data || {}) }
+                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
                   : null
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
@@ -1209,6 +1209,9 @@ export default {
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
+          // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
+          const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
+            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
           const startJobSearch = isJobSearchCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
@@ -1368,7 +1371,7 @@ export default {
                 ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
-          } else if (startJobSearch || onboardingActive || resumeJobSearch) {
+          } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
