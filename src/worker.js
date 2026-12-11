@@ -1358,7 +1358,7 @@ export default {
                       }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                      const resumeStore = env.RESUMES_KV || env.USERS_KV;
+                      const resumeStore = getCvStorage(env);
                       await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
