@@ -34,7 +34,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1154,7 +1154,7 @@ export default {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
                 activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
                   : null
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
@@ -1212,7 +1212,7 @@ export default {
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
-          const startJobSearch = isJobSearchCommand(incoming);
+          const startJobSearch = isJobSearchRequest;
           const sendCvCommand = isCvDeliveryCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
@@ -1384,7 +1384,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : incoming);
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
