@@ -423,3 +423,18 @@ test('AI: malformed primary output and a retired fallback do not block the final
   assert.equal(r.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(calls.length, 3);
 });
+
+
+test('AI active journey: only a grounded explicit answer may continue the current question', () => {
+  const message = 'I need work and KFC for supper';
+  const mixed = normalizeInterpretation({ language: 'en', tasks: [
+    { intent: 'JOB_SEEKING', summary: 'looking for work', evidence: 'I need work', entities: {}, missing: [], confidence: 0.95 },
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
+  ], active_journey_response: { is_answer: false, evidence: '' } }, message);
+  assert.equal(mixed.active_journey_response.is_answer, false);
+  assert.equal(mixed.tasks.length, 2);
+  const answer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes');
+  assert.equal(answer.active_journey_response.is_answer, true);
+  const invented = normalizeInterpretation({ language: 'en', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'KFC please', entities: {}, missing: [], confidence: 0.9 }], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'KFC please');
+  assert.equal(invented.active_journey_response.is_answer, false);
+});
