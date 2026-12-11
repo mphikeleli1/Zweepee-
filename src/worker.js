@@ -1117,6 +1117,24 @@ export default {
           }
           messageText = extracted.text;
         }
+        // Consent is a deterministic WhatsApp control, not a general-assistant intent.
+        // Handle it from KV before database-dependent job matching so YES cannot be
+        // reclassified as an unrelated request when the employment DB is unavailable.
+        if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          const consentIncoming = String(messageText).trim();
+          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const consentState = await consentEngine.getOnboardingState(sender);
+          const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
+          if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
+            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
+            await transportAdapter.sendMessage(sender, { text: consentResult.text });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (affirmativeConsent && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
+            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+        }
         // Employment is a first-class WhatsApp journey. Route it before the
         // general assistant so answers cannot be swallowed by generic chat.
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
