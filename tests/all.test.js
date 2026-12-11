@@ -1223,6 +1223,26 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.equal(result.candidateProfile.applicationMandate, false);
 });
 
+
+test('CV repair asks only for the missing job title and experience, then restores the completed profile', async () => {
+  const onboarding = new JobSeekerOnboardingEngine();
+  const sender = '27840003333';
+  await onboarding.saveOnboardingState(sender, {
+    step: 'CV_REPAIR_TARGET_ROLE',
+    cvRepairNeedsExperience: true,
+    seekerType: 'GRADUATE',
+    data: { highestEducation: 'BCom degree', languages: 'English', locationAndTransport: 'Sandton', workType: 'Permanent' }
+  });
+  const rolePrompt = await onboarding.handleJobSeekerMessage(sender, 'Store Supervisor');
+  assert.match(rolePrompt.text, /work experience and practical skills/i);
+  const completed = await onboarding.handleJobSeekerMessage(sender, 'I supervised a retail team, managed stock and handled customer queries.');
+  assert.equal(completed.completed, true);
+  assert.equal(completed.cvRepairCompleted, true);
+  assert.equal(completed.candidateProfile.targetRole, 'Store Supervisor');
+  assert.match(completed.candidateProfile.experienceAndSkills, /managed stock/i);
+  assert.equal((await onboarding.getOnboardingState(sender)).step, 'COMPLETED');
+});
+
 test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
   const contractEngine = new RecruitmentContractEngine();
 
