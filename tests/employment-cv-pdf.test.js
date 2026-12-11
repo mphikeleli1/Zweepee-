@@ -84,3 +84,29 @@ test('CV storage uses the dedicated resume namespace or configured user KV fallb
   assert.equal(getCvStorage({ USERS_KV: users }), users);
   assert.equal(getCvStorage({}), null);
 });
+
+
+test('CV builder professionally rewrites informal WhatsApp language without inventing facts', () => {
+  const cv = buildCv({
+    name: 'B Candidate',
+    jobProfile: {
+      targetRole: 'Store supervisor',
+      experienceAndSkills: 'I hav worked in retail doing business development, I kno merchandising, stock control, reconciliation and basic HR',
+      qualification: 'BCom degree',
+      languages: 'English',
+      locationAndTransport: 'Sandton',
+      workType: 'Permanent'
+    }
+  });
+  assert.match(cv, /Retail experience in business development and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
+  assert.match(cv, /RELEVANT EXPERIENCE/);
+  assert.match(cv, /KEY SKILLS/);
+  assert.match(cv, /- Merchandising/);
+  assert.match(cv, /- Stock control/);
+  assert.match(cv, /- Reconciliation/);
+  assert.match(cv, /- Basic human resources/);
+  assert.match(cv, /Holds a BCom degree\./);
+  assert.match(cv, /Seeking a Store supervisor opportunity\./);
+  assert.doesNotMatch(cv, /hav worked|kno merchandising|Not provided yet/);
+  assert.doesNotMatch(cv, /manager|supervised staff|years of experience|increased sales/i);
+});
