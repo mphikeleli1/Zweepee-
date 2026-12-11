@@ -1,6 +1,6 @@
 /**
  * Deterministic, ATS-readable CV content builder.
- * Only candidate-supplied facts are included. Commands and greetings are never CV data.
+ * Candidate language is professionally edited without inventing facts.
  */
 import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
 
@@ -8,6 +8,50 @@ const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, 
 const INVALID_ANSWER = /^(?:hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening|resume(?: job search)?|continue(?: job search)?|find jobs?|not approved|cv not approved|yes|no|skip|none)$/i;
 const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
   !/^(?:what|which|tell me|please|send|show|find)\b/i.test(clean(value));
+
+function correctCommonTypos(value) {
+  return clean(value)
+    .replace(/\bhav\b/gi, 'have')
+    .replace(/\bhve\b/gi, 'have')
+    .replace(/\bkno\b/gi, 'know')
+    .replace(/\bknw\b/gi, 'know')
+    .replace(/\bmerchandizing\b/gi, 'merchandising')
+    .replace(/\bHR\b/gi, 'human resources');
+}
+
+function splitSkillItems(value) {
+  return value
+    .replace(/\s+and\s+/i, ', ')
+    .split(',')
+    .map(item => polishPhrase(item.trim()))
+    .filter(Boolean);
+}
+
+/**
+ * Converts informal first-person CV answers into a factual experience statement
+ * and, where the candidate explicitly says "I know", a separate skills list.
+ */
+function prepareExperience(value) {
+  const source = correctCommonTypos(value);
+  if (!source) return { experience: '', skills: [] };
+
+  const retailWork = source.match(/^i have worked in retail doing (.+?)(?:,\s*i know\s+(.+))?$/i);
+  if (retailWork) {
+    const work = retailWork[1].replace(/[,.]+$/, '').trim();
+    return {
+      experience: work ? 'Retail experience in ' + polishPhrase(work).toLowerCase() + '.' : '',
+      skills: retailWork[2] ? splitSkillItems(retailWork[2]) : []
+    };
+  }
+
+  const explicitKnowledge = source.match(/^(.*?)(?:,?\s*i know\s+)(.+)$/i);
+  if (explicitKnowledge) {
+    const experience = polishSentence(explicitKnowledge[1].replace(/[,;\s]+$/, ''));
+    return { experience, skills: splitSkillItems(explicitKnowledge[2]) };
+  }
+
+  return { experience: polishSentence(source), skills: [] };
+}
 
 export function hasJobProfile(userProfile) {
   return !!(userProfile && userProfile.jobProfile && Object.keys(userProfile.jobProfile).length);
@@ -25,18 +69,15 @@ export function getCvMissingFields(jobProfile = {}) {
 export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {} }) {
   const jp = jobProfile || {};
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
-  const experience = isFact(extras.experienceAndSkills)
-    ? clean(extras.experienceAndSkills)
-    : isFact(jp.experienceAndSkills) ? clean(jp.experienceAndSkills) : '';
+  const rawExperience = isFact(extras.experienceAndSkills)
+    ? extras.experienceAndSkills
+    : isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
+  const prepared = prepareExperience(rawExperience);
   const qualification = isFact(jp.qualification) ? tidyQualification(clean(jp.qualification))
     : isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
-  const location = isFact(jp.locationAndTransport) ? clean(jp.locationAndTransport)
-    : isFact(address) ? clean(address) : '';
-  const lines = [
-    clean(name) || 'Candidate',
-    role || 'Professional Profile',
-    ''
-  ];
+  const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport))
+    : isFact(address) ? polishPhrase(clean(address)) : '';
+  const lines = [clean(name) || 'Candidate', role || 'Professional Profile', ''];
 
   const contact = [];
   if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\D/g, ''));
@@ -44,29 +85,39 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (location) contact.push('Location: ' + location);
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
-  const summary = [];
-  if (role) summary.push('Seeking opportunities as ' + role + '.');
-  if (qualification) summary.push('Education: ' + qualification + '.');
-  if (isFact(jp.workType)) summary.push('Preferred employment: ' + polishPhrase(clean(jp.workType)) + '.');
-  if (summary.length) lines.push('PROFESSIONAL PROFILE', summary.join(' '), '');
+  const profileParts = [];
+  if (prepared.experience) profileParts.push(prepared.experience.replace(/\.$/, ''));
+  if (prepared.skills.length) {
+    const skills = prepared.skills;
+    const skillText = skills.length === 1
+      ? 'knowledge of ' + skills[0].toLowerCase()
+      : 'knowledge of ' + skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + skills[skills.length - 1].toLowerCase();
+    profileParts.push(skillText);
+  }
+  let profile = profileParts.join(' and ');
+  if (qualification) profile += (profile ? '. ' : '') + 'Holds a ' + qualification + '.';
+  if (role) profile += (profile ? ' ' : '') + 'Seeking a ' + role + ' opportunity.';
+  if (profile) lines.push('PROFESSIONAL SUMMARY', profile, '');
 
-  lines.push('WORK EXPERIENCE & SKILLS', experience ? polishSentence(experience) : 'Not provided yet', '');
+  if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
+  if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
 
   if (qualification) lines.push('EDUCATION', qualification, '');
   if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
-  if (isFact(jp.availability)) preferences.push('Availability: ' + clean(jp.availability));
+  if (isFact(jp.availability)) preferences.push('Availability: ' + polishPhrase(clean(jp.availability)));
   if (isFact(jp.salaryExpectation)) preferences.push('Salary expectation: ' + clean(jp.salaryExpectation));
   if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
   if (preferences.length) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
+
   if ((seekerType === 'DRIVER' || isFact(jp.licenseCode)) && (isFact(jp.licenseCode) || typeof jp.hasPdp === 'boolean')) {
     const driving = [];
     if (isFact(jp.licenseCode)) driving.push('Licence code: ' + clean(jp.licenseCode));
     if (typeof jp.hasPdp === 'boolean') driving.push('Professional Driving Permit: ' + (jp.hasPdp ? 'Yes' : 'No'));
     lines.push('DRIVING DETAILS', ...driving, '');
   }
-  if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', clean(jp.interests), '');
+  if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', polishPhrase(clean(jp.interests)), '');
   return lines.join('\n').trim();
 }
 

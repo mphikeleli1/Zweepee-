@@ -1025,7 +1025,9 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
 
   // CV contains only what the user said; nothing invented
   const cvOut = buildCv({ name: 'Thabo', phone: '27820001111', jobProfile: { intent: 'cashier', highestEducation: 'Matric 2022' }, extras: {} });
-  assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022') && cvOut.includes('Not provided yet'));
+  assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022'));
+  assert.ok(!cvOut.includes('Not provided yet'), 'A CV must omit missing sections rather than display placeholder text');
+  assert.ok(!cvOut.includes('cashier'), 'A broad onboarding intent must not be presented as a confirmed target role');
   const seekerCv = buildCv({
     name: 'Nomsa', phone: '27820002222',
     jobProfile: {
