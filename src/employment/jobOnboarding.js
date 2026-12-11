@@ -22,6 +22,10 @@ const QUESTIONS = {
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.'
 };
 
+export function getJobSeekerCurrentQuestion(step) {
+  return QUESTIONS[String(step || '')] || null;
+}
+
 const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
 const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
 const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
