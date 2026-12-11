@@ -1347,6 +1347,24 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
+          } else if (/^cv approved$/i.test(incoming)) {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
+              employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else {
+              onboardingState.data ||= {};
+              onboardingState.data.cvApproval = 'APPROVED';
+              onboardingState.data.cvApprovedAt = Date.now();
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your CV approval is recorded. I will only use this approved version when preparing an application, and I will still ask for your separate approval before sharing it with an employer.';
+            }
+          } else if (/^(cv changes|cv not approved)$/i.test(incoming)) {
+            if (hasSavedJobState) {
+              onboardingState.data ||= {};
+              onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
+              onboardingState.data.cvApprovedAt = null;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            }
+            employmentReply = 'Your CV is not approved. Tell me the exact correction you want, and I will not treat this draft as approved.';
           } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
