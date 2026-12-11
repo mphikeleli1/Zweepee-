@@ -1225,8 +1225,7 @@ export default {
                     : 'Your job-search permission is already saved. No applications are waiting for approval.';
               } else {
                 employmentStage = 'find-matching-vacancies';
-              employmentStage = 'find-matching-vacancies';
-              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
                   ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
                   : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
