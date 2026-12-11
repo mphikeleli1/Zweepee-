@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
+import { isCvDeliveryCommand } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -22,4 +23,13 @@ test('CV renderer safely escapes PDF special characters and paginates long CVs',
 
 test('CV renderer rejects empty content', () => {
   assert.throws(() => renderCvPdf('  '), /CV text is required/);
+});
+
+test('CV delivery command recognises explicit requests without matching unrelated messages', () => {
+  for (const command of ['send my CV', 'send CV', 'generate my CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV']) {
+    assert.equal(isCvDeliveryCommand(command), true, command);
+  }
+  for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume']) {
+    assert.equal(isCvDeliveryCommand(message), false, message);
+  }
 });
