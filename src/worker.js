@@ -1225,7 +1225,8 @@ export default {
             } else if (getCvMissingFields(onboardingState.data || {}).length) {
               const missing = getCvMissingFields(onboardingState.data || {});
               const first = missing[0];
-              onboardingState.step = first === 'targetRole' ? 'TARGET_ROLE' : 'EXPERIENCE_SKILLS';
+              onboardingState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
+              onboardingState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
               onboardingState.isPaused = false;
               if (first === 'targetRole') delete onboardingState.data.targetRole;
               if (first === 'experienceAndSkills') delete onboardingState.data.experienceAndSkills;
@@ -1355,7 +1356,8 @@ export default {
                   const missing = getCvMissingFields(stepResult.candidateProfile || {});
                   const first = missing[0];
                   const repairState = await jobOnboarding.getOnboardingState(sender);
-                  repairState.step = first === 'targetRole' ? 'TARGET_ROLE' : 'EXPERIENCE_SKILLS';
+                  repairState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
+                  repairState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
                   repairState.isPaused = false;
                   if (first === 'targetRole') delete repairState.data.targetRole;
                   if (first === 'experienceAndSkills') delete repairState.data.experienceAndSkills;
