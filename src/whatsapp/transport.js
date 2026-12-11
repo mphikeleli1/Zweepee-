@@ -169,9 +169,9 @@ export class WhatsAppTransportAdapter {
       throw new Error('Green-API is not configured. Add GREEN_API_INSTANCE_ID, GREEN_API_TOKEN, and GREEN_API_URL as Worker secrets/variables.');
     }
     let parsedUrl;
-    try { parsedUrl = new URL(urlFile); } catch { throw new Error('The mrAI welcome image URL is invalid.'); }
+    try { parsedUrl = new URL(urlFile); } catch { throw new Error('The WhatsApp document URL is invalid.'); }
     if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
-      throw new Error('The mrAI welcome image must use a public HTTPS URL.');
+      throw new Error('The WhatsApp document must use a public HTTPS URL.');
     }
     const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendFileByUrl/${encodeURIComponent(token)}`;
@@ -181,10 +181,10 @@ export class WhatsAppTransportAdapter {
       body: JSON.stringify({ chatId: toChatId(toPhoneNumber), urlFile: parsedUrl.href, fileName, caption: String(caption || '').slice(0, 1024) })
     });
     if (!response.ok) {
-      throw new Error(`Green-API image send failed (HTTP ${response.status}). Check the instance status and public asset URL.`);
+      throw new Error(`Green-API file send failed (HTTP ${response.status}). Check the instance status and public asset URL.`);
     }
     const result = await readGreenApiSendReceipt(response);
-    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: 'IMAGE' };
+    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: 'FILE' };
   }
 
   /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
