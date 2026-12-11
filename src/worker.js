@@ -1222,7 +1222,7 @@ export default {
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
               employmentReply = 'Your saved job profile is missing your name. Complete your basic mrAI profile, then send *send my CV* again.';
-            } else if (providerType !== 'GREEN_API' || !(env?.RESUMES_KV || env?.USERS_KV)?.put) {
+            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
               employmentReply = 'Your job profile is saved, but PDF delivery is not configured for this WhatsApp connection yet. I will not claim the CV was sent.';
             } else {
               try {
@@ -1349,7 +1349,7 @@ export default {
                     seekerType: stepResult.candidateProfile?.seekerType
                   });
                   let cvDelivered = false;
-                  if (providerType === 'GREEN_API' && (env?.RESUMES_KV || env?.USERS_KV)?.put) {
+                  if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
                       let binary = '';
