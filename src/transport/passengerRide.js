@@ -61,7 +61,7 @@ export function buildUberPassengerRideLink({ clientId, destination, pickup = 'my
 export function parsePassengerRideRequest(text) {
   const value = String(text || '').trim();
   if (!value) return null;
-  const match = value.match(/^(?:please\s+)?(?:book|get|order)\s+(?:me\s+)?(?:a\s+)?(uber|bolt|indrive|in\s*drive)(?:\s+ride)?\s+(?:to|for)\s+(.+?)[.!?]*$/i);
+  const match = value.match(/^(?:please\s+)?(?:book|get|order)\s+(?:(?:me|my)\\s+)?(?:a\s+)?(uber|bolt|indrive|in\s*drive)(?:\s+ride)?\s+(?:to|for)\s+(.+?)[.!?]*$/i);
   if (!match) return null;
   const provider = /^in/i.test(match[1]) ? 'indrive' : match[1].toLowerCase();
   return { provider, destination: match[2].trim() };
