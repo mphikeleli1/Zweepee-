@@ -13,7 +13,7 @@ test('CV renderer creates a valid PDF document with candidate text', () => {
 });
 
 test('CV renderer safely escapes PDF special characters and paginates long CVs', () => {
-  const pdf = renderCvPdf('Name: Thabo (Candidate)\n' + Array.from({ length: 110 }, (_, i) => \`Experience line \${i + 1}\`).join('\n'));
+  const pdf = renderCvPdf('Name: Thabo (Candidate)\n' + Array.from({ length: 110 }, (_, i) => `Experience line ${i + 1}`).join('\n'));
   const text = new TextDecoder().decode(pdf);
   assert.ok(text.includes('Name: Thabo \\\\(Candidate\\\\)'));
   assert.ok(text.includes('/Count 3'));
