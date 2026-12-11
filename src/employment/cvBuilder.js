@@ -1,55 +1,73 @@
 /**
- * Deterministic CV builder. Uses ONLY facts the user has told us.
- * Never invents experience, skills, ID numbers, emails or download links.
+ * Deterministic, ATS-readable CV content builder.
+ * Only candidate-supplied facts are included. Commands and greetings are never CV data.
  */
 import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
-const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+
+const clean = value => typeof value === 'string' ? value.trim().replace(/\\s+/g, ' ') : '';
+const INVALID_ANSWER = /^(?:hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening|resume(?: job search)?|continue(?: job search)?|find jobs?|not approved|cv not approved|yes|no|skip|none)$/i;
+const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
+  !/^(?:what|which|tell me|please|send|show|find)\\b/i.test(clean(value));
 
 export function hasJobProfile(userProfile) {
   return !!(userProfile && userProfile.jobProfile && Object.keys(userProfile.jobProfile).length);
 }
 
+/** CVs are withheld until these two essential fields contain real candidate answers. */
+export function getCvMissingFields(jobProfile = {}) {
+  const jp = jobProfile || {};
+  const missing = [];
+  if (!isFact(jp.targetRole)) missing.push('targetRole');
+  if (!isFact(jp.experienceAndSkills)) missing.push('experienceAndSkills');
+  return missing;
+}
+
 export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {} }) {
   const jp = jobProfile || {};
-  const lines = [];
-  lines.push('📄 *CURRICULUM VITAE*', '───────────────', '');
-  lines.push('👤 *PERSONAL DETAILS*');
-  if (clean(name)) lines.push(`• *Name:* ${clean(name)}`);
-  if (clean(phone)) lines.push(`• *Contact:* +${String(phone).replace(/\D/g, '')}`);
-  const where = clean(jp.locationAndTransport) || clean(jp.salaryAndLocation) || clean(address);
-  if (where) lines.push(`• *Location / transport:* ${where}`);
-  lines.push('');
+  const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
+  const experience = isFact(extras.experienceAndSkills)
+    ? clean(extras.experienceAndSkills)
+    : isFact(jp.experienceAndSkills) ? clean(jp.experienceAndSkills) : '';
+  const qualification = isFact(jp.qualification) ? tidyQualification(clean(jp.qualification))
+    : isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
+  const location = isFact(jp.locationAndTransport) ? clean(jp.locationAndTransport)
+    : isFact(address) ? clean(address) : '';
+  const lines = [
+    clean(name) || 'Candidate',
+    role || 'Professional Profile',
+    ''
+  ];
 
-  if (clean(jp.intent)) { lines.push('🎯 *WORK SOUGHT*', `• ${polishPhrase(clean(jp.intent))}`, ''); }
-  if (clean(jp.email)) lines.push(`• *Email:* ${clean(jp.email)}`);
-  if (clean(jp.languages)) lines.push(`• *Languages:* ${clean(jp.languages)}`);
-  if (clean(jp.workType)) lines.push(`• *Preferred work:* ${polishPhrase(clean(jp.workType))}`);
+  const contact = [];
+  if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\\D/g, ''));
+  if (isFact(jp.email)) contact.push('Email: ' + clean(jp.email));
+  if (location) contact.push('Location: ' + location);
+  if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
-  const edu = [];
-  if (clean(jp.highestEducation)) edu.push(`• *Highest education:* ${polishPhrase(clean(jp.highestEducation))}`);
-  if (clean(jp.qualification)) edu.push(`• *Qualification:* ${tidyQualification(clean(jp.qualification))}`);
-  if (edu.length) lines.push('🎓 *EDUCATION*', ...edu, '');
+  const summary = [];
+  if (role) summary.push('Seeking opportunities as ' + role + '.');
+  if (qualification) summary.push('Education: ' + qualification + '.');
+  if (isFact(jp.workType)) summary.push('Preferred employment: ' + polishPhrase(clean(jp.workType)) + '.');
+  if (summary.length) lines.push('PROFESSIONAL PROFILE', summary.join(' '), '');
 
-  if (seekerType === 'DRIVER' || clean(jp.licenseCode)) {
-    lines.push('🚚 *DRIVING*');
-    if (clean(jp.licenseCode)) lines.push(`• *Licence code:* ${clean(jp.licenseCode)}`);
-    if (typeof jp.hasPdp === 'boolean') lines.push(`• *PDP:* ${jp.hasPdp ? 'Yes' : 'No'}`);
-    lines.push('');
+  lines.push('WORK EXPERIENCE & SKILLS', polishSentence(experience), '');
+
+  if (qualification) lines.push('EDUCATION', qualification, '');
+  if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
+  const preferences = [];
+  if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
+  if (isFact(jp.availability)) preferences.push('Availability: ' + clean(jp.availability));
+  if (isFact(jp.salaryExpectation)) preferences.push('Salary expectation: ' + clean(jp.salaryExpectation));
+  if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
+  if (preferences.length) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
+  if ((seekerType === 'DRIVER' || isFact(jp.licenseCode)) && (isFact(jp.licenseCode) || typeof jp.hasPdp === 'boolean')) {
+    const driving = [];
+    if (isFact(jp.licenseCode)) driving.push('Licence code: ' + clean(jp.licenseCode));
+    if (typeof jp.hasPdp === 'boolean') driving.push('Professional Driving Permit: ' + (jp.hasPdp ? 'Yes' : 'No'));
+    lines.push('DRIVING DETAILS', ...driving, '');
   }
-
-  const avail = [];
-  if (clean(jp.noticePeriod)) avail.push(`• *Available / notice:* ${polishPhrase(clean(jp.noticePeriod))}`);
-  if (typeof jp.workWeekends === 'boolean') avail.push(`• *Weekends & public holidays:* ${jp.workWeekends ? 'Available' : 'Not available'}`);
-  if (avail.length) lines.push('🗓️ *AVAILABILITY*', ...avail, '');
-
-  if (clean(jp.interests)) lines.push('💡 *INTERESTS & ACTIVITIES*', `• ${clean(jp.interests)}`, '');
-  if (clean(jp.story)) lines.push('📝 *ABOUT ME*', `• ${clean(jp.story)}`, '');
-  if (clean(jp.salaryAndLocation) && clean(jp.story)) lines.push(`💰 *Salary / setup:* ${clean(jp.salaryAndLocation)}`, '');
-
-  lines.push('🛠️ *WORK HISTORY & SKILLS*');
-  const experience = clean(extras.experienceAndSkills) || clean(jp.experienceAndSkills);
-  lines.push(experience ? polishSentence(experience) : '• Not provided yet');
-  return lines.join('\n');
+  if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', clean(jp.interests), '');
+  return lines.join('\\n').trim();
 }
 
 /** Recognise explicit candidate requests to receive their generated CV. */
@@ -57,7 +75,7 @@ export function isCvDeliveryCommand(value) {
   return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
 }
 
-/** Recognise a candidate rejecting the CV, including a short reply to the review prompt. */
+/** Recognise candidate rejection, including a short reply to the review prompt. */
 export function isCvRejectionCommand(value) {
   return /^(?:cv\\s+)?(?:not\\s+approved|not\\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
 }
