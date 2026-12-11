@@ -4,10 +4,10 @@
  */
 import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
 
-const clean = value => typeof value === 'string' ? value.trim().replace(/\\s+/g, ' ') : '';
+const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 const INVALID_ANSWER = /^(?:hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening|resume(?: job search)?|continue(?: job search)?|find jobs?|not approved|cv not approved|yes|no|skip|none)$/i;
 const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
-  !/^(?:what|which|tell me|please|send|show|find)\\b/i.test(clean(value));
+  !/^(?:what|which|tell me|please|send|show|find)\b/i.test(clean(value));
 
 export function hasJobProfile(userProfile) {
   return !!(userProfile && userProfile.jobProfile && Object.keys(userProfile.jobProfile).length);
@@ -39,7 +39,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   ];
 
   const contact = [];
-  if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\\D/g, ''));
+  if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\D/g, ''));
   if (isFact(jp.email)) contact.push('Email: ' + clean(jp.email));
   if (location) contact.push('Location: ' + location);
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
@@ -67,7 +67,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     lines.push('DRIVING DETAILS', ...driving, '');
   }
   if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', clean(jp.interests), '');
-  return lines.join('\\n').trim();
+  return lines.join('\n').trim();
 }
 
 /** Recognise explicit candidate requests to receive their generated CV. */
@@ -77,7 +77,7 @@ export function isCvDeliveryCommand(value) {
 
 /** Recognise candidate rejection, including a short reply to the review prompt. */
 export function isCvRejectionCommand(value) {
-  return /^(?:cv\\s+)?(?:not\\s+approved|not\\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
+  return /^(?:cv\s+)?(?:not\s+approved|not\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
 }
 
 /** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
