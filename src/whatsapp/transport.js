@@ -56,6 +56,20 @@ async function readProviderJsonLimited(response, maxBytes = MAX_PROVIDER_RESPONS
   }
 }
 
+
+// A successful Green-API HTTP response means the send was accepted. Some
+// provider responses include oversized diagnostic payloads; in that case keep
+// the acceptance result but omit the optional message ID rather than turning a
+// successful send into a webhook failure.
+async function readGreenApiSendReceipt(response) {
+  try {
+    return await readProviderJsonLimited(response);
+  } catch (error) {
+    if (error?.message === 'Green-API response exceeded the permitted size.') return {};
+    throw error;
+  }
+}
+
 export class CloudflareEmailService {
   constructor(domain = 'myai.co.za') {
     this.domain = domain;
@@ -142,7 +156,7 @@ export class WhatsAppTransportAdapter {
       // Do not include the response body or URL: Green-API errors/URLs may expose credentials.
       throw new Error(`Green-API send failed (HTTP ${response.status}). Check the instance status and API settings.`);
     }
-    const result = await readProviderJsonLimited(response);
+    const result = await readGreenApiSendReceipt(response);
     return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now() };
   }
 
@@ -169,7 +183,7 @@ export class WhatsAppTransportAdapter {
     if (!response.ok) {
       throw new Error(`Green-API image send failed (HTTP ${response.status}). Check the instance status and public asset URL.`);
     }
-    const result = await readProviderJsonLimited(response);
+    const result = await readGreenApiSendReceipt(response);
     return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: 'IMAGE' };
   }
 
