@@ -1132,16 +1132,27 @@ export default {
           let employmentReply = null;
 
           const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
-          // Recover known bad education answers caused by the earlier profile-lookup regression.
-          // The RESUME command itself was also consumed as an education answer.
-          const savedEducationBeforeResume = String(onboardingState.data?.highestEducation || '');
-          const contaminatedEducationBeforeResume =
-            /\b(?:what|wat)\b.*\b(?:job title|profile)\b/i.test(savedEducationBeforeResume) ||
-            /^resume job search$/i.test(savedEducationBeforeResume.trim());
-          if (resumeJobSearch && contaminatedEducationBeforeResume) {
-            delete onboardingState.data.highestEducation;
-            onboardingState.step = 'EDUCATION';
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+          // Repair profile-lookup / RESUME commands that earlier versions accidentally
+          // saved as answers. Inspect every stored answer field, not only education.
+          const contaminatedAnswer = value =>
+            typeof value === 'string' &&
+            (/\b(?:what|wat|which)\b.*\b(?:job title|job titles|profile|saved role)\b/i.test(value) ||
+             /^resume(?: job search)?$/i.test(value.trim()));
+          const contaminatedFieldSteps = {
+            highestEducation: 'EDUCATION',
+            languages: 'LANGUAGES',
+            targetRole: 'TARGET_ROLE',
+            experienceAndSkills: 'EXPERIENCE_SKILLS',
+            email: 'EMAIL'
+          };
+          if (resumeJobSearch) {
+            const badField = Object.keys(contaminatedFieldSteps)
+              .find(field => contaminatedAnswer(onboardingState.data?.[field]));
+            if (badField) {
+              delete onboardingState.data[badField];
+              onboardingState.step = contaminatedFieldSteps[badField];
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            }
           }
           if (savedJobTitleQuery && hasSavedJobState) {
             // A profile question previously swallowed as an education answer is not valid profile data.
