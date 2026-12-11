@@ -438,3 +438,37 @@ test('AI active journey: only a grounded explicit answer may continue the curren
   const invented = normalizeInterpretation({ language: 'en', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'KFC please', entities: {}, missing: [], confidence: 0.9 }], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'KFC please');
   assert.equal(invented.active_journey_response.is_answer, false);
 });
+
+
+test('AI active journey: mixed requests and partial evidence cannot advance a pending question', () => {
+  const message = 'I need work and KFC for supper';
+  const mixed = normalizeInterpretation({ language: 'en', tasks: [
+    { intent: 'JOB_SEEKING', summary: 'looking for work', evidence: 'I need work', entities: {}, missing: [], confidence: 0.95 },
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
+  ], active_journey_response: { is_answer: true, evidence: message, answer_value: 'yes' } }, message, { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(mixed.active_journey_response.is_answer, false);
+  const partial = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'I need work', answer_value: 'yes' } }, message, { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(partial, null);
+  const validChoice = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'I cannot work weekends', answer_value: 'no' } }, 'I cannot work weekends', { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(validChoice.active_journey_response.is_answer, true);
+  assert.equal(validChoice.active_journey_response.answer_value, 'no');
+});
+
+
+test('AI independently checks an active answer for hidden new requests', async () => {
+  const calls = [];
+  const env = { AI: { run: async (model) => {
+    calls.push(model);
+    if (calls.length === 1) return { response: JSON.stringify({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'I need work and KFC for supper', answer_value: 'yes' } }) };
+    return { response: JSON.stringify({ language: 'en', tasks: [
+      { intent: 'JOB_SEEKING', summary: 'looking for work', evidence: 'I need work', entities: {}, missing: [], confidence: 0.95 },
+      { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
+    ], active_journey_response: { is_answer: false, evidence: '', answer_value: '' } }) };
+  } } };
+  const result = await interpretMessage(env, 'I need work and KFC for supper', { activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS', answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, false);
+  assert.deepEqual(result.interpretation.tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+  assert.equal(result.interpretation.verification.outcome, 'new-request-detected');
+  assert.equal(calls.length, 2);
+});

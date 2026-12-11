@@ -26,6 +26,14 @@ export function getJobSeekerCurrentQuestion(step) {
   return QUESTIONS[String(step || '')] || null;
 }
 
+// These are answer contracts for constrained fields, not message/command vocabularies.
+export function getJobSeekerAnswerContract(step) {
+  if (step === 'CONSTRAINT_WEEKENDS') return { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] };
+  if (step === 'DRIVER_PDP') return { type: 'choice', values: ['yes', 'no', 'skip'] };
+  if (step === 'EMPLOYMENT_MANDATE') return { type: 'choice', values: ['yes', 'no', 'skip'] };
+  return { type: 'free_text' };
+}
+
 const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to disclose)$/i;
 const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
 const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
