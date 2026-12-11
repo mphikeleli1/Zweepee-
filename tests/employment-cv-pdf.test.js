@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from '../src/employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -41,6 +41,33 @@ test('CV rejection recognises short replies and explicit CV rejection without ma
   for (const message of ['approved', 'no', 'find jobs', 'change my CV', 'not available']) {
     assert.equal(isCvRejectionCommand(message), false, message);
   }
+});
+
+test('CV builder uses the specific target role and excludes greetings and command contamination', () => {
+  const cv = buildCv({
+    name: 'B Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      intent: 'Hi',
+      targetRole: 'Store Supervisor',
+      experienceAndSkills: 'Resume job search',
+      qualification: 'BCom degree',
+      languages: 'English',
+      locationAndTransport: 'Sandton',
+      workType: 'Permanent'
+    }
+  });
+  assert.match(cv, /Store Supervisor/);
+  assert.doesNotMatch(cv, /\\bHi\\b|Resume job search/);
+  assert.match(cv, /BCom degree/);
+  assert.match(cv, /English/);
+  assert.match(cv, /Sandton/);
+  assert.match(cv, /Permanent/);
+});
+
+test('CV builder refuses to treat missing or contaminated title and experience as valid', () => {
+  assert.deepEqual(getCvMissingFields({ targetRole: 'Hi', experienceAndSkills: 'Resume job search' }), ['targetRole', 'experienceAndSkills']);
+  assert.deepEqual(getCvMissingFields({ targetRole: 'Store Supervisor', experienceAndSkills: 'Managed a retail team and stock control.' }), []);
 });
 
 test('CV storage uses the dedicated resume namespace or configured user KV fallback', () => {
