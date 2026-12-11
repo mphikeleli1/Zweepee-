@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { isCvDeliveryCommand, getCvStorage } from '../src/employment/cvBuilder.js';
+import { isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -31,6 +31,15 @@ test('CV delivery command recognises explicit requests without matching unrelate
   }
   for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume']) {
     assert.equal(isCvDeliveryCommand(message), false, message);
+  }
+});
+
+test('CV rejection recognises short replies and explicit CV rejection without matching unrelated messages', () => {
+  for (const message of ['Not approved', 'not approve', 'CV not approved', 'CV NOT APPROVED', 'do not approve', "don't approve"]) {
+    assert.equal(isCvRejectionCommand(message), true, message);
+  }
+  for (const message of ['approved', 'no', 'find jobs', 'change my CV', 'not available']) {
+    assert.equal(isCvRejectionCommand(message), false, message);
   }
 });
 
