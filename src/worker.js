@@ -1393,21 +1393,23 @@ export default {
                       console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
                     }
                   }
+                  // The PDF caption already confirms delivery and explains CV review.
+                  // Keep this follow-up focused on vacancy results to avoid duplicate confirmations.
                   employmentReply = cvDelivered
-                    ? 'Your job profile is registered and your CV draft has been sent as a PDF. Review it carefully. Reply *CV APPROVED* only if correct, or *CV NOT APPROVED* if anything is wrong. No application is submitted without your separate approval.'
+                    ? ''
                     : 'Your job profile is registered. I could not securely deliver the PDF in this chat yet, so I will not claim it was sent. Your answers remain saved.';
                   if (saved.authorised === true) {
                     const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
                     const pending = await employment.getPendingApplications(sender, { limit: 5 });
                     employmentReply += queued.status === 'NO_MATCHING_VACANCIES'
-                      ? ' I could not find a verified, current vacancy matching your role and area yet.'
-                      : '\n\nCurrent verified matches (nothing is submitted until you approve each one):\n' +
+                      ? `${employmentReply ? ' ' : ''}I could not find a verified, current vacancy matching your role and area yet.`
+                      : `${employmentReply ? '\n\n' : ''}Current verified matches (nothing is submitted until you approve each one):\n` +
                         (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
                   } else {
                     const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
                     employmentReply += matches.vacancies.length
-                      ? '\n\nVerified vacancies matching your details:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
-                      : '\n\nI could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.';
+                      ? `${employmentReply ? '\n\n' : ''}Verified vacancies matching your details:\n` + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                      : `${employmentReply ? '\n\n' : ''}I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.`;
                   }
                 }
               }
