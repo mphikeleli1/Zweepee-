@@ -129,6 +129,29 @@ export class JobSeekerOnboardingEngine {
       setAnswer('interests');
       return ask('TARGET_ROLE');
     }
+    if (state.step === 'CV_REPAIR_TARGET_ROLE') {
+      if (!answer) return { text: QUESTIONS.TARGET_ROLE };
+      setAnswer('targetRole');
+      if (state.cvRepairNeedsExperience) {
+        state.step = 'CV_REPAIR_EXPERIENCE_SKILLS';
+        await this.saveOnboardingState(waId, state);
+        return { text: QUESTIONS.EXPERIENCE_SKILLS };
+      }
+      state.step = 'COMPLETED';
+      delete state.cvRepairNeedsExperience;
+      state.completedAt = Date.now();
+      await this.saveOnboardingState(waId, state);
+      return { completed: true, cvRepairCompleted: true, seekerType: state.seekerType || 'GENERAL', candidateProfile: { ...state.data }, text: 'Your corrected job title has been saved.' };
+    }
+    if (state.step === 'CV_REPAIR_EXPERIENCE_SKILLS') {
+      if (!answer) return { text: QUESTIONS.EXPERIENCE_SKILLS };
+      setAnswer('experienceAndSkills');
+      state.step = 'COMPLETED';
+      delete state.cvRepairNeedsExperience;
+      state.completedAt = Date.now();
+      await this.saveOnboardingState(waId, state);
+      return { completed: true, cvRepairCompleted: true, seekerType: state.seekerType || 'GENERAL', candidateProfile: { ...state.data }, text: 'Your corrected work history and skills have been saved.' };
+    }
     if (state.step === 'TARGET_ROLE') {
       setAnswer('targetRole');
       return ask('EXPERIENCE_SKILLS');
