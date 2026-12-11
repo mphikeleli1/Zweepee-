@@ -40,7 +40,7 @@ import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
-import { buildCv, isCvDeliveryCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -1399,7 +1399,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
-          } else if (/^(cv changes|cv not approved)$/i.test(incoming)) {
+          } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
             if (hasSavedJobState) {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
