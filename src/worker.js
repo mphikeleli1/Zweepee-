@@ -40,6 +40,8 @@ import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
+import { buildCv } from './employment/cvBuilder.js';
+import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
@@ -461,6 +463,26 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
+    const cvDownloadMatch = path.match(/^\\/employment\\/cv-download\\/([a-f0-9]{64})$/);
+    if (cvDownloadMatch && method === 'GET') {
+      const encoded = await env?.RESUMES_KV?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
+      if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      try {
+        const raw = atob(encoded);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        return new Response(bytes, { headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'attachment; filename="mrAI-CV.pdf"',
+          'Cache-Control': 'private, no-store, max-age=0',
+          'X-Content-Type-Options': 'nosniff'
+        }});
+      } catch {
+        return new Response('CV document unavailable.', { status: 500, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
 
     // Public, immutable mrAI logo asset used by Green-API's sendFileByUrl.
     if (path === '/assets/mrai-logo.jpg' && method === 'GET' && env?.ASSETS?.fetch) {
@@ -1277,18 +1299,49 @@ export default {
                 });
                 if (!saved.success) {
                   employmentReply = `I saved your answers, but could not register your job profile yet (${saved.status}). Please check that your target role and town/suburb are complete, then send *find jobs* again.`;
-                } else if (saved.authorised === true) {
-                  const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
-                  const pending = await employment.getPendingApplications(sender, { limit: 5 });
-                  employmentReply = queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your profile is registered and your application mandate is saved. I could not find a verified, current vacancy matching your role and area yet. I will not invent opportunities; send *find jobs* later to check again.'
-                    : 'Your profile is registered. Here are current verified matches. Nothing is submitted until you approve each one separately:\n' +
-                      (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
                 } else {
-                  const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
-                  employmentReply = matches.vacancies.length
-                    ? 'Your profile is saved. These are verified vacancies matching your details:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
-                    : 'Your profile is saved. I could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.';
+                  const cvText = buildCv({
+                    name: baseProfile.name,
+                    phone: sender,
+                    address: baseProfile.address,
+                    jobProfile: stepResult.candidateProfile || {},
+                    seekerType: stepResult.candidateProfile?.seekerType
+                  });
+                  let cvDelivered = false;
+                  if (providerType === 'GREEN_API' && env?.RESUMES_KV?.put) {
+                    try {
+                      const pdfBytes = renderCvPdf(cvText);
+                      let binary = '';
+                      for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
+                        binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
+                      }
+                      const token = [...crypto.getRandomValues(new Uint8Array(32))]
+                        .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                      await env.RESUMES_KV.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                      const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
+                      await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
+                        'Your CV draft is attached. Check every detail and reply *CV APPROVED* only when it is accurate. Nothing is submitted with this CV until you approve it.');
+                      cvDelivered = true;
+                    } catch (error) {
+                      console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
+                    }
+                  }
+                  employmentReply = cvDelivered
+                    ? 'Your job profile is registered and your CV draft has been sent as a PDF. Review it carefully; reply *CV APPROVED* when correct, or tell me what to change. No application is submitted without your separate approval.'
+                    : 'Your job profile is registered. I could not securely deliver the PDF in this chat yet, so I will not claim it was sent. Your answers remain saved.';
+                  if (saved.authorised === true) {
+                    const queued = await employment.queueMatchingApplications(saved.candidateId, stepResult.candidateProfile);
+                    const pending = await employment.getPendingApplications(sender, { limit: 5 });
+                    employmentReply += queued.status === 'NO_MATCHING_VACANCIES'
+                      ? ' I could not find a verified, current vacancy matching your role and area yet.'
+                      : '\n\nCurrent verified matches (nothing is submitted until you approve each one):\n' +
+                        (pending.applications || []).map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n');
+                  } else {
+                    const matches = await employment.findMatchingVacancies(stepResult.candidateProfile, { limit: 5 });
+                    employmentReply += matches.vacancies.length
+                      ? '\n\nVerified vacancies matching your details:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                      : '\n\nI could not find a current verified vacancy matching your role and area yet. Send *find jobs* later to check again.';
+                  }
                 }
               }
             } else {
