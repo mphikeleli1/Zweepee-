@@ -47,7 +47,6 @@ export const CLICK_COLLECT_BRANDS = Object.freeze({
   krispykreme: { name: 'Krispy Kreme', aliases: ['Krispy Kreme'], hosts: ['krispykreme.co.za'], category: 'Desserts' },
   spurwing: { name: 'Milky Lane', aliases: ['Milky Lane'], hosts: ['milkylane.co.za'], category: 'Desserts' },
   cappuccinos: { name: 'Cappuccinos', aliases: ['Cappuccinos'], hosts: ['cappuccinos.co.za'], category: 'Cafe' },
-  vida: { name: 'vida e caffè', aliases: ['Vida', 'vida e caffe', 'vida e caffè'], hosts: ['vidaecaffe.com'], category: 'Cafe' }
 });
 
 const safeHttpsUrl = (value, allowedHosts) => {
