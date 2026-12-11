@@ -2,15 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMessages, INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
 
-test('CV intent accepts everyday change language, not only the word edit', () => {
-  const prompt = buildMessages('change my CV and add my latest job')[0].content;
-  for (const phrase of ['change my CV', 'fix my CV', 'make my CV better', 'add my latest job', 'remove that qualification']) {
-    assert.ok(prompt.includes(phrase), `missing natural-language example: ${phrase}`);
-  }
+test('AI interpretation receives active journey context without changing the user message', () => {
+  const messages = buildMessages('I need something else now', {
+    activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS', knownFields: ['targetRole'] }
+  });
+  assert.match(messages[0].content, /Current conversation state/);
+  assert.match(messages[0].content, /EXPERIENCE_SKILLS/);
+  assert.equal(messages[1].content, 'I need something else now');
   assert.ok(INTENT_WHITELIST.includes('CV_REQUEST'));
 });
 
-test('CV changes retain grounded operation and evidence for deterministic handling', () => {
+test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
   const message = 'Please change my CV and add my new job at Shoprite';
   const result = normalizeInterpretation({
     language: 'en',
