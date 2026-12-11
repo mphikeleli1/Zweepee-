@@ -53,7 +53,7 @@ test('AI: falls back to the next model when one is retired, and reads OpenAI-sty
   } } };
   const r = await interpretMessage(env, 'kfc and flowers');
   assert.equal(r.ok, true);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
   assert.equal(r.model, '@cf/openai/gpt-oss-120b');
 });
 
@@ -406,7 +406,7 @@ test('AI: intent classification tries every configured model before safe failure
     throw new Error('model unavailable');
   } } }, 'hello there');
   assert.equal(r.ok, false);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 
