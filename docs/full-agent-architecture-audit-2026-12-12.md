@@ -51,7 +51,7 @@ This is an architecture and code-path audit, not a live penetration test or inde
 - Employment mandate consent uses a fixed affirmative regex in the Worker before the general employment handler.
 - CV approval/rejection and per-application approve/decline are recognized with exact raw-text patterns.
 - `src/lib/sentinelGate.js` exposes yes/no phrase regex helpers.
-- Account erasure is intercepted by exact phrase patterns in `sessionEngine.js` before the AI front door, with a separate exact confirmation phrase.
+- Account erasure is intercepted by exact phrase patterns in `sessionEngine.js` before the session engine's generic AI fallback (the Worker has already called the front-door interpreter), with a separate exact confirmation phrase.
 - Google Workspace pending previews use direct YES/NO/CANCEL text checks.
 
 **Risk:** An approval-like word can be applied to the wrong pending action, a stale preview or the wrong application; natural-language consent can be missed; an unrelated “yes” can be misinterpreted if the state is stale. Destructive account deletion is especially sensitive.
