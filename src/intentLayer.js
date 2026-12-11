@@ -48,8 +48,9 @@ export function buildMessages(userText, context = null) {
     `Allowed intents: ${INTENT_WHITELIST.join(', ')}.`,
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
-    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":""},"clarifying_question":null}',
-    'When an active journey is supplied in context, compare the latest message with its exact current question. Set active_journey_response.is_answer=true only when the whole message answers that question and contains no separate new request. Copy exact answer evidence. If it contains a new or multiple requests, set is_answer=false and classify every separate request as tasks. Never force a new request into the active journey.',
+    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":"","answer_value":""},"clarifying_question":null}',
+    'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
+    `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
@@ -107,7 +108,7 @@ const compact = (v) => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, 
 const inMessage = (message, quote) => { const q = compact(quote); return q.length >= 2 && compact(message).includes(q); };
 
 /** Validate and clamp whatever the model produced. Anything off-whitelist becomes OTHER. */
-export function normalizeInterpretation(parsed, userText) {
+export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
   const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
   const tasks = tasksIn.map((t) => {
@@ -139,10 +140,20 @@ export function normalizeInterpretation(parsed, userText) {
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
     ? { is_answer: parsed.active_journey_response.is_answer === true, evidence: str(parsed.active_journey_response.evidence, 200) }
     : { is_answer: false, evidence: '' };
-  if (userText !== undefined && (!journeyResponse.evidence || !inMessage(userText, journeyResponse.evidence))) {
+  const compact = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+  if (userText !== undefined && (!journeyResponse.evidence || compact(userText) !== compact(journeyResponse.evidence))) {
     journeyResponse.is_answer = false;
     journeyResponse.evidence = '';
   }
+  // A message classified as a new task must never also advance the active journey.
+  if (kept.length > 0) journeyResponse.is_answer = false;
+  const contract = context?.activeJourney?.answerContract;
+  if (journeyResponse.is_answer && contract?.type === 'choice') {
+    const value = str(parsed.active_journey_response.answer_value, 40).toLowerCase();
+    if (!Array.isArray(contract.values) || !contract.values.includes(value)) journeyResponse.is_answer = false;
+    else journeyResponse.answer_value = value;
+  }
+  if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   if (!kept.length && !journeyResponse.is_answer) return null;
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
@@ -159,7 +170,7 @@ export async function interpretMessage(env, userText, context = null) {
   for (const model of models) {
     try {
       const out = await env.AI.run(model, { messages: buildMessages(userText, context), max_tokens: 600, temperature: 0.1 });
-      const interpretation = normalizeInterpretation(extractJson(pickText(out)), userText);
+      const interpretation = normalizeInterpretation(extractJson(pickText(out)), userText, context);
       if (interpretation) return { ok: true, interpretation, ms: Date.now() - started, model };
       errors.push(`${model}: output not usable`);
     } catch (err) {
