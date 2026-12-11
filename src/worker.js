@@ -1127,7 +1127,9 @@ export default {
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
-          const resumeJobSearch = hasSavedJobState && onboardingState.isPaused && /^(resume|continue) job search$/i.test(incoming);
+          // Resume is an idempotent control command. It must never become an answer
+          // to the current profile question, even if a previous resume already cleared isPaused.
+          const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
           const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
           let employmentReply = null;
 
