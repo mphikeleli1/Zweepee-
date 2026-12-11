@@ -40,7 +40,7 @@ import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
-import { buildCv, isCvDeliveryCommand } from './employment/cvBuilder.js';
+import { buildCv, isCvDeliveryCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -467,7 +467,8 @@ export default {
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
     const cvDownloadMatch = path.match(/^\/employment\/cv-download\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
-      const encoded = await env?.RESUMES_KV?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
+      const resumeStore = getCvStorage(env);
+      const encoded = await resumeStore?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       try {
         const raw = atob(encoded);
@@ -1221,7 +1222,7 @@ export default {
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
               employmentReply = 'Your saved job profile is missing your name. Complete your basic mrAI profile, then send *send my CV* again.';
-            } else if (providerType !== 'GREEN_API' || !env?.RESUMES_KV?.put) {
+            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
               employmentReply = 'Your job profile is saved, but PDF delivery is not configured for this WhatsApp connection yet. I will not claim the CV was sent.';
             } else {
               try {
@@ -1239,7 +1240,8 @@ export default {
                 }
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                await env.RESUMES_KV.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                const resumeStore = getCvStorage(env);
+                await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                 await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
                   'Your updated CV draft is attached. Review it carefully. Reply *CV APPROVED* only if accurate, or *CV NOT APPROVED* if anything is wrong.');
@@ -1347,7 +1349,7 @@ export default {
                     seekerType: stepResult.candidateProfile?.seekerType
                   });
                   let cvDelivered = false;
-                  if (providerType === 'GREEN_API' && env?.RESUMES_KV?.put) {
+                  if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
                       let binary = '';
@@ -1356,7 +1358,8 @@ export default {
                       }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                      await env.RESUMES_KV.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                      const resumeStore = getCvStorage(env);
+                      await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
                         'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
