@@ -188,7 +188,9 @@ export class EmploymentJourneyEngine {
       consentAt, consentRevokedAt, timestamp, timestamp
     ).run();
     const row = await this.db.prepare('SELECT * FROM employment_candidates WHERE phone_number = ?').bind(phoneNumber).first();
-    return { success: true, candidate: row, authorised };
+    // Callers that queue applications need the canonical candidate ID. Return it
+    // explicitly instead of forcing them to infer it from a database row.
+    return { success: true, candidateId, candidate: row, authorised };
   }
 
   // Feed adapters call these methods after validating the originating source.

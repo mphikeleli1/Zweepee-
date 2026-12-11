@@ -21,7 +21,7 @@ test('Green-API send accepts a bounded JSON acknowledgement', async () => {
   assert.equal(result.messageId, 'provider-message-1');
 });
 
-test('Green-API send rejects oversized declared response before parsing', async () => {
+test('Green-API send accepts successful HTTP acknowledgement when optional receipt is oversized', async () => {
   let cancelled = false;
   const response = {
     ok: true,
@@ -29,11 +29,13 @@ test('Green-API send rejects oversized declared response before parsing', async 
     body: { cancel: async () => { cancelled = true; } }
   };
   const adapter = new WhatsAppTransportAdapter('GREEN_API', env, async () => response);
-  await assert.rejects(() => adapter.sendMessage('27820000000', 'hello'), /exceeded the permitted size/);
+  const result = await adapter.sendMessage('27820000000', 'hello');
+  assert.equal(result.success, true);
+  assert.equal(result.messageId, null);
   assert.equal(cancelled, true);
 });
 
-test('Green-API send cancels a streamed response that exceeds the byte cap', async () => {
+test('Green-API send accepts successful HTTP response when streamed optional receipt exceeds the byte cap', async () => {
   let cancelled = false;
   const body = new ReadableStream({
     start(controller) {
@@ -44,7 +46,9 @@ test('Green-API send cancels a streamed response that exceeds the byte cap', asy
   const adapter = new WhatsAppTransportAdapter('GREEN_API', env, async () =>
     new Response(body, { status: 200 })
   );
-  await assert.rejects(() => adapter.sendMessage('27820000000', 'hello'), /exceeded the permitted size/);
+  const result = await adapter.sendMessage('27820000000', 'hello');
+  assert.equal(result.success, true);
+  assert.equal(result.messageId, null);
   assert.equal(cancelled, true);
 });
 
