@@ -1136,9 +1136,9 @@ export default {
           // The RESUME command itself was also consumed as an education answer.
           const savedEducationBeforeResume = String(onboardingState.data?.highestEducation || '');
           const contaminatedEducationBeforeResume =
-            /\\b(?:what|wat)\\b.*\\b(?:job title|profile)\\b/i.test(savedEducationBeforeResume) ||
+            /\b(?:what|wat)\b.*\b(?:job title|profile)\b/i.test(savedEducationBeforeResume) ||
             /^resume job search$/i.test(savedEducationBeforeResume.trim());
-          if (resumeJobSearch && onboardingState.step === 'LANGUAGES' && contaminatedEducationBeforeResume) {
+          if (resumeJobSearch && contaminatedEducationBeforeResume) {
             delete onboardingState.data.highestEducation;
             onboardingState.step = 'EDUCATION';
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
