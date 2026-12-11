@@ -53,6 +53,7 @@ const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cann
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
+import { handlePassengerRideMessage } from '../transport/passengerRideFlow.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
 import { RecruitmentContractEngine } from '../employment/msaContract.js';
 import { AeronologyAdapter } from '../commerce/aeronologyAdapter.js';
@@ -2434,6 +2435,16 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
+
+    // Passenger ride requests use a deterministic, consent-gated app hand-off.
+    // Provider app remains responsible for fare, driver matching and booking.
+    const passengerRideResponse = await handlePassengerRideMessage({
+      text: normalisedMessage, session: intakeSession, env: this.env
+    });
+    if (passengerRideResponse?.handled) {
+      await this.saveSession(waId, intakeSession);
+      return { text: passengerRideResponse.text };
+    }
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
