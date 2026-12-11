@@ -465,7 +465,7 @@ export default {
     const method = request.method;
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
-    const cvDownloadMatch = path.match(/^\\/employment\\/cv-download\\/([a-f0-9]{64})$/);
+    const cvDownloadMatch = path.match(/^\/employment\/cv-download\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
       const encoded = await env?.RESUMES_KV?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
