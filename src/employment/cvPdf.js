@@ -1,7 +1,7 @@
 /**
  * Professional, ATS-readable CV PDF renderer.
- * Standard Helvetica fonts, restrained navy header, clear section hierarchy,
- * generous whitespace and a single-column layout.
+ * Standard Helvetica fonts, a refined navy-and-teal header, readable section
+ * panels, consistent spacing and a single-column ATS-friendly layout.
  */
 const ascii = value => String(value ?? '')
   .normalize('NFKD')
@@ -51,14 +51,17 @@ export function renderCvPdf(cvText) {
     page = [];
     pages.push(page);
     if (first) {
-      page.push('0.08 0.16 0.28 rg 0 744 595 98 re f');
+      page.push('0.08 0.16 0.28 rg 0 716 595 126 re f');
+      page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
       page.push('1 1 1 rg');
-      page.push('BT /F2 25 Tf 48 794 Td (' + escapePdf(name) + ') Tj ET');
-      if (role) page.push('BT /F1 12 Tf 50 770 Td (' + escapePdf(role) + ') Tj ET');
-      y = 716;
+      page.push('BT /F2 27 Tf 50 790 Td (' + escapePdf(name) + ') Tj ET');
+      if (role) page.push('BT /F1 13 Tf 52 765 Td (' + escapePdf(role) + ') Tj ET');
+      page.push('0.78 0.85 0.88 RG 0.8 w 52 748 m 543 748 l S');
+      y = 696;
     } else {
       page.push('0.08 0.16 0.28 rg 0 806 595 36 re f');
-      page.push('1 1 1 rg BT /F2 12 Tf 48 818 Td (' + escapePdf(name) + ') Tj ET');
+      page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
+      page.push('1 1 1 rg BT /F2 12 Tf 50 818 Td (' + escapePdf(name) + ') Tj ET');
       y = 780;
     }
   };
@@ -72,17 +75,18 @@ export function renderCvPdf(cvText) {
     const upper = raw.toUpperCase();
     if (SECTION_HEADINGS.has(upper)) {
       ensure(34);
-      y -= 9;
-      page.push('0.08 0.16 0.28 rg BT /F2 11 Tf 50 ' + y + ' Td (' + escapePdf(upper) + ') Tj ET');
-      y -= 5;
-      page.push('0.72 0.77 0.83 RG 0.7 w 50 ' + y + ' m 545 ' + y + ' l S');
-      y -= 17;
+      y -= 10;
+      page.push('0.94 0.96 0.97 rg 50 ' + (y - 5) + ' 495 22 re f');
+      page.push('0.08 0.16 0.28 rg BT /F2 10 Tf 58 ' + y + ' Td (' + escapePdf(upper) + ') Tj ET');
+      y -= 23;
       continue;
     }
     for (const line of wrapText(raw, 94)) {
       ensure(15);
-      page.push('0.16 0.19 0.23 rg BT /F1 10 Tf 52 ' + y + ' Td (' + escapePdf(line) + ') Tj ET');
-      y -= 14;
+      const isBullet = /^[-*]\s/.test(line);
+      const bodyLine = isBullet ? line.replace(/^[-*]\s*/, '') : line;
+      page.push('0.16 0.19 0.23 rg BT /F1 10.5 Tf ' + (isBullet ? '62' : '54') + ' ' + y + ' Td (' + escapePdf(isBullet ? '- ' + bodyLine : line) + ') Tj ET');
+      y -= 15;
     }
   }
 
