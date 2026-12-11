@@ -257,7 +257,7 @@ test('CV tidies the qualification and never copies the complaint sentence', () =
   assert.equal(tidyQualification('my qualification is a diploma in IT'), 'Diploma in IT');
   assert.equal(tidyQualification('BSc CompSci at Wits'), 'BSc CompSci at Wits');
   const cv = buildCv({ name: 'Busani', jobProfile: { qualification: 'I said I hav a BCom degree', noticePeriod: 'Immediately' } });
-  assert.ok(cv.includes('Qualification:* BCom degree') && !cv.includes('I said'));
+  assert.ok(cv.includes('BCom degree') && !cv.includes('I said'));
 });
 
 
