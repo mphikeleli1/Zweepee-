@@ -1131,6 +1131,7 @@ export default {
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
           const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
+          const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
 
           const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
@@ -1168,6 +1169,39 @@ export default {
             employmentReply = savedTitle
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
+          } else if (
+            hasSavedJobState &&
+            onboardingState.step === 'COMPLETED' &&
+            YES_JOB_CONSENT.test(incoming) &&
+            onboardingState.data?.applicationMandate === true
+          ) {
+            // A repeated YES after consent was saved is an idempotent confirmation,
+            // never a fresh general-assistant intent (which could switch journeys).
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            if (!baseProfile.name) {
+              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
+            } else {
+              const saved = await employment.upsertCandidate({
+                phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
+              });
+              if (!saved.success) {
+                employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
+              } else if (saved.authorised === true) {
+                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
+                const pending = await employment.getPendingApplications(sender, { limit: 5 });
+                employmentReply = (pending.applications || []).length
+                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\\n' +
+                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                  : queued.status === 'NO_MATCHING_VACANCIES'
+                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
+                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
+              } else {
+                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+                employmentReply = matches.vacancies.length
+                  ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
+              }
+            }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
