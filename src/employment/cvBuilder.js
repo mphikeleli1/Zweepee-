@@ -50,7 +50,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.workType)) summary.push('Preferred employment: ' + polishPhrase(clean(jp.workType)) + '.');
   if (summary.length) lines.push('PROFESSIONAL PROFILE', summary.join(' '), '');
 
-  lines.push('WORK EXPERIENCE & SKILLS', polishSentence(experience), '');
+  lines.push('WORK EXPERIENCE & SKILLS', experience ? polishSentence(experience) : 'Not provided yet', '');
 
   if (qualification) lines.push('EDUCATION', qualification, '');
   if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
