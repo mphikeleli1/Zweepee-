@@ -1,7 +1,8 @@
 /**
  * Deterministic WhatsApp command matcher for starting or refreshing a job search.
- * Keep singular and plural forms equivalent so a saved candidate profile is reused.
+ * Natural-language variants must reuse the saved candidate profile.
  */
 export function isJobSearchCommand(value) {
-  return /^(?:find me (?:a )?job|find jobs?|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(String(value || '').trim());
+  const command = String(value || '').trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ').toLowerCase();
+  return /^(?:find me (?:a )?job|find jobs?|find me work|jobs|job seeker|looking for work|i(?:'m| am) looking for work|i need (?:a )?work|i need (?:a )?job|need work|help me find (?:a )?work|help me find (?:a )?job|start job search)$/i.test(command);
 }
