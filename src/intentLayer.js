@@ -12,8 +12,8 @@ import { getDestination, resolveDestination } from './lib/destinationRegistry.js
 // Set a Worker variable AI_MODEL to force a specific model first.
 export const AI_MODELS = Object.freeze([
   '@cf/zai-org/glm-4.7-flash',
-  '@cf/meta/llama-3.1-8b-instruct-fp8',
-  '@cf/meta/llama-3.1-8b-instruct-fast'
+  '@cf/openai/gpt-oss-120b',
+  '@cf/google/gemma-4-26b-a4b-it'
 ]);
 
 function pickText(out) {
@@ -144,8 +144,9 @@ export async function interpretMessage(env, userText, context = null) {
   if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
   const started = Date.now();
   const primary = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : AI_MODELS[0];
-  const fallback = AI_MODELS.find(model => model !== primary);
-  const models = [primary, fallback].filter(Boolean);
+  // Try every configured model in order. A retired or malformed first response
+  // must not prevent the remaining supported models from interpreting the message.
+  const models = [...new Set([primary, ...AI_MODELS].filter(Boolean))];
   const errors = [];
   for (const model of models) {
     try {
