@@ -1141,6 +1141,40 @@ export default {
           }
           messageText = extracted.text;
         }
+        // Every free-form WhatsApp text message must pass through AI interpretation.
+        // AI receives the current journey context, but that context is data, not authority.
+        const incomingForIntent = String(messageText || '').trim();
+        let frontDoorInterpretation = null;
+        let frontDoorAiFailure = null;
+        const savedEmploymentState = env?.USERS_KV && sender
+          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+          : null;
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          if (env?.AI) {
+            try {
+              frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
+                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
+                  ? { type: 'employment', step: savedEmploymentState.step, knownFields: Object.keys(savedEmploymentState.data || {}) }
+                  : null
+              });
+              try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
+              if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
+            } catch (error) {
+              frontDoorAiFailure = error?.message || 'AI intent classification failed';
+            }
+          } else {
+            frontDoorAiFailure = 'AI binding not configured';
+          }
+        }
+        const frontDoorTasks = frontDoorInterpretation?.ok
+          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+          : [];
+        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+          console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
+          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Consent is a deterministic WhatsApp control, not a general-assistant intent.
         // Handle it from KV before database-dependent job matching so YES cannot be
         // reclassified as an unrelated request when the employment DB is unavailable.
@@ -1159,33 +1193,6 @@ export default {
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
-        // Universal AI intent gate: classify the user's request before selecting a
-        // destination. AI may identify multiple tasks; deterministic handlers execute
-        // them. Explicit in-progress employment answers and control commands remain
-        // protected by the journey state machine below.
-        const incomingForIntent = String(messageText || '').trim();
-        const explicitEmploymentControl = /^(?:send my cv|cv approved|cv not approved|not approved|cv changes|enable job applications|stop job applications|revoke job applications|disable job applications|my job applications|resume job search|continue job search|pause job search|cancel job search|exit job search|approve\\s+MR-[A-Z0-9-]+|decline\\s+MR-[A-Z0-9-]+)$/i.test(incomingForIntent);
-        let frontDoorInterpretation = null;
-        let frontDoorAiFailure = null;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
-          : null;
-        const isAnsweringActiveEmploymentJourney = savedEmploymentState &&
-          savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused;
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 2 &&
-            !explicitEmploymentControl && !isAnsweringActiveEmploymentJourney) {
-          if (env?.AI) {
-            frontDoorInterpretation = await interpretMessage(env, incomingForIntent);
-            try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
-            if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
-          } else {
-            frontDoorAiFailure = 'AI binding not configured';
-          }
-        }
-        const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
-          : [];
-        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
@@ -1548,11 +1555,6 @@ export default {
             await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
-        }
-        if (frontDoorAiFailure && !isAnsweringActiveEmploymentJourney) {
-          console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
-          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try describing what you need in a different way.' });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
