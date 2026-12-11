@@ -103,7 +103,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
 
   if (qualification) lines.push('EDUCATION', qualification, '');
-  if (isFact(jp.languages)) lines.push('LANGUAGES', polishPhrase(clean(jp.languages)), '');
+  if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
   if (isFact(jp.availability)) preferences.push('Availability: ' + polishPhrase(clean(jp.availability)));
