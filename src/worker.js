@@ -1137,7 +1137,14 @@ export default {
         }
         // Employment is a first-class WhatsApp journey. Route it before the
         // general assistant so answers cannot be swallowed by generic chat.
+        const isJobSearchCommand = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(String(messageText || '').trim());
+        if (isJobSearchCommand && !env?.DB?.prepare) {
+          console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
+          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
@@ -1354,9 +1361,17 @@ export default {
               }
             }
           }
+          if (isJobSearchCommand && !employmentReply) {
+            employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
+          }
           if (employmentReply) {
             await transportAdapter.sendMessage(sender, { text: employmentReply });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp', status: 'REPLIED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          } catch (employmentError) {
+            console.error('[employment-whatsapp] job-search handler failed:', employmentError?.message || 'unknown error');
+            await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
