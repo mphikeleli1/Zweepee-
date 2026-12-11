@@ -1532,7 +1532,7 @@ export default {
               }
             }
           }
-          if (isJobSearchCommand && !employmentReply) {
+          if (isJobSearchRequest && !employmentReply) {
             employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
           }
           if (employmentReply) {
@@ -1544,6 +1544,11 @@ export default {
             await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
+        }
+        if (frontDoorAiFailure && !isAnsweringActiveEmploymentJourney) {
+          console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
+          await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try describing what you need in a different way.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
         sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
