@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { renderCvPdf } from '../src/employment/cvPdf.js';
+
+test('CV renderer creates a valid PDF document with candidate text', () => {
+  const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
+  const text = new TextDecoder().decode(pdf);
+  assert.ok(text.startsWith('%PDF-1.4'));
+  assert.ok(text.includes('(Name: Thabo) Tj'));
+  assert.ok(text.includes('(Education: Matric 2022) Tj'));
+  assert.ok(text.includes('startxref'));
+  assert.ok(text.endsWith('%%EOF'));
+});
+
+test('CV renderer safely escapes PDF special characters and paginates long CVs', () => {
+  const pdf = renderCvPdf('Name: Thabo (Candidate)\n' + Array.from({ length: 110 }, (_, i) => `Experience line ${i + 1}`).join('\n'));
+  const text = new TextDecoder().decode(pdf);
+  assert.ok(text.includes('Name: Thabo \\(Candidate\\)'));
+  assert.ok(text.includes('/Count 3'));
+  assert.ok(!text.includes('undefined'));
+});
+
+test('CV renderer rejects empty content', () => {
+  assert.throws(() => renderCvPdf('  '), /CV text is required/);
+});
