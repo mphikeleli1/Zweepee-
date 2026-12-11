@@ -177,8 +177,11 @@ export async function interpretMessage(env, userText, context = null) {
         // A model can confuse a new request with an answer to an open question.
         // Independently classify the same message without journey context before
         // allowing any active journey to advance.
-        if (context?.activeJourney && interpretation.active_journey_response?.is_answer === true) {
+        if (context?.activeJourney) {
           let verified = false;
+          const combinedTasks = [...(interpretation.tasks || []).filter(task =>
+            task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
+          )];
           for (const verifierModel of models.filter(candidate => candidate !== model)) {
             try {
               const verifierOut = await env.AI.run(verifierModel, {
@@ -192,16 +195,13 @@ export async function interpretMessage(env, userText, context = null) {
               const actionable = (verifier?.tasks || []).filter(task =>
                 task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
               );
-              if (actionable.length) {
-                interpretation.tasks = actionable;
-                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
-                interpretation.verification = { model: verifierModel, outcome: 'new-request-detected' };
-                verified = true;
-                break;
+              for (const task of actionable) {
+                const duplicate = combinedTasks.some(existing =>
+                  existing.intent === task.intent && compact(existing.evidence) === compact(task.evidence)
+                );
+                if (!duplicate) combinedTasks.push(task);
               }
-              // A valid independent classification with no actionable request
-              // confirms that the message can be considered as an answer.
-              interpretation.verification = { model: verifierModel, outcome: 'no-new-request' };
+              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
               verified = true;
               break;
             } catch (verifyError) {
@@ -209,8 +209,12 @@ export async function interpretMessage(env, userText, context = null) {
             }
           }
           if (!verified) {
-            errors.push('active journey answer could not be independently verified');
+            errors.push('active journey message could not be independently classified');
             continue;
+          }
+          interpretation.tasks = combinedTasks.slice(0, 6);
+          if (interpretation.tasks.length) {
+            interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
           }
         }
         return { ok: true, interpretation, ms: Date.now() - started, model };
