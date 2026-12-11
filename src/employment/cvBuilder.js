@@ -19,6 +19,15 @@ function correctCommonTypos(value) {
     .replace(/\bHR\b/gi, 'human resources');
 }
 
+function polishAvailability(value) {
+  return clean(value)
+    .replace(/[.!?]{2,}/g, '.')
+    .replace(/\.(?=[A-ZI])/g, '; ')
+    .replace(/\s*([,;])\s*/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function splitSkillItems(value) {
   return value
     .replace(/\s+and\s+/i, ', ')
@@ -106,8 +115,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
-  if (isFact(jp.availability)) preferences.push('Availability: ' + polishPhrase(clean(jp.availability)));
-  if (isFact(jp.salaryExpectation)) preferences.push('Salary expectation: ' + clean(jp.salaryExpectation));
+  if (isFact(jp.availability)) preferences.push('Availability: ' + polishAvailability(jp.availability));
   if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
   if (preferences.length) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
 
