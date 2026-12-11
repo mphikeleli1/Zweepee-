@@ -184,7 +184,7 @@ export class WhatsAppTransportAdapter {
       throw new Error(`Green-API file send failed (HTTP ${response.status}). Check the instance status and public asset URL.`);
     }
     const result = await readGreenApiSendReceipt(response);
-    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: 'FILE' };
+    return { success: true, provider: 'GREEN_API', messageId: typeof result.idMessage === 'string' ? result.idMessage.slice(0, 256) : null, timestamp: Date.now(), media: /\\.(?:png|jpe?g|gif|webp)$/i.test(String(fileName || '')) ? 'IMAGE' : 'FILE' };
   }
 
   /** Asks Green API whether a number has WhatsApp. Returns true/false, or null when it could not be checked. */
