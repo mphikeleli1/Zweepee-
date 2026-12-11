@@ -37,13 +37,13 @@ export class EmploymentReadinessEngine {
     ) : [];
     if (actualExperience.length) {
       sections.push('WORK EXPERIENCE', ...actualExperience.map(item =>
-        `• ${[clean(item.role), clean(item.company), clean(item.period)].filter(Boolean).join(' — ')}${clean(item.description) ? `\\n  ${clean(item.description)}` : ''}`
+        `• ${[clean(item.role), clean(item.company), clean(item.period)].filter(Boolean).join(' — ')}${clean(item.description) ? `\n  ${clean(item.description)}` : ''}`
       ), '');
     }
 
     sections.push('DECLARATION', 'I confirm that the information in this CV is supplied by me and is accurate.');
     return {
-      cvText: sections.join('\\n'),
+      cvText: sections.join('\n'),
       pdfDownloadUrl: null,
       isATSCompliant: true,
       pdfGenerated: false,
@@ -69,7 +69,7 @@ export class EmploymentReadinessEngine {
       'This is not the official Z83 form. Missing details have not been guessed.',
       '',
       ...fields.map(([label, value]) => `${label}: ${clean(value) || 'Not provided'}`)
-    ].join('\\n');
+    ].join('\n');
     return {
       z83Text,
       pdfDownloadUrl: null,
@@ -93,13 +93,13 @@ export class EmploymentReadinessEngine {
       '',
       'Kind regards,',
       clean(candidateData.fullName) || '[Your name]'
-    ].join('\\n');
+    ].join('\n');
     const interviewGuide = [
       'INTERVIEW PREPARATION',
       '1. Tell us about yourself: describe your actual experience, education and strengths.',
       '2. Why do you want this role? Explain your genuine interest in the position.',
       '3. Describe a challenge: use a real example and explain what you did.'
-    ].join('\\n');
+    ].join('\n');
     return {
       packageName: 'mrAI Employment Readiness Pack',
       priceCents: this.packPriceCents,
