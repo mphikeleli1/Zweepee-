@@ -40,6 +40,7 @@ import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
+import { isJobSearchCommand } from './employment/commands.js';
 import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
@@ -1160,8 +1161,8 @@ export default {
         }
         // Employment is a first-class WhatsApp journey. Route it before the
         // general assistant so answers cannot be swallowed by generic chat.
-        const isJobSearchCommand = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(String(messageText || '').trim());
-        if (isJobSearchCommand && !env?.DB?.prepare) {
+        const isJobSearchRequest = isJobSearchCommand(String(messageText || '').trim());
+        if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1177,7 +1178,7 @@ export default {
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
-          const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
+          const startJobSearch = isJobSearchCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
