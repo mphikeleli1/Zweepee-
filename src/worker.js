@@ -1355,7 +1355,7 @@ export default {
               onboardingState.data.cvApproval = 'APPROVED';
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'Your CV approval is recorded. I will only use this approved version when preparing an application, and I will still ask for your separate approval before sharing it with an employer.';
+              employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
           } else if (/^(cv changes|cv not approved)$/i.test(incoming)) {
             if (hasSavedJobState) {
