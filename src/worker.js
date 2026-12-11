@@ -1144,11 +1144,14 @@ export default {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
+          employmentStage = 'read-job-onboarding-state';
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           const startJobSearch = /^(find me (a )?job|find jobs|jobs|job seeker|looking for work|help me find work|start job search)$/i.test(incoming);
@@ -1221,7 +1224,9 @@ export default {
                     ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
                     : 'Your job-search permission is already saved. No applications are waiting for approval.';
               } else {
-                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+                employmentStage = 'find-matching-vacancies';
+              employmentStage = 'find-matching-vacancies';
+              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
                   ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
                   : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
@@ -1232,14 +1237,18 @@ export default {
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
             employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
           } else if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            employmentStage = 'read-basic-user-profile';
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            employmentStage = 'upsert-candidate';
             const saved = await employment.upsertCandidate({
               phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
             });
             if (!saved.success) {
               employmentReply = `I could not refresh your job profile yet (${saved.status}). Please check that your name, target role and town/suburb are saved, then try again.`;
             } else if (saved.authorised === true) {
+              employmentStage = 'queue-matching-applications';
               const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data);
+              employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
                 ? '*Current verified job matches — your decision is required for each one:*\\n' +
@@ -1268,10 +1277,12 @@ export default {
             // RESUME is a control command, never an answer to the current profile question.
           const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : incoming);
             if (stepResult.completed) {
+              employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               if (!baseProfile.name) {
                 employmentReply = 'Your job-seeker answers are saved. First complete your basic mrAI setup by sending *hello*, so your verified profile has your name. Then send *find jobs* to finish registration.';
               } else {
+                employmentStage = 'upsert-candidate';
                 const saved = await employment.upsertCandidate({
                   phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile
                 });
@@ -1369,7 +1380,7 @@ export default {
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp', status: 'REPLIED' }), { headers: { 'Content-Type': 'application/json' } });
           }
           } catch (employmentError) {
-            console.error('[employment-whatsapp] job-search handler failed:', employmentError?.message || 'unknown error');
+            console.error('[employment-whatsapp] job-search handler failed:', JSON.stringify({ stage: employmentStage, error: employmentError?.message || 'unknown error' }));
             await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but a technical problem stopped the search. Your saved profile and permission have not been changed, and no application was submitted. Please try again shortly.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-whatsapp-error', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
           }
