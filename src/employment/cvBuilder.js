@@ -51,3 +51,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   lines.push(experience ? polishSentence(experience) : '• Not provided yet');
   return lines.join('\n');
 }
+
+/** Recognise explicit candidate requests to receive their generated CV. */
+export function isCvDeliveryCommand(value) {
+  return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
+}
