@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { isCvDeliveryCommand } from '../src/employment/cvBuilder.js';
+import { isCvDeliveryCommand, getCvStorage } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -32,4 +32,12 @@ test('CV delivery command recognises explicit requests without matching unrelate
   for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume']) {
     assert.equal(isCvDeliveryCommand(message), false, message);
   }
+});
+
+test('CV storage uses the dedicated resume namespace or configured user KV fallback', () => {
+  const dedicated = { put() {} };
+  const users = { put() {} };
+  assert.equal(getCvStorage({ RESUMES_KV: dedicated, USERS_KV: users }), dedicated);
+  assert.equal(getCvStorage({ USERS_KV: users }), users);
+  assert.equal(getCvStorage({}), null);
 });
