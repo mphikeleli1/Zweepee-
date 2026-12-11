@@ -983,7 +983,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
   assert.equal(cv.isATSCompliant, true);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
   assert.ok(cv.cvText.includes('CURRICULUM VITAE (ATS-OPTIMIZED)'));
-  assert.ok(cv.pdfDownloadUrl.includes('.pdf'));
+  assert.equal(cv.pdfDownloadUrl, null);\n  assert.equal(cv.pdfGenerated, false);\n  assert.ok(!/Customer Service, Communication|Retail & Customer Operations Assistant|candidate@myai/.test(cv.cvText));
 
   // 2. Official Z83 Government Form Auto-Filler
   const z83 = empEngine.fillZ83GovernmentForm({
@@ -994,7 +994,7 @@ test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.
     positionAppliedFor: 'Admin Clerk'
   });
 
-  assert.ok(z83.z83Text.includes('OFFICIAL Z83 GOVERNMENT APPLICATION FORM'));
+  assert.ok(z83.z83Text.includes('Z83 APPLICATION INFORMATION — DRAFT ONLY'));\n  assert.equal(z83.isOfficialZ83, false);\n  assert.equal(z83.pdfDownloadUrl, null);
   assert.ok(z83.z83Text.includes('Department of Health'));
   assert.ok(z83.z83Text.includes('0001015800088'));
 
