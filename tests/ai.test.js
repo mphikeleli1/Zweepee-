@@ -438,3 +438,20 @@ test('AI active journey: only a grounded explicit answer may continue the curren
   const invented = normalizeInterpretation({ language: 'en', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'KFC please', entities: {}, missing: [], confidence: 0.9 }], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'KFC please');
   assert.equal(invented.active_journey_response.is_answer, false);
 });
+
+
+test('AI active journey: mixed requests and partial evidence cannot advance a pending question', () => {
+  const message = 'I need work and KFC for supper';
+  const mixed = normalizeInterpretation({ language: 'en', tasks: [
+    { intent: 'JOB_SEEKING', summary: 'looking for work', evidence: 'I need work', entities: {}, missing: [], confidence: 0.95 },
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
+  ], active_journey_response: { is_answer: true, evidence: message, answer_value: 'yes' } }, message, { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(mixed.active_journey_response.is_answer, false);
+  const partial = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'I need work', answer_value: 'yes' } }, message, { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(partial, null);
+  const invalidChoice = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: message, answer_value: 'yes' } }, message, { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(invalidChoice, null);
+  const validChoice = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'I cannot work weekends', answer_value: 'no' } }, 'I cannot work weekends', { activeJourney: { answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  assert.equal(validChoice.active_journey_response.is_answer, true);
+  assert.equal(validChoice.active_journey_response.answer_value, 'no');
+});
