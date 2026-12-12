@@ -71,7 +71,7 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
     return { type: 'google_drive_management', mode: d.mode || null, step: d.step,
       currentQuestion: questions[d.step] || 'Please provide the requested Google Drive detail.',
       answerContract: d.step === 'role'
-        ? { type: 'choice', values: ['VIEW','COMMENT','EDIT','CANCEL'] }
+        ? { type: 'choice', values: ['view','comment','edit','cancel'] }
         : { type: 'free_text' } };
   }
   if (session?.driveBrowseDraft?.step) {
