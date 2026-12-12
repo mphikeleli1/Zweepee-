@@ -2254,14 +2254,14 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
-        messageId: interpretationEnvelope?.id,
+        messageId: expectedMessageId,
         allowedIntents: INTENT_WHITELIST
       });
       if (!envelopeCheck.ok) {
@@ -2269,14 +2269,16 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
       }
     }
-    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
+    const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
+    const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
       await this.saveSession(waId, erasureSession);
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
-    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (!erasureSession.pendingAccountErasure) {
         return { text: 'There is no pending account deletion request. Nothing was deleted.' };
@@ -2298,7 +2300,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
         delete erasureSession.pendingAccountErasure;
@@ -5342,14 +5344,11 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    // The front-door envelope is the sole source of new-task routing. Never
+    // reclassify the same free text later or let a second model call override it.
+    if (!buttonPayload && !taskPlan?.activeTaskId && interpretationEnvelope?.tasks?.length) {
       try {
-        const ai = await this.aiInterpreter(text);
-        this._lastAiInterpretation = { text, result: ai };
-        if (ai?.ok) {
-          const plan = buildOrchestrationPlan(ai.interpretation);
+        const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
             session.pendingOrchestration = { ...plan, createdAt: Date.now() };
@@ -5357,11 +5356,16 @@ export class WhatsAppSessionEngine {
             return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
           }
         }
-      } catch (_) { this._lastAiInterpretation = { text, result: null }; }
+      } catch (error) {
+        console.error('[intent-gate] canonical orchestration failed safely:', error?.message || error);
+        return { text: 'I could not safely prepare that request. Nothing has been started or changed.' };
+      }
     }
 
-    // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
-    const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
+    // Legacy phrase-scenario packs are retired from runtime routing. Their
+    // examples belong in tests; new requests must use the AI envelope and
+    // verified deterministic destination registry.
+    const heavyweightMatch = null;
     if (heavyweightMatch) {
       // Completed packs enter the shared execution ledger. SUBMIT is a separate
       // approval step; provider completion still requires verifiable provider proof.
