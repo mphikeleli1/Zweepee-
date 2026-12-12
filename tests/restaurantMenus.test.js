@@ -1500,9 +1500,9 @@ test('recovery payment evidence is recorded only against the exact pending deliv
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1517,9 +1517,9 @@ test('recovery payment evidence is recorded only against the exact pending deliv
     now: 210000
   });
   assert.deepEqual(result, { updated: true, quoteStillValid: true });
-  const update = statements.find(x => x.sql.includes("SET payment_state='VERIFIED'"));
+  const update = statements.find(x => x.sql.includes("payment_state='VERIFIED'"));
   assert.ok(update);
-  assert.match(update.sql, /payment_initialization_state='READY'/);
+  assert.match(update.sql, /payment_initialization_state IN \\('READY','UNCERTAIN'\\)/);
   assert.match(update.sql, /payment_state='PENDING'/);
   assert.match(update.sql, /offer_state='PAYMENT_PENDING'/);
   assert.match(update.sql, /expected_courier_share_cents/);
