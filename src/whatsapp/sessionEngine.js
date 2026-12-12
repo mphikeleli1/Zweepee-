@@ -1810,6 +1810,22 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, employerRegistrationSession);
         return { text: 'Employer registration cancelled. No company details were submitted.' };
       }
+      if (draft.step === 'REVIEW') {
+        const reviewAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+        if (!['submit', 'submit employer registration'].includes(reviewAnswer)) {
+          return { text: 'Please review the company details shown above. Nothing has been submitted. Reply *SUBMIT EMPLOYER REGISTRATION* to send these exact details, or *CANCEL* to stop.' };
+        }
+        const request = new Request('https://mrai.internal/api/v25/employer/register', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(draft.data)
+        });
+        const submitted = await submitEmployerRegistration({ request, env: this.env });
+        delete employerRegistrationSession.employerRegistrationDraft;
+        await this.saveSession(waId, employerRegistrationSession);
+        if (submitted.status === 202) return { text: `✅ Your company registration has been received.\\n\\n*Reference:* ${submitted.body.requestId}\\n*Status:* Pending review\\n\\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
+        if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
+        if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
+        return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then start a new registration.' };
+      }
       const steps = [
         { key: 'companyName', label: 'registered company name', prompt: '*1/7 — What is your company’s registered name?*', optional: false },
         { key: 'registrationNumber', label: 'CIPC registration number', prompt: '*2/7 — What is your CIPC registration number? Reply SKIP if unavailable.*', optional: true },
@@ -1844,20 +1860,10 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, employerRegistrationSession);
         return { text: next.prompt + '\n\nReply CANCEL to stop.' };
       }
-      const request = new Request('https://mrai.internal/api/v25/employer/register', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(draft.data)
-      });
-      const submitted = await submitEmployerRegistration({ request, env: this.env });
-      delete employerRegistrationSession.employerRegistrationDraft;
+      draft.step = 'REVIEW';
+      draft.stateVersion = expectedDraftVersion + 1;
       await this.saveSession(waId, employerRegistrationSession);
-      if (submitted.status === 202) {
-        return { text: `✅ Your company registration has been received.\n\n*Reference:* ${submitted.body.requestId}\n*Status:* Pending review\n\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
-      }
-      if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
-      if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
-      return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
+      return { text: 'Please review your company registration details:\n\n' + Object.entries(draft.data).map(([key, value]) => `• *${key}:* ${value || 'Not supplied'}`).join('\n') + '\n\nNothing has been submitted. Reply *SUBMIT EMPLOYER REGISTRATION* to send these exact details, or *CANCEL* to stop.' };
     }
 
     if (!buttonPayload && hasIntent('CV_REQUEST') && interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'DELETE_CV')) {
