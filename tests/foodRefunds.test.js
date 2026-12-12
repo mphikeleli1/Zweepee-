@@ -61,11 +61,18 @@ function makeDb(orderOverrides = {}) {
             if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) {
               const suppliedReference = args[7];
               const suppliedProviderId = args[8];
+              const allowedCurrentStatuses = {
+                PENDING: ['UNCERTAIN', 'PENDING'],
+                PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
+                NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+                FAILED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+                PROCESSED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION']
+              }[args[0]] || [];
               if (args[5] !== refund.payment_reference || Number(args[6]) !== refund.amount_cents ||
                   suppliedReference !== refund.refund_reference ||
                   (refund.paystack_refund_id != null && suppliedProviderId != null &&
                     Number(refund.paystack_refund_id) !== Number(suppliedProviderId)) ||
-                  !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
+                  !allowedCurrentStatuses.includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
               refund.status = args[0];
@@ -202,6 +209,47 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   assert.equal(acknowledged, false); // Webhook already stored the provider ID.
   assert.equal(getRefund().status, 'PROCESSED');
   assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
+test('out-of-order refund webhooks cannot move the refund status backwards', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+
+  const processing = await service.applyWebhook({
+    event: 'refund.processing', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(processing.updated, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+
+  const latePending = await service.applyWebhook({
+    event: 'refund.pending', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(latePending.updated, false);
+  assert.equal(getRefund().status, 'PROCESSING');
+
+  const processed = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(processed.updated, true);
+  assert.equal(getRefund().status, 'PROCESSED');
+
+  const lateProcessing = await service.applyWebhook({
+    event: 'refund.processing', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(lateProcessing.updated, false);
+  assert.equal(getRefund().status, 'PROCESSED');
 });
 
 test('refund webhooks and reconciliation cannot replace a different provider refund ID', async () => {
