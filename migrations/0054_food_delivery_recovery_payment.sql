@@ -39,3 +39,6 @@ CREATE UNIQUE INDEX idx_food_recovery_payment_event
 
 ALTER TABLE restaurant_food_delivery_recovery_quotes
   ADD COLUMN approval_expires_at INTEGER;
+
+ALTER TABLE restaurant_food_delivery_recovery_quotes
+  ADD COLUMN payment_initialization_error TEXT;
