@@ -903,3 +903,56 @@ test('refuses malformed restaurant approval actor identifiers', async () => {
     expiresAt: Date.now() + 60000
   }), /reviewed menu or its approval is invalid/);
 });
+
+
+test('persists exact quantities and multiplies the restaurant subtotal before creating an order', async () => {
+  const quoteExpiresAt = Date.now() + 60000;
+  const savedItems = JSON.stringify([{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 3 }]);
+  let insertArgs = null;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        first: async () => sql.includes('SELECT owner_phone, restaurant_name')
+          ? { owner_phone: '+27820000000', restaurant_name: 'Local Grill', status: 'ACTIVE',
+              pickup_address: '12 Main Road, Sandton', confirmed_at: Date.now(),
+              items_json: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]) }
+          : { order_id: 'food-quantity-1', transaction_id: 'food-quantity-1',
+              customer_phone: '+27821111111', restaurant_id: 'rest_1',
+              item_price_cents: 19500, items_json: savedItems,
+              delivery_address: '10 Main Road, Sandton', pickup_address: '12 Main Road, Sandton',
+              courier_provider: 'picup', courier_quote_id: 'quote-1',
+              courier_amount_cents: 4000, customer_total_cents: 23900,
+              quote_expires_at: quoteExpiresAt },
+        run: async () => { insertArgs = args; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).createPendingOrder({
+    orderId: 'food-quantity-1', transactionId: 'food-quantity-1',
+    customerPhone: '+27821111111', restaurantId: 'rest_1',
+    itemName: 'Chicken burger', itemPriceCents: 19500,
+    items: [{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 3 }],
+    deliveryAddress: '10 Main Road, Sandton', pickupAddress: '12 Main Road, Sandton',
+    courierProvider: 'picup', courierQuoteId: 'quote-1',
+    courierAmountCents: 4000, customerTotalCents: 23900, quoteExpiresAt
+  });
+  assert.equal(result.created, true);
+  assert.equal(insertArgs[6], 19500);
+  assert.equal(insertArgs[7], savedItems);
+});
+
+test('rejects zero, fractional and excessive item quantities', async () => {
+  const service = new RestaurantMenuService({ prepare: () => { throw new Error('Must not access database'); } });
+  for (const quantity of [0, 1.5, 21, -1]) {
+    await assert.rejects(() => service.createPendingOrder({
+      orderId: 'food-invalid-quantity', transactionId: 'food-invalid-quantity',
+      customerPhone: '+27821111111', restaurantId: 'rest_1',
+      itemName: 'Chicken burger', itemPriceCents: 6500,
+      items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity }],
+      deliveryAddress: '10 Main Road, Sandton', pickupAddress: '12 Main Road, Sandton',
+      courierProvider: 'picup', courierQuoteId: 'quote-1',
+      courierAmountCents: 4000, customerTotalCents: 11000,
+      quoteExpiresAt: Date.now() + 60000
+    }), /complete one-restaurant basket/i);
+  }
+});
