@@ -110,7 +110,7 @@ export class AgentExecutionEngine {
           lock.resourceId !== executionId ||
           lock.payloadHash !== row.payload_hash ||
           !Number.isFinite(Number(lock.expiresAt)) ||
-          Number(lock.expiresAt) <= Date.now() ||
+          Number(lock.expiresAt) <= Date.parse(this.clock()) ||
           typeof this.db.batch !== 'function') {
         return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
       }
@@ -121,8 +121,15 @@ export class AgentExecutionEngine {
         WHERE execution_id=? AND actor_id=? AND destination=? AND action=?
           AND status='AWAITING_APPROVAL' AND payload_hash=? AND payload_json=?
           AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_locks
+            WHERE user_id=? AND approval_id=? AND domain=? AND action=?
+              AND resource_id=? AND payload_hash=? AND expires_at > ?
+          )
       `).bind(nextState, approvedAt, updatedAt, executionId, row.actor_id,
-        row.destination, row.action, row.payload_hash, row.payload_json, approvedAt);
+        row.destination, row.action, row.payload_hash, row.payload_json, approvedAt,
+        actorId, executionId, lock.domain, lock.action, lock.resourceId,
+        lock.payloadHash, Number(lock.expiresAt));
       const consume = this.db.prepare(`
         DELETE FROM mrai_action_approval_locks
         WHERE user_id=? AND approval_id=? AND domain=? AND action=?
