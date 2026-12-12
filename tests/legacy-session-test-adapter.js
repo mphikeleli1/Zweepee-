@@ -23,7 +23,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       intent, summary: intent.toLowerCase().replace(/_/g, ' '),
       evidence: rawText, entities: {}, missing: [], confidence: 0.99
     });
-    if (/google|drive|gmail|calendar|docs|document/i.test(rawText)) add('WORK_ASSISTANT');
+    if (/google|drive|gmail|calendar|docs|document|email|inbox|mail/i.test(rawText)) add('WORK_ASSISTANT');
     else if (/dispute|double debit|meter token|rental deposit|parcel not delivered|hotel denied/i.test(rawText)) add('COMPLAINT_DISPUTE');
     else if (/find jobs?|job|work|career|resume|cv|employment/i.test(rawText)) add(/cv|resume/i.test(rawText) ? 'CV_REQUEST' : 'JOB_SEEKING');
     else if (/plumb|electrician|trades|quote|quotation|invoice/i.test(rawText)) add('TRADES_HIRE');
@@ -49,7 +49,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       ? normalised : '';
     const activeFlowAnswer = (session.flow || session.jobOnboardingActive ||
       session.restaurantMenuStep || session.pendingLeverQuestions?.applicationId ||
-      session.driveBrowseDraft || session.driveManagementDraft || session.googleDocDraft ||
+      session.driveBrowseDraft || session.driveManagementDraft || session.driveFileResults || session.gmailInboxResults || session.gmailInboxSelection || session.googleDocDraft ||
       session.driveWriteDraft || session.driveFolderDraft || session.workspaceDraft ||
       session.universalEmailDraft || session.pendingDocumentIntake) &&
       rawText.trim().length > 0 && !tasks.length;
