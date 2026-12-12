@@ -128,7 +128,7 @@ test('prepared external action approval expires and cannot execute later', async
 test('D1 execution store persists expiry and enforces it in the atomic approval claim', async () => {
   const statements = [];
   const row = {
-    id: 'exec-d1', user_id: 'u1', provider: 'test-provider', domain: 'email',
+    id: 'exec-d1', user_id: '27820000001', provider: 'test-provider', domain: 'email',
     action: 'send', account_id: null, state: 'PREPARED', preview_version: 1,
     preview_json: null, operation_json: null, submission_json: null, evidence_json: null,
     error_code: null, created_at: '2027-01-01T00:00:00.000Z',
@@ -150,7 +150,7 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
   };
   const store = new D1ExecutionStore(db, 'x'.repeat(32));
   await store.create({
-    id: 'exec-d1', userId: 'u1', provider: 'test-provider', domain: 'email',
+    id: 'exec-d1', userId: '27820000001', provider: 'test-provider', domain: 'email',
     action: 'send', accountId: null, state: 'PREPARED', previewVersion: 1,
     preview: null, operation: null, submission: null, evidence: null,
     errorCode: null, createdAt: row.created_at, updatedAt: row.updated_at,
