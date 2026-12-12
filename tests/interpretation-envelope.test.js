@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
+import { NSFAS } from '../src/lib/nsfasRuleBook.js';
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
@@ -390,4 +392,24 @@ test('task selection rejects a stale orchestration-plan answer', async () => {
   assert.match(result.text, /task list changed/i);
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PENDING');
   assert.equal(session.orchestrationDispatch, undefined);
+});
+
+
+test('Rule Book problem selection requires an AI-mapped registered problem ID', () => {
+  const unclassified = startFlow(NSFAS, 'my NSFAS application was rejected', 'there');
+  assert.equal(unclassified.state.problem, null);
+  assert.match(unclassified.text, /What is happening with your NSFAS/i);
+
+  const classified = startFlow(NSFAS, 'my NSFAS application was rejected', 'there', null, 'APPEAL');
+  assert.equal(classified.state.problem, 'APPEAL');
+  assert.match(classified.text, /Which academic year/i);
+
+  const state = { rb: 'NSFAS', problem: null, i: 0, stateVersion: 1, answers: {}, askedClarify: false, at: Date.now(), ctx: {} };
+  const rawOnly = stepFlow(NSFAS, state, 'my application was rejected');
+  assert.equal(rawOnly.state.problem, null);
+  assert.match(rawOnly.text, /What is happening with your NSFAS/i);
+
+  const selected = stepFlow(NSFAS, rawOnly.state, 'my application was rejected', 'APPEAL');
+  assert.equal(selected.state.problem, 'APPEAL');
+  assert.match(selected.text, /Which academic year/i);
 });
