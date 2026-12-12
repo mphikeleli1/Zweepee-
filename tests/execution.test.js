@@ -168,10 +168,10 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
   const loaded = await store.get('exec-d1');
   assert.equal(loaded.expiresAt, row.expires_at);
 
-  await store.compareAndSet('exec-d1', 'PREPARED', {
+  assert.equal(await store.compareAndSet('exec-d1', 'PREPARED', {
     state: 'APPROVED', approvedAt: '2027-01-01T00:09:59.999Z',
     updatedAt: '2027-01-01T00:09:59.999Z'
-  });
+  }), true);
   const atomicApprovalUpdate = statements.find((entry) =>
     entry.sql.includes('UPDATE mrai_executions') && entry.sql.includes('mrai_action_approval_locks'));
   const consumedLock = statements.find((entry) => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
