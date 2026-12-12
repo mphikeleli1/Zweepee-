@@ -1891,7 +1891,6 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
   assert.ok(durableNotice);
   assert.deepEqual(durableNotice.args.slice(0, 2), ['picup-booking-456:FAILED', 'FAILED']);
   assert.ok(durableNotice.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
-  assert.match(durableNotice.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
 
   const lateDelivered = await service.updateCourierStatus({
     bookingId: 'picup-booking-456', status: 'DELIVERED'
