@@ -921,6 +921,7 @@ export class EmploymentJourneyEngine {
           approved_submission_json=?, approved_submission_hash=?, updated_at=?
       WHERE application_id=? AND application_ref=? AND candidate_id=?
         AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
+        AND approval_preview_hash=?
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
@@ -954,7 +955,7 @@ export class EmploymentJourneyEngine {
     `).bind(
       approvedAt, approvedSubmissionJson, approvedSubmissionHash, approvedAt,
       row.application_id, ref, row.candidate_id,
-      approvedAt, phoneNumber, row.full_name, row.profile_json, approvedAt,
+      approvedAt, previewHash, phoneNumber, row.full_name, row.profile_json, approvedAt,
       row.title, row.company_name, row.employer_id || null, row.salary_min_cents || 0,
       row.salary_max_cents || 0, row.source_name, row.expires_at || 0,
       row.application_url || null, row.raw_json || '{}',
