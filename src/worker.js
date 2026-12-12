@@ -3639,7 +3639,9 @@ export default {
           AND recovery_quote_attempted_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
       await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
+        SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE status='PAID' AND courier_booking_state='PROCESSING'
           AND courier_booking_attempted_at<? AND courier_booking_id IS NULL`)
         .bind(now, now - 5 * 60 * 1000).run();
