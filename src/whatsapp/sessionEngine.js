@@ -2499,10 +2499,10 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
       }
-      const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
+      const nextCommand = aiConfirmedJourneyAnswer && /^(?:next task|start next task)[.! ]*$/i.test(text);
       const selectedId = nextCommand
         ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
-        : session.pendingDestinationClarification ? null : parseTaskSelectionCommand(text);
+        : (aiConfirmedJourneyAnswer && !session.pendingDestinationClarification) ? parseTaskSelectionCommand(text) : null;
       if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
       if (selectedId !== null) {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
