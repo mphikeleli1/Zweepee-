@@ -254,13 +254,17 @@ export class RestaurantMenuService {
     }
     const result = await this.db.prepare(`UPDATE restaurant_orders
       SET payment_status='PAID', payment_split_state='VERIFIED',
+          prep_started_at=?, prep_deadline_at=?,
+          prep_status='PREPARING',
           actual_restaurant_share_cents=?, actual_courier_share_cents=?,
           actual_integration_share_cents=?, actual_paystack_share_cents=?,
           paystack_fee_cents=?, fee_reconciliation_state=?, paystack_transaction_id=?, settlement_reconciliation_state=?,
           payment_event_id=?, paid_at=?, status='PAID', updated_at=?
       WHERE order_id=? AND payment_reference=? AND status='PAYMENT_PENDING'
         AND payment_status='PENDING' AND payment_split_state='UNVERIFIED' AND customer_total_cents=?`)
-      .bind(actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
+      .bind(Number(paidAt),
+        Number(paidAt) + Math.max(10, Math.min(180, Number(row.prep_target_minutes) || 30)) * 60 * 1000,
+        actualRestaurant, actualCourier, actualIntegration, actualPaystack, fee,
         fee === null ? 'UNKNOWN' : 'REPORTED', transactionId, transactionId ? 'NOT_CHECKED' : 'UNKNOWN',
         String(eventId), Number(paidAt), Date.now(),
         row.order_id, String(reference), Number(amountCents)).run();
@@ -320,7 +324,7 @@ export class RestaurantMenuService {
       SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?,
           courier_booking_attempt_count=courier_booking_attempt_count+1, updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-        AND payment_split_state='VERIFIED'
+        AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
         AND courier_booking_attempt_count < 3`)
       .bind(now, now, String(orderId)).run();
@@ -887,7 +891,7 @@ export class RestaurantMenuService {
                 AND m.pickup_address=?
             )`)
           .bind(decision, Date.now(),
-            Date.now() + Math.max(10, Math.min(180, Number(row.restaurant_prep_time_minutes) || 30)) * 60 * 1000,
+            Math.max(10, Math.min(180, Number(row.restaurant_prep_time_minutes) || 30)),
             Date.now(), String(orderId), Date.now(),
             String(row.current_items_json), Number(row.menu_confirmed_at),
             String(row.current_pickup_address || '')).run()
