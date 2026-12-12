@@ -86,7 +86,7 @@ export function getDestination(id) {
 // AI may select a destination, but the deterministic boundary verifies that
 // the selected registered destination belongs to the classified intent family.
 const INTENT_DESTINATION_CATEGORIES = Object.freeze({
-  GOV_APPLICATION: ['GOVERNMENT', 'EDUCATION', 'BUSINESS', 'HOUSING'],
+  GOV_APPLICATION: ['GOVERNMENT', 'EDUCATION', 'BUSINESS', 'HOUSING', 'TRANSPORT', 'AGRICULTURE', 'EMPLOYMENT', 'FINANCE', 'LEGAL'],
   COMPLAINT_DISPUTE: ['CONSUMER_SERVICES', 'HOUSING', 'GOVERNMENT', 'EMPLOYMENT', 'BUSINESS', 'LEGAL', 'HEALTH', 'FINANCE', 'PAYMENTS'],
   LEGAL_HELP: ['LEGAL', 'HOUSING', 'EMPLOYMENT', 'BUSINESS'],
   HEALTH_REFERRAL: ['HEALTH'],
