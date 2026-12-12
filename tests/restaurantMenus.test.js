@@ -1488,6 +1488,37 @@ test('replacement courier quote decline releases approval and changes offer atom
   assert.match(batches[0][2].sql, /terminal_state='RELEASED'/);
 });
 
+test('concurrent approve and decline cannot both terminalize the same recovery offer', async () => {
+  let terminalized = false;
+  const offer = {
+    approval_id: 'recovery-approval-0001', order_id: 'food_order_123',
+    customer_phone: '+27820000000', payload_hash: 'a'.repeat(64),
+    offer_state: 'PENDING_APPROVAL', approval_expires_at: 400000,
+    quote_expires_at: 500000
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statement.first = async () => offer;
+        return statement;
+      } };
+    },
+    async batch(items) {
+      if (terminalized) return items.map(() => ({ meta: { changes: 0 } }));
+      terminalized = true;
+      return items.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const [approved, declined] = await Promise.all([
+    service.approveFoodDeliveryRecoveryOffer({ approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000 }),
+    service.declineFoodDeliveryRecoveryOffer({ approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000 })
+  ]);
+  assert.equal(Number(approved.approved) + Number(declined.declined), 1);
+  assert.equal(approved.approved || declined.declined, true);
+});
+
 test('approved recovery payment can be claimed once only for the exact unbooked paid order', async () => {
   const statements = [];
   const payment = {
