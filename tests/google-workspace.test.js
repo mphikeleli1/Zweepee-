@@ -622,8 +622,8 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
           };
         }
       };
-    }
-    ,async batch(statements) {
+    },
+    async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
       return results;
