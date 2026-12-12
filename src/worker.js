@@ -46,6 +46,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1181,11 +1182,59 @@ export default {
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
             };
           }
-          if (savedWhatsAppSession?.flow) return {
-            type: 'guided-rulebook-flow',
-            step: String(savedWhatsAppSession.flow.step || 'IN_PROGRESS'),
-            currentQuestion: String(savedWhatsAppSession.flow.currentQuestion || savedWhatsAppSession.flow.question || 'Answer the current question in your saved guided task, or say CANCEL to stop.'),
-            knownFields: Object.keys(savedWhatsAppSession.flow.answers || {})
+          if (savedWhatsAppSession?.flow) {
+            const flow = savedWhatsAppSession.flow;
+            const ruleBook = getRuleBookFlow(flow.rb);
+            const problem = ruleBook?.problems?.find((item) => item.id === flow.problem);
+            const currentQuestion = problem?.questions?.[Number(flow.stepIndex) || 0]?.prompt ||
+              ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question ||
+              'Answer the current question in your saved guided task, or say CANCEL to stop.';
+            return {
+              type: 'guided-rulebook-flow',
+              step: String(flow.stepIndex ?? 'IN_PROGRESS'),
+              currentQuestion: String(currentQuestion),
+              knownFields: Object.keys(flow.answers || {})
+            };
+          }
+          if (savedWhatsAppSession?.employerRegistrationDraft) {
+            const draft = savedWhatsAppSession.employerRegistrationDraft;
+            const prompts = {
+              companyName: 'What is your company’s registered name?',
+              registrationNumber: 'What is your CIPC registration number? Reply SKIP if unavailable.',
+              contactName: 'What is your full name and position at the company?',
+              contactEmail: 'What is your business email address?',
+              contactPhone: 'What is your business contact number, including country code?',
+              websiteUrl: 'What is your company website? Reply SKIP if you do not have one.',
+              companyDescription: 'Briefly describe what your company does.'
+            };
+            return {
+              type: 'employer-registration',
+              step: String(draft.step || 'IN_PROGRESS'),
+              currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              knownFields: Object.keys(draft.data || {})
+            };
+          }
+          if (savedWhatsAppSession?.restaurantMenuStep) return {
+            type: 'restaurant-menu-journey',
+            step: String(savedWhatsAppSession.restaurantMenuStep),
+            currentQuestion: 'Continue the current restaurant menu setup or correction step. Reply with the requested menu details, or CANCEL to stop.',
+            knownFields: Object.keys(savedWhatsAppSession.restaurantMenuDraft || {})
+          };
+          if (savedWhatsAppSession?.cvAwaiting) return {
+            type: 'cv-profile-intake',
+            step: 'AWAITING_WORK_HISTORY_AND_SKILLS',
+            currentQuestion: 'Describe your actual work history and practical skills. If you have never worked, say so.',
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.driveBrowseDraft || savedWhatsAppSession?.driveFileResults ||
+              savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
+              savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
+              savedWhatsAppSession?.gmailInboxResults || savedWhatsAppSession?.universalEmailDraft ||
+              savedWhatsAppSession?.workspaceDraft || savedWhatsAppSession?.pendingDocumentIntake) return {
+            type: 'google-workspace-journey',
+            step: 'IN_PROGRESS',
+            currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
+            knownFields: ['Google Workspace draft or selection']
           };
           return null;
         })();
