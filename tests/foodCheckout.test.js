@@ -675,18 +675,22 @@ test('courier fulfilment receives the exact quantity saved in the customer order
 });
 
 
-test('food courier quote validity is judged against verified payment time, not webhook arrival', async () => {
-  const { isFoodPaymentWithinCourierQuote } = await import('../src/worker.js');
-  const quoteExpiresAt = Date.now() - 60_000;
-  assert.equal(isFoodPaymentWithinCourierQuote({
-    paid_at: quoteExpiresAt - 1, quote_expires_at: quoteExpiresAt
-  }), true);
-  assert.equal(isFoodPaymentWithinCourierQuote({
+test('food courier booking requires both timely payment and an unexpired quote at booking time', async () => {
+  const { isFoodCourierQuoteValidForBooking } = await import('../src/worker.js');
+  const now = Date.now();
+  const quoteExpiresAt = now + 60_000;
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: now - 1, quote_expires_at: quoteExpiresAt
+  }, now), true);
+  assert.equal(isFoodCourierQuoteValidForBooking({
     paid_at: quoteExpiresAt + 1, quote_expires_at: quoteExpiresAt
-  }), false);
-  assert.equal(isFoodPaymentWithinCourierQuote({
+  }, now), false);
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: quoteExpiresAt - 1, quote_expires_at: quoteExpiresAt
+  }, quoteExpiresAt), false);
+  assert.equal(isFoodCourierQuoteValidForBooking({
     paid_at: null, quote_expires_at: quoteExpiresAt
-  }), false);
+  }, now), false);
 });
 
 
