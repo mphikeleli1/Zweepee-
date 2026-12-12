@@ -57,3 +57,6 @@ A quote is not a reservation. Obtain explicit customer approval, collect and ver
 ## Provider connection status
 
 This is an adapter contract, not a claim that Picup, Veloryx, Internet Express, or another carrier has been connected. A real provider must pass the commercial gates in `docs/courier-network-strategy.md`, supply credentials and sandbox access, and pass end-to-end quote, payment, booking, tracking and exception tests before production checkout is enabled. Keep tokens in Cloudflare secrets, never in source code or WhatsApp messages.
+
+
+For the current mrAI launch, the adapter also requires COURIER_EXPECTED_PROVIDER_ID to be configured to the exact stable ID of the contracted first partner (Picup). It rejects quotes from any other provider and refuses to quote when the expected ID is missing. The provider ID must come from the authenticated provider response and Picup onboarding; never guess it.
