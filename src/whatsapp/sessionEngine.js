@@ -845,7 +845,7 @@ export class WhatsAppSessionEngine {
             AWAITING_PROACTIVE_CLARIFICATION: `Please provide the missing details for: ${session.vagueQuery || 'the product search'}.`,
             STATE_CART_REVIEW: 'Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.'
           };
-          return { text: `Your saved step is resumed.\\n\\n${prompts[session.step] || 'Continue with the question shown in this chat.'}` };
+          return { text: `Your saved step is resumed.\n\n${prompts[session.step] || 'Continue with the question shown in this chat.'}` };
         }
         if (action === 'PAUSE' && session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') {
           if (suppliedStepVersion !== expectedStepVersion) return { text: 'That step has changed. Nothing has been paused.' };
@@ -914,7 +914,7 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not verify the saved question, so the journey remains paused. Nothing was changed.' };
         }
         await this.saveSession(waId, session);
-        return { text: `Your preparation journey is resumed.\\n\\n${step.question}` };
+        return { text: `Your preparation journey is resumed.\n\n${step.question}` };
       }
     }
 
@@ -1067,9 +1067,9 @@ export class WhatsAppSessionEngine {
       if (nextStep) {
         journey.questionKey = nextStep.key;
         await this.saveSession(waId, session);
-        return { type: 'HEAVYWEIGHT_GUIDE', text: `Thanks. I have saved that answer for this preparation step.\\n\\n${nextStep.question}\\n\\nPlease do not send ID numbers, passwords, OTPs or bank details.` };
+        return { type: 'HEAVYWEIGHT_GUIDE', text: `Thanks. I have saved that answer for this preparation step.\n\n${nextStep.question}\n\nPlease do not send ID numbers, passwords, OTPs or bank details.` };
       }
-      const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, letter => ' ' + letter).replace(/^./, letter => letter.toUpperCase())}:* ${journey.answers[step.key] || 'Not provided'}`).join('\\n');
+      const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, letter => ' ' + letter).replace(/^./, letter => letter.toUpperCase())}:* ${journey.answers[step.key] || 'Not provided'}`).join('\n');
       const taskId = journey.orchestrationTaskId;
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find(item => item.id === taskId);
@@ -1088,7 +1088,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return {
         type: 'HEAVYWEIGHT_GUIDE',
-        text: `*Your ${journey.destinationLabel || journey.destinationId} preparation summary*\\n\\n${summary}\\n\\n*Preparation checklist*\\n• ${guide.checklist.join('\\n• ')}\\n\\n*Official starting point:* ${guide.officialUrl}\\n${guide.nextStep}\\n\\nThis is preparation only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
+        text: `*Your ${journey.destinationLabel || journey.destinationId} preparation summary*\n\n${summary}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is preparation only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
       };
     }
 
@@ -1126,7 +1126,7 @@ export class WhatsAppSessionEngine {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
         if (!result.files?.length) return { text: `The folder *${folder.name}* is empty, or contains no files visible to this account.` };
-        return { text: `📁 *Files in ${folder.name}*\\nAccount: ${draft.accountEmail}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\\n\\n')}\\n\\nReply with a number to open a file. Reading is read-only.` };
+        return { text: `📁 *Files in ${folder.name}*\nAccount: ${draft.accountEmail}\n\n${result.files.map((file,index)=>`${index+1}. *${file.name}*\n   ${file.mimeType}\n   Modified: ${file.modifiedTime || 'Not available'}`).join('\n\n')}\n\nReply with a number to open a file. Reading is read-only.` };
       } catch (_) {
         delete earlyDriveSession.driveBrowseDraft;
         await this.saveSession(waId, earlyDriveSession);
@@ -1152,7 +1152,7 @@ export class WhatsAppSessionEngine {
           };
           delete earlyDriveSession.driveManagementDraft;
           await this.saveSession(waId, earlyDriveSession);
-          return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
+          return { text: `📁 *Google Drive move preview — not moved*\n\nFile: ${draft.file.name}\nDestination folder: ${folder.name}\nAccount: ${draft.accountEmail}\n\nReply YES to move this file, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare the move. The file has not been moved.' };
         }
@@ -1199,7 +1199,7 @@ export class WhatsAppSessionEngine {
             };
             delete earlyDriveSession.driveManagementDraft;
             await this.saveSession(waId, earlyDriveSession);
-            return { text: `🗑️ *Google Drive deletion preview — not performed*\\n\\nFile: ${selected.name}\\nAccount: ${draft.accountEmail}\\nThis moves the file to Google Drive Trash; it is not permanent deletion. Reply YES to confirm or NO to cancel.` };
+            return { text: `🗑️ *Google Drive deletion preview — not performed*\n\nFile: ${selected.name}\nAccount: ${draft.accountEmail}\nThis moves the file to Google Drive Trash; it is not permanent deletion. Reply YES to confirm or NO to cancel.` };
           } catch (_) {
             return { text: 'I could not prepare the Trash action. The file has not been changed.' };
           }
@@ -1276,7 +1276,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.googleDocDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📄 *Document preview — not created*\\n\\nDocument: ${draft.title}\\nContent: ${content ? 'Text included' : 'Blank document'}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this document, or NO to cancel.` };
+          return { text: `📄 *Document preview — not created*\n\nDocument: ${draft.title}\nContent: ${content ? 'Text included' : 'Blank document'}\nAccount: ${draft.accountEmail}\n\nReply YES to create this document, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare the Google Doc. Nothing has been created.' };
         }
@@ -1303,7 +1303,7 @@ export class WhatsAppSessionEngine {
             service: 'Google Docs', action: 'create document'
           };
           await this.saveSession(waId, intakeSession);
-          return { text: `📄 *Google Docs creation preview — not created*\\n\\nDocument: ${inlineTitle}\\nAccount: ${accounts[0].email}\\n\\nReply YES to create this document, or NO to cancel.` };
+          return { text: `📄 *Google Docs creation preview — not created*\n\nDocument: ${inlineTitle}\nAccount: ${accounts[0].email}\n\nReply YES to create this document, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare the Google Doc. Nothing has been created.' };
         }
@@ -1327,7 +1327,7 @@ export class WhatsAppSessionEngine {
         if (!result.folders?.length) return { text: 'No matching Drive folders found. Send another folder name or CANCEL.' };
         intakeSession.driveBrowseDraft.step = 'folderSelect';
         await this.saveSession(waId, intakeSession);
-        return { text: `Choose the folder to open:\\n\\n${result.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+        return { text: `Choose the folder to open:\n\n${result.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\n')}\n\nReply with its number, or CANCEL.` };
       } catch (_) {
         return { text: 'I could not search Drive folders. Nothing was changed.' };
       }
@@ -1355,7 +1355,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveFolderDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📁 *Google Drive folder preview — not created*\\n\\nFolder: ${name}\\nLocation: My Drive (root)\\nAccount: ${draft.accountEmail}\\n\\nReply YES to create this folder, or NO to cancel.` };
+          return { text: `📁 *Google Drive folder preview — not created*\n\nFolder: ${name}\nLocation: My Drive (root)\nAccount: ${draft.accountEmail}\n\nReply YES to create this folder, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare that folder. Nothing has been created.' };
         }
@@ -1384,7 +1384,7 @@ export class WhatsAppSessionEngine {
           draft.step = 'select';
           await this.saveSession(waId, intakeSession);
           const selectionPrompt = draft.mode === 'edit' ? 'Which file should I edit?' : 'Which file should I rename?';
-          return { text: `${selectionPrompt}\\n\\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+          return { text: `${selectionPrompt}\n\n${result.files.map((file,index)=>`${index+1}. *${file.name}*`).join('\n')}\n\nReply with its number, or CANCEL.` };
         } catch (_) {
           return { text: 'I could not search Drive. Nothing was changed; try another search.' };
         }
@@ -1412,7 +1412,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveManagementDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `🔐 *Google Drive sharing preview — not shared*\\n\\nFile: ${draft.file.name}\\nRecipient: ${draft.recipient}\\nPermission: ${role}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to grant this access, or NO to cancel.` };
+          return { text: `🔐 *Google Drive sharing preview — not shared*\n\nFile: ${draft.file.name}\nRecipient: ${draft.recipient}\nPermission: ${role}\nAccount: ${draft.accountEmail}\n\nReply YES to grant this access, or NO to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare sharing. No access has been granted.' };
         }
@@ -1429,7 +1429,7 @@ export class WhatsAppSessionEngine {
           }
           draft.step = 'folderSelect';
           await this.saveSession(waId, intakeSession);
-          return { text: `Choose the destination folder:\\n\\n${draft.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\\n')}\\n\\nReply with its number, or CANCEL.` };
+          return { text: `Choose the destination folder:\n\n${draft.folders.map((folder,index)=>`${index+1}. *${folder.name}*`).join('\n')}\n\nReply with its number, or CANCEL.` };
         } catch (_) {
           return { text: 'I could not search Drive folders. Nothing has been moved.' };
         }
@@ -1451,7 +1451,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveManagementDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📁 *Google Drive edit preview — not saved*\\n\\nFile: ${selected.name}\\nCurrent characters: ${String(selected.content).length}\\nReplacement characters: ${normalisedMessage.length}\\n\\nNew content:\\n${normalisedMessage.slice(0,3000)}${normalisedMessage.length > 3000 ? '…' : ''}\\n\\nThis replaces the entire existing file. Reply *YES* to save, or *NO* to cancel.` };
+          return { text: `📁 *Google Drive edit preview — not saved*\n\nFile: ${selected.name}\nCurrent characters: ${String(selected.content).length}\nReplacement characters: ${normalisedMessage.length}\n\nNew content:\n${normalisedMessage.slice(0,3000)}${normalisedMessage.length > 3000 ? '…' : ''}\n\nThis replaces the entire existing file. Reply *YES* to save, or *NO* to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare that edit. The original Drive file has not been changed.' };
         }
@@ -1470,7 +1470,7 @@ export class WhatsAppSessionEngine {
           };
           delete intakeSession.driveManagementDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📁 *Google Drive rename preview — not changed*\\n\\nAccount: ${draft.accountEmail}\\nCurrent name: ${selected.name}\\nNew name: ${normalisedMessage}\\n\\nReply *YES* to rename this exact file, or *NO* to cancel.` };
+          return { text: `📁 *Google Drive rename preview — not changed*\n\nAccount: ${draft.accountEmail}\nCurrent name: ${selected.name}\nNew name: ${normalisedMessage}\n\nReply *YES* to rename this exact file, or *NO* to cancel.` };
         } catch (_) {
           return { text: 'I could not prepare that rename. The Drive file has not been changed.' };
         }
@@ -1533,7 +1533,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
       intakeSession.driveManagementDraft = { step: 'query', mode: 'edit', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+      return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\nAccount: ${accounts[0].email}\nReply CANCEL to stop.` };
     }
 
     if (hasWorkspaceAction('RENAME_DRIVE_FILE')) {
@@ -1545,7 +1545,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in.' };
       intakeSession.driveManagementDraft = { step: 'query', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+      return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\nAccount: ${accounts[0].email}\nReply CANCEL to stop.` };
     }
 
     if (hasWorkspaceAction('BROWSE_DRIVE_FOLDER')) {
@@ -1556,7 +1556,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
       intakeSession.driveBrowseDraft = { step: 'query', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+      return { text: `Which Drive folder should I open? Send its name or part of its name.\nAccount: ${accounts[0].email}\nReply CANCEL to stop.` };
     }
 
     if (hasWorkspaceAction('CREATE_DRIVE_FOLDER')) {
@@ -1581,7 +1581,7 @@ export class WhatsAppSessionEngine {
       const mode = workspaceAction === 'SHARE_DRIVE_FILE' ? 'share' : workspaceAction === 'MOVE_DRIVE_FILE' ? 'move' : 'delete';
       intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
-      return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
+      return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\nAccount: ${accounts[0].email}\nReply CANCEL to stop.` };
     }
 
     // Gmail inbox reading is read-only; selecting/opening a message never changes
@@ -1596,9 +1596,9 @@ export class WhatsAppSessionEngine {
           userId:waId,email:gmailInboxSelection.email,messageId:selected.id
         });
         const attachmentText = message.attachments?.length
-          ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
+          ? '\n\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+        return { text: `✉️ *${message.subject}*\nFrom: ${message.from}\nTo: ${message.to}\nDate: ${message.date}\n\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\n\nThis was read-only. Nothing was changed in Gmail.` };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
       }
@@ -1613,9 +1613,9 @@ export class WhatsAppSessionEngine {
           userId:waId,email:intakeSession.driveFileResults.email,fileId:selected.id
         });
         const detail = file.content
-          ? `\\n\\nContent preview:\\n${String(file.content).slice(0,5000)}`
-          : (file.contentNote ? `\\n\\n${file.contentNote}` : '');
-        return { text: `📄 *${file.name}*\\nType: ${file.mimeType}\\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\\nOpen: ${file.webViewLink}` : ''}${detail}\\n\\nRead-only: the file was not changed.` };
+          ? `\n\nContent preview:\n${String(file.content).slice(0,5000)}`
+          : (file.contentNote ? `\n\n${file.contentNote}` : '');
+        return { text: `📄 *${file.name}*\nType: ${file.mimeType}\nModified: ${file.modifiedTime || 'Not available'}${file.webViewLink ? `\nOpen: ${file.webViewLink}` : ''}${detail}\n\nRead-only: the file was not changed.` };
       } catch (_) {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
@@ -1636,9 +1636,9 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId,intakeSession);
         if (!result.files?.length) return { text: query ? `No Drive files matched "${query}".` : 'Your Google Drive has no files to show.' };
         const lines = result.files.map((file,index) =>
-          `${index+1}. *${file.name}*\\n   ${file.mimeType}\\n   Modified: ${file.modifiedTime || 'Not available'}`
+          `${index+1}. *${file.name}*\n   ${file.mimeType}\n   Modified: ${file.modifiedTime || 'Not available'}`
         );
-        return { text: `📁 *Google Drive — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
+        return { text: `📁 *Google Drive — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a number to retrieve file details and, where supported, a text preview. Nothing will be edited or deleted.` };
       } catch (_) {
         return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
       }
@@ -1654,9 +1654,9 @@ export class WhatsAppSessionEngine {
         const result = await oauth.listCalendarEvents({userId:waId,email:accounts[0].email,maxResults:10});
         if (!result.events?.length) return { text: '📅 Your Google Calendar has no upcoming events to show.' };
         const lines = result.events.map((event,index) =>
-          `${index+1}. *${event.summary}*\\n   ${event.start}${event.end ? ' – '+event.end : ''}${event.location ? '\\n   '+event.location : ''}`
+          `${index+1}. *${event.summary}*\n   ${event.start}${event.end ? ' – '+event.end : ''}${event.location ? '\n   '+event.location : ''}`
         );
-        return { text: `📅 *Upcoming Google Calendar events*\\n${lines.join('\\n\\n')}\\n\\nRead-only: no events were changed.` };
+        return { text: `📅 *Upcoming Google Calendar events*\n${lines.join('\n\n')}\n\nRead-only: no events were changed.` };
       } catch (_) {
         return { text: 'I could not retrieve Google Calendar. No events were changed.' };
       }
@@ -1676,9 +1676,9 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId,intakeSession);
         if (!result.messages?.length) return { text: query ? 'No Gmail messages matched that search.' : 'Your inbox has no messages to show.' };
         const lines = result.messages.map((item,index) =>
-          `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
+          `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\n   From: ${item.from}\n   ${item.date}\n   ${item.snippet}`
         );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+        return { text: `📥 *Gmail — ${accounts[0].email}*\n${lines.join('\n\n')}\n\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
       } catch (_) {
         return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
       }
@@ -1708,8 +1708,8 @@ export class WhatsAppSessionEngine {
             const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
             const action = pending.action || 'send email';
             return { text: service === 'Gmail'
-              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
-              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
+              ? `✅ Gmail confirms your email was sent.\nMessage reference: ${reference || 'confirmed by Google'}.`
+              : `✅ ${service} confirms: ${action} completed.\nReference: ${reference || 'confirmed by Google'}.` };
           }
           return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
         } catch (error) {
@@ -1763,7 +1763,7 @@ export class WhatsAppSessionEngine {
           delete intakeSession.universalEmailDraft;
           await this.saveSession(waId, intakeSession);
           return {
-            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+            text: `✉️ *Email preview — not sent*\n\nFrom: ${draft.accountEmail}\nTo: ${draft.to}\nSubject: ${draft.subject}\n\n${normalisedMessage}\n\nReply *YES* to send this exact email, or *NO* to cancel.`
           };
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
@@ -1834,7 +1834,7 @@ export class WhatsAppSessionEngine {
           intakeSession.pendingUniversalExecution = { id: prepared.id, previewVersion: prepared.previewVersion, service: 'Google Calendar', action: 'create event' };
           delete intakeSession.workspaceDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📅 *Calendar preview — not created*\\n\\nTitle: ${draft.title}\\nStart: ${draft.start}\\nEnd: ${normalisedMessage}\\nAccount: ${draft.accountEmail}\\n\\nReply *YES* to create this exact event, or *NO* to cancel.` };
+          return { text: `📅 *Calendar preview — not created*\n\nTitle: ${draft.title}\nStart: ${draft.start}\nEnd: ${normalisedMessage}\nAccount: ${draft.accountEmail}\n\nReply *YES* to create this exact event, or *NO* to cancel.` };
         } catch (error) {
           return { text: 'I could not prepare the calendar event. Nothing was created. Please check your connected Google account and try again.' };
         }
@@ -1855,7 +1855,7 @@ export class WhatsAppSessionEngine {
           intakeSession.pendingUniversalExecution = { id: prepared.id, previewVersion: prepared.previewVersion, service: 'Google Docs', action: 'create document' };
           delete intakeSession.workspaceDraft;
           await this.saveSession(waId, intakeSession);
-          return { text: `📄 *Document preview — not created*\\n\\nTitle: ${draft.title}\\nAccount: ${draft.accountEmail}\\nCharacters: ${normalisedMessage.length}\\n\\n${normalisedMessage.slice(0,1800)}${normalisedMessage.length > 1800 ? '…' : ''}\\n\\nReply *YES* to create this exact document, or *NO* to cancel.` };
+          return { text: `📄 *Document preview — not created*\n\nTitle: ${draft.title}\nAccount: ${draft.accountEmail}\nCharacters: ${normalisedMessage.length}\n\n${normalisedMessage.slice(0,1800)}${normalisedMessage.length > 1800 ? '…' : ''}\n\nReply *YES* to create this exact document, or *NO* to cancel.` };
         } catch (error) {
           return { text: 'I could not prepare that document. Nothing was created.' };
         }
@@ -2005,7 +2005,7 @@ export class WhatsAppSessionEngine {
         const submitted = await submitEmployerRegistration({ request, env: this.env });
         delete employerRegistrationSession.employerRegistrationDraft;
         await this.saveSession(waId, employerRegistrationSession);
-        if (submitted.status === 202) return { text: `✅ Your company registration has been received.\\n\\n*Reference:* ${submitted.body.requestId}\\n*Status:* Pending review\\n\\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
+        if (submitted.status === 202) return { text: `✅ Your company registration has been received.\n\n*Reference:* ${submitted.body.requestId}\n*Status:* Pending review\n\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
         if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
         if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
         return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then start a new registration.' };
@@ -2110,13 +2110,13 @@ export class WhatsAppSessionEngine {
         String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() === reply.replace(/\s+/g, ' ').trim().toLowerCase();
       if (!exactQuestionAnswer) {
         const current = pending.questions?.[pending.index || 0];
-        return { text: `I have not attached that message to the employer's application form because it was not confirmed as an answer to the current question.\\n\\n${current?.label || 'Please resume the saved application question.'}\\n\\nNothing was submitted.` };
+        return { text: `I have not attached that message to the employer's application form because it was not confirmed as an answer to the current question.\n\n${current?.label || 'Please resume the saved application question.'}\n\nNothing was submitted.` };
       }
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
         const current = pending.questions?.[pending.index || 0];
-        const choices = current?.options?.length ? '\\nOptions: ' + current.options.join(' | ') : '';
+        const choices = current?.options?.length ? '\nOptions: ' + current.options.join(' | ') : '';
         return { text: current
-          ? `You have an unfinished application for *${pending.title}* at *${pending.companyName}*. Your previous answers are safe. Reply *RESUME APPLICATION* to continue.\\n\\nCurrent question: *${current.label}*${choices}`
+          ? `You have an unfinished application for *${pending.title}* at *${pending.companyName}*. Your previous answers are safe. Reply *RESUME APPLICATION* to continue.\n\nCurrent question: *${current.label}*${choices}`
           : 'Your saved application questions are being restored. Please reply RESUME APPLICATION.' };
       }
       if (/^(?:cancel|stop)[.! ]*$/i.test(reply)) {
@@ -2231,8 +2231,8 @@ export class WhatsAppSessionEngine {
         const discovery = await this.commerce.publicClickCollect.discoverAnyBusiness({ query, area, fulfilment: 'CLICK_AND_COLLECT' });
         if (!discovery.available) {
           if (discovery.code === 'HUMAN_SELECTION_REQUIRED' && discovery.candidates?.length) {
-            const choices = discovery.candidates.map((item, index) => (index + 1) + '. ' + (item.title || 'Possible store page') + '\\n' + item.url).join('\\n\\n');
-            return { text: 'I found possible public store pages, but could not prove the exact branch and collection service automatically. Please check these links and tell me which is the correct branch. I will not treat them as verified stock or checkout options yet.\\n\\n' + choices };
+            const choices = discovery.candidates.map((item, index) => (index + 1) + '. ' + (item.title || 'Possible store page') + '\n' + item.url).join('\n\n');
+            return { text: 'I found possible public store pages, but could not prove the exact branch and collection service automatically. Please check these links and tell me which is the correct branch. I will not treat them as verified stock or checkout options yet.\n\n' + choices };
           }
           const reason = discovery.code === 'CLOUDFLARE_BROWSER_RUN_NOT_CONFIGURED'
             ? 'Cloudflare Browser Run is not enabled for this Worker yet.'
@@ -2400,7 +2400,7 @@ export class WhatsAppSessionEngine {
         text: `✅ Order *${readyOrderCommand[1]}* marked ready. mrAI will now attempt the courier booking and will confirm once the courier accepts it.`,
         outbound: result.order?.customer_phone ? [{
           to: result.order.customer_phone, ref: readyOrderCommand[1],
-          text: `🍽️ *Your food is ready*\\n\\n${result.order.restaurant_name} has confirmed order *${readyOrderCommand[1]}* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.`
+          text: `🍽️ *Your food is ready*\n\n${result.order.restaurant_name} has confirmed order *${readyOrderCommand[1]}* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.`
         }] : []
       };
     }
@@ -2426,7 +2426,7 @@ export class WhatsAppSessionEngine {
             text: messages[result.reason],
             outbound: [{
               to: result.customerPhone, ref: orderId,
-              text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderId}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
+              text: `❌ *Restaurant could not confirm your order*\n\nOrder: *${orderId}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
             }]
           };
         }
@@ -2440,8 +2440,8 @@ export class WhatsAppSessionEngine {
         outbound: [{
           to: result.customerPhone, ref: result.order.order_id,
           text: accepted
-            ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\\n*PAY ORDER ${result.order.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
-            : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
+            ? `🍽️ *Restaurant accepted your order*\n\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\n*PAY ORDER ${result.order.order_id} your@email.com*\n\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
+            : `❌ *Restaurant could not accept your order*\n\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
         }]
       };
     }
@@ -2464,7 +2464,7 @@ export class WhatsAppSessionEngine {
         text: `❌ Order *${orderId}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
         outbound: result.ownerPhone ? [{
           to: result.ownerPhone, ref: orderId,
-          text: `❌ *Customer cancelled order request*\\n\\nOrder: *${orderId}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+          text: `❌ *Customer cancelled order request*\n\nOrder: *${orderId}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
         }] : []
       };
     }
@@ -2548,7 +2548,7 @@ export class WhatsAppSessionEngine {
         available, expectedItemsJson: preview.expectedItemsJson, nextItemsJson: preview.nextItemsJson
       };
       await this.saveSession(waId, session);
-      return { text: `Please confirm this exact stock change for *${preview.restaurantName}*:\\n\\nItem: *${preview.itemName}*\\nChange: *${available ? 'MARK AVAILABLE' : 'MARK SOLD OUT'}*\\n\\nReply *YES* to approve this one change, or *NO* to cancel. Approval expires in 5 minutes.` };
+      return { text: `Please confirm this exact stock change for *${preview.restaurantName}*:\n\nItem: *${preview.itemName}*\nChange: *${available ? 'MARK AVAILABLE' : 'MARK SOLD OUT'}*\n\nReply *YES* to approve this one change, or *NO* to cancel. Approval expires in 5 minutes.` };
     }
     if (!buttonPayload && businessAction === 'UPDATE_MENU_ITEM_PRICE') {
       const itemName = String(businessTask?.entities?.itemName || '').trim();
@@ -2907,10 +2907,10 @@ export class WhatsAppSessionEngine {
           text: 'No legacy contract records were found under your employer account. mrAI does not draft, certify or accept legal contracts. I can help locate a qualified legal practitioner and prepare factual information for review.'
         };
       }
-      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\\n\\n`;
+      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\n\n`;
       const buttons = [];
       contracts.forEach((record, idx) => {
-        summaryText += `${idx + 1}. *Ref:* ${record.contractId}\\n• Company: *${record.companyName}*\\n• Record status: *${record.status}*\\n• Recorded: *${record.isoDate || 'not available'}*\\n\\n`;
+        summaryText += `${idx + 1}. *Ref:* ${record.contractId}\n• Company: *${record.companyName}*\n• Record status: *${record.status}*\n• Recorded: *${record.isoDate || 'not available'}*\n\n`;
         if (idx < 3) buttons.push({ type: 'reply', reply: { id: `view_contract_${record.contractId}`, title: `📄 Record ${idx + 1}` } });
       });
       summaryText += 'Reply *EXPORT CONTRACT <Ref>* to view stored metadata and its hash. mrAI does not assess legal validity, enforceability or court admissibility.';
@@ -3012,7 +3012,7 @@ export class WhatsAppSessionEngine {
       if (session.onboardingStep === 'ONBOARDING_COMPLETED' && session.pendingDocumentIntake) {
         return {
           ...onboardingResult.screen,
-          text: `${onboardingResult.screen?.text || ''}\\n\\nI also saved your document privately. What type is it? Reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`
+          text: `${onboardingResult.screen?.text || ''}\n\nI also saved your document privately. What type is it? Reply *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`
         };
       }
       return onboardingResult.screen;
@@ -3356,7 +3356,7 @@ export class WhatsAppSessionEngine {
         return { text: 'No problem. Your CV stays as it is. Say *make my CV* whenever you want to update it.' };
       }
       const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
-      return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\\n\\n✅ Added. This CV only contains what you told me.` };
+      return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
     }
     if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
@@ -3610,7 +3610,7 @@ export class WhatsAppSessionEngine {
       }
 
       if (buttonPayload === 'action_food') {
-        return { text: '🍔 *Restaurant click-and-collect*\\n\\nmrAI is being built to order through each chain’s existing customer-facing collection channel — no restaurant API or partnership required.\\n\\nSupported chain targets: KFC, Burger King, Hungry Lion, Steers, Nando’s and McDonald’s.\\n\\nSend your area or suburb. I will only show live menus and confirm an order when the public checkout returns genuine order evidence. No sample prices and no invented confirmations.' };
+        return { text: '🍔 *Restaurant click-and-collect*\n\nmrAI is being built to order through each chain’s existing customer-facing collection channel — no restaurant API or partnership required.\n\nSupported chain targets: KFC, Burger King, Hungry Lion, Steers, Nando’s and McDonald’s.\n\nSend your area or suburb. I will only show live menus and confirm an order when the public checkout returns genuine order evidence. No sample prices and no invented confirmations.' };
       }
 
       if (buttonPayload === 'action_groceries') {
@@ -3853,7 +3853,7 @@ export class WhatsAppSessionEngine {
       session.businessStepVersion = expectedBusinessStepVersion + 1;
       await this.saveSession(waId, session);
       return {
-        text: `💼 *${bizName}*\\n\\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
+        text: `💼 *${bizName}*\n\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
       };
     }
 
@@ -3874,7 +3874,7 @@ export class WhatsAppSessionEngine {
       delete session.businessStepVersion;
       await this.saveSession(waId, session);
       return {
-        text: `📝 *Business-agent draft captured*\\n\\n*Business:* ${session.businessName}\\n*Products/services supplied:* ${servicesText}\\n\\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
+        text: `📝 *Business-agent draft captured*\n\n*Business:* ${session.businessName}\n*Products/services supplied:* ${servicesText}\n\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
       };
     }
 
@@ -4215,10 +4215,10 @@ export class WhatsAppSessionEngine {
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
     if (intentMode === INTENT_MODES.BUSINESS_AGENCY_REQUEST) {
       return {
-        text: `💼 *Business-agent setup*\\n` +
-          `───────────────\\n\\n` +
-          `I can collect your business name and product/service list as a draft.\\n\\n` +
-          `Live publishing, customer bookings, bookkeeping, invoicing and subscription billing are not connected in this build. I will not quote a subscription price or claim those services are active.\\n\\n` +
+        text: `💼 *Business-agent setup*\n` +
+          `───────────────\n\n` +
+          `I can collect your business name and product/service list as a draft.\n\n` +
+          `Live publishing, customer bookings, bookkeeping, invoicing and subscription billing are not connected in this build. I will not quote a subscription price or claim those services are active.\n\n` +
           `Would you like to prepare a business listing draft?`,
         buttons: [
           { type: 'reply', reply: { id: 'start_business_bot', title: '🚀 Build My Business Bot' } },
