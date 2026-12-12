@@ -97,6 +97,7 @@ export class AgentExecutionEngine {
     const canExecute = !!adapter && typeof adapter.execute === 'function';
     const approvedAt = approval.approvedAt;
     const updatedAt = this.clock();
+    const approvalNowMs = Date.parse(updatedAt);
 
     // For WhatsApp official submissions, consume the exact central approval
     // and claim the execution in one D1 transaction. A crash can therefore
@@ -110,7 +111,7 @@ export class AgentExecutionEngine {
           lock.resourceId !== executionId ||
           lock.payloadHash !== row.payload_hash ||
           !Number.isFinite(Number(lock.expiresAt)) ||
-          Number(lock.expiresAt) <= Date.parse(this.clock()) ||
+          Number(lock.expiresAt) <= approvalNowMs ||
           typeof this.db.batch !== 'function') {
         return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
       }
@@ -129,7 +130,7 @@ export class AgentExecutionEngine {
       `).bind(nextState, approvedAt, updatedAt, executionId, row.actor_id,
         row.destination, row.action, row.payload_hash, row.payload_json, approvedAt,
         actorId, executionId, lock.domain, lock.action, lock.resourceId,
-        lock.payloadHash, Number(lock.expiresAt));
+        lock.payloadHash, approvalNowMs);
       const consume = this.db.prepare(`
         DELETE FROM mrai_action_approval_locks
         WHERE user_id=? AND approval_id=? AND domain=? AND action=?
@@ -140,7 +141,7 @@ export class AgentExecutionEngine {
               AND payload_hash=? AND payload_json=?
           )
       `).bind(actorId, executionId, lock.domain, lock.action, lock.resourceId,
-        lock.payloadHash, Number(lock.expiresAt), executionId, row.actor_id,
+        lock.payloadHash, approvalNowMs, executionId, row.actor_id,
         nextState, approvedAt, row.payload_hash, row.payload_json);
       let batch;
       try { batch = await this.db.batch([update, consume]); }
