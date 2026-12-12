@@ -431,6 +431,14 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
+export function isFoodPaymentWithinCourierQuote(order) {
+  const paidAt = Number(order?.paid_at);
+  const quoteExpiresAt = Number(order?.quote_expires_at);
+  return Number.isSafeInteger(paidAt) && paidAt > 0 &&
+    Number.isSafeInteger(quoteExpiresAt) && quoteExpiresAt > 0 &&
+    paidAt < quoteExpiresAt;
+}
+
 async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
   let booking = null;
   // Payment is recorded before courier dispatch. A durable one-time claim
@@ -439,7 +447,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
   if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
       await restaurantOrders.claimCourierBooking(order.order_id)) {
     const courier = new TransportAggregator({ env });
-    booking = Number(order.quote_expires_at) > Date.now()
+    booking = isFoodPaymentWithinCourierQuote(order)
       ? await courier.bookLiveDelivery({
         orderId: order.order_id,
         providerId: order.courier_provider,
