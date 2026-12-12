@@ -92,5 +92,5 @@ test('account deletion is not triggered by text when AI did not classify account
   const result = await engine.handleIncomingMessage(
     '27820000000', 'delete my account', null, null, built.envelope, messageId
   );
-  assert.notMatch(result.text, /account deletion request/i);
+  assert.doesNotMatch(result.text, /account deletion request/i);
 });
