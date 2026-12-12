@@ -6,9 +6,12 @@ export function buildFoodDeliveryRecoveryApprovalPayload(offer) {
     orderId: String(offer?.orderId ?? offer?.order_id ?? ''),
     providerId: String(offer?.providerId ?? offer?.provider_id ?? ''),
     providerQuoteId: String(offer?.providerQuoteId ?? offer?.provider_quote_id ?? ''),
+    providerName: String(offer?.providerName ?? offer?.provider_name ?? ''),
+    goodsSubtotalCents: Number(offer?.goodsSubtotalCents ?? offer?.goods_subtotal_cents),
     amountCents: Number(offer?.customerTotalCents ?? offer?.customer_total_cents),
     courierCostCents: Number(offer?.courierCostCents ?? offer?.courier_cost_cents),
     courierMarginCents: Number(offer?.courierMarginCents ?? offer?.courier_margin_cents),
+    etaMinutes: Number(offer?.etaMinutes ?? offer?.eta_minutes),
     currency: String(offer?.currency || 'ZAR'),
     quoteExpiresAt: Number(offer?.quoteExpiresAt ?? offer?.quote_expires_at)
   };
