@@ -504,24 +504,15 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
   assert.equal(unavailableQuotes.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
-test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
+test('25. Multi-Dimensional Matching Engine refuses unverified jobs, property and travel records', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
-
   const jobsMatch = matchingEngine.matchMultiDimensional({
-    queryText: 'Cashier Midrand',
-    filters: { vertical: 'JOBS' }
+    queryText: 'Cashier Midrand', filters: { vertical: 'JOBS' }
   });
   assert.equal(jobsMatch.vertical, 'JOBS');
-  assert.ok(jobsMatch.matched.length > 0);
-  assert.equal(jobsMatch.matched[0].salaryCents, 500000);
+  assert.deepEqual(jobsMatch.matched, []);
+  assert.equal(jobsMatch.status, 'NO_VERIFIED_MATCHES');
 
   const propMatch = matchingEngine.matchMultiDimensional({
     queryText: '2 bed flat around jhb CBD end Sep kid friendly',
@@ -1045,61 +1036,15 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   assert.equal(heavyVehicle, 'BAKKIE_1TON', 'Heavy load >10kg must upgrade to BAKKIE_1TON');
 });
 
-test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
+test('38. Legacy agent-network job matching exposes no synthetic candidate engine', () => {
   const matchingEngine = new AgentMatchingEngine();
-  // Explicit synthetic fixtures belong in tests only, never in a live candidate pool.
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu', 'Sotho'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_engineer_2', fullName: 'Test Candidate Two', phone: '27823334444',
-    role: 'Junior Software Engineer / Data Analyst', suburb: 'Rosebank, Johannesburg',
-    location: { lat: -26.145, lng: 28.043 }, qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
-    languages: ['English', 'isiXhosa', 'Afrikaans'], experienceYears: 2,
-    hasPoliceClearance: true, referenceRatingStars: 5.0, salaryCents: 1800000
-  });
-
-  // 1. Match Cashiers (< 5km Proximity Priority)
-  const cashierMatches = matchingEngine.matchMultiDimensional({
-    queryText: 'Cashier Midrand',
-    filters: { vertical: 'JOBS' }
-  });
-
-  assert.equal(cashierMatches.vertical, 'JOBS');
-  assert.ok(cashierMatches.matched.length > 0);
-
-  const topMatch = cashierMatches.matched[0];
-  assert.ok(topMatch.title.includes('Cashier'));
-  assert.ok(topMatch.proximityBadge.includes('📍'));
-  assert.ok(topMatch.verifiedBadge.includes('Police Cleared'));
-
-  // Verify Anti-Circumvention Masking
-  assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
-
-  // 2. Unlock Candidate Contact Details for Employer
-  const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'test_cashier_1',
-    employerId: 'emp_picknpay_sandton',
-    salaryCents: 500000
-  });
-
-  assert.equal(unlockResult.success, true);
-  assert.equal(unlockResult.unlockedCandidate.phone, '27821112222');
-  assert.equal(unlockResult.unlockedCandidate.fullName, 'Test Candidate One');
-  assert.equal(unlockResult.unlockRecord.feeCents, 50000);
-  assert.ok(unlockResult.employerNotice.includes('14-Day Free Replacement Guarantee'));
-
-  // 3. Match Postgraduate Software Engineer / Data Analyst
-  const postgradMatches = matchingEngine.matchMultiDimensional({
+  assert.equal(matchingEngine.jobEngine, undefined);
+  const result = matchingEngine.matchMultiDimensional({
     queryText: 'Software Engineer Rosebank',
     filters: { vertical: 'JOBS', maxSalaryCents: 2000000 }
   });
-
-  assert.ok(postgradMatches.matched.some(m => m.title.includes('Software Engineer')));
+  assert.equal(result.status, 'NO_VERIFIED_MATCHES');
+  assert.deepEqual(result.matched, []);
 });
 
 test('39. Job aggregation and CV forwarding preserve evidence limits and AI task routing', async () => {
