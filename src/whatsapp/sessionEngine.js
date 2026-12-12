@@ -2354,7 +2354,8 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       const erasureApproval = erasureSession.pendingAccountErasure;
-      if (!isAccountErasureApprovalValid(erasureApproval)) {
+      if (!erasureApproval || erasureApproval.action !== 'ERASE_PERSONAL_ACCOUNT' ||
+          erasureApproval.scopeVersion !== 1 || !Number.isFinite(Number(erasureApproval.expiresAt))) {
         return { text: 'There is no valid pending account-deletion approval. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
       if (!isAccountErasureApprovalValid(erasureApproval)) {
