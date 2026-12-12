@@ -4,6 +4,35 @@ import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { hashApprovalPayload } from '../src/lib/approvalLedger.js';
 
+async function approvalPreviewFor(row) {
+  const value = {
+    candidate: {
+      fullName: row.full_name,
+      phone: row.phone_number,
+      profile: JSON.parse(row.profile_json || '{}')
+    },
+    vacancy: {
+      vacancy_id: row.vacancy_id,
+      employer_id: row.employer_id,
+      title: row.title,
+      company_name: row.company_name,
+      location: row.location,
+      description: row.description,
+      salary_min_cents: row.salary_min_cents,
+      salary_max_cents: row.salary_max_cents,
+      application_url: row.application_url,
+      application_method: row.application_method,
+      source_name: row.source_name,
+      source_reference: row.source_reference,
+      source_verified: row.source_verified,
+      posted_at: row.posted_at,
+      expires_at: row.expires_at,
+      status: row.vacancy_status || row.status,
+      raw_json: row.raw_json || '{}'
+    }
+  };
+  return { approval_preview_json: JSON.stringify(value), approval_preview_hash: await hashApprovalPayload(value) };
+}
 async function approvedSnapshot(fullName, phone, profile = {}, title = 'Cashier', companyName = 'Example') {
   const value = {
     candidate: { fullName, phone, profile },
