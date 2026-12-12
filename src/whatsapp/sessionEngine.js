@@ -1119,7 +1119,6 @@ export class WhatsAppSessionEngine {
       return { text: 'Your Google Workspace draft or result list is unchanged. I have not used this message as draft content or selected a file. Reply to the current Google question, or send CANCEL before starting a different request.' };
     }
 
-    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -1232,12 +1231,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = workspaceQuery || (explicitDriveCommand.startsWith('search drive ')
-        ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
-        : explicitDriveCommand.startsWith('find file ')
-          ? explicitDriveCommand.slice('find file '.length).trim()
-          : explicitDriveCommand.startsWith('find document ')
-            ? explicitDriveCommand.slice('find document '.length).trim() : '');
+      const query = workspaceQuery;
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
@@ -1300,7 +1294,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const inlineTitle = String(workspaceTask?.entities?.title || '').trim() || normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
+      const inlineTitle = String(workspaceTask?.entities?.title || '').trim();
       if (inlineTitle) {
         try {
           const prepared = await service.prepare({
@@ -1614,7 +1608,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
     if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
@@ -1639,12 +1632,8 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = workspaceQuery || (driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
-        : driveCommand.startsWith('find file ')
-          ? normalisedMessage.slice('find file '.length).trim()
-          : driveCommand.startsWith('find document ')
-            ? normalisedMessage.slice('find document '.length).trim() : '');
+      if (workspaceAction === 'SEARCH_DRIVE' && !workspaceQuery) return { text: 'What exact file name or search phrase should I look for in Google Drive?' };
+      const query = workspaceQuery;
       try {
         const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
@@ -1678,15 +1667,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const gmailCommand = normalisedMessage.toLowerCase();
     if (hasWorkspaceAction('SEARCH_GMAIL', 'READ_GMAIL')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
-      const query = workspaceQuery || queryMatch?.[1]?.trim() || '';
+      if (workspaceAction === 'SEARCH_GMAIL' && !workspaceQuery) return { text: 'What exact words or sender should I search for in Gmail?' };
+      const query = workspaceQuery;
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
