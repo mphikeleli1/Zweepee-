@@ -4,7 +4,43 @@ import { readFileSync } from 'node:fs';
 import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse, getFoodDeliveryRecoveryPaymentEvidence } from '../src/worker.js';
+
+test('recovery payment evidence is bound to the exact order, approval and payment reference', () => {
+  const offer = {
+    order_id: 'food_order_123',
+    approval_id: 'recovery-approval-0001',
+    payment_reference: 'mrai-food-recovery-12345678',
+    paystack_courier_subaccount_code: 'ACCT_COURIER',
+    expected_courier_share_cents: 4000,
+    expected_platform_share_cents: 800
+  };
+  const evidence = {
+    amount: 4800,
+    metadata: {
+      order_type: 'FOOD_DELIVERY_RECOVERY',
+      order_id: offer.order_id,
+      approval_id: offer.approval_id,
+      reference: offer.payment_reference
+    },
+    split: {
+      formula: { type: 'flat', bearer_type: 'account',
+        subaccounts: [{ subaccount_code: 'ACCT_COURIER', share: 4000 }] },
+      shares: { subaccounts: [{ subaccount_code: 'ACCT_COURIER', amount: 4000 }],
+        integration: 600, paystack: 200 }
+    },
+    fees: 100
+  };
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, evidence).splitVerified, true);
+  for (const field of ['order_id', 'approval_id', 'reference']) {
+    const mismatched = structuredClone(evidence);
+    mismatched.metadata[field] = 'different-value';
+    assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, mismatched).splitVerified, false);
+  }
+  const wrongType = structuredClone(evidence);
+  wrongType.metadata.order_type = 'FOOD_DELIVERY';
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, wrongType).splitVerified, false);
+});
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
