@@ -35,7 +35,8 @@ import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.j
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, parseTaskSelectionCommand } from '../intentLayer.js';
+import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
+import { validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -2253,8 +2254,21 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null) {
     const rawInboundText = String(incomingText || '').trim();
+    // Every free-text message must arrive with the canonical front-door AI contract.
+    // Buttons and location payloads are typed protocol events, not free text.
+    if (!buttonPayload && !locationObj && rawInboundText) {
+      const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
+        actorId: waId,
+        messageId: interpretationEnvelope?.id,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!envelopeCheck.ok) {
+        console.error('[intent-gate] session engine rejected unbound or invalid AI envelope:', envelopeCheck.code);
+        return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
+      }
+    }
     if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
