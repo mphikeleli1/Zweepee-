@@ -3276,7 +3276,19 @@ export default {
         bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
         status: body?.status
       });
-      if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+      if (!result.updated) {
+        // A repeated or out-of-order callback is already safely represented
+        // by the persisted booking state. Acknowledge it so the provider does
+        // not keep retrying an event that must not be replayed.
+        const ignored = ['DUPLICATE_STATUS', 'STATUS_REGRESSION'].includes(result.reason);
+        const status = result.reason === 'BOOKING_NOT_FOUND' ? 404
+          : ignored ? 200 : result.reason === 'INVALID_STATUS' ? 400 : 409;
+        return new Response(JSON.stringify({
+          status: ignored ? 'ignored' : 'not_updated',
+          deliveryUpdated: false, notificationQueued: false,
+          duplicateOrStaleCallback: ignored, reason: result.reason
+        }), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
       return new Response(JSON.stringify({
         status: 'success', deliveryUpdated: true, notificationQueued: true,
         orderId: result.orderId, eventId: result.eventId
