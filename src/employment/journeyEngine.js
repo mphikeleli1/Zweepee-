@@ -364,8 +364,8 @@ export class EmploymentJourneyEngine {
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
     ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
 
-    // Resume only the exact approved application whose required questions have
-    // all been answered. A candidate's answer never creates new approval.
+    // Employer-required answers alter the application payload. They never
+    // resume the consumed approval; completion triggers a fresh approval cycle.
     const applicationId = String(question.applicationId || '').trim();
     if (!applicationId) return { success: true, status: 'ANSWERS_SAVED' };
     const pendingByApplication = profile.leverPendingApplications &&
