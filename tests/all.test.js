@@ -15,6 +15,7 @@ import { PersonalAgent } from '../src/agents/personalAgent.js';
 import { AgentFactory } from '../src/agents/factory.js';
 import { ScamPreventionEngine } from '../src/trust/scamPrevention.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { composeReply } from '../src/whatsapp/aiReply.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { PayFastPaymentGateway } from '../src/payments/payfast.js';
 import { PayShapPaymentGateway } from '../src/payments/payshap.js';
@@ -553,6 +554,27 @@ test('26. Foundational advice prohibition blocks medical, legal, financial, tax 
     assert.match(result.text, /qualified professional|licensed provider|responsible authority/i, request);
     assert.doesNotMatch(result.text, /you should take|you should sue|buy|sell|diagnosis|treatment recommendation/i, request);
   }
+});
+
+test('26A. Food discovery reports factual listings without recommending or choosing', async () => {
+  const result = await composeReply({
+    interpretation: {
+      tasks: [{
+        intent: 'FOOD_GROCERY_ORDER',
+        summary: 'Find lunch',
+        evidence: 'I need lunch',
+        entities: {},
+        missing: [],
+        confidence: 0.9
+      }]
+    },
+    name: 'Test',
+    profile: {},
+    searchCatalog: async () => []
+  });
+  assert.match(result.text, /catalogue listings and their recorded details/i);
+  assert.match(result.text, /will not rank them or tell you which one to choose/i);
+  assert.doesNotMatch(result.text, /recommend|suggest|best option|you should/i);
 });
 
 test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow release block', async () => {
