@@ -17,19 +17,15 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     const messageId = `test-neutral:${++sequence}`;
     const rawText = String(incomingText);
     const normalised = rawText.trim().toLowerCase();
-    const pendingUniversal = session?.pendingUniversalExecution;
     const pendingSubmission = session?.pendingAgentExecution;
     const pendingSentinelTestApproval = session?.offer;
-    const universalAnswer = pendingUniversal && /^(yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(rawText)
-      ? (/^(yes|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
-      : '';
     const submissionAnswer = pendingSubmission && /^(submit|cancel)[.! ]*$/i.test(rawText)
       ? normalised.replace(/[.! ]+$/g, '')
       : '';
     const sentinelAnswer = pendingSentinelTestApproval && /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(rawText)
       ? (/^(yes|y|yes send|yes please|confirm|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
       : '';
-    const answerValue = universalAnswer || submissionAnswer || sentinelAnswer;
+    const answerValue = submissionAnswer || sentinelAnswer;
     const lower = normalised;
     let workspaceAction = null;
     if (/^(create|make) .*folder.*drive|^create drive folder/.test(lower)) workspaceAction = 'CREATE_DRIVE_FOLDER';
@@ -58,7 +54,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session?.calendarDraft || session?.googleDocDraft || session?.workspaceDraft);
     const activeStep = Boolean(session?.step && session.step !== 'STATE_IDLE');
     const activeFlow = Boolean(session?.flow || session?.heavyweightJourney ||
-      session?.pendingDocumentIntake || session?.employerRegistrationDraft ||
+      session?.pendingDocumentIntake || session?.employerRegistrationDraft || session?.pendingPortalHandoff ||
       session?.pendingOrchestration?.tasks?.length);
     const testIntents = [];
     if (/\b(delete my account|erase my account)\b/i.test(rawText)) testIntents.push('ACCOUNT_ERASURE');
@@ -71,7 +67,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     if (/\b(cancel|complaint|dispute|refund|landlord|fibre|unfair dismissal)\b/i.test(rawText)) testIntents.push('COMPLAINT_DISPUTE');
     if (/\b(pay|payment|paid|invoice|quote|business|stokvel|business agent|create a business)\b/i.test(rawText)) testIntents.push('BUSINESS_HELP');
     if (/\b(at work|at home|switch location|change location|work address|home address)\b/i.test(rawText)) testIntents.push('WORK_ASSISTANT');
-    const startsNewRequest = /^(?:please|can you|could you|i need|i want|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
+    const startsNewRequest = /^(?:please|can you|could you|i need|i want|i'm|im|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
     const shouldConfirmAnswer = Boolean(answerValue || ((hasWorkspaceJourney || activeStep || activeFlow) &&
       !(testIntents.length && startsNewRequest)));
     const tasks = workspaceAction ? [{
