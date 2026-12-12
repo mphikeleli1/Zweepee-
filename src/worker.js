@@ -1721,9 +1721,11 @@ export default {
                       '\nReference: *' + item.application_ref + '*' +
                       '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
                   }).join('\n\n')
-                : queued.status === 'NO_MATCHING_VACANCIES'
-                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
-                  : 'Your job search is refreshed. No new applications are waiting for your approval.';
+                : pending.previewUnavailable > 0
+                  ? 'I found a potential job application, but I could not verify the saved CV or supporting documents for a safe approval preview. Nothing was approved or submitted. Please check or re-upload the documents, then send *find jobs* again.'
+                  : queued.status === 'NO_MATCHING_VACANCIES'
+                    ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
+                    : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
