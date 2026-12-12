@@ -444,21 +444,56 @@ export class RestaurantMenuService {
   async updateCourierStatus({ bookingId, status }) {
     const allowed = { PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 4 };
     const normalized = String(status || '').toUpperCase();
-    if (!this.db || !allowed[normalized]) return { updated: false, reason: 'INVALID_STATUS' };
-    const row = await this.db.prepare('SELECT order_id, delivery_status FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1')
-      .bind(String(bookingId)).first();
+    const safeBookingId = String(bookingId || '').trim();
+    if (!this.db?.batch || !safeBookingId || !allowed[normalized]) {
+      return { updated: false, reason: 'INVALID_STATUS' };
+    }
+    const row = await this.db.prepare(
+      'SELECT order_id, customer_phone, delivery_status FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1'
+    ).bind(safeBookingId).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     const current = allowed[String(row.delivery_status || '').toUpperCase()] || 0;
     if (row.delivery_status === 'DELIVERED' || allowed[normalized] < current) {
       return { updated: false, reason: 'STATUS_REGRESSION' };
     }
     if (allowed[normalized] === current) return { updated: false, reason: 'DUPLICATE_STATUS' };
-    const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
-      WHERE courier_booking_id=? AND delivery_status=?`)
-      .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
-        normalized, Date.now(), Date.now(), String(bookingId), row.delivery_status).run();
-    return { updated: Number(result?.meta?.changes || 0) === 1, orderId: row.order_id };
+    const now = Date.now();
+    const eventId = `${safeBookingId}:${normalized}`;
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_orders
+        SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
+        WHERE courier_booking_id=? AND delivery_status=?`)
+        .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
+          normalized, now, now, safeBookingId, row.delivery_status),
+      this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
+        (event_id, order_id, booking_id, delivery_status, customer_phone, notification_state, created_at, updated_at)
+        SELECT ?, order_id, courier_booking_id, ?, customer_phone, 'PENDING', ?, ?
+        FROM restaurant_orders
+        WHERE courier_booking_id=? AND delivery_status=?`)
+        .bind(eventId, normalized, now, now, safeBookingId, normalized)
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: 'STATUS_CHANGED_CONCURRENTLY' };
+    }
+    return { updated: true, orderId: row.order_id, eventId, notificationQueued: true };
+  }
+
+  async claimDeliveryStatusNotification(eventId) {
+    if (!this.db || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET notification_state='PROCESSING', notification_error=NULL, updated_at=?
+      WHERE event_id=? AND notification_state='PENDING'`)
+      .bind(Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishDeliveryStatusNotification(eventId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET notification_state=?, notification_error=?, updated_at=?
+      WHERE event_id=? AND notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   // Direct restaurant profile/menu mutations are disabled until each operation
