@@ -1689,7 +1689,38 @@ export default {
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
                 ? '*Current verified job matches — your decision is required for each one:*\n' +
-                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
+                  pending.applications.map((item, index) => {
+                    let profile = {};
+                    try { profile = JSON.parse(item.profile_json || '{}'); } catch (_) { profile = {}; }
+                    const documents = [
+                      ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+                      ...(Array.isArray(profile.documents) ? profile.documents : [])
+                    ];
+                    const cv = profile.resumeFileName ||
+                      documents.find((doc) => String(doc.classification || '').toUpperCase() === 'CV')?.fileName ||
+                      (profile.leverResumeUri ? 'Previously uploaded CV' : 'No CV attached');
+                    const otherDocuments = [...new Set(documents
+                      .filter((doc) => String(doc.classification || '').toUpperCase() !== 'CV')
+                      .map((doc) => String(doc.fileName || doc.name || '').trim()).filter(Boolean))].slice(0, 3);
+                    const answerMaps = [
+                      profile.leverPersonalInformation, profile.applicationPersonalInformation,
+                      profile.leverAnswers, profile.applicationAnswers, profile.leverUrls, profile.applicationUrls
+                    ];
+                    const answers = Object.assign({}, ...answerMaps.filter((map) =>
+                      map && typeof map === 'object' && !Array.isArray(map)));
+                    const answerSummary = Object.entries(answers).filter(([, value]) =>
+                      typeof value === 'string' && value.trim()).slice(0, 5)
+                      .map(([label, value]) => label + ': ' + value.slice(0, 100));
+                    return (index + 1) + '. *' + item.title + '* — ' + item.company_name + ', ' + item.location +
+                      '\nCandidate: ' + item.full_name +
+                      '\nEmail: ' + (profile.email || 'not supplied') +
+                      '\nPhone: ' + item.phone_number +
+                      '\nCV: ' + cv +
+                      '\nOther documents: ' + (otherDocuments.join(', ') || 'none') +
+                      '\nSaved employer answers: ' + (answerSummary.join(' | ') || 'none; further questions may require a new approval') +
+                      '\nReference: *' + item.application_ref + '*' +
+                      '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
+                  }).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
                   : 'Your job search is refreshed. No new applications are waiting for your approval.';
