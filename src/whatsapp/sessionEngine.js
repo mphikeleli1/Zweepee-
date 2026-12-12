@@ -195,6 +195,7 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'universalEmailDraft',
         'gmailInboxResults',
+        'workspaceStateVersion',
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
@@ -217,6 +218,12 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
+    if (session && (Object.prototype.hasOwnProperty.call(session, 'workspaceStateVersion') || [
+      'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+      'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+    ].some((field) => session[field]))) {
+      session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
+    }
     const currentStep = String(session?.step || 'STATE_IDLE');
     if (session._lastSavedStep !== currentStep) {
       session.stepVersion = (Number(session.stepVersion) || 0) + 1;
@@ -1076,7 +1083,8 @@ export class WhatsAppSessionEngine {
       earlyDriveSession.universalEmailDraft || earlyDriveSession.gmailInboxResults ||
       earlyDriveSession.driveFileResults
     );
-    const exactGoogleJourneyAnswer = aiConfirmedJourneyAnswer &&
+    const googleJourneyVersionMatches = String(interpretationEnvelope?.stateVersion || '') === String(earlyDriveSession.workspaceStateVersion || 1);
+    const exactGoogleJourneyAnswer = aiConfirmedJourneyAnswer && googleJourneyVersionMatches &&
       String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() ===
       String(rawInboundText || '').replace(/\s+/g, ' ').trim().toLowerCase();
     const explicitGoogleDraftCancel = /^(?:CANCEL|STOP|NO)[.! ]*$/i.test(String(rawInboundText || '').trim());
