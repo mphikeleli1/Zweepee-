@@ -1450,7 +1450,7 @@ test('replacement courier booking claim requires verified recovery payment and R
     offer.approval_id, 200000
   );
   assert.equal(result.claimed, true);
-  assert.equal(statements.length, 2);
+  assert.equal(statements.length, 3); // offer claim, order claim, and exact readback
   assert.match(statements[0].sql, /offer_state='PAYMENT_VERIFIED'/);
   assert.match(statements[0].sql, /payment_state='VERIFIED'/);
   assert.match(statements[0].sql, /quote_expires_at>\?/);
