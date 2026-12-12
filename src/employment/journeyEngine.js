@@ -1233,6 +1233,46 @@ export class EmploymentJourneyEngine {
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
+      const approvedSubmission = parseJson(row.approved_submission_json, null);
+      const verifiedSnapshot = approvedSubmission &&
+        approvedSubmission.candidate && approvedSubmission.vacancy &&
+        typeof approvedSubmission.candidate.profile === 'object' &&
+        await hashApprovalPayload(approvedSubmission) === row.approved_submission_hash;
+      const selectedVacancy = {
+        vacancy_id: row.vacancy_id,
+        employer_id: row.employer_id,
+        title: row.title,
+        company_name: row.company_name,
+        location: row.location,
+        description: row.description,
+        salary_min_cents: row.salary_min_cents,
+        salary_max_cents: row.salary_max_cents,
+        application_url: row.application_url,
+        application_method: row.application_method,
+        source_name: row.source_name,
+        source_reference: row.source_reference,
+        source_verified: row.source_verified,
+        posted_at: row.posted_at,
+        expires_at: row.expires_at,
+        status: row.status,
+        raw_json: row.raw_json || '{}'
+      };
+      const vacancyStillMatchesApproval = verifiedSnapshot &&
+        await hashApprovalPayload(selectedVacancy) === await hashApprovalPayload(approvedSubmission.vacancy);
+      if (!verifiedSnapshot || !vacancyStillMatchesApproval) {
+        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'")
+          .bind(now(), row.application_id).run();
+        await this.recordApplicationEvent(
+          row.application_id,
+          'APPROVED_SNAPSHOT_INVALID',
+          'The approved application snapshot is missing, changed, or no longer matches the current verified vacancy. No external application was sent; fresh candidate approval is required.',
+          null
+        );
+        result.applicationsFailed = (result.applicationsFailed || 0) + 1;
+        result.lastApplicationStatus = 'APPROVED_SNAPSHOT_INVALID';
+        continue;
+      }
+
       // Atomically claim the approved application before any external request.
       // Concurrent scheduled/manual dispatchers cannot submit the same row twice.
       const claimedAt = now();
@@ -1295,25 +1335,6 @@ export class EmploymentJourneyEngine {
           );
           result.applicationsExpired = (result.applicationsExpired || 0) + 1;
         }
-        continue;
-      }
-
-      const approvedSubmission = parseJson(row.approved_submission_json, null);
-      const verifiedSnapshot = approvedSubmission &&
-        approvedSubmission.candidate && approvedSubmission.vacancy &&
-        typeof approvedSubmission.candidate.profile === 'object' &&
-        await hashApprovalPayload(approvedSubmission) === row.approved_submission_hash;
-      if (!verifiedSnapshot) {
-        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
-          .bind(now(), row.application_id).run();
-        await this.recordApplicationEvent(
-          row.application_id,
-          'APPROVED_SNAPSHOT_INVALID',
-          'The exact candidate and vacancy data approved by the candidate is missing or failed integrity verification. No external application was sent; fresh approval is required.',
-          null
-        );
-        result.applicationsFailed = (result.applicationsFailed || 0) + 1;
-        result.lastApplicationStatus = 'APPROVED_SNAPSHOT_INVALID';
         continue;
       }
 
