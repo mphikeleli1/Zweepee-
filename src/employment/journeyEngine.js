@@ -896,6 +896,7 @@ export class EmploymentJourneyEngine {
     const approvedSubmission = previewSnapshot;
     const approvedSubmissionJson = JSON.stringify(approvedSubmission);
     const approvedSubmissionHash = previewHash;
+    const approvalId = `employment:${row.application_id}:${approvalExpiresAt}`;
     const approvalPayloadHash = await hashApprovalPayload({
       applicationId: row.application_id, applicationRef: ref, candidateId: row.candidate_id,
       approvedSubmissionHash
