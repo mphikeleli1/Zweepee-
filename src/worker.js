@@ -257,8 +257,9 @@ export function getFoodOrderItems(order) {
     const parsed = JSON.parse(String(order?.items_json || '[]'));
     if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
       typeof item?.name === 'string' && item.name.trim() &&
-      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.quantity === 1)) {
-      return parsed.map(item => ({ name: item.name, quantity: 1, category: 'Food' }));
+      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
+      Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 20)) {
+      return parsed.map(item => ({ name: item.name, quantity: item.quantity, category: 'Food' }));
     }
   } catch {}
   if (typeof order?.item_name === 'string' && order.item_name.trim()) {
