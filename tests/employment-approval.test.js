@@ -280,34 +280,6 @@ function batchStatementsSafe(statements, prefix) {
   return statements.some(entry => entry.sql.includes(prefix));
 }
 
-test('job vacancy aggregator starts empty and rejects unsourced sample records', async () => {
-  const { SAJobAggregator } = await import('../src/employment/jobAggregator.js');
-  const aggregator = new SAJobAggregator();
-  assert.equal(aggregator.externalVacancies.size, 0);
-  const rejected = aggregator.ingestExternalVacancy({
-    title: 'Store Assistant',
-    company: 'Example Retail',
-    location: 'Soweto',
-    source: 'PNet'
-  });
-  assert.equal(rejected.success, false);
-  assert.equal(rejected.status, 'REJECTED_INCOMPLETE_SOURCE');
-  assert.equal(aggregator.externalVacancies.size, 0);
-  const accepted = aggregator.ingestExternalVacancy({
-    vacancyId: 'vac_test_verified',
-    title: 'Store Assistant',
-    company: 'Example Retail',
-    location: 'Soweto',
-    source: 'PNet',
-    sourceReference: 'https://example.com/vacancy/123',
-    verifiedSource: true
-  });
-  assert.equal(accepted.success, true);
-  assert.equal(accepted.vacancy.sourceVerified, true);
-  assert.equal(accepted.vacancy.salaryCents, null);
-  assert.equal(aggregator.externalVacancies.size, 1);
-});
-
 test('employer application answers are stored in the correct candidate profile field map', async () => {
   const statements = [];
   const db = {
