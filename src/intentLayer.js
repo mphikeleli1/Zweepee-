@@ -26,7 +26,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -53,6 +53,7 @@ export function buildMessages(userText, context = null) {
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
+    'Requests to erase or delete the user\'s mrAI account or personal data must be classified as ACCOUNT_ERASURE. Do not classify a confirmation reply as a new account-erasure request; use active_journey_response only when the entire reply answers the pending deletion confirmation.\n',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
     'Example input: "Please change my CV and add my new job at Shoprite"',
