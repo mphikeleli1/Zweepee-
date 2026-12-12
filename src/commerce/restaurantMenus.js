@@ -902,6 +902,31 @@ export class RestaurantMenuService {
     return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
   }
 
+  async confirmOrderReady(ownerPhone, orderId) {
+    if (!this.db || !String(ownerPhone || '').trim() ||
+        !/^[A-Za-z0-9_-]{6,100}$/.test(String(orderId || ''))) {
+      return { updated: false, reason: 'INVALID_REQUEST' };
+    }
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET prep_status='READY', updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
+        AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
+        AND courier_booking_id IS NULL
+        AND EXISTS (
+          SELECT 1 FROM restaurant_menus m
+          WHERE m.restaurant_id=restaurant_orders.restaurant_id
+            AND m.owner_phone=? AND m.status='ACTIVE'
+        )`).bind(Date.now(), String(orderId), String(ownerPhone)).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: 'ORDER_NOT_READY_FOR_CONFIRMATION' };
+    }
+    const order = await this.db.prepare(
+      'SELECT order_id, customer_phone, restaurant_name FROM restaurant_orders WHERE order_id=? LIMIT 1'
+    ).bind(String(orderId)).first();
+    return { updated: true, order };
+  }
+
   async cancelPendingOrder(customerPhone, orderId) {
     if (!this.db || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
       return { updated: false, reason: 'INVALID_REQUEST' };
