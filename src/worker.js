@@ -3878,6 +3878,47 @@ export default {
         }
       }
 
+      // Customer-facing restaurant decision and food-ready messages use a durable
+      // one-attempt outbox. Stale claims are quarantined, never resent automatically.
+      await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingRestaurantCustomerNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        recipient_phone, notification_type, message_text
+        FROM restaurant_order_customer_notifications
+        WHERE notification_state='PENDING'
+        ORDER BY created_at ASC LIMIT 20`).all();
+      for (const notice of pendingRestaurantCustomerNotices.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+          SET notification_state='PROCESSING', notification_error=NULL, updated_at=?
+          WHERE event_id=? AND notification_state='PENDING'`)
+          .bind(Date.now(), notice.event_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function'
+            ? await whatsapp.checkWhatsapp(notice.recipient_phone) : null;
+          if (exists === false) {
+            await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+              SET notification_state='REJECTED', notification_error='CUSTOMER_NUMBER_NOT_ON_WHATSAPP', updated_at=?
+              WHERE event_id=? AND notification_state='PROCESSING'`)
+              .bind(Date.now(), notice.event_id).run();
+            continue;
+          }
+          await whatsapp.sendMessage(notice.recipient_phone, { text: notice.message_text });
+          await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+            SET notification_state='SENT', notification_error=NULL, updated_at=?
+            WHERE event_id=? AND notification_state='PROCESSING'`)
+            .bind(Date.now(), notice.event_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+            SET notification_state='UNCERTAIN', notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE event_id=? AND notification_state='PROCESSING'`)
+            .bind(Date.now(), notice.event_id).run();
+          console.error('[food-customer-notification] send outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
         m.owner_phone
