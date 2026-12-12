@@ -4300,27 +4300,13 @@ export class WhatsAppSessionEngine {
       return { text: bundle.evidenceText };
     }
 
-    // Camera Evidence & Document Pipeline Handler
-    if (session.step === 'AWAITING_CAMERA_CAPTURE' || text.toLowerCase().includes('read photo') || text.toLowerCase().includes('process camera') || text.toLowerCase().includes('photo proof')) {
-      const cameraRecord = {
-        type: 'CAMERA_EVIDENCE_RECORD',
-        geoTagged: true,
-        hashStamped: `sha256_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        timestamp: Date.now(),
-        wormVaultKey: `vault/${waId}/cam_${Date.now()}.pdf`,
-        status: 'HASH_STAMPED_WORM_PERSISTED'
-      };
-
+    // Evidence capture is not available through this text-only handler.
+    // Never fabricate a photo, GPS coordinate, hash, timestamp or storage receipt.
+    if (session.step === 'AWAITING_CAMERA_CAPTURE' || /\\b(read photo|process camera|photo proof)\\b/i.test(text)) {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
-
       return {
-        text: `📷 *Camera Evidence Captured & Hash-Stamped*\n` +
-          `───────────────\n\n` +
-          `• *Geo-Tag:* -26.2041, 28.0473 (Johannesburg)\n` +
-          `• *SHA-256 Hash:* \`${cameraRecord.hashStamped}\`\n` +
-          `• *Storage:* WORM Encrypted Vault Key: \`${cameraRecord.wormVaultKey}\`\n\n` +
-          `✅ Photo proof secured and court-ready for your complaint or order!`
+        text: '📷 I can help organise photo evidence, but this chat handler has not received an actual image or a verified evidence-storage receipt. Please attach the original photo in WhatsApp. Nothing has been captured, geo-tagged, hashed, stored or certified yet.'
       };
     }
 
@@ -5228,36 +5214,35 @@ export class WhatsAppSessionEngine {
         });
       }
     }
-    // Business Agent Conversational Interview Steps
+    // Business-agent onboarding currently has no durable catalogue publisher or
+    // subscription/payment activation. Keep collected details as a draft only.
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
-      const bizName = text;
+      const bizName = String(text || '').trim();
+      if (!bizName || bizName.length > 120) return { text: 'Please send a business name between 1 and 120 characters.' };
       session.businessName = bizName;
       session.businessStep = 'AWAITING_BIZ_SERVICES';
       await this.saveSession(waId, session);
-
       return {
-        text: `💼 *${bizName}*\n\nWhat main products or services do you offer? (e.g. *Haircuts R150, Braids R350* or *Plumbing Repairs R450/hr*)`
+        text: `💼 *${bizName}*\\n\\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
       };
     }
 
     if (session.businessStep === 'AWAITING_BIZ_SERVICES') {
-      const servicesText = text;
+      const servicesText = String(text || '').trim();
+      if (!servicesText || servicesText.length > 3000) return { text: 'Please send a product/service list under 3,000 characters.' };
       const draftId = session.businessAgentDraftId;
-
+      if (!draftId) {
+        session.businessStep = null;
+        await this.saveSession(waId, session);
+        return { text: 'I could not recover the business draft safely. Nothing has been published. Please start the business-agent setup again.' };
+      }
       this.agentFactory.collectData(draftId, {
-        catalog: [{ name: servicesText, priceCents: 18000 }]
+        catalog: [{ name: servicesText }]
       });
-
-      const activeAgent = this.agentFactory.activate(draftId);
       session.businessStep = null;
       await this.saveSession(waId, session);
-
       return {
-        text: `🎉 *Your Business Agent is Live on myAI Network!*\n\n` +
-          `• *Business Name:* ${session.businessName}\n` +
-          `• *Agent ID:* ${activeAgent.id}\n` +
-          `• *Monetization:* R180.00/month Subscription (Invoicing, Bookkeeping & Customer Booking Included)\n\n` +
-          `Your Business Agent is now discoverable by thousands of Personal Agents looking for services across South Africa! 🚀`
+        text: `📝 *Business-agent draft captured*\\n\\n*Business:* ${session.businessName}\\n*Products/services supplied:* ${servicesText}\\n\\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
       };
     }
 
