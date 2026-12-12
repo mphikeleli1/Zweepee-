@@ -216,3 +216,52 @@ test('journey control pauses only the exact active preparation journey', async (
   assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
   assert.equal(session.pendingOrchestration.activeTaskId, null);
 });
+
+
+test('document classification fails closed when the AI envelope is for an older document question', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-doc-stale', step: 'STATE_IDLE', cart: [],
+    onboardingStep: 'ONBOARDING_COMPLETED',
+    pendingDocumentIntake: { objectKey: 'doc-1', fileName: 'cv.pdf', contentType: 'application/pdf', stateVersion: 4 }
+  };
+  engine.inMemorySessions.set('session:user-doc-stale', session);
+  engine.onboardingEngine.getUserProfile = async () => ({ name: 'Test', pendingDocuments: [] });
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'CV', answer_value: 'CV' }
+    } },
+    messageId: 'doc-stale-1', actorId: 'user-doc-stale', rawText: 'CV',
+    stateVersion: 3, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-doc-stale', 'CV', null, null, built.envelope, 'doc-stale-1');
+  assert.match(result.text, /current document question/i);
+  assert.equal(session.pendingDocumentIntake.stateVersion, 4);
+});
+
+test('document classification uses the AI-mapped answer value, not raw-text matching', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-doc-ai', step: 'STATE_IDLE', cart: [],
+    onboardingStep: 'ONBOARDING_COMPLETED',
+    pendingDocumentIntake: { objectKey: 'doc-2', fileName: 'cv.pdf', contentType: 'application/pdf', stateVersion: 1 }
+  };
+  engine.inMemorySessions.set('session:user-doc-ai', session);
+  engine.onboardingEngine.getUserProfile = async () => ({
+    name: 'Test', pendingDocuments: [{ objectKey: 'doc-2', extractedText: '' }]
+  });
+  engine.onboardingEngine.saveUserProfile = async () => ({ success: true });
+  engine.employmentJourney.upsertCandidate = async () => ({ success: true });
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'My CV', answer_value: 'CV' }
+    } },
+    messageId: 'doc-ai-1', actorId: 'user-doc-ai', rawText: 'My CV',
+    stateVersion: 1, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-doc-ai', 'My CV', null, null, built.envelope, 'doc-ai-1');
+  assert.match(result.text, /attached privately/i);
+  assert.equal(session.pendingDocumentIntake, undefined);
+});
