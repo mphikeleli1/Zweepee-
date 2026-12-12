@@ -1384,6 +1384,30 @@ test('recovery payment received after quote expiry is recorded but quarantined',
 });
 
 
+test('stale read-only replacement quote claims are safely reclaimed after the lease', async () => {
+  let statement;
+  const db = {
+    prepare(sql) {
+      statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.run = async () => ({ meta: { changes: 2 } });
+      return statement;
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.recoverStaleFoodDeliveryRecoveryQuoteClaims(600000), 2);
+  assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
+  assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /recovery_quote_attempted_at<=\?/);
+  assert.match(statement.sql, /payment_split_state='VERIFIED'/);
+  assert.match(statement.sql, /prep_status='READY'/);
+  assert.match(statement.sql, /NOT EXISTS/);
+  assert.equal(statement.args[0], 600000);
+  assert.equal(statement.args[1], 300000);
+  assert.equal(statement.args[2], 600000);
+  assert.equal(await service.recoverStaleFoodDeliveryRecoveryQuoteClaims(600000, 1000), 0);
+});
+
 test('replacement courier quote claim is one-shot and restricted to paid READY rejected orders', async () => {
   let statement;
   const db = {
