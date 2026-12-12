@@ -2175,6 +2175,86 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
+    // Exact, customer-authenticated commands for a replacement delivery quote.
+    // The approval is bound to the stored quote and consumed before a new,
+    // delivery-only Paystack session can be initialized.
+    const approveRecoveryCommand = menuText.match(/^APPROVE DELIVERY ([A-Za-z0-9_-]{16,128})$/i);
+    const declineRecoveryCommand = menuText.match(/^DECLINE DELIVERY ([A-Za-z0-9_-]{16,128})$/i);
+    if (!buttonPayload && (approveRecoveryCommand || declineRecoveryCommand)) {
+      const approvalId = (approveRecoveryCommand || declineRecoveryCommand)[1];
+      const offer = await menuService.getFoodDeliveryRecoveryOffer(approvalId, waId);
+      if (!offer) return { text: 'I could not find a pending delivery quote approval linked to your WhatsApp account. Nothing was charged or booked.' };
+      if (declineRecoveryCommand) {
+        const declined = await menuService.declineFoodDeliveryRecoveryOffer({ approvalId, customerPhone: waId });
+        return { text: declined.declined
+          ? 'The replacement delivery quote was declined. No additional payment was taken and no courier was booked. Your original food payment remains recorded; support will need to resolve delivery.'
+          : 'I could not safely decline that quote because its approval is no longer pending or has expired. Nothing was charged or booked.' };
+      }
+      const order = await menuService.getCustomerOrder(offer.order_id, waId);
+      if (!order || !order.customer_email || !/^ACCT_[A-Za-z0-9]{6,}$/.test(String(order.paystack_courier_subaccount_code || ''))) {
+        return { text: 'I cannot start the separate delivery payment because the customer receipt email or verified Picup payout account is missing. Your approval has not been consumed. Nothing was charged or booked; support must configure the payment route.' };
+      }
+      if (!this.paystack || typeof this.paystack.initializeFoodDeliveryRecoveryPayment !== 'function') {
+        return { text: 'The separate delivery payment connection is not available. Your approval has not been consumed. Nothing was charged or booked.' };
+      }
+      const approved = await menuService.approveFoodDeliveryRecoveryOffer({ approvalId, customerPhone: waId });
+      if (!approved.approved) {
+        return { text: approved.reason === 'OFFER_EXPIRED'
+          ? 'That replacement courier quote has expired. It cannot be approved or paid. Nothing was charged or booked.'
+          : 'I could not verify that exact quote approval. Nothing was charged or booked.' };
+      }
+      const paymentReference = 'mrai-food-recovery-' + approvalId;
+      const claimed = await menuService.claimFoodDeliveryRecoveryPaymentInitialization({
+        approvalId, customerPhone: waId, paymentReference
+      });
+      if (!claimed.claimed) {
+        return { text: 'Your exact quote approval was recorded, but payment setup could not be safely claimed. No payment link was created and no courier was booked. Support must reconcile this order; do not approve or pay again.' };
+      }
+      try {
+        const payment = await this.paystack.initializeFoodDeliveryRecoveryPayment({
+          email: claimed.payment.customer_email,
+          reference: paymentReference,
+          orderId: offer.order_id,
+          approvalId,
+          goodsSubtotalCents: Number(offer.goods_subtotal_cents),
+          courierCostCents: Number(offer.courier_cost_cents),
+          courierMarginCents: Number(offer.courier_margin_cents),
+          courierSubaccount: claimed.payment.paystack_courier_subaccount_code,
+          callbackUrl: this.env?.PAYSTACK_CALLBACK_URL
+        });
+        const expectedAmount = Number(offer.courier_cost_cents) + Number(offer.courier_margin_cents);
+        if (Number(payment.amountCents) !== expectedAmount) {
+          await menuService.markFoodDeliveryRecoveryPaymentInitializationUncertain(
+            approvalId, paymentReference, 'PAYSTACK_RECOVERY_AMOUNT_MISMATCH'
+          );
+          return { text: 'Paystack returned an amount that does not match the approved delivery quote. Payment setup is locked for reconciliation. Do not pay the link; no courier has been booked.' };
+        }
+        const saved = await menuService.saveFoodDeliveryRecoveryPaymentInitialization({
+          approvalId, customerPhone: waId, paymentReference,
+          authorizationUrl: payment.authorizationUrl
+        });
+        if (!saved) {
+          await menuService.markFoodDeliveryRecoveryPaymentInitializationUncertain(
+            approvalId, paymentReference, 'PAYSTACK_RECOVERY_LINK_NOT_PERSISTED'
+          );
+          return { text: 'Paystack may have created the delivery payment session, but mrAI could not safely attach it to your order. The payment attempt is locked. Do not pay; contact support.' };
+        }
+        return { text: '💳 *Your approved delivery-only payment link is ready*\n\nOrder: *' + offer.order_id +
+          '*\nAdditional delivery payment: *R' + (expectedAmount / 100).toFixed(2) +
+          '*\nCourier: *' + offer.provider_name + '*\nQuote expires: *' +
+          new Date(Number(offer.quote_expires_at)).toLocaleString('en-ZA') +
+          '*\n\nPay securely using this Paystack link:\n' + payment.authorizationUrl +
+          '\n\nYour food payment is not being charged again. The courier will not be booked until Paystack confirms this separate delivery payment. Do not pay after the quote expiry.' };
+      } catch (error) {
+        await menuService.markFoodDeliveryRecoveryPaymentInitializationUncertain(
+          approvalId, paymentReference, 'PAYSTACK_RECOVERY_INITIALIZATION_OUTCOME_UNKNOWN'
+        );
+        console.error('[food-delivery-recovery-payment] initialization failed:', error?.message || 'unknown');
+        return { text: 'I could not confirm whether Paystack created the delivery payment session. The attempt is locked to prevent duplicate payment. Do not pay or retry; contact support with order ' + offer.order_id + '.' };
+      }
+    }
+
+
     // Public restaurant discovery is selected by AI brandId and area entities.
     // A missing area becomes a version-bound follow-up question, never a raw-text brand guess.
     const publicRestaurantTask = foodTask || taskForIntent('RETAIL_SHOPPING') || taskForIntent('GIFT_OR_DELIVERY_TO_OTHER');
