@@ -1232,6 +1232,7 @@ export default {
             return {
               type: 'destination-clarification',
               step: 'AWAITING_DESTINATION_CHOICE',
+              stateVersion: Number(savedWhatsAppSession.pendingDestinationClarification.stateVersion) || 1,
               currentQuestion: 'Choose one of these destinations by number or exact service name: ' + candidates.map((item, index) => (index + 1) + '. ' + item.label).join('; '),
               answerContract: { type: 'choice', values: candidates.flatMap((item, index) => [String(index + 1), String(item.label || '').toLowerCase()]).filter(Boolean) },
               knownFields: candidates.map((item) => item.label).filter(Boolean)
