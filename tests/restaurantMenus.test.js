@@ -852,7 +852,7 @@ test('courier booking claim requires a verified Paystack split', async () => {
   assert.match(write.sql, /courier_booking_attempt_count < 3/);
 });
 
-test('a reported preparation delay moves the active SLA deadline, not just its display field', async () => {
+test('a reported preparation delay grants one extension capped at 30 minutes', async () => {
   let write;
   const db = {
     prepare: sql => ({
@@ -862,12 +862,26 @@ test('a reported preparation delay moves the active SLA deadline, not just its d
     })
   };
   const result = await new RestaurantMenuService(db).reportPreparationDelay(
-    '+27820000000', 'paid-order-1', 45
+    '+27820000000', 'paid-order-1', 30
   );
   assert.equal(result.updated, true);
   assert.match(write.sql, /prep_deadline_at=\?, prep_revised_deadline_at=\?/);
+  assert.match(write.sql, /prep_revised_deadline_at IS NULL/);
   assert.equal(write.args[0], result.revisedEta);
   assert.equal(write.args[1], result.revisedEta);
+});
+
+test('preparation delay requests over 30 minutes are rejected without a database write', async () => {
+  let writes = 0;
+  const db = {
+    prepare: () => ({ bind: () => ({ run: async () => { writes++; return { meta: { changes: 1 }; } } }) })
+  };
+  const result = await new RestaurantMenuService(db).reportPreparationDelay(
+    '+27820000000', 'paid-order-1', 31
+  );
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'INVALID_DELAY');
+  assert.equal(writes, 0);
 });
 
 test('only the registered restaurant owner can confirm a verified paid order ready', async () => {
