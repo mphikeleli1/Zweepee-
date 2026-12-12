@@ -69,6 +69,35 @@ export class RestaurantMenuService {
     return false;
   }
 
+  async claimFoodDeliveryRecoveryQuote(orderId, now = Date.now()) {
+    if (!this.db || !/^[A-Za-z0-9._:-]{8,100}$/.test(String(orderId || '')) ||
+        !Number.isSafeInteger(Number(now)) || Number(now) <= 0) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET recovery_quote_state='PROCESSING', recovery_quote_attempted_at=?, recovery_quote_error=NULL, updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED' AND prep_status='READY'
+        AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+        AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED'
+        AND NOT EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+          WHERE r.order_id=restaurant_orders.order_id
+            AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING',
+              'PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')
+        )`)
+      .bind(Number(now), Number(now), String(orderId), Number(now)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishFoodDeliveryRecoveryQuote(orderId, state, reason = null, now = Date.now()) {
+    if (!this.db || !['OFFERED','UNCERTAIN','REJECTED'].includes(state) ||
+        !String(orderId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET recovery_quote_state=?, recovery_quote_error=?, updated_at=?
+      WHERE order_id=? AND recovery_quote_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Number(now), String(orderId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   // Persist a replacement courier quote as a customer offer only. This
   // method never changes payment or booking state and only accepts paid,
   // verified, READY orders whose original quote has expired.
@@ -140,8 +169,8 @@ export class RestaurantMenuService {
           SELECT 1 FROM restaurant_orders
           WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
             AND payment_split_state='VERIFIED' AND prep_status='READY'
-            AND courier_booking_id IS NULL AND courier_booking_state IN ('REJECTED','NOT_STARTED')
-            AND quote_expires_at<=?
+            AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+            AND quote_expires_at<=? AND recovery_quote_state='PROCESSING'
         )
         ON CONFLICT(approval_id) DO NOTHING`)
         .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
