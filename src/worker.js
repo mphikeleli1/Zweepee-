@@ -1719,7 +1719,9 @@ export default {
                       '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
                   }).join('\n\n')
                 : pending.previewUnavailable > 0
-                  ? 'I found a potential job application, but I could not verify the saved CV or supporting documents for a safe approval preview. Nothing was approved or submitted. Please check or re-upload the documents, then send *find jobs* again.'
+                  ? (pending.previewUnavailableStatuses?.some((status) => String(status).startsWith('LEVER_APPROVAL_FORM') || status === 'LEVER_APPROVAL_PREVIEW_TOO_LARGE')
+                    ? 'I found a potential job, but the employer application form could not be safely retrieved or displayed in full. Nothing was approved or submitted. I will not submit an unseen or changed application form.'
+                    : 'I found a potential job application, but I could not verify the saved CV or supporting documents for a safe approval preview. Nothing was approved or submitted. Please check or re-upload the documents, then send *find jobs* again.')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
                     : 'Your job search is refreshed. No new applications are waiting for your approval.';
