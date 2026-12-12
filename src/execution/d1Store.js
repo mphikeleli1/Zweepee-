@@ -113,8 +113,21 @@ export class D1ExecutionStore {
     }
     let approvalClaim = null;
     if (expectedState === 'PREPARED' && patch.state === 'APPROVED') {
-      const item = await this.get(id);
-      if (!item) return false;
+      // Read the exact persisted row once. The subsequent UPDATE compares every
+      // approval-bearing column (including the encrypted payload blobs) against
+      // this snapshot, closing the read/hash/write race.
+      const row = await this.db.prepare(
+        'SELECT * FROM mrai_executions WHERE id = ?'
+      ).bind(id).first();
+      if (!row) return false;
+      const item = {
+        id: row.id, userId: row.user_id, provider: row.provider, domain: row.domain,
+        action: row.action, accountId: row.account_id, state: row.state,
+        previewVersion: row.preview_version,
+        preview: await decryptJson(row.preview_json, this.encryptionSecret, {}),
+        operation: await decryptJson(row.operation_json, this.encryptionSecret, {})
+      };
+      if (item.state !== 'PREPARED') return false;
       const approvedAtMs = Date.parse(patch.approvedAt || '');
       if (!Number.isFinite(approvedAtMs)) return false;
       const currentPayloadHash = await hashApprovalPayload({
@@ -123,7 +136,7 @@ export class D1ExecutionStore {
         preview: item.preview, operation: item.operation
       });
       approvalClaim = {
-        item, approvedAtMs, payloadHash: currentPayloadHash
+        item, row, approvedAtMs, payloadHash: currentPayloadHash
       };
       if (typeof this.db.batch !== 'function') {
         // Never fall back to consuming an approval separately from the state
@@ -161,10 +174,13 @@ export class D1ExecutionStore {
     }
     const updateSql = `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`;
     if (approvalClaim) {
-      const { item, approvedAtMs, payloadHash } = approvalClaim;
+      const { item, row, approvedAtMs, payloadHash } = approvalClaim;
       const guardedUpdate = this.db.prepare(`
         UPDATE mrai_executions SET ${sets.join(', ')}
         WHERE ${where}
+          AND user_id = ? AND provider = ? AND domain = ? AND action = ?
+          AND account_id IS ? AND preview_version = ?
+          AND preview_json IS ? AND operation_json IS ?
           AND EXISTS (
             SELECT 1 FROM mrai_action_approval_locks
             WHERE user_id = ? AND approval_id = ? AND domain = 'UNIVERSAL_EXECUTION'
@@ -172,6 +188,8 @@ export class D1ExecutionStore {
           )
       `).bind(
         ...values,
+        item.userId, item.provider, item.domain, item.action,
+        item.accountId, item.previewVersion, row.preview_json, row.operation_json,
         item.userId, id, item.action, id, payloadHash, approvedAtMs
       );
       const consumeExactLock = this.db.prepare(`
