@@ -179,10 +179,14 @@ test('application approval atomically rechecks vacancy freshness and exact actio
       statements.push(...batchStatements);
       if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
       if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
-      assert.equal(batchStatements.length, 4);
+      assert.equal(batchStatements.length, 6);
       approvalUpdateSql = batchStatements[0].sql;
       approvalUpdateArgs = batchStatements[0].args;
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }, { meta: { changes: 0 } }];
+      return [
+        { meta: { changes: 0 } }, { meta: { changes: 0 } },
+        { meta: { changes: 0 } }, { meta: { changes: 1 } },
+        { meta: { changes: 1 } }, { meta: { changes: 0 } }
+      ];
     }
   };
   const engine = new EmploymentJourneyEngine(db);
@@ -236,16 +240,18 @@ test('application approval is atomic and cannot be approved twice', async () => 
       statements.push(...batchStatements);
       if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
       if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
-      assert.equal(batchStatements.length, 4);
+      assert.equal(batchStatements.length, 6);
       const update = batchStatements[0];
       assert.match(update.sql, /l.action=\\?/);
       updateCount++;
       const approved = updateCount === 1;
-      const auditInserted = approved && batchStatements[3].sql.includes('INSERT INTO employment_application_events');
+      const auditInserted = approved && batchStatements[5].sql.includes('INSERT INTO employment_application_events');
       if (auditInserted) eventCount++;
       return [
         { meta: { changes: approved ? 1 : 0 } },
         { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 0 : 1 } },
         { meta: { changes: approved ? 0 : 1 } },
         { meta: { changes: auditInserted ? 1 : 0 } }
       ];
@@ -259,6 +265,9 @@ test('application approval is atomic and cannot be approved twice', async () => 
   assert.equal(updateCount, 2);
   assert.equal(eventCount, 1);
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_locks')));
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_tombstones')));
+  assert.ok(statements.some(entry => entry.sql.includes("'CONSUMED'")));
+  assert.ok(statements.some(entry => entry.sql.includes("'RELEASED'")));
   assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \\?, last_checked_at/.test(entry.sql)),
     'audit event recording must not overwrite the QUEUED dispatch state');
 });
