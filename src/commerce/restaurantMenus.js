@@ -290,6 +290,68 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  async getFoodDeliveryRecoveryByPaymentReference(paymentReference) {
+    if (!this.db || !String(paymentReference || '').trim()) return null;
+    return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
+      WHERE payment_reference=? LIMIT 1`).bind(String(paymentReference)).first();
+  }
+
+  async markFoodDeliveryRecoveryPaymentVerified({
+    paymentReference, transactionId, eventId, amountCents, paidAt,
+    actualCourierShareCents, actualIntegrationShareCents,
+    actualPaystackShareCents, paystackFeeCents = null, now = Date.now()
+  }) {
+    const reference = String(paymentReference || '').trim();
+    const tx = String(transactionId || '').trim();
+    const event = String(eventId || '').trim();
+    const amount = Number(amountCents);
+    const paid = Number(paidAt);
+    const courier = Number(actualCourierShareCents);
+    const integration = Number(actualIntegrationShareCents);
+    const paystack = Number(actualPaystackShareCents);
+    const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
+    if (!this.db || !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference) ||
+        !/^[1-9][0-9]{0,19}$/.test(tx) || BigInt(tx) > 18446744073709551615n ||
+        !/^CHARGE_[1-9][0-9]{0,19}$/.test(event) ||
+        !Number.isSafeInteger(amount) || amount <= 0 ||
+        !Number.isSafeInteger(paid) || paid <= 0 ||
+        !Number.isSafeInteger(courier) || courier <= 0 ||
+        !Number.isSafeInteger(integration) || integration < 0 ||
+        !Number.isSafeInteger(paystack) || paystack < 0 ||
+        (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))) {
+      return { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' };
+    }
+    const offer = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
+    if (!offer || offer.payment_initialization_state !== 'READY' ||
+        offer.payment_state !== 'PENDING' || offer.offer_state !== 'PAYMENT_PENDING' ||
+        Number(offer.expected_courier_share_cents) !== courier ||
+        Number(offer.expected_platform_share_cents) !== integration + paystack ||
+        amount !== courier + integration + paystack) {
+      if (offer && offer.paystack_transaction_id === tx && offer.payment_event_id === event &&
+          offer.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer };
+      return { updated: false, reason: 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH' };
+    }
+    const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > now
+      ? 'PAYMENT_VERIFIED' : 'UNCERTAIN';
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
+          paid_at=?, actual_courier_share_cents=?, actual_integration_share_cents=?,
+          actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
+      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='READY'
+        AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
+        AND expected_courier_share_cents=? AND expected_platform_share_cents=?
+        AND quote_expires_at>?`)
+      .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
+        String(offer.approval_id), reference, courier, integration + paystack, paid).run();
+    if (Number(result?.meta?.changes || 0) === 1) {
+      return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
+    }
+    const latest = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
+    if (latest?.paystack_transaction_id === tx && latest?.payment_event_id === event &&
+        latest?.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer: latest };
+    return { updated: false, reason: 'RECOVERY_PAYMENT_STATE_RACE' };
+  }
+
   async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
     if (!this.db || !String(approvalId || '').trim() || !String(customerPhone || '').trim()) return null;
     return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
