@@ -791,3 +791,55 @@ test('food courier quote expiry is deferred until restaurant confirms preparatio
     prep_status: 'READY', quote_expires_at: now + 60_000
   }, now), false);
 });
+
+
+test('delivery recovery Paystack payment charges only the replacement courier cost and margin', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_recovery_unit_test_secret');
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        authorization_url: 'https://checkout.paystack.com/recovery-test',
+        reference: 'mrai-recovery-0001'
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const result = await gateway.initializeFoodDeliveryRecoveryPayment({
+      email: 'customer@example.com',
+      reference: 'mrai-recovery-0001',
+      orderId: 'food_order_123',
+      approvalId: 'recovery-approval-0001',
+      goodsSubtotalCents: 15000,
+      courierCostCents: 4000,
+      courierMarginCents: 800,
+      courierSubaccount: 'ACCT_COURIER'
+    });
+    assert.equal(request.body.amount, 4800);
+    assert.equal(result.amountCents, 4800);
+    assert.equal(request.body.split.subaccounts.length, 1);
+    assert.deepEqual(request.body.split.subaccounts[0], {
+      subaccount: 'ACCT_COURIER', share: 4000
+    });
+    assert.equal(request.body.metadata.order_type, 'FOOD_DELIVERY_RECOVERY');
+    assert.equal(request.body.metadata.order_id, 'food_order_123');
+    assert.equal(request.body.metadata.approval_id, 'recovery-approval-0001');
+    await assert.rejects(() => gateway.initializeFoodDeliveryRecoveryPayment({
+      email: 'customer@example.com', reference: 'mrai-recovery-0002',
+      orderId: 'food_order_123', approvalId: 'recovery-approval-0002',
+      goodsSubtotalCents: 15000, courierCostCents: 4000, courierMarginCents: 400,
+      courierSubaccount: 'ACCT_COURIER'
+    }), /verified goods tier/);
+    await assert.rejects(() => gateway.initializeFoodDeliveryRecoveryPayment({
+      email: 'customer@example.com', reference: 'mrai-recovery-0003',
+      orderId: 'food_order_123', approvalId: 'recovery-approval-0003',
+      goodsSubtotalCents: 15000, courierCostCents: 4000, courierMarginCents: 800,
+      courierSubaccount: 'ACCT_INVALID'
+    }), /verified courier Paystack subaccount/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
