@@ -3,18 +3,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDestination, listDestinations, resolveDestination } from '../src/lib/destinationRegistry.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { classifyProblem, startFlow } from '../src/lib/ruleBookEngine.js';
+import { startFlow } from '../src/lib/ruleBookEngine.js';
 import { HOME_AFFAIRS } from '../src/lib/homeAffairsRuleBook.js';
 
 
 test('Home Affairs separates death registration/certificate requests from deceased-estate administration', () => {
   for (const phrase of ['I need a death certificate', 'register a death', 'get an unabridged death certificate']) {
-    assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'DEATH_REGISTRATION', phrase);
+    const unselected = startFlow(HOME_AFFAIRS, phrase, 'Test');
+    assert.equal(unselected.state.problem, null, phrase);
     const started = startFlow(HOME_AFFAIRS, phrase, 'Test', null, 'DEATH_REGISTRATION');
     assert.equal(started.state.problem, 'DEATH_REGISTRATION');
     assert.match(started.text, /Has the death already been registered/i);
   }
-  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need help with my father’s deceased estate'), 'DECEASED_ESTATE');
+  assert.equal(startFlow(HOME_AFFAIRS, 'I need help with my father’s deceased estate', 'Test').state.problem, null);
   const deathPack = HOME_AFFAIRS.problems.find((problem) => problem.id === 'DEATH_REGISTRATION').finish({
     status: 'already registered', where: 'Johannesburg', request: 'unabridged certificate', undertaker: 'yes'
   });
@@ -58,7 +59,7 @@ test('destination resolver routes known intents deterministically', () => {
 
 test('Home Affairs marriage requests enter the dedicated marriage-record preparation flow', () => {
   assert.equal(resolveDestination('I need a copy of my marriage certificate')?.id, 'HOME_AFFAIRS');
-  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need a copy of my marriage certificate'), 'MARRIAGE_RECORD');
+  assert.equal(startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test').state.problem, null);
   const started = startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test', null, 'MARRIAGE_RECORD');
   assert.equal(started.state.problem, 'MARRIAGE_RECORD');
   assert.match(started.text, /What do you need: register a civil\/customary marriage/i);
@@ -72,7 +73,7 @@ test('Home Affairs marriage requests enter the dedicated marriage-record prepara
 test('Home Affairs personal-particulars changes use a dedicated safe preparation flow', () => {
   const phrase = 'I need to change my surname on my Smart ID';
   assert.equal(resolveDestination(phrase)?.id, 'HOME_AFFAIRS');
-  assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'PERSONAL_DETAILS');
+  assert.equal(startFlow(HOME_AFFAIRS, phrase, 'Test').state.problem, null);
   const started = startFlow(HOME_AFFAIRS, phrase, 'Test', null, 'PERSONAL_DETAILS');
   assert.equal(started.state.problem, 'PERSONAL_DETAILS');
   assert.match(started.text, /What needs to be corrected or changed/i);
