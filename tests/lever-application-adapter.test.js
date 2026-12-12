@@ -20,6 +20,12 @@ const candidate = {
   }
 };
 
+async function submitApproved(adapter, { vacancy, candidate }) {
+  const prepared = await adapter.prepareApprovalSnapshot({ candidate, vacancy });
+  if (!prepared.success) return prepared;
+  return submitApproved(adapter, { vacancy, candidate: prepared.candidate });
+}
+
 test('Lever adapter blocks vacancy-required documents even when the ATS form has no file fields', async () => {
   let calls = 0;
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () => {
