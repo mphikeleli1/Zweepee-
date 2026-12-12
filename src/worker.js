@@ -4003,14 +4003,27 @@ export default {
         SET courier_failure_owner_notice_state='UNCERTAIN', courier_failure_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+      // Dispatch work is isolated from failure-notice work. Only READY,
+      // paid, split-verified orders can consume this bounded booking batch.
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        paid_at, prep_status, courier_booking_state, courier_booking_error, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        paid_at, prep_status, courier_booking_state, courier_booking_error
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
-            OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
-        ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+          AND payment_split_state='VERIFIED' AND prep_status='READY'
+          AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
+        ORDER BY paid_at ASC LIMIT 20`).all();
+
+      // Failure notices have their own bounded queue, so rejected/uncertain
+      // orders never occupy slots needed by READY orders awaiting dispatch.
+      const pendingCourierFailureNotices = await env.DB.prepare(`SELECT order_id, customer_phone,
+        restaurant_id, courier_booking_error, courier_failure_customer_notice_state,
+        courier_failure_owner_notice_state
+        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')
+          AND (courier_failure_customer_notice_state='PENDING'
+            OR courier_failure_owner_notice_state='PENDING')
+        ORDER BY updated_at ASC LIMIT 20`).all();
       
       // Request one fresh Picup quote only after the restaurant has confirmed
       // READY and the paid order's original courier quote has expired. The
@@ -4250,57 +4263,61 @@ export default {
         }
       }
 
+      for (const order of pendingCourierFailureNotices.results || []) {
+          if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
+            const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+              .bind(order.restaurant_id).first();
+            const recoveryBookingFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_BOOKING_') ||
+              String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
+            const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
+            const customerMessage = recoveryBookingFailed
+              ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
+              : recoveryQuoteFailed
+                ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
+                : quoteExpired
+                ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
+                : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+            if (order.courier_failure_customer_notice_state === 'PENDING' &&
+                await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
+              try {
+                await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
+                await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
+              } catch (error) {
+                await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+                console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
+              }
+            }
+            if (order.courier_failure_owner_notice_state === 'PENDING' &&
+                await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
+              if (!owner?.owner_phone) {
+                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+              } else {
+                try {
+                  await whatsapp.sendMessage(owner.owner_phone, { text: recoveryBookingFailed
+                    ? `⚠️ Paid order *${order.order_id}*: the customer's separate replacement delivery payment was verified, but mrAI could not confirm a successful Picup booking. Do not hand over the food. No automatic retry or further charge will occur; support must reconcile the delivery payment and courier outcome.`
+                    : recoveryQuoteFailed
+                      ? `⚠️ Paid order *${order.order_id}*: mrAI could not obtain a valid replacement Picup quote. No additional delivery payment was taken. Do not hand over the food; support must arrange the next step.`
+                      : quoteExpired
+                      ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
+                      : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
+                  await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
+                } catch (error) {
+                  await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+                  console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
+                }
+              }
+            }
+            continue;
+          }
+
+      }
+
       for (const order of pendingCourierOrders.results || []) {
         const quoteExpired = isFoodCourierQuoteExpiredWhenReady(order, now);
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
           if (!await menuService.claimCourierBooking(order.order_id)) continue;
           await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
           order.courier_booking_state = 'REJECTED';
-        }
-        if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
-          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-            .bind(order.restaurant_id).first();
-          const recoveryBookingFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_BOOKING_') ||
-            String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
-          const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
-          const customerMessage = recoveryBookingFailed
-            ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
-            : recoveryQuoteFailed
-              ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
-              : quoteExpired
-              ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-              : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
-          if (order.courier_failure_customer_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
-            try {
-              await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
-            } catch (error) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-              console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
-            }
-          }
-          if (order.courier_failure_owner_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
-            if (!owner?.owner_phone) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
-            } else {
-              try {
-                await whatsapp.sendMessage(owner.owner_phone, { text: recoveryBookingFailed
-                  ? `⚠️ Paid order *${order.order_id}*: the customer's separate replacement delivery payment was verified, but mrAI could not confirm a successful Picup booking. Do not hand over the food. No automatic retry or further charge will occur; support must reconcile the delivery payment and courier outcome.`
-                  : recoveryQuoteFailed
-                    ? `⚠️ Paid order *${order.order_id}*: mrAI could not obtain a valid replacement Picup quote. No additional delivery payment was taken. Do not hand over the food; support must arrange the next step.`
-                    : quoteExpired
-                    ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
-                    : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
-              } catch (error) {
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-                console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
-              }
-            }
-          }
-          continue;
         }
         if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
         // Recheck immediately before dispatch: a quote can expire between the
