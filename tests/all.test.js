@@ -784,6 +784,12 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
   assert.ok(toolsResponse.result.tools.some(t => t.name === 'post_supply_offer'));
   assert.ok(toolsResponse.result.tools.some(t => t.name === 'negotiate_a2a_deal'));
   assert.ok(toolsResponse.result.tools.some(t => t.name === 'request_transaction_checkout'));
+  const discoverTool = toolsResponse.result.tools.find(t => t.name === 'discover_supply_demand');
+  const offerTool = toolsResponse.result.tools.find(t => t.name === 'post_supply_offer');
+  const checkoutTool = toolsResponse.result.tools.find(t => t.name === 'request_transaction_checkout');
+  assert.match(discoverTool.description, /connected, verified inventory only/i);
+  assert.match(offerTool.description, /not implemented/i);
+  assert.match(checkoutTool.description, /creates no payment/i);
 
   // 2. Tool execution (tools/call: discover_supply_demand)
   const discoverCall = await mcp.handleJSONRPCRequest({
