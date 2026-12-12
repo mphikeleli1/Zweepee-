@@ -2568,13 +2568,26 @@ export class WhatsAppSessionEngine {
       if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
         return { text: 'I could not verify the exact order reference. No order was cancelled.' };
       }
-      const result = await menuService.cancelPendingOrder(waId, orderId);
+      let result = await menuService.cancelPendingOrder(waId, orderId);
+      if (!result.updated && result.reason === 'NOT_PENDING') {
+        result = await menuService.requestUnresolvedPaidOrderCancellation(waId, orderId);
+        if (result.updated) {
+          return {
+            text: result.notificationQueued
+              ? `⚠️ Your cancellation request for paid order *${orderId}* has been recorded. The restaurant has been notified not to dispatch or hand over the food. Your full original-payment refund now requires independent two-person review. No refund has been submitted yet; we will track it until Paystack confirms the outcome.`
+              : `⚠️ Your cancellation request for paid order *${orderId}* has been recorded, but the restaurant notification needs support attention. Your full original-payment refund still requires independent two-person review. No refund has been submitted yet.`
+          };
+        }
+      }
       if (!result.updated) {
         const messages = {
-          NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
+          NOT_PENDING: 'That order is no longer awaiting the restaurant, and it does not qualify for the unresolved paid-order cancellation process.',
           NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
           QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
-          ALREADY_DECIDED: 'The restaurant has already actioned that order.'
+          ALREADY_DECIDED: 'The restaurant has already actioned that order.',
+          ALREADY_REQUESTED: 'Your cancellation request for this paid order is already recorded. The refund has not been submitted automatically.',
+          NOT_ELIGIBLE: 'I cannot safely cancel that paid order. It must be paid, split-verified, unresolved after the preparation escalation, and have no courier or replacement-delivery payment in progress.',
+          NOT_FOUND: 'I could not find that order.'
         };
         return { text: messages[result.reason] || 'I could not safely cancel that order.' };
       }
