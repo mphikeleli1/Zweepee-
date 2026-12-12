@@ -439,6 +439,37 @@ export class RestaurantMenuService {
     return Array.isArray(result?.results) ? result.results : [];
   }
 
+  async quarantineStaleFoodDeliveryRecoveryBookingClaims(now = Date.now(), leaseMs = 5 * 60 * 1000) {
+    const timestamp = Number(now);
+    const lease = Number(leaseMs);
+    if (!this.db || typeof this.db.batch !== 'function' ||
+        !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+        !Number.isSafeInteger(lease) || lease < 60_000 || lease > 30 * 60 * 1000) return 0;
+    // A booking request may have reached Picup before the Worker crashed.
+    // Never reclaim this claim for another booking: quarantine it and require
+    // provider reconciliation so a second courier cannot be dispatched.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN', updated_at=?
+        WHERE offer_state='BOOKING_PROCESSING' AND payment_state='VERIFIED'
+          AND updated_at<=? AND courier_booking_id IS NULL`)
+        .bind(timestamp, timestamp - lease),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='UNCERTAIN',
+            courier_booking_error='RECOVERY_BOOKING_STALE_PROCESSING',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
+        WHERE courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
+          AND order_id IN (
+            SELECT order_id FROM restaurant_food_delivery_recovery_quotes
+            WHERE offer_state='UNCERTAIN' AND payment_state='VERIFIED'
+              AND updated_at=? AND courier_booking_id IS NULL
+          )`)
+        .bind(timestamp, timestamp)
+    ]);
+    return Number(results?.[0]?.meta?.changes || 0);
+  }
+
   async claimFoodDeliveryRecoveryBooking(approvalId, now = Date.now()) {
     const id = String(approvalId || '').trim();
     if (!this.db || typeof this.db.batch !== 'function' ||
