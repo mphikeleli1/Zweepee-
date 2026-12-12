@@ -1172,16 +1172,20 @@ export default {
               knownFields: candidates.map((item) => item.label).filter(Boolean)
             };
           }
-          if (savedWhatsAppSession?.heavyweightJourney?.destinationId && savedWhatsAppSession.heavyweightJourney.status !== 'PAUSED') {
+          if (savedWhatsAppSession?.heavyweightJourney?.destinationId) {
             const journey = savedWhatsAppSession.heavyweightJourney;
             const guide = getHeavyweightGuide(journey.destinationId);
             const currentStep = guide?.steps?.[Number(journey.stepIndex) || 0];
             if (currentStep) return {
-              type: 'heavyweight-guide',
+              type: journey.status === 'PAUSED' ? 'paused-heavyweight-guide' : 'heavyweight-guide',
               step: String(journey.stepIndex || 0),
               stateVersion: Number(journey.stateVersion) || null,
-              currentQuestion: currentStep.question,
-              answerContract: { type: 'free_text', maxLength: 600, sensitiveDataForbidden: true },
+              currentQuestion: journey.status === 'PAUSED'
+                ? 'This preparation journey is paused. The user may resume this exact journey, or choose another saved task. Do not treat a new request as an answer to the paused question.'
+                : currentStep.question,
+              answerContract: journey.status === 'PAUSED'
+                ? { type: 'choice', values: ['resume', 'my tasks', ...(savedWhatsAppSession.pendingOrchestration?.tasks || []).filter(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status)).map(item => String(item.id))] }
+                : { type: 'free_text', maxLength: 600, sensitiveDataForbidden: true },
               knownFields: Object.keys(journey.answers || {})
             };
           }
