@@ -261,7 +261,7 @@ test('pending Sentinel approval takes priority over a conversational yes-offer',
   const result = await engine.handleIncomingMessage(phone,'YES');
   assert.equal(result.phoneCall?.authorized,true);
   assert.equal(result.phoneCall?.toNumber,'+27821234567');
-  assert.equal(engine.session.offer,undefined);
+  assert.equal(engine.session.offer,null);
 });
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
