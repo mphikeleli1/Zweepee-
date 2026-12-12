@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
@@ -674,6 +675,18 @@ test('courier fulfilment receives the exact quantity saved in the customer order
   ]);
 });
 
+
+test('scheduled food courier retries revalidate quote expiry immediately before provider booking', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const scheduledLoop = workerSource.slice(
+    workerSource.indexOf('for (const order of pendingCourierOrders.results || [])')
+  );
+  const quoteGuard = scheduledLoop.indexOf('isFoodCourierQuoteValidForBooking(order, Date.now())');
+  const bookingCall = scheduledLoop.indexOf('const booking = await courier.bookLiveDelivery({');
+  assert.ok(scheduledLoop.slice(0, scheduledLoop.indexOf('const pendingCourierOrders =')).includes('paid_at'));
+  assert.ok(quoteGuard >= 0 && bookingCall > quoteGuard);
+  assert.match(scheduledLoop.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
+});
 
 test('food courier booking requires both timely payment and an unexpired quote at booking time', async () => {
   const { isFoodCourierQuoteValidForBooking } = await import('../src/worker.js');
