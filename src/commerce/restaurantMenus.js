@@ -1365,9 +1365,10 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_STATUS' };
     }
     const row = await this.db.prepare(
-      `SELECT order_id, customer_phone, delivery_status,
+      `SELECT o.order_id, o.customer_phone, o.delivery_status, m.owner_phone,
         (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?) AS booking_count
-       FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED' LIMIT 1`
+       FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+       WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' LIMIT 1`
     ).bind(safeBookingId, safeBookingId).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     if (Number(row.booking_count) !== 1) {
@@ -1388,10 +1389,12 @@ export class RestaurantMenuService {
         .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
           normalized, now, now, safeBookingId, row.delivery_status, safeBookingId),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
-        (event_id, order_id, booking_id, delivery_status, customer_phone, notification_state, created_at, updated_at)
-        SELECT ?, order_id, courier_booking_id, ?, customer_phone, 'PENDING', ?, ?
-        FROM restaurant_orders
-        WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
+        (event_id, order_id, booking_id, delivery_status, customer_phone, owner_phone,
+          notification_state, owner_notification_state, created_at, updated_at)
+        SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone, m.owner_phone,
+          'PENDING', CASE WHEN m.owner_phone IS NULL OR TRIM(m.owner_phone)='' THEN 'REJECTED' ELSE 'PENDING' END, ?, ?
+        FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' AND o.delivery_status=?
           AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
         .bind(eventId, normalized, now, now, safeBookingId, normalized, safeBookingId)
     ]);
@@ -1399,6 +1402,24 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'STATUS_CHANGED_CONCURRENTLY' };
     }
     return { updated: true, orderId: row.order_id, eventId, notificationQueued: true };
+  }
+
+  async claimDeliveryStatusOwnerNotification(eventId) {
+    if (!this.db || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET owner_notification_state='PROCESSING', owner_notification_error=NULL, updated_at=?
+      WHERE event_id=? AND owner_notification_state='PENDING' AND owner_phone IS NOT NULL`)
+      .bind(Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishDeliveryStatusOwnerNotification(eventId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET owner_notification_state=?, owner_notification_error=?, updated_at=?
+      WHERE event_id=? AND owner_notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   async claimDeliveryStatusNotification(eventId) {
