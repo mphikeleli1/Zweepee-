@@ -956,3 +956,98 @@ test('delivery recovery Paystack payment charges only the replacement courier co
     courierSubaccount: 'NOT_A_SUBACCOUNT'
   }), /verified courier Paystack subaccount/);
 });
+
+
+test('recovery payment reconciliation is provider-evidence based and never submits a refund or booking', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const paystackSource = readFileSync(new URL('../src/payments/paystack.js', import.meta.url), 'utf8');
+  const routeStart = workerSource.indexOf("path === '/api/v25/food/recovery-payments/reconcile'");
+  const routeEnd = workerSource.indexOf("path === '/api/v25/food/recovery-refunds/request'", routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.match(route, /FOOD_OPERATIONS_REVIEWER_ID/);
+  assert.match(route, /reviewer !== configuredReviewer/);
+  assert.match(route, /verifyFoodPayment/);
+  assert.match(route, /getFoodDeliveryRecoveryPaymentEvidence/);
+  assert.match(route, /markFoodDeliveryRecoveryPaymentVerified/);
+  assert.match(route, /bookingSubmitted: false/);
+  assert.match(route, /refundSubmitted: false/);
+  assert.doesNotMatch(route, /processRefund|bookLiveDelivery/);
+  assert.match(paystackSource, /metadata: data\.metadata/);
+  assert.match(workerSource, /recoveryPaymentReview: recoveryPaymentReview\.results/);
+});
+
+test('recovery quote retries are bounded and cannot take payment after the original courier attempt cap', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const menuSource = readFileSync(new URL('../src/commerce/restaurantMenus.js', import.meta.url), 'utf8');
+  const candidateStart = workerSource.indexOf('const recoveryCandidates =');
+  const candidateEnd = workerSource.indexOf('.bind(now).all()', candidateStart);
+  const candidate = workerSource.slice(candidateStart, candidateEnd);
+  assert.match(candidate, /recovery_quote_state IN \('NOT_STARTED','OFFERED'\)/);
+  assert.match(candidate, /courier_booking_attempt_count<3/);
+  assert.match(candidate, /COUNT\(\*\).*<2/s);
+  const paymentClaimStart = menuSource.indexOf('async claimFoodDeliveryRecoveryPaymentInitialization');
+  const paymentClaimEnd = menuSource.indexOf('async saveFoodDeliveryRecoveryPaymentInitialization', paymentClaimStart);
+  const paymentClaim = menuSource.slice(paymentClaimStart, paymentClaimEnd);
+  assert.match(paymentClaim, /o\.courier_booking_attempt_count<3/);
+});
+
+
+test('recovery payment exception ledger stores structured offer, transaction and resolution evidence', () => {
+  const migration = readFileSync(new URL('../migrations/0066_food_recovery_payment_reconciliation.sql', import.meta.url), 'utf8');
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(migration, /recovery_approval_id TEXT/);
+  assert.match(migration, /provider_transaction_id TEXT/);
+  assert.match(migration, /exception_type TEXT/);
+  assert.match(migration, /resolution_evidence_json TEXT/);
+  assert.match(migration, /reviewed_by TEXT/);
+  assert.match(workerSource, /recoveryPaymentReview: recoveryPaymentReview\.results/);
+  assert.match(workerSource, /resolution_evidence_json=\?/);
+  assert.match(workerSource, /reviewed_by=\?/);
+});
+
+
+
+test('stale recovery quote claims repair live pending offers and quarantine only orders without one', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const repairAt = workerSource.indexOf("SET recovery_quote_state='OFFERED', recovery_quote_error=NULL");
+  const quarantineAt = workerSource.indexOf("SET recovery_quote_state='UNCERTAIN',\n            recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM'");
+  assert.ok(repairAt >= 0 && quarantineAt > repairAt);
+  const repair = workerSource.slice(repairAt, quarantineAt);
+  const quarantine = workerSource.slice(quarantineAt, quarantineAt + 1800);
+  assert.match(repair, /offer_state='PENDING_APPROVAL'/);
+  assert.match(repair, /quote_expires_at>\?/);
+  assert.match(repair, /approval_expires_at>\?/);
+  assert.match(quarantine, /NOT EXISTS/);
+  assert.match(quarantine, /offer_state='PENDING_APPROVAL'/);
+});
+
+
+test('scheduled courier dispatch excludes paid orders with unverified or mismatched payment splits', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const queryStart = workerSource.indexOf('const pendingCourierOrders =');
+  const queryEnd = workerSource.indexOf('.bind(now).all()', queryStart);
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  const dispatchQuery = workerSource.slice(queryStart, queryEnd);
+  assert.match(dispatchQuery, /status='PAID'/);
+  assert.match(dispatchQuery, /payment_status='PAID'/);
+  assert.match(dispatchQuery, /payment_split_state='VERIFIED'/);
+});
+
+test('restaurant owners receive separate durable courier status notices', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSource, /pendingDeliveryStatusOwnerNotices/);
+  assert.match(workerSource, /claimDeliveryStatusOwnerNotification/);
+  assert.match(workerSource, /finishDeliveryStatusOwnerNotification/);
+  assert.match(workerSource, /owner_notification_state='UNCERTAIN'/);
+  assert.match(workerSource, /owner_phone IS NOT NULL AND TRIM\(owner_phone\)<>''/);
+});
+
+
+test('scheduled recovery pass reconciles legacy approval tombstones before quote discovery', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const reconcileAt = workerSource.indexOf('reconcileFoodDeliveryRecoveryApprovalTombstones(now)');
+  const staleAt = workerSource.indexOf('recoverStaleFoodDeliveryRecoveryQuoteClaims(now)', reconcileAt);
+  const candidatesAt = workerSource.indexOf('const recoveryCandidates =', staleAt);
+  assert.ok(reconcileAt >= 0 && staleAt > reconcileAt && candidatesAt > staleAt);
+});

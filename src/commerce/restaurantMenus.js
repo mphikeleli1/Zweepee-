@@ -1,4 +1,4 @@
-import { hashApprovalPayload, reserveActionApproval, consumeActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
+import { hashApprovalPayload, reserveActionApproval, reserveActionApprovalWithMutation, consumeActionApproval, releaseActionApproval, consumeActionApprovalWithMutation, releaseActionApprovalWithMutation } from '../lib/approvalLedger.js';
 
 export function buildFoodDeliveryRecoveryApprovalPayload(offer) {
   return {
@@ -84,7 +84,9 @@ export class RestaurantMenuService {
         AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
-        AND quote_expires_at<=?
+        AND quote_expires_at<=? AND courier_booking_attempt_count<3
+        AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+          WHERE attempts.order_id=restaurant_orders.order_id) < 2
         AND NOT EXISTS (
           SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
           WHERE r.order_id=restaurant_orders.order_id
@@ -102,7 +104,10 @@ export class RestaurantMenuService {
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
-        AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED'
+        AND quote_expires_at<=? AND recovery_quote_state IN ('NOT_STARTED','OFFERED')
+        AND courier_booking_attempt_count<3
+        AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+          WHERE attempts.order_id=restaurant_orders.order_id) < 2
         AND NOT EXISTS (
           SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
           WHERE r.order_id=restaurant_orders.order_id
@@ -176,57 +181,86 @@ export class RestaurantMenuService {
       return { created: false, reason: 'INVALID_RECOVERY_OFFER' };
     }
 
-    let reserved = false;
+    const actorId = values.customerPhone.replace('+', '');
+    const guardSql = `SELECT 1 FROM restaurant_orders o
+      WHERE o.order_id=? AND o.customer_phone=? AND o.status='PAID'
+        AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+        AND o.prep_status='READY' AND o.courier_booking_id IS NULL
+        AND o.courier_booking_state='REJECTED' AND o.quote_expires_at<=?
+        AND o.recovery_quote_state='PROCESSING' AND o.courier_booking_attempt_count<3
+        AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+          WHERE attempts.order_id=o.order_id) < 2
+        AND NOT EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes active
+          WHERE active.order_id=o.order_id
+            AND active.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING',
+              'PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes prior
+          WHERE prior.approval_id=?
+        )`;
+    const insertOffer = this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
+      (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
+       goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
+       currency, eta_minutes, quote_expires_at, payload_hash, approval_expires_at,
+       offer_state, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ZAR', ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM restaurant_orders
+        WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND prep_status='READY'
+          AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+          AND quote_expires_at<=? AND recovery_quote_state='PROCESSING'
+          AND courier_booking_attempt_count<3
+          AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+            WHERE attempts.order_id=restaurant_orders.order_id) < 2
+      )
+      AND EXISTS (
+        SELECT 1 FROM mrai_action_approval_locks
+        WHERE user_id=? AND approval_id=? AND domain='FOOD_DELIVERY_RECOVERY'
+          AND action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+          AND resource_id=? AND payload_hash=? AND expires_at>?
+      )
+      ON CONFLICT(approval_id) DO NOTHING`)
+      .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
+        values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
+        values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
+        values.etaMinutes, expiry, values.payloadHash, approvalExpiresAt, now, now,
+        values.orderId, values.customerPhone, now,
+        actorId, values.approvalId, values.orderId, values.payloadHash, now);
+    const publishOffer = this.db.prepare(`UPDATE restaurant_orders
+      SET recovery_quote_state='OFFERED', recovery_quote_error=NULL, updated_at=?
+      WHERE order_id=? AND recovery_quote_state='PROCESSING'
+        AND EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes
+          WHERE approval_id=? AND order_id=? AND customer_phone=?
+            AND payload_hash=? AND offer_state='PENDING_APPROVAL'
+        )
+        AND EXISTS (
+          SELECT 1 FROM mrai_action_approval_locks
+          WHERE user_id=? AND approval_id=? AND domain='FOOD_DELIVERY_RECOVERY'
+            AND action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+            AND resource_id=? AND payload_hash=? AND expires_at>?
+        )`).bind(now, values.orderId, values.approvalId, values.orderId,
+          values.customerPhone, values.payloadHash, actorId, values.approvalId,
+          values.orderId, values.payloadHash, now);
     try {
-      reserved = await reserveActionApproval(this.db, {
+      const created = await reserveActionApprovalWithMutation(this.db, {
         userId: values.customerPhone, approvalId: values.approvalId,
         domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
         resourceId: values.orderId, payloadHash: values.payloadHash,
-        expiresAt: approvalExpiresAt, now
+        expiresAt: approvalExpiresAt, now, guardSql,
+        guardArgs: [values.orderId, values.customerPhone, now, values.approvalId],
+        mutationStatements: [insertOffer, publishOffer]
       });
+      return created
+        ? { created: true, approvalExpiresAt }
+        : { created: false, reason: 'APPROVAL_OR_ORDER_NOT_ELIGIBLE' };
     } catch {
-      return { created: false, reason: 'APPROVAL_STORAGE_UNAVAILABLE' };
-    }
-    if (!reserved) return { created: false, reason: 'ANOTHER_APPROVAL_IS_PENDING' };
-
-    try {
-      const result = await this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
-        (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
-         goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
-         currency, eta_minutes, quote_expires_at, payload_hash, approval_expires_at,
-         offer_state, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ZAR', ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?
-        WHERE EXISTS (
-          SELECT 1 FROM restaurant_orders
-          WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
-            AND payment_split_state='VERIFIED' AND prep_status='READY'
-            AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
-            AND quote_expires_at<=? AND recovery_quote_state='PROCESSING'
-        )
-        ON CONFLICT(approval_id) DO NOTHING`)
-        .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
-          values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
-          values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
-          values.etaMinutes, expiry, values.payloadHash, approvalExpiresAt, now, now,
-          values.orderId, values.customerPhone, now).run();
-      const created = Number(result?.meta?.changes || 0) === 1;
-      if (!created) {
-        await releaseActionApproval(this.db, {
-          userId: values.customerPhone, approvalId: values.approvalId,
-          domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-          resourceId: values.orderId, payloadHash: values.payloadHash, now
-        });
-      }
-      return { created, ...(created ? { approvalExpiresAt } : { reason: 'ORDER_NOT_ELIGIBLE_OR_OFFER_ALREADY_EXISTS' }) };
-    } catch {
-      try {
-        await releaseActionApproval(this.db, {
-          userId: values.customerPhone, approvalId: values.approvalId,
-          domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-          resourceId: values.orderId, payloadHash: values.payloadHash, now
-        });
-      } catch {}
-      return { created: false, reason: 'RECOVERY_OFFER_PERSISTENCE_FAILED' };
+      // Reservation, offer and parent state are one D1 batch; no orphan approval
+      // lock can survive a failed transaction.
+      return { created: false, reason: 'RECOVERY_OFFER_PERSISTENCE_OUTCOME_UNKNOWN' };
     }
   }
 
@@ -236,45 +270,72 @@ export class RestaurantMenuService {
     if (Number(offer.approval_expires_at) <= now || Number(offer.quote_expires_at) <= now) {
       return { approved: false, reason: 'OFFER_EXPIRED' };
     }
-    const consumed = await consumeActionApproval(this.db, {
-      userId: customerPhone, approvalId: String(offer.approval_id),
-      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash),
-      expiresAt: Number(offer.approval_expires_at), now
-    });
-    if (!consumed) return { approved: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+    const approvalIdValue = String(offer.approval_id);
+    const customer = String(customerPhone);
+    const orderIdValue = String(offer.order_id);
+    const payloadHashValue = String(offer.payload_hash);
+    const guardSql = `SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+      WHERE r.approval_id=? AND r.customer_phone=? AND r.offer_state='PENDING_APPROVAL'
+        AND r.approval_expires_at>? AND r.quote_expires_at>?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=r.order_id AND o.customer_phone=r.customer_phone
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL
+            AND o.courier_booking_state IN ('REJECTED','NOT_STARTED')
+        )`;
+    const mutation = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
       SET offer_state='APPROVED', updated_at=?
       WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'
         AND approval_expires_at>? AND quote_expires_at>?
         AND EXISTS (
-          SELECT 1 FROM restaurant_orders
-          WHERE order_id=restaurant_food_delivery_recovery_quotes.order_id
-            AND customer_phone=restaurant_food_delivery_recovery_quotes.customer_phone
-            AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
-            AND prep_status='READY' AND courier_booking_id IS NULL
-            AND courier_booking_state IN ('REJECTED','NOT_STARTED')
-        )`)
-      .bind(now, String(offer.approval_id), String(customerPhone), now, now).run();
-    return Number(result?.meta?.changes || 0) === 1
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='FOOD_DELIVERY_RECOVERY'
+            AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
+            AND t.payload_hash=? AND t.terminal_state='CONSUMED' AND t.terminal_at=?
+        )`).bind(now, approvalIdValue, customer, now, now,
+          approvalIdValue, customer.replace('+', ''), orderIdValue, payloadHashValue, now);
+    const approved = await consumeActionApprovalWithMutation(this.db, {
+      userId: customer, approvalId: approvalIdValue,
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: orderIdValue, payloadHash: payloadHashValue,
+      expiresAt: Number(offer.approval_expires_at), now,
+      guardSql, guardArgs: [approvalIdValue, customer, now, now],
+      mutationStatement: mutation
+    });
+    return approved
       ? { approved: true, offer }
-      : { approved: false, reason: 'APPROVAL_CONSUMED_BUT_ORDER_OR_OFFER_BECAME_STALE' };
+      : { approved: false, reason: 'EXACT_APPROVAL_OR_ORDER_STATE_NOT_AVAILABLE' };
   }
 
   async declineFoodDeliveryRecoveryOffer({ approvalId, customerPhone, now = Date.now() }) {
     const offer = await this.getFoodDeliveryRecoveryOffer(approvalId, customerPhone);
     if (!offer || offer.offer_state !== 'PENDING_APPROVAL') return { declined: false, reason: 'OFFER_NOT_PENDING' };
-    const released = await releaseActionApproval(this.db, {
-      userId: customerPhone, approvalId: String(offer.approval_id),
-      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash), now
-    });
-    if (!released) return { declined: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+    const approvalIdValue = String(offer.approval_id);
+    const customer = String(customerPhone);
+    const orderIdValue = String(offer.order_id);
+    const payloadHashValue = String(offer.payload_hash);
+    const guardSql = `SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+      WHERE r.approval_id=? AND r.customer_phone=? AND r.offer_state='PENDING_APPROVAL'`;
+    const mutation = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
       SET offer_state='DECLINED', updated_at=?
-      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'`)
-      .bind(now, String(offer.approval_id), String(customerPhone)).run();
-    return { declined: Number(result?.meta?.changes || 0) === 1 };
+      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'
+        AND EXISTS (
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='FOOD_DELIVERY_RECOVERY'
+            AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
+            AND t.payload_hash=? AND t.terminal_state='RELEASED' AND t.terminal_at=?
+        )`).bind(now, approvalIdValue, customer,
+          approvalIdValue, customer.replace('+', ''), orderIdValue, payloadHashValue, now);
+    const declined = await releaseActionApprovalWithMutation(this.db, {
+      userId: customer, approvalId: approvalIdValue,
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: orderIdValue, payloadHash: payloadHashValue, now,
+      guardSql, guardArgs: [approvalIdValue, customer],
+      mutationStatement: mutation
+    });
+    return { declined, ...(declined ? {} : { reason: 'EXACT_APPROVAL_OR_OFFER_NOT_AVAILABLE' }) };
   }
 
   async claimFoodDeliveryRecoveryPaymentInitialization({ approvalId, customerPhone, paymentReference, now = Date.now() }) {
@@ -303,6 +364,9 @@ export class RestaurantMenuService {
             AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
             AND o.courier_booking_id IS NULL
             AND o.courier_booking_state IN ('REJECTED','NOT_STARTED')
+            AND o.courier_booking_attempt_count<3
+            AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+              WHERE attempts.order_id=o.order_id) < 2
             AND o.quote_expires_at<=?
             AND o.customer_email IS NOT NULL AND length(o.customer_email)>5
             AND o.paystack_courier_subaccount_code GLOB 'ACCT_[A-Za-z0-9]*'
@@ -363,7 +427,7 @@ export class RestaurantMenuService {
   async markFoodDeliveryRecoveryPaymentVerified({
     paymentReference, transactionId, eventId, amountCents, paidAt,
     actualCourierShareCents, actualIntegrationShareCents,
-    actualPaystackShareCents, paystackFeeCents = null, now = Date.now()
+    actualPaystackShareCents, paystackFeeCents = null, currency = 'ZAR', splitVerified = true, now = Date.now()
   }) {
     const reference = String(paymentReference || '').trim();
     const tx = String(transactionId || '').trim();
@@ -374,49 +438,118 @@ export class RestaurantMenuService {
     const integration = Number(actualIntegrationShareCents);
     const paystack = Number(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
-    if (!this.db || !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference) ||
-        !/^[1-9][0-9]{0,19}$/.test(tx) || BigInt(tx) > 18446744073709551615n ||
-        !/^CHARGE_[1-9][0-9]{0,19}$/.test(event) ||
-        !Number.isSafeInteger(amount) || amount <= 0 ||
-        !Number.isSafeInteger(paid) || paid <= 0 || paid > Number(now) ||
-        !Number.isSafeInteger(courier) || courier <= 0 ||
-        !Number.isSafeInteger(integration) || integration < 0 ||
-        !Number.isSafeInteger(paystack) || paystack < 0 ||
-        (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))) {
-      return { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' };
+    if (!this.db || !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference)) {
+      return { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_REFERENCE' };
     }
     const offer = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
-    if (!offer || offer.payment_initialization_state !== 'READY' ||
-        offer.payment_state !== 'PENDING' || offer.offer_state !== 'PAYMENT_PENDING' ||
-        Number(offer.expected_courier_share_cents) !== courier ||
-        Number(offer.expected_platform_share_cents) !== integration + paystack ||
-        amount !== courier + integration + paystack) {
-      if (offer && offer.paystack_transaction_id === tx && offer.payment_event_id === event &&
-          offer.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer };
+    if (!offer) return { updated: false, reason: 'RECOVERY_PAYMENT_REFERENCE_NOT_FOUND' };
+    if (offer.paystack_transaction_id === tx && offer.payment_event_id === event &&
+        offer.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer };
+
+    const validIdentity = /^[1-9][0-9]{0,19}$/.test(tx) &&
+      BigInt(tx || '0') <= 18446744073709551615n &&
+      /^CHARGE_[1-9][0-9]{0,19}$/.test(event);
+    const validEvidence = validIdentity && splitVerified === true && String(currency).toUpperCase() === 'ZAR' &&
+      Number.isSafeInteger(amount) && amount > 0 &&
+      Number.isSafeInteger(paid) && paid > 0 && paid <= Number(now) &&
+      Number.isSafeInteger(courier) && courier > 0 &&
+      Number.isSafeInteger(integration) && integration >= 0 &&
+      Number.isSafeInteger(paystack) && paystack >= 0 &&
+      (fee === null || (Number.isSafeInteger(fee) && fee >= 0)) &&
+      Number(offer.expected_courier_share_cents) === courier &&
+      Number(offer.expected_platform_share_cents) === integration + paystack &&
+      amount === courier + integration + paystack;
+    const pendingInitialization = offer.payment_state === 'PENDING' && offer.offer_state === 'PAYMENT_PENDING';
+    const quarantinedMismatch = offer.payment_state === 'UNCERTAIN' && offer.offer_state === 'UNCERTAIN' &&
+      offer.payment_initialization_error === 'RECOVERY_PAYMENT_EVIDENCE_MISMATCH';
+    const payableState = ['READY','UNCERTAIN'].includes(offer.payment_initialization_state) &&
+      (pendingInitialization || quarantinedMismatch);
+
+    if (!validEvidence || !payableState) {
+      // A signed charge-success event tied to this exact durable reference
+      // must not leave the offer looking payable when its evidence conflicts.
+      // Quarantine both records atomically; do not mark the charge verified.
+      if (pendingInitialization && ['READY','UNCERTAIN'].includes(offer.payment_initialization_state)) {
+        const quarantined = await this.db.batch([
+          this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+            SET payment_state='UNCERTAIN', offer_state='UNCERTAIN',
+                payment_initialization_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH', updated_at=?
+            WHERE approval_id=? AND payment_reference=? AND payment_state='PENDING'
+              AND offer_state='PAYMENT_PENDING'
+              AND payment_initialization_state IN ('READY','UNCERTAIN')`)
+            .bind(Number(now), String(offer.approval_id), reference),
+          this.db.prepare(`UPDATE restaurant_orders
+            SET courier_booking_state='UNCERTAIN',
+                courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH',
+                courier_failure_customer_notice_state='PENDING',
+                courier_failure_owner_notice_state='PENDING', updated_at=?
+            WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+              AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+              AND courier_booking_state IN ('REJECTED','NOT_STARTED')`)
+            .bind(Number(now), String(offer.order_id))
+        ]);
+        return {
+          updated: false,
+          quarantined: Number(quarantined?.[0]?.meta?.changes || 0) === 1,
+          reason: 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH'
+        };
+      }
       return { updated: false, reason: 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH' };
     }
-    const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > now
+
+    const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > Number(now)
       ? 'PAYMENT_VERIFIED' : 'UNCERTAIN';
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
+    const updateOffer = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_initialization_state='READY',
+          payment_initialization_error=CASE WHEN ?='UNCERTAIN'
+            THEN 'RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED' ELSE NULL END,
+          payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
           paid_at=?, actual_courier_share_cents=?, actual_integration_share_cents=?,
           actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
-      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='READY'
-        AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
-        AND expected_courier_share_cents=? AND expected_platform_share_cents=?`)
-      .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
-        String(offer.approval_id), reference, courier, integration + paystack).run();
-    if (Number(result?.meta?.changes || 0) === 1) {
-      if (nextOfferState === 'UNCERTAIN') {
-        await this.db.prepare(`UPDATE restaurant_orders
+      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state IN ('READY','UNCERTAIN')
+        AND ((payment_state='PENDING' AND offer_state='PAYMENT_PENDING')
+          OR (payment_state='UNCERTAIN' AND offer_state='UNCERTAIN'
+            AND payment_initialization_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))
+        AND expected_courier_share_cents=? AND expected_platform_share_cents=?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL
+            AND (o.courier_booking_state='REJECTED'
+              OR (o.courier_booking_state='UNCERTAIN'
+                AND o.courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))
+        )`).bind(nextOfferState, nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
+          String(offer.approval_id), reference, courier, integration + paystack);
+    const updateOrder = nextOfferState === 'PAYMENT_VERIFIED'
+      ? this.db.prepare(`UPDATE restaurant_orders
+          SET courier_booking_state='REJECTED', courier_booking_error=NULL,
+              courier_failure_customer_notice_state=CASE WHEN courier_failure_customer_notice_state='PENDING' THEN 'REJECTED' ELSE courier_failure_customer_notice_state END,
+              courier_failure_owner_notice_state=CASE WHEN courier_failure_owner_notice_state='PENDING' THEN 'REJECTED' ELSE courier_failure_owner_notice_state END,
+              updated_at=?
+          WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+            AND payment_split_state='VERIFIED' AND prep_status='READY'
+            AND courier_booking_id IS NULL
+            AND (courier_booking_state='REJECTED'
+              OR (courier_booking_state='UNCERTAIN'
+                AND courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))`)
+          .bind(now, String(offer.order_id))
+      : this.db.prepare(`UPDATE restaurant_orders
           SET courier_booking_state='UNCERTAIN',
               courier_booking_error='RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY',
               courier_failure_customer_notice_state='PENDING',
               courier_failure_owner_notice_state='PENDING', updated_at=?
           WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-            AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'`)
-          .bind(now, String(offer.order_id)).run();
-      }
+            AND payment_split_state='VERIFIED' AND prep_status='READY'
+            AND courier_booking_id IS NULL
+            AND (courier_booking_state='REJECTED'
+              OR (courier_booking_state='UNCERTAIN'
+                AND courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))`)
+          .bind(now, String(offer.order_id));
+    const results = await this.db.batch([updateOffer, updateOrder]);
+    if (Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1) {
       return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
     }
     const latest = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
@@ -612,19 +745,117 @@ export class RestaurantMenuService {
     return true;
   }
 
-  async expireFoodDeliveryRecoveryOffers(now = Date.now(), limit = 100) {
-    if (!this.db || !Number.isSafeInteger(Number(now)) ||
-        !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return 0;
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET offer_state='EXPIRED', updated_at=?
-      WHERE approval_id IN (
-        SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+  async reconcileFoodDeliveryRecoveryApprovalTombstones(now = Date.now()) {
+    if (!this.db?.batch || !Number.isSafeInteger(Number(now))) return 0;
+    const timestamp = Number(now);
+    // Repair only legacy rows where the exact actor/action/resource/payload
+    // already has a durable terminal tombstone. Never recreate or reuse IDs.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state=CASE
+          WHEN (SELECT t.terminal_state FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash)='CONSUMED'
+            AND quote_expires_at>? THEN 'APPROVED'
+          WHEN (SELECT t.terminal_state FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash)='CONSUMED'
+            THEN 'EXPIRED'
+          ELSE 'DECLINED' END,
+          updated_at=?
         WHERE offer_state='PENDING_APPROVAL'
-          AND (quote_expires_at<=? OR approval_expires_at<=?)
-        ORDER BY quote_expires_at ASC LIMIT ?
-      ) AND offer_state='PENDING_APPROVAL'`)
-      .bind(Number(now), Number(now), Number(now), limit).run();
-    return Number(result?.meta?.changes || 0);
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash
+              AND t.terminal_state IN ('CONSUMED','RELEASED')
+          )`).bind(timestamp),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='OFFERED', recovery_quote_error=NULL, updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state IN ('APPROVED','DECLINED','EXPIRED')
+              AND EXISTS (
+                SELECT 1 FROM mrai_action_approval_tombstones t
+                WHERE t.approval_id=r.approval_id
+                  AND t.user_id=REPLACE(r.customer_phone,'+','')
+                  AND t.domain='FOOD_DELIVERY_RECOVERY'
+                  AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+                  AND t.resource_id=r.order_id AND t.payload_hash=r.payload_hash
+                  AND t.terminal_state IN ('CONSUMED','RELEASED')
+              )
+          )`).bind(timestamp)
+    ]);
+    return results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+  }
+
+  async expireFoodDeliveryRecoveryOffers(now = Date.now(), limit = 100) {
+    if (!this.db?.batch || !Number.isSafeInteger(Number(now)) ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return 0;
+    const timestamp = Number(now);
+    // Unpaid customer offers can expire normally. A verified delivery charge
+    // whose quote expires before booking is different: retain payment evidence,
+    // quarantine the offer/order, and route it to the existing two-person
+    // recovery-refund review. Never book an expired quote or refund automatically.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='EXPIRED', updated_at=?
+        WHERE approval_id IN (
+          SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+          WHERE offer_state='PENDING_APPROVAL'
+            AND (quote_expires_at<=? OR approval_expires_at<=?)
+          ORDER BY quote_expires_at ASC LIMIT ?
+        ) AND offer_state='PENDING_APPROVAL'`)
+        .bind(timestamp, timestamp, timestamp, limit),
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN',
+            payment_initialization_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+            updated_at=?
+        WHERE approval_id IN (
+          SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+          WHERE offer_state='PAYMENT_VERIFIED' AND payment_state='VERIFIED'
+            AND quote_expires_at<=? AND courier_booking_id IS NULL
+          ORDER BY quote_expires_at ASC LIMIT ?
+        ) AND offer_state='PAYMENT_VERIFIED' AND payment_state='VERIFIED'
+          AND courier_booking_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM restaurant_orders o
+            WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND o.status='PAID' AND o.payment_status='PAID'
+              AND o.payment_split_state='VERIFIED' AND o.courier_booking_id IS NULL
+              AND o.courier_booking_state='REJECTED'
+          )`)
+        .bind(timestamp, timestamp, limit),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='UNCERTAIN',
+            courier_booking_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
+        WHERE courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+          AND order_id IN (
+            SELECT order_id FROM restaurant_food_delivery_recovery_quotes
+            WHERE offer_state='UNCERTAIN'
+              AND payment_initialization_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'
+              AND updated_at=?
+          ) AND status='PAID' AND payment_status='PAID'
+            AND payment_split_state='VERIFIED'`)
+        .bind(timestamp, timestamp)
+    ]);
+    return results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
   }
 
   // A worker that stops during a recipient send must not leave the notice
@@ -1192,9 +1423,10 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'INVALID_STATUS' };
     }
     const row = await this.db.prepare(
-      `SELECT order_id, customer_phone, delivery_status,
+      `SELECT o.order_id, o.customer_phone, o.delivery_status, m.owner_phone,
         (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?) AS booking_count
-       FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED' LIMIT 1`
+       FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+       WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' LIMIT 1`
     ).bind(safeBookingId, safeBookingId).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     if (Number(row.booking_count) !== 1) {
@@ -1215,10 +1447,12 @@ export class RestaurantMenuService {
         .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
           normalized, now, now, safeBookingId, row.delivery_status, safeBookingId),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
-        (event_id, order_id, booking_id, delivery_status, customer_phone, notification_state, created_at, updated_at)
-        SELECT ?, order_id, courier_booking_id, ?, customer_phone, 'PENDING', ?, ?
-        FROM restaurant_orders
-        WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
+        (event_id, order_id, booking_id, delivery_status, customer_phone, owner_phone,
+          notification_state, owner_notification_state, created_at, updated_at)
+        SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone, m.owner_phone,
+          'PENDING', CASE WHEN m.owner_phone IS NULL OR TRIM(m.owner_phone)='' THEN 'REJECTED' ELSE 'PENDING' END, ?, ?
+        FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' AND o.delivery_status=?
           AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
         .bind(eventId, normalized, now, now, safeBookingId, normalized, safeBookingId)
     ]);
@@ -1226,6 +1460,24 @@ export class RestaurantMenuService {
       return { updated: false, reason: 'STATUS_CHANGED_CONCURRENTLY' };
     }
     return { updated: true, orderId: row.order_id, eventId, notificationQueued: true };
+  }
+
+  async claimDeliveryStatusOwnerNotification(eventId) {
+    if (!this.db || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET owner_notification_state='PROCESSING', owner_notification_error=NULL, updated_at=?
+      WHERE event_id=? AND owner_notification_state='PENDING' AND owner_phone IS NOT NULL AND TRIM(owner_phone)<>''`)
+      .bind(Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishDeliveryStatusOwnerNotification(eventId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
+      SET owner_notification_state=?, owner_notification_error=?, updated_at=?
+      WHERE event_id=? AND owner_notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   async claimDeliveryStatusNotification(eventId) {
@@ -1710,9 +1962,11 @@ export class RestaurantMenuService {
 
   async reportPreparationDelay(ownerPhone, orderId, additionalMinutes) {
     const minutes = Number(additionalMinutes);
+    // One owner-requested extension per order, capped at 30 minutes.
+    // A populated revised deadline is the durable single-use marker.
     if (!this.db || !String(ownerPhone || '').trim() ||
         !/^[A-Za-z0-9_-]{6,100}$/.test(String(orderId || '')) ||
-        !Number.isInteger(minutes) || minutes < 5 || minutes > 120) {
+        !Number.isInteger(minutes) || minutes < 5 || minutes > 30) {
       return { updated: false, reason: 'INVALID_DELAY' };
     }
     const revisedEta = Date.now() + minutes * 60 * 1000;
@@ -1723,6 +1977,7 @@ export class RestaurantMenuService {
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
         AND prep_status IN ('PREPARING','DELAYED','OVERDUE')
+        AND prep_revised_deadline_at IS NULL
         AND courier_booking_id IS NULL
         AND EXISTS (
           SELECT 1 FROM restaurant_menus m

@@ -159,3 +159,139 @@ export async function consumeActionApproval(db, args) {
     expires_at: Number(args.expiresAt) || undefined
   };
 }
+
+
+/**
+ * Atomically terminalize an exact approval and apply its domain transition.
+ * The guard is checked while creating the tombstone; the final mutation must
+ * reference that exact tombstone. D1 batch executes all statements in one
+ * transaction, so a crash cannot consume/release an approval without moving
+ * the corresponding domain row.
+ */
+async function terminalizeActionApprovalWithMutation(db, {
+  userId, approvalId, domain, action, resourceId, payloadHash, now = Date.now(),
+  terminalState, requireUnexpired = false, guardSql, guardArgs = [], mutationStatement
+}) {
+  if (!db?.prepare || typeof db.batch !== 'function' || !mutationStatement ||
+      typeof guardSql !== 'string' || !guardSql.trim()) {
+    throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  }
+  requireIdentity({ approvalId, domain, action, resourceId, payloadHash });
+  const actor = canonicalActorId(userId);
+  if (!['CONSUMED', 'RELEASED'].includes(terminalState)) throw new TypeError('INVALID_APPROVAL_TERMINAL_STATE');
+  const expiryClause = requireUnexpired ? ' AND expires_at > ?' : '';
+  const insertArgs = [terminalState, now, actor, approvalId, domain, action, resourceId, payloadHash];
+  if (requireUnexpired) insertArgs.push(now);
+  insertArgs.push(...guardArgs);
+
+  const insertTombstone = db.prepare(`
+    INSERT INTO mrai_action_approval_tombstones
+      (approval_id, user_id, domain, action, resource_id, payload_hash, expires_at, terminal_state, terminal_at)
+    SELECT approval_id, user_id, domain, action, resource_id, payload_hash, expires_at, ?, ?
+    FROM mrai_action_approval_locks
+    WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ?
+      AND resource_id = ? AND payload_hash = ?${expiryClause}
+      AND EXISTS (${guardSql})
+    ON CONFLICT(approval_id) DO NOTHING
+  `).bind(...insertArgs);
+
+  const deleteArgs = [actor, approvalId, domain, action, resourceId, payloadHash];
+  if (requireUnexpired) deleteArgs.push(now);
+  deleteArgs.push(approvalId, actor, domain, action, resourceId, payloadHash, terminalState, now);
+  const deleteLock = db.prepare(`
+    DELETE FROM mrai_action_approval_locks
+    WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ?
+      AND resource_id = ? AND payload_hash = ?${requireUnexpired ? ' AND expires_at > ?' : ''}
+      AND EXISTS (
+        SELECT 1 FROM mrai_action_approval_tombstones t
+        WHERE t.approval_id = ? AND t.user_id = ? AND t.domain = ? AND t.action = ?
+          AND t.resource_id = ? AND t.payload_hash = ?
+          AND t.terminal_state = ? AND t.terminal_at = ?
+      )
+  `).bind(...deleteArgs);
+
+  const results = await db.batch([insertTombstone, deleteLock, mutationStatement]);
+  return changes(results?.[0]) === 1 && changes(results?.[1]) === 1 && changes(results?.[2]) === 1;
+}
+
+export async function consumeActionApprovalWithMutation(db, args) {
+  return terminalizeActionApprovalWithMutation(db, {
+    ...args, terminalState: 'CONSUMED', requireUnexpired: true
+  });
+}
+
+export async function releaseActionApprovalWithMutation(db, args) {
+  return terminalizeActionApprovalWithMutation(db, {
+    ...args, terminalState: 'RELEASED'
+  });
+}
+
+
+/**
+ * Reserve an exact approval and persist its domain object in the same D1
+ * transaction. Use this when a reservation must never outlive a failed create.
+ */
+export async function reserveActionApprovalWithMutation(db, {
+  userId, approvalId, domain, action, resourceId, payloadHash, expiresAt,
+  now = Date.now(), guardSql, guardArgs = [], mutationStatements = []
+}) {
+  if (!db?.prepare || typeof db.batch !== 'function' ||
+      typeof guardSql !== 'string' || !guardSql.trim() ||
+      !Array.isArray(mutationStatements) || mutationStatements.length === 0) {
+    throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  }
+  requireIdentity({ approvalId, domain, action, resourceId, payloadHash });
+  const actor = canonicalActorId(userId);
+  const expiry = Number(expiresAt);
+  if (!Number.isFinite(expiry) || expiry <= now) throw new Error('APPROVAL_EXPIRY_INVALID');
+
+  const expireOld = db.prepare(`
+    INSERT INTO mrai_action_approval_tombstones
+      (approval_id, user_id, domain, action, resource_id, payload_hash, expires_at, terminal_state, terminal_at)
+    SELECT approval_id, user_id, domain, action, resource_id, payload_hash, expires_at, 'EXPIRED', ?
+    FROM mrai_action_approval_locks
+    WHERE user_id = ? AND expires_at <= ?
+    ON CONFLICT(approval_id) DO NOTHING
+  `).bind(now, actor, now);
+  const deleteExpired = db.prepare(`
+    DELETE FROM mrai_action_approval_locks
+    WHERE user_id = ? AND expires_at <= ?
+      AND EXISTS (
+        SELECT 1 FROM mrai_action_approval_tombstones t
+        WHERE t.approval_id = mrai_action_approval_locks.approval_id
+          AND t.user_id = mrai_action_approval_locks.user_id
+          AND t.terminal_state = 'EXPIRED'
+      )
+  `).bind(actor, now);
+  const reserve = db.prepare(`
+    INSERT INTO mrai_action_approval_locks
+      (user_id, approval_id, domain, action, resource_id, payload_hash, expires_at, created_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (
+      SELECT 1 FROM mrai_action_approval_tombstones WHERE approval_id = ?
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM mrai_action_approval_locks WHERE approval_id = ? AND user_id <> ?
+    )
+    AND EXISTS (${guardSql})
+    ON CONFLICT(user_id) DO UPDATE SET
+      approval_id=excluded.approval_id, domain=excluded.domain, action=excluded.action,
+      resource_id=excluded.resource_id, payload_hash=excluded.payload_hash,
+      expires_at=excluded.expires_at, created_at=excluded.created_at
+    WHERE mrai_action_approval_locks.expires_at <= excluded.created_at
+       OR (
+         mrai_action_approval_locks.approval_id = excluded.approval_id
+         AND mrai_action_approval_locks.domain = excluded.domain
+         AND mrai_action_approval_locks.action = excluded.action
+         AND mrai_action_approval_locks.resource_id = excluded.resource_id
+         AND mrai_action_approval_locks.payload_hash = excluded.payload_hash
+         AND mrai_action_approval_locks.expires_at = excluded.expires_at
+         AND mrai_action_approval_locks.expires_at > excluded.created_at
+       )
+  `).bind(actor, approvalId, domain, action, resourceId, payloadHash,
+    expiry, now, approvalId, approvalId, actor, ...guardArgs);
+
+  const results = await db.batch([expireOld, deleteExpired, reserve, ...mutationStatements]);
+  return changes(results?.[2]) === 1 &&
+    mutationStatements.every((_, index) => changes(results?.[index + 3]) === 1);
+}
