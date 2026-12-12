@@ -11,7 +11,6 @@ import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid } from '../privacy/accountErasure.js';
-import { reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
