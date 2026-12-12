@@ -251,6 +251,24 @@ export class LeverApplicationAdapter {
       clean(doc.objectKey || doc.key) === clean(profile.resumeObjectKey))) {
       documents.push({ objectKey: profile.resumeObjectKey });
     }
+    let rawVacancy = null;
+    if (vacancy) {
+      try { rawVacancy = JSON.parse(vacancy.raw_json || '{}'); } catch { rawVacancy = {}; }
+      if (rawVacancy?.lever?.provider !== 'LEVER' || !clean(rawVacancy?.lever?.postingId) || !leverJobUrl(rawVacancy)) {
+        return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      }
+      const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
+        ? vacancy.requiredDocuments
+        : (Array.isArray(rawVacancy?.requiredDocuments) ? rawVacancy.requiredDocuments : []);
+      const documentChecklist = buildRequiredDocumentChecklist(profile, requiredDocuments);
+      const missingDocuments = documentChecklist
+        .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
+        .map((item) => item.requirement);
+      if (missingDocuments.length) {
+        return { success: false, status: 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING',
+          missing: missingDocuments, documentChecklist };
+      }
+    }
     const approvedDocumentHashes = {};
     const keys = [...new Set(documents.map((doc) => clean(doc?.objectKey || doc?.key)).filter(Boolean))];
     for (const key of keys) {
@@ -282,23 +300,7 @@ export class LeverApplicationAdapter {
     }
     profile.approvedDocumentHashes = approvedDocumentHashes;
     if (vacancy) {
-      const raw = (() => {
-        try { return JSON.parse(vacancy.raw_json || '{}'); } catch { return {}; }
-      })();
-      if (raw?.lever?.provider !== 'LEVER' || !clean(raw?.lever?.postingId) || !leverJobUrl(raw)) {
-        return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
-      }
-      const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
-        ? vacancy.requiredDocuments
-        : (Array.isArray(raw?.requiredDocuments) ? raw.requiredDocuments : []);
-      const documentChecklist = buildRequiredDocumentChecklist(profile, requiredDocuments);
-      const missingDocuments = documentChecklist
-        .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
-        .map((item) => item.requirement);
-      if (missingDocuments.length) {
-        return { success: false, status: 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING',
-          missing: missingDocuments, documentChecklist };
-      }
+      const raw = rawVacancy;
       const apiKey = await this.apiKeyForVacancy(vacancy, raw);
       if (!apiKey) return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
       const controller = new AbortController();
