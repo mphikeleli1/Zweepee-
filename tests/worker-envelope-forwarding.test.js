@@ -21,8 +21,8 @@ test('retired phrase-triggered escrow release is not reachable from WhatsApp ses
 
 test('button events carrying text still require AI classification and fail closed if unavailable', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(!locationObj && incomingForIntent\.length > 0\) \{\s*if \(env\?\.AI\)/);
-  assert.match(source, /if \(frontDoorAiFailure && !locationObj && incomingForIntent\.length > 0\)/);
+  assert.match(source, /if \(incomingForIntent\.length > 0\) \{\s*if \(env\?\.AI\)/);
+  assert.match(source, /if \(frontDoorAiFailure && incomingForIntent\.length > 0\)/);
 });
 
 test('worker binds a pending conversational offer into the active-journey contract', async () => {
@@ -43,4 +43,10 @@ test('worker applies the professional-advice block before session execution', as
   const dispatch = source.indexOf('sessionEngine.handleIncomingMessage(sender');
   assert.ok(gate >= 0 && dispatch > gate,
     'professional-advice policy must run before session execution');
+});
+
+test('location messages with captions still pass through the AI safety gate', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(incomingForIntent\.length > 0\) \{\s*if \(env\?\.AI\)/);
+  assert.match(source, /if \(frontDoorAiFailure && incomingForIntent\.length > 0\)/);
 });
