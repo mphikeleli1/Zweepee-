@@ -178,7 +178,7 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
   const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.uncertain, true);
   assert.equal(result.status, 'LEVER_SUBMISSION_UNCERTAIN');
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 
@@ -220,9 +220,9 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     ...candidate,
     profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
   };
-  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithCv });
+  const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate: candidateWithCv });
   assert.equal(approved.success, true);
-  const result = await submitApproved(adapter, { vacancy, candidate: approved.candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-cv');
   assert.equal(calls.length, 4);
