@@ -2220,18 +2220,22 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
-    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION')) {
-      const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
-      if (payoutMatch) {
-        const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
+    if (!buttonPayload && (businessAction === 'SET_RESTAURANT_PAYOUT_ACCOUNT' || foodAction === 'GET_ORDER_STATUS' || foodAction === 'PAY_ORDER')) {
+      const payoutCode = String(businessTask?.entities?.subaccountCode || '').trim();
+      if (businessAction === 'SET_RESTAURANT_PAYOUT_ACCOUNT' && /^ACCT_[A-Za-z0-9]{6,}$/.test(payoutCode)) {
+        const saved = await menuService.setPaystackSubaccount(waId, payoutCode);
         return { text: saved
           ? '✅ Restaurant Paystack payout account saved. Future food orders can route the restaurant share directly to this subaccount.'
           : '🛡️ I have not changed the payout destination. Account binding is disabled until the Paystack recipient is independently verified and the exact change is approved.' };
       }
 
-      const statusMatch = menuText.match(/^order status\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (statusMatch) {
-        const order = await menuService.getCustomerOrder(statusMatch[1], waId);
+      const orderId = String(foodTask?.entities?.orderId || '').trim();
+      const validOrderId = /^[A-Za-z0-9_-]{6,100}$/.test(orderId);
+      if ((foodAction === 'GET_ORDER_STATUS' || foodAction === 'PAY_ORDER') && !validOrderId) {
+        return { text: 'Please provide the exact order reference. I have not retrieved or changed any order.' };
+      }
+      if (foodAction === 'GET_ORDER_STATUS') {
+        const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
         const statusText = {
           PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
@@ -2251,13 +2255,12 @@ export class WhatsAppSessionEngine {
             Number(order.quote_expires_at) <= Date.now()) {
           statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
         }
-        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
+        return { text: `📦 *Order status: ${orderId}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
       }
 
-      const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);
-      if (paymentMatch) {
-        const orderId = paymentMatch[1];
-        const email = paymentMatch[2].toLowerCase();
+      const email = String(foodTask?.entities?.email || '').trim().toLowerCase();
+      if (foodAction === 'PAY_ORDER') {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { text: 'Please provide the email address for the payment receipt. No payment link has been created.' };
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
         const quoteExpired = Number(order.quote_expires_at) <= Date.now();
