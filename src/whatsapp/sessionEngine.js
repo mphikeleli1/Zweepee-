@@ -2268,16 +2268,18 @@ export class WhatsAppSessionEngine {
       // Internal redispatches are fresh interpretation events bound to current state.
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
+          const googleWorkspaceJourney = getGoogleWorkspaceJourneyContext(gateSession);
+          const internalActiveJourney = gateSession?.pendingAccountErasure
+            ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
+            : googleWorkspaceJourney
+              ? googleWorkspaceJourney
+              : gateSession?.pendingUniversalExecution
+                ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+                : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
+                  ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
+                  : null;
           const internalInterpretation = await this.aiInterpreter(rawInboundText, {
-            activeJourney: gateSession?.pendingAccountErasure
-              ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
-              : getGoogleWorkspaceJourneyContext(gateSession)
-                ? getGoogleWorkspaceJourneyContext(gateSession)
-                : gateSession?.pendingUniversalExecution
-                  ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
-                  : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
-                    ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
-                    : null
+            activeJourney: internalActiveJourney
           });
           const internalId = `internal:${crypto.randomUUID()}`;
           const internalResult = createInterpretationEnvelope({
@@ -2286,6 +2288,7 @@ export class WhatsAppSessionEngine {
             actorId: waId,
             rawText: rawInboundText,
             stateVersion: gateStateVersion,
+            activeJourneyType: internalActiveJourney?.type || null,
             allowedIntents: INTENT_WHITELIST
           });
           interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
