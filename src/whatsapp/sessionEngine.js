@@ -3338,7 +3338,7 @@ export class WhatsAppSessionEngine {
     }
     
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
@@ -3404,7 +3404,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasIntent('CV_REQUEST') && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -3439,7 +3439,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL') || aiConfirmedJourneyAnswer) && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
@@ -4359,7 +4359,7 @@ export class WhatsAppSessionEngine {
 
     // Candidate-reported external applications are tracked without pretending
     // that mrAI or the employer independently verified submission.
-    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
+    const reportedAppliedMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
@@ -4367,8 +4367,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    const approveMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment', approveMatch[1]);
       if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
@@ -4420,7 +4420,7 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -4431,7 +4431,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('CV_REQUEST') && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -4444,7 +4444,7 @@ export class WhatsAppSessionEngine {
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
@@ -4987,7 +4987,7 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
+    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING') && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
@@ -5455,7 +5455,7 @@ export class WhatsAppSessionEngine {
     }
 
     // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
+    if (hasIntent('CV_DELIVERY', 'CV_REQUEST') && (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae'))) {
       const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
         employerPhone: waId,
         rawCvText: text,
