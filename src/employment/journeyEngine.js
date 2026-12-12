@@ -773,9 +773,11 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', applications: [] };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const result = await this.db.prepare(`
-      SELECT a.application_id, a.application_ref, a.status, c.full_name, c.phone_number, c.profile_json,
-             v.title, v.company_name, v.location, v.salary_min_cents, v.salary_max_cents, v.source_name,
-             v.application_url, v.expires_at
+      SELECT a.application_id, a.application_ref, a.status, a.approval_expires_at,
+             c.candidate_id, c.full_name, c.phone_number, c.profile_json,
+             v.vacancy_id, v.employer_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
+             v.title, v.company_name, v.location, v.description, v.salary_min_cents, v.salary_max_cents,
+             v.application_url, v.application_method, v.source_name, v.source_reference, v.posted_at, v.raw_json
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -785,7 +787,62 @@ export class EmploymentJourneyEngine {
         AND (v.expires_at IS NULL OR v.expires_at > ?)
       ORDER BY a.created_at DESC LIMIT ?
     `).bind(phoneNumber, now(), now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
-    return { success: true, applications: result.results || [] };
+    const applications = [];
+    for (const row of result.results || []) {
+      const prepared = await buildApprovedSubmissionSnapshot(row, phoneNumber, this.applicationAdapter);
+      if (!prepared.success) continue;
+      const previewJson = JSON.stringify(prepared.snapshot);
+      const previewHash = await hashApprovalPayload(prepared.snapshot);
+      const previewAt = now();
+      const saved = await this.db.prepare(`
+        UPDATE employment_applications
+        SET approval_preview_json=?, approval_preview_hash=?, updated_at=?
+        WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+          AND approval_expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM employment_candidates c
+            WHERE c.candidate_id=employment_applications.candidate_id
+              AND c.phone_number=? AND c.application_mandate=1
+              AND c.full_name=? AND c.profile_json=?
+          )
+          AND EXISTS (
+            SELECT 1 FROM employment_vacancies v
+            WHERE v.vacancy_id=employment_applications.vacancy_id
+              AND v.status='ACTIVE' AND v.source_verified=1
+              AND (v.expires_at IS NULL OR v.expires_at > ?)
+              AND v.title=? AND v.company_name=?
+              AND COALESCE(v.employer_id, '') = COALESCE(?, '')
+              AND COALESCE(v.salary_min_cents, 0) = COALESCE(?, 0)
+              AND COALESCE(v.salary_max_cents, 0) = COALESCE(?, 0)
+              AND v.source_name=?
+              AND COALESCE(v.expires_at, 0) = COALESCE(?, 0)
+              AND COALESCE(v.application_url, '') = COALESCE(?, '')
+              AND COALESCE(v.raw_json, '{}') = COALESCE(?, '{}')
+              AND COALESCE(v.description, '') = COALESCE(?, '')
+              AND COALESCE(v.location, '') = COALESCE(?, '')
+              AND COALESCE(v.application_method, '') = COALESCE(?, '')
+              AND COALESCE(v.source_reference, '') = COALESCE(?, '')
+              AND COALESCE(v.posted_at, 0) = COALESCE(?, 0)
+          )
+      `).bind(
+        previewJson, previewHash, previewAt, row.application_id, previewAt,
+        phoneNumber, row.full_name, row.profile_json, previewAt,
+        row.title, row.company_name, row.employer_id || null,
+        row.salary_min_cents || 0, row.salary_max_cents || 0, row.source_name,
+        row.expires_at || 0, row.application_url || null, row.raw_json || '{}',
+        row.description || '', row.location || '', row.application_method || '',
+        row.source_reference || '', row.posted_at || 0
+      ).run();
+      if (Number(saved.meta?.changes || 0) !== 1) continue;
+      applications.push({
+        ...row,
+        full_name: prepared.snapshot.candidate.fullName,
+        phone_number: prepared.snapshot.candidate.phone,
+        profile_json: JSON.stringify(prepared.snapshot.candidate.profile),
+        approval_preview_hash: previewHash
+      });
+    }
+    return { success: true, applications };
   }
 
   async approveApplication(phone, applicationRef) {
