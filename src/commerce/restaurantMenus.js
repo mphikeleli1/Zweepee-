@@ -52,6 +52,74 @@ export class RestaurantMenuService {
     return false;
   }
 
+  // Persist a replacement courier quote as a customer offer only. This
+  // method never changes payment or booking state and only accepts paid,
+  // verified, READY orders whose original quote has expired.
+  async createFoodDeliveryRecoveryOffer({
+    approvalId, orderId, customerPhone, providerId, providerQuoteId, providerName,
+    goodsSubtotalCents, courierCostCents, courierMarginCents, customerTotalCents,
+    currency = 'ZAR', etaMinutes, quoteExpiresAt, payloadHash, now = Date.now()
+  }) {
+    const values = {
+      approvalId: String(approvalId || '').trim(),
+      orderId: String(orderId || '').trim(),
+      customerPhone: String(customerPhone || '').trim(),
+      providerId: String(providerId || '').trim(),
+      providerQuoteId: String(providerQuoteId || '').trim(),
+      providerName: String(providerName || '').trim(),
+      goodsSubtotalCents: Number(goodsSubtotalCents),
+      courierCostCents: Number(courierCostCents),
+      courierMarginCents: Number(courierMarginCents),
+      customerTotalCents: Number(customerTotalCents),
+      etaMinutes: Number(etaMinutes),
+      quoteExpiresAt: Number(quoteExpiresAt),
+      payloadHash: String(payloadHash || '').trim()
+    };
+    const expiry = values.quoteExpiresAt;
+    if (!this.db || !/^[A-Za-z0-9_-]{16,128}$/.test(values.approvalId) ||
+        !/^[A-Za-z0-9._:-]{8,100}$/.test(values.orderId) ||
+        !/^\+?\d{10,15}$/.test(values.customerPhone) ||
+        !values.providerId || values.providerId.length > 100 ||
+        !values.providerQuoteId || values.providerQuoteId.length > 160 ||
+        !values.providerName || values.providerName.length > 120 ||
+        !Number.isSafeInteger(values.goodsSubtotalCents) || values.goodsSubtotalCents <= 0 ||
+        !Number.isSafeInteger(values.courierCostCents) || values.courierCostCents <= 0 ||
+        !Number.isSafeInteger(values.courierMarginCents) || values.courierMarginCents < 0 ||
+        !Number.isSafeInteger(values.customerTotalCents) ||
+        values.customerTotalCents !== values.goodsSubtotalCents + values.courierCostCents + values.courierMarginCents ||
+        currency !== 'ZAR' || !Number.isSafeInteger(values.etaMinutes) || values.etaMinutes <= 0 ||
+        !Number.isSafeInteger(expiry) || expiry <= now || expiry > now + 2 * 60 * 60 * 1000 ||
+        !/^[a-f0-9]{64}$/i.test(values.payloadHash)) {
+      return { created: false, reason: 'INVALID_RECOVERY_OFFER' };
+    }
+    const result = await this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
+      (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
+       goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
+       currency, eta_minutes, quote_expires_at, payload_hash, offer_state, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ZAR', ?, ?, ?, 'PENDING_APPROVAL', ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM restaurant_orders
+        WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND prep_status='READY'
+          AND courier_booking_id IS NULL AND courier_booking_state IN ('REJECTED','NOT_STARTED')
+          AND quote_expires_at<=?
+      )
+      ON CONFLICT(approval_id) DO NOTHING`)
+      .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
+        values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
+        values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
+        values.etaMinutes, expiry, values.payloadHash, now, now,
+        values.orderId, values.customerPhone, now).run();
+    return { created: Number(result?.meta?.changes || 0) === 1 };
+  }
+
+  async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
+    if (!this.db || !String(approvalId || '').trim() || !String(customerPhone || '').trim()) return null;
+    return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
+      WHERE approval_id=? AND customer_phone=? LIMIT 1`)
+      .bind(String(approvalId), String(customerPhone)).first();
+  }
+
   async getCustomerOrder(orderId, customerPhone) {
     if (!this.db) return null;
     return this.db.prepare(`SELECT o.*, m.paystack_subaccount_code, m.owner_phone
