@@ -3118,36 +3118,52 @@ export default {
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
       const [orders, inbound, actions] = await Promise.all([
-        env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
-          payment_split_state, paid_at, payment_reference,
-          restaurant_id, restaurant_name,
-          courier_provider, courier_quote_id, courier_amount_cents,
-          customer_total_cents, quote_expires_at,
-          courier_booking_state, courier_booking_error, courier_booking_id,
-          courier_booking_attempt_count, courier_booking_attempted_at,
-          prep_status, prep_started_at, prep_deadline_at, prep_revised_deadline_at,
-          restaurant_notification_state, restaurant_notification_error,
-          courier_booking_customer_notice_state, courier_booking_customer_notice_error,
-          courier_booking_owner_notice_state, courier_booking_owner_notice_error,
-          courier_failure_customer_notice_state, courier_failure_customer_notice_error,
-          courier_failure_owner_notice_state, courier_failure_owner_notice_error,
-          food_expiry_customer_notice_state, food_expiry_customer_notice_error,
-          food_expiry_owner_notice_state, food_expiry_owner_notice_error, updated_at
-          FROM restaurant_orders
-          WHERE (status='PAID' AND payment_status='PAID' AND courier_booking_id IS NULL
-              AND courier_booking_state='REJECTED')
-            OR restaurant_notification_state='UNCERTAIN'
-            OR courier_booking_state='UNCERTAIN'
-            OR courier_booking_customer_notice_state='UNCERTAIN'
-            OR courier_booking_owner_notice_state='UNCERTAIN'
-            OR courier_failure_customer_notice_state='UNCERTAIN'
-            OR courier_failure_owner_notice_state='UNCERTAIN'
-            OR food_expiry_customer_notice_state='UNCERTAIN'
-            OR food_expiry_owner_notice_state='UNCERTAIN'
-            OR (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?)
-            OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
-            OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
-          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
+        env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.payment_status,
+          o.payment_split_state, o.paid_at, o.payment_reference,
+          o.restaurant_id, o.restaurant_name,
+          o.courier_provider, o.courier_quote_id, o.courier_amount_cents,
+          o.customer_total_cents, o.quote_expires_at,
+          o.courier_booking_state, o.courier_booking_error, o.courier_booking_id,
+          o.courier_booking_attempt_count, o.courier_booking_attempted_at,
+          o.recovery_quote_state, o.recovery_quote_attempted_at, o.recovery_quote_error,
+          o.prep_status, o.prep_started_at, o.prep_deadline_at, o.prep_revised_deadline_at,
+          rq.approval_id AS recovery_approval_id,
+          rq.provider_id AS recovery_provider_id,
+          rq.provider_name AS recovery_provider_name,
+          rq.provider_quote_id AS recovery_provider_quote_id,
+          rq.courier_cost_cents AS recovery_courier_cost_cents,
+          rq.customer_total_cents AS recovery_customer_total_cents,
+          rq.eta_minutes AS recovery_quote_eta_minutes,
+          rq.quote_expires_at AS recovery_quote_expires_at,
+          rq.offer_state AS recovery_offer_state,
+          rq.payment_state AS recovery_payment_state,
+          rq.payment_reference AS recovery_payment_reference,
+          rq.paid_at AS recovery_paid_at,
+          rq.courier_booking_id AS recovery_courier_booking_id,
+          o.restaurant_notification_state, o.restaurant_notification_error,
+          o.courier_booking_customer_notice_state, o.courier_booking_customer_notice_error,
+          o.courier_booking_owner_notice_state, o.courier_booking_owner_notice_error,
+          o.courier_failure_customer_notice_state, o.courier_failure_customer_notice_error,
+          o.courier_failure_owner_notice_state, o.courier_failure_owner_notice_error,
+          o.food_expiry_customer_notice_state, o.food_expiry_customer_notice_error,
+          o.food_expiry_owner_notice_state, o.food_expiry_owner_notice_error, o.updated_at
+          FROM restaurant_orders o
+          LEFT JOIN restaurant_food_delivery_recovery_quotes rq
+            ON rq.order_id=o.order_id AND rq.offer_state='UNCERTAIN'
+          WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
+              AND o.courier_booking_state='REJECTED')
+            OR o.restaurant_notification_state='UNCERTAIN'
+            OR o.courier_booking_state='UNCERTAIN'
+            OR o.courier_booking_customer_notice_state='UNCERTAIN'
+            OR o.courier_booking_owner_notice_state='UNCERTAIN'
+            OR o.courier_failure_customer_notice_state='UNCERTAIN'
+            OR o.courier_failure_owner_notice_state='UNCERTAIN'
+            OR o.food_expiry_customer_notice_state='UNCERTAIN'
+            OR o.food_expiry_owner_notice_state='UNCERTAIN'
+            OR (o.restaurant_notification_state='PROCESSING' AND o.restaurant_notification_attempted_at<?)
+            OR (o.courier_booking_customer_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_booking_owner_notice_state='PROCESSING' AND o.updated_at<?)
+          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
