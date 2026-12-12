@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserveActionApproval, consumeActionApproval, releaseActionApproval, hashApprovalPayload, consumeActionApprovalWithMutation, releaseActionApprovalWithMutation } from '../src/lib/approvalLedger.js';
+import { reserveActionApproval, consumeActionApproval, releaseActionApproval, hashApprovalPayload, consumeActionApprovalWithMutation, releaseActionApprovalWithMutation, reserveActionApprovalWithMutation } from '../src/lib/approvalLedger.js';
 
 function lockDb() {
   const rows = new Map();
@@ -322,4 +322,34 @@ test('recovery approval release and decline transition share one atomic batch', 
   assert.equal(calls[0].length, 3);
   assert.match(calls[0][0].sql, /terminal_state/);
   assert.match(calls[0][2].sql, /terminal_state='RELEASED'/);
+});
+
+
+test('approval reservation and its recovery offer are created in the same D1 transaction', async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) { return { sql, bind(...args) { return { sql, args }; } }; },
+    async batch(statements) {
+      batches.push(statements);
+      return statements.map((_, index) => ({ meta: { changes: index < 2 ? 0 : 1 } }));
+    }
+  };
+  const result = await reserveActionApprovalWithMutation(db, {
+    userId: '+27820000013', approvalId: 'recovery-create-approval',
+    domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+    resourceId: 'food-order-789', payloadHash: 'c'.repeat(64),
+    expiresAt: 9000, now: 5000,
+    guardSql: "SELECT 1 FROM restaurant_orders WHERE order_id=? AND recovery_quote_state='PROCESSING'",
+    guardArgs: ['food-order-789'],
+    mutationStatements: [
+      db.prepare("INSERT INTO restaurant_food_delivery_recovery_quotes (approval_id) SELECT ? WHERE EXISTS (SELECT 1 FROM mrai_action_approval_locks WHERE approval_id=?)").bind('recovery-create-approval','recovery-create-approval'),
+      db.prepare("UPDATE restaurant_orders SET recovery_quote_state='OFFERED' WHERE order_id=? AND EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes WHERE approval_id=?)").bind('food-order-789','recovery-create-approval')
+    ]
+  });
+  assert.equal(result, true);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 5);
+  assert.match(batches[0][2].sql, /INSERT INTO mrai_action_approval_locks/);
+  assert.match(batches[0][3].sql, /mrai_action_approval_locks/);
+  assert.match(batches[0][4].sql, /recovery_quote_state='OFFERED'/);
 });
