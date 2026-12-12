@@ -792,9 +792,10 @@ export class EmploymentJourneyEngine {
     `).bind(phoneNumber, now(), now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
     const applications = [];
     let previewUnavailable = 0;
+    const previewUnavailableStatuses = [];
     for (const row of result.results || []) {
       const prepared = await buildApprovedSubmissionSnapshot(row, phoneNumber, this.applicationAdapter);
-      if (!prepared.success) { previewUnavailable++; continue; }
+      if (!prepared.success) { previewUnavailable++; previewUnavailableStatuses.push(prepared.status || 'PREVIEW_UNAVAILABLE'); continue; }
       const previewJson = JSON.stringify(prepared.snapshot);
       const previewHash = await hashApprovalPayload(prepared.snapshot);
       const previewAt = now();
@@ -846,7 +847,7 @@ export class EmploymentJourneyEngine {
         approval_preview_hash: previewHash
       });
     }
-    return { success: true, applications, previewUnavailable };
+    return { success: true, applications, previewUnavailable, previewUnavailableStatuses };
   }
 
   async approveApplication(phone, applicationRef) {
@@ -1441,7 +1442,45 @@ export class EmploymentJourneyEngine {
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
         const failureStatus = submitted?.status || 'APPLICATION_SUBMISSION_FAILED';
-        if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
+        if (submitted?.status === 'LEVER_FORM_CHANGED_AFTER_APPROVAL') {
+          const refreshedAt = now();
+          const refreshed = await this.db.prepare(`
+            UPDATE employment_applications
+            SET status='AWAITING_APPROVAL', approval_status='PENDING',
+                approval_expires_at=?, approved_at=NULL,
+                approved_submission_json=NULL, approved_submission_hash=NULL,
+                approval_preview_json=NULL, approval_preview_hash=NULL,
+                updated_at=?
+            WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+              AND EXISTS (
+                SELECT 1 FROM employment_candidates c
+                WHERE c.candidate_id=employment_applications.candidate_id
+                  AND c.application_mandate=1 AND c.phone_number=?
+              )
+              AND EXISTS (
+                SELECT 1 FROM employment_vacancies v
+                WHERE v.vacancy_id=employment_applications.vacancy_id
+                  AND v.status='ACTIVE' AND v.source_verified=1
+                  AND (v.expires_at IS NULL OR v.expires_at > ?)
+              )
+          `).bind(
+            refreshedAt + 24 * 60 * 60 * 1000, refreshedAt,
+            row.application_id, row.phone_number, refreshedAt
+          ).run();
+          if (Number(refreshed.meta?.changes || 0) === 1) {
+            await this.recordApplicationEvent(
+              row.application_id,
+              'LEVER_FORM_CHANGED_REAPPROVAL_REQUIRED',
+              'The employer changed the application form after candidate approval. No application was submitted; the candidate must review the new form and approve again.',
+              null
+            );
+            result.applicationsAwaitingFreshApproval = (result.applicationsAwaitingFreshApproval || 0) + 1;
+          } else {
+            await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
+              .bind(refreshedAt, row.application_id).run();
+          }
+          result.lastApplicationStatus = submitted.status;
+        } else if (submitted?.status === 'LEVER_REQUIRED_ANSWERS_MISSING' &&
             Array.isArray(submitted?.missingFields) && submitted.missingFields.length) {
           // Pause outside the dispatch queue until the candidate supplies the
           // missing answers. Re-queueing here would repeatedly call the ATS
