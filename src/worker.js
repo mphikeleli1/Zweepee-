@@ -3428,7 +3428,7 @@ export default {
         prep_owner_45_notice_state: null
       };
       for (const notice of prepNotices.results || []) {
-        for (const [column, recipient] of prepStages) {
+        for (const [column, recipient, stageMessage] of prepStages) {
           if (notice[column] !== 'PENDING') continue;
           const phone = recipient === 'customer' ? notice.customer_phone : notice.owner_phone;
           const claimed = await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='PROCESSING', updated_at=?
