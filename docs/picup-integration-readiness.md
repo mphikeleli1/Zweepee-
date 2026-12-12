@@ -21,6 +21,14 @@ Sources:
 ## Do not invent the wire protocol
 The public integration portal did not expose its API specification during this review. No endpoint paths, HTTP verbs, request schemas, auth header format, signature scheme, webhook event names, idempotency semantics, or sandbox base URL are asserted here. Do not implement guessed Picup endpoints or treat generic courier adapter fields as Picup's actual API.
 
+## Current mrAI callback implementation — not yet Picup-verified
+
+The current Worker exposes `POST /api/v25/webhook/picup`. It authenticates the request with the static shared secret in `COURIER_WEBHOOK_TOKEN`, supplied in the `x-mrai-courier-token` header. It accepts a JSON booking identifier from `bookingId`, `booking_id`, or `waybill_number`, plus a normalized `status`, then applies the existing monotonic delivery state transition and queues notifications.
+
+This is a temporary generic callback boundary, **not evidence that Picup's actual webhook contract matches it**. The current handler does not verify a Picup HMAC/signature, timestamp freshness, or provider event ID; it therefore cannot provide provider-event-level replay detection or event audit deduplication. Duplicate and stale normalized statuses are handled by the local order state machine, which is not a substitute for authenticating the provider's signed event and recording its unique event ID.
+
+Before enabling the callback for Picup production traffic, obtain Picup's documented signing method and event schema. Implement raw-body signature verification (if supported by Picup), timestamp/replay controls, durable provider event-ID deduplication, strict event-to-booking correlation, and provider retry/acknowledgement behaviour exactly as their specification requires. If Picup does not support signed callbacks or unique event IDs, document the compensating controls and require authoritative status polling/reconciliation before launch.
+
 ## Required Picup onboarding package
 Obtain from Picup:
 1. API specification/OpenAPI or complete endpoint documentation.
