@@ -144,3 +144,19 @@ test('rejects forged or unsupported control entities during envelope validation'
   const forged = { ...built.envelope, tasks: [{ ...built.envelope.tasks[0], entities: { decision: 'DELETE' } }] };
   assert.equal(validateInterpretationEnvelope(forged, { actorId: 'user1', messageId: 'approval-2', allowedIntents: allowed }).code, 'INVALID_INTERPRETATION_TASKS');
 });
+
+
+test('drops control intents without a required decision while allowing missing application references to be clarified', () => {
+  const allowed = [...allowedIntents, 'CV_APPROVAL', 'JOB_APPLICATION_DECISION'];
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'CV_APPROVAL', evidence: 'approve my CV', confidence: 0.98, entities: {} },
+      { intent: 'JOB_APPLICATION_DECISION', evidence: 'approve the application', confidence: 0.98, entities: { decision: 'APPROVE' } }
+    ] } },
+    messageId: 'approval-3', actorId: 'user1', rawText: 'approve my CV and approve the application', allowedIntents: allowed
+  });
+  assert.equal(result.envelope.tasks.length, 1);
+  assert.equal(result.envelope.tasks[0].intent, 'JOB_APPLICATION_DECISION');
+  assert.equal(result.envelope.tasks[0].entities.decision, 'APPROVE');
+  assert.equal(result.envelope.tasks[0].entities.applicationRef, undefined);
+});
