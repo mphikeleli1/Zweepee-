@@ -327,8 +327,9 @@ test('vacancy matching recognises common South African job-title equivalents and
   assert.equal(result.success, true);
   assert.equal(result.vacancies.length, 1);
   assert.equal(result.vacancies[0].vacancy_id, 'v1');
-  assert.ok(result.vacancies[0].matchScore > 0);
-  assert.equal(result.vacancies[0].matchEvidence.relevantSkillTerms > 0, true);
+  assert.ok(result.vacancies[0].keywordOverlapScore > 0);
+  assert.equal(result.vacancies[0].keywordMatchEvidence.relevantSkillTerms > 0, true);
+  assert.match(result.vacancies[0].matchDisclaimer, /not a recommendation|job-suitability assessment/i);
 });
 
 
