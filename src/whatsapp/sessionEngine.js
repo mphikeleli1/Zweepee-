@@ -3061,7 +3061,7 @@ export class WhatsAppSessionEngine {
 
     // Universal email action: collect details, prepare an immutable preview,
     // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution && !interpretationEnvelope?.tasks?.length) {
+    if (intakeSession.pendingUniversalExecution && !(interpretationEnvelope?.tasks || []).some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
       const pending = intakeSession.pendingUniversalExecution;
       const approvedAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
       if (aiConfirmedJourneyAnswer && approvedAnswer === 'yes' && /^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
