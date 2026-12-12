@@ -3706,15 +3706,15 @@ export class WhatsAppSessionEngine {
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length) {
-      if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
+      if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
-      if (/^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
+      if (aiConfirmedJourneyAnswer && /^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
         session.pendingOrchestration = null;
         await this.saveSession(waId, session);
         return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
       }
-      if (/^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
+      if (aiConfirmedJourneyAnswer && /^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
         const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
         if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
         active.status = 'PAUSED'; active.updatedAt = Date.now();
@@ -3722,7 +3722,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
       }
-      const done = text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i);
+      const done = aiConfirmedJourneyAnswer ? text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i) : null;
       if (done) {
         const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
         if (!item) return { text: 'That task number is not on your list.' };
@@ -3748,7 +3748,7 @@ export class WhatsAppSessionEngine {
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
           return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
         }
-        const restartSelected = /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
+        const restartSelected = aiConfirmedJourneyAnswer && /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
         if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
           const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
           const answers = item.preparedAnswers || {};
