@@ -31,6 +31,13 @@ function lockDb() {
                 rows.set(userId, { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, createdAt });
                 return { meta: { changes: 1 } };
               }
+              if (sql.includes('INSERT INTO mrai_action_approval_tombstones') && args.length === 3) {
+                const [terminalAt, userId, expiredBefore] = args;
+                const row = rows.get(userId);
+                if (!row || row.expiresAt > expiredBefore || tombstones.has(row.approvalId)) return { meta: { changes: 0 } };
+                tombstones.set(row.approvalId, { ...row, terminalState: 'EXPIRED', terminalAt });
+                return { meta: { changes: 1 } };
+              }
               if (sql.includes('INSERT INTO mrai_action_approval_tombstones')) {
                 const [terminalState, terminalAt, userId, approvalId, domain, action, resourceId, payloadHash, requireBefore] = args;
                 const row = rows.get(userId);
