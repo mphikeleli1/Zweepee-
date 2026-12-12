@@ -723,6 +723,29 @@ test('customer can cancel only their own pending restaurant order and owner is r
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
 });
 
+test('stale original courier booking claims are quarantined and never automatically reclaimed', async () => {
+  let write;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.quarantineStaleCourierBookingClaims(600000, 300000), 1);
+  assert.match(write.sql, /courier_booking_state='UNCERTAIN'/);
+  assert.match(write.sql, /STALE_COURIER_BOOKING_CLAIM/);
+  assert.match(write.sql, /courier_booking_attempted_at<=\?/);
+  assert.match(write.sql, /courier_booking_id IS NULL/);
+  assert.match(write.sql, /status='PAID'/);
+  assert.match(write.sql, /payment_status='PAID'/);
+  assert.match(write.sql, /courier_failure_customer_notice_state='PENDING'/);
+  assert.match(write.sql, /courier_failure_owner_notice_state='PENDING'/);
+  assert.deepEqual(write.args, [600000, 300000]);
+  assert.equal(await service.quarantineStaleCourierBookingClaims(600000, 999), 0);
+});
+
 test('courier booking claim requires a verified Paystack split', async () => {
   let write;
   const db = {
