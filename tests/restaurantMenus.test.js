@@ -1487,6 +1487,34 @@ test('replacement quote WhatsApp notices use durable one-attempt recipient claim
 });
 
 
+test('stale replacement booking claims are quarantined, never reclaimed for a duplicate courier request', async () => {
+  const batchItems = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      return statement;
+    },
+    batch: async (items) => {
+      batchItems.push(...items);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.quarantineStaleFoodDeliveryRecoveryBookingClaims(600000), 1);
+  assert.equal(batchItems.length, 2);
+  assert.match(batchItems[0].sql, /offer_state='BOOKING_PROCESSING'/);
+  assert.match(batchItems[0].sql, /offer_state='UNCERTAIN'/);
+  assert.match(batchItems[0].sql, /payment_state='VERIFIED'/);
+  assert.match(batchItems[0].sql, /updated_at<=\?/);
+  assert.match(batchItems[1].sql, /courier_booking_state='UNCERTAIN'/);
+  assert.match(batchItems[1].sql, /RECOVERY_BOOKING_STALE_PROCESSING/);
+  assert.match(batchItems[1].sql, /courier_failure_customer_notice_state='PENDING'/);
+  assert.equal(batchItems[0].args[0], 600000);
+  assert.equal(batchItems[0].args[1], 300000);
+  assert.equal(await service.quarantineStaleFoodDeliveryRecoveryBookingClaims(600000, 1000), 0);
+});
+
 test('replacement courier booking claim atomically claims the verified offer and READY paid order', async () => {
   const batchItems = [];
   const offer = {
