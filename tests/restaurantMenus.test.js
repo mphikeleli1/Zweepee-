@@ -76,6 +76,7 @@ test('restaurant courier status notice has its own single-use durable claim and 
   assert.match(writes[0].sql, /owner_notification_state='PROCESSING'/);
   assert.match(writes[0].sql, /owner_notification_state='PENDING'/);
   assert.match(writes[0].sql, /owner_phone IS NOT NULL/);
+  assert.match(writes[0].sql, /TRIM\(owner_phone\)<>''/);
   assert.equal(await service.finishDeliveryStatusOwnerNotification('booking-1:DELIVERED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
   assert.match(writes[1].sql, /owner_notification_state='PROCESSING'/);
   assert.equal(writes[1].args[0], 'UNCERTAIN');
