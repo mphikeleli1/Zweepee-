@@ -531,6 +531,15 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
       if (!recorded.updated) {
         const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
         if (latestOrder?.courier_booking_id !== booking.bookingId) {
+          // The provider has confirmed a booking, but our durable order record
+          // did not. Quarantine the in-flight claim immediately: never leave a
+          // known provider success looking retryable while waiting for the
+          // stale-claim sweeper. The conditional update cannot overwrite a
+          // concurrently persisted booking; the sweeper remains the fallback
+          // if this database write also fails.
+          await restaurantOrders.markCourierBookingUncertain(
+            order.order_id, 'COURIER_BOOKING_PERSISTENCE_FAILED'
+          );
           booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
         }
       }
