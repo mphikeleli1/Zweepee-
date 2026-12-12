@@ -1581,9 +1581,9 @@ test('recovery payment received after quote expiry is recorded but quarantined',
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1597,7 +1597,7 @@ test('recovery payment received after quote expiry is recorded but quarantined',
     now: 160000
   });
   assert.deepEqual(result, { updated: true, quoteStillValid: false });
-  assert.ok(statements.some(x => x.sql.includes("SET payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
+  assert.ok(statements.some(x => x.sql.includes("payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
 });
 
 
