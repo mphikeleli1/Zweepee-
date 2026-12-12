@@ -1905,6 +1905,14 @@ export default {
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
           };
+          // A standalone, context-free pass is reserved for validating messages
+          // that the primary classifier claims are active-journey answers.
+          sessionEngine.aiStandaloneInterpreter = async (txt) => {
+            aiUsedForReply = true;
+            const result = await interpretMessage(env, txt);
+            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
+            return result;
+          };
         }
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
