@@ -634,3 +634,19 @@ test('food courier quote validity is judged against verified payment time, not w
     paid_at: null, quote_expires_at: quoteExpiresAt
   }), false);
 });
+
+
+test('malformed or invalid saved food line items fail closed instead of booking an approximate basket', async () => {
+  const { getFoodOrderItems } = await import('../src/worker.js');
+  assert.deepEqual(getFoodOrderItems({
+    items_json: '{broken json',
+    item_name: 'Burger, chips and drinks'
+  }), []);
+  assert.deepEqual(getFoodOrderItems({
+    items_json: JSON.stringify([{ name: 'Burger', priceCents: 6500, quantity: 0 }]),
+    item_name: 'Burger'
+  }), []);
+  assert.deepEqual(getFoodOrderItems({
+    items_json: JSON.stringify([{ name: 'Legacy burger', priceCents: 6500 }])
+  }), [{ name: 'Legacy burger', quantity: 1, category: 'Food' }]);
+});
