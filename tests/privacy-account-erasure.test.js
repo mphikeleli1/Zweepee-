@@ -24,7 +24,8 @@ function database() {
   const calls = [];
   const db = {
     calls,
-    approvalLock: null,\n    approvalTombstones: new Map(),
+    approvalLock: null,
+    approvalTombstones: new Map(),
     prepare(sql) {
       const statement = {
         sql, args: [],
