@@ -4467,6 +4467,12 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
       const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
       if (dec) {
+        // This inbound message has been consumed by an explicit approval
+        // decision; do not leave an older conversational offer armed.
+        if (session.offer) {
+          session.offer = null;
+          await this.saveSession(waId, session);
+        }
         if (dec.approved) {
           if (dec.payload.action === 'PLACE_PHONE_CALL') {
             return {
