@@ -179,6 +179,9 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     if (!Array.isArray(contract.values) || !contract.values.includes(value)) journeyResponse.is_answer = false;
     else journeyResponse.answer_value = value;
   }
+  if (journeyResponse.is_answer && contract?.type === 'free_text') {
+    journeyResponse.answer_value = 'answer';
+  }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   if (!kept.length && !journeyResponse.is_answer) return null;
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
