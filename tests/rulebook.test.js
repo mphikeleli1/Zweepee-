@@ -12,7 +12,7 @@ test('NSFAS: classification of typical messages', () => {
 });
 
 test('NSFAS appeal: draft uses only user answers, respects 1000 chars, cites sources, claims nothing', () => {
-  let r = startFlow(NSFAS, 'nsfas rejected', 'B');
+  let r = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL');
   let s = r.state;
   for (const a of ['2026', 'Household income too high', 'x'.repeat(790), 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.equal(r.done, true);
@@ -24,19 +24,19 @@ test('NSFAS appeal: draft uses only user answers, respects 1000 chars, cites sou
 });
 
 test('NSFAS: too-short answers are re-asked; optional can be skipped; unclear problem asks then falls back', () => {
-  let r = startFlow(NSFAS, 'nsfas help', 'B');
+  let r = startFlow(NSFAS, 'nsfas help', 'B', null, 'GENERAL');
   assert.equal(r.state.problem, null);
   r = stepFlow(NSFAS, r.state, 'hmm');
   assert.equal(r.state.problem, null);
   r = stepFlow(NSFAS, r.state, 'hmm again');
   assert.equal(r.state.problem, 'GENERAL');
-  let r2 = startFlow(NSFAS, 'nsfas rejected', 'B');
+  let r2 = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL');
   r2 = stepFlow(NSFAS, r2.state, '2');
   assert.ok(r2.text.startsWith('I need a bit more'));
 });
 
 test('NSFAS allowance output has no triple blank lines and reads naturally', () => {
-  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B');
+  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B', null, 'ALLOWANCE');
   let s = r.state;
   for (const a of ['UJ', 'Book allowance', 'November', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(!/\n\n\n/.test(r.text));
@@ -55,11 +55,11 @@ test('Text polish: fixed lists only, never guesses', () => {
   assert.equal(polishPhrase('book allowance'), 'Book allowance');
 });
 test('NSFAS drafts are tidied but the portal reason stays word for word', () => {
-  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B');
+  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B', null, 'ALLOWANCE');
   let s = r.state;
   for (const a of ['uj', 'book', 'nov', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(r.text.includes('University of Johannesburg') && r.text.includes('November') && r.text.includes('payment for book allowance'));
-  r = startFlow(NSFAS, 'nsfas rejected', 'B'); s = r.state;
+  r = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL'); s = r.state;
   for (const a of ['2026', 'income reqs not met', 'parent not working pls help', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(r.text.includes('"income reqs not met"'));
   assert.ok(r.text.includes('Parent not working please help.'));
