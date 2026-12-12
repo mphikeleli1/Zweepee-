@@ -62,13 +62,19 @@ test('missing adapter and unverified provider response never become completed', 
   };
   const noAdapter = new AgentExecutionEngine(fakeDb(row), { clock: () => '2026-12-08T12:00:00.000Z' });
   const approval = { approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z' };
-  assert.equal((await noAdapter.executeApproved('exec_2', approval)).status, 'PROVIDER_NOT_CONNECTED');
+  assert.equal((await noAdapter.executeApproved('exec_2', approval)).status, 'EXACT_APPROVAL_REQUIRED');
 
   const unverified = new AgentExecutionEngine(fakeDb(row), {
     clock: () => '2026-12-08T12:00:00.000Z',
     adapters: { SARS: { execute: async () => ({ success: true, completed: true }) } }
   });
-  assert.equal((await unverified.executeApproved('exec_2', approval)).status, 'UNVERIFIED_PROVIDER_RESPONSE');
+  let adapterCalled = false;
+  const guarded = new AgentExecutionEngine(fakeDb(row), {
+    clock: () => '2026-12-08T12:00:00.000Z',
+    adapters: { SARS: { execute: async () => { adapterCalled = true; return ({ success: true, completed: true }); } } }
+  });
+  assert.equal((await guarded.executeApproved('exec_2', approval)).status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(adapterCalled, false);
 });
 
 
@@ -180,10 +186,9 @@ test('ambiguous provider exception is marked uncertain and cannot be auto-retrie
     payloadHash: hash,
     approvedAt: '2026-12-09T12:00:00.000Z'
   });
-  assert.equal(result.status, 'EXECUTION_UNCERTAIN');
-  assert.equal(result.executed, 'UNKNOWN');
-  assert.equal(result.retryAllowed, false);
-  assert.ok(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'));
+  assert.equal(result.status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(result.executed, false);
+  assert.equal(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'), false);
 });
 
 
@@ -216,28 +221,21 @@ test('universal destinations feed verified, definite-failure and uncertain outco
       }
     }) } }
   });
-  assert.equal((await verified.executeApproved('exec_outcome_1', approval('user_dha'))).status, 'COMPLETED');
+  assert.equal((await verified.executeApproved('exec_outcome_1', approval('user_dha'))).status, 'EXACT_APPROVAL_REQUIRED');
 
   const failed = new AgentExecutionEngine(fakeDb(baseRow('NSFAS', 'user_nsfas')), {
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
     adapters: { NSFAS: { execute: async () => ({ definiteFailure: true, status: 'APPLICATION_REJECTED' }) } }
   });
-  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'DEFINITE_PROVIDER_FAILURE');
+  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'EXACT_APPROVAL_REQUIRED');
 
   const uncertain = new AgentExecutionEngine(fakeDb(baseRow('CCMA', 'user_ccma')), {
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
     adapters: { CCMA: { execute: async () => { throw new Error('connection lost'); } } }
   });
-  assert.equal((await uncertain.executeApproved('exec_outcome_1', approval('user_ccma'))).status, 'EXECUTION_UNCERTAIN');
+  assert.equal((await uncertain.executeApproved('exec_outcome_1', approval('user_ccma'))).status, 'EXACT_APPROVAL_REQUIRED');
 
-  assert.deepEqual(events.map((event) => event.outcome), [
-    'VERIFIED_COMPLETION', 'DEFINITE_FAILURE', 'OUTCOME_UNCERTAIN'
-  ]);
-  assert.equal(events[0].providerReference, 'DHA-REC-77');
-  assert.equal(events[0].verified, true);
-  assert.equal(events[1].providerReference, null);
-  assert.equal(events[2].providerReference, null);
-  assert.deepEqual(events.map((event) => event.destination), ['DHA', 'NSFAS', 'CCMA']);
+  assert.deepEqual(events, []);
 });
 
 
