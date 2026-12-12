@@ -5470,6 +5470,7 @@ export class WhatsAppSessionEngine {
         const draft = this.agentFactory.createDraft(waId, `${userProfile.name}'s Business`, 'General');
         session.businessAgentDraftId = draft.id;
         session.businessStep = 'AWAITING_BIZ_NAME';
+        session.businessStepVersion = 1;
         await this.saveSession(waId, session);
 
         return {
@@ -5718,11 +5719,18 @@ export class WhatsAppSessionEngine {
     }
     // Business-agent onboarding currently has no durable catalogue publisher or
     // subscription/payment activation. Keep collected details as a draft only.
+    if (session.businessStep) {
+      const expectedBusinessStepVersion = Number(session.businessStepVersion) || 1;
+      if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== expectedBusinessStepVersion) {
+        return { text: 'I have not used that message to update your business-agent draft because it was not confirmed as an answer to the current question. Your saved draft is unchanged.' };
+      }
+    }
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
       const bizName = String(text || '').trim();
       if (!bizName || bizName.length > 120) return { text: 'Please send a business name between 1 and 120 characters.' };
       session.businessName = bizName;
       session.businessStep = 'AWAITING_BIZ_SERVICES';
+      session.businessStepVersion = expectedBusinessStepVersion + 1;
       await this.saveSession(waId, session);
       return {
         text: `💼 *${bizName}*\\n\\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
@@ -5735,6 +5743,7 @@ export class WhatsAppSessionEngine {
       const draftId = session.businessAgentDraftId;
       if (!draftId) {
         session.businessStep = null;
+        delete session.businessStepVersion;
         await this.saveSession(waId, session);
         return { text: 'I could not recover the business draft safely. Nothing has been published. Please start the business-agent setup again.' };
       }
@@ -5742,6 +5751,7 @@ export class WhatsAppSessionEngine {
         catalog: [{ name: servicesText }]
       });
       session.businessStep = null;
+      delete session.businessStepVersion;
       await this.saveSession(waId, session);
       return {
         text: `📝 *Business-agent draft captured*\\n\\n*Business:* ${session.businessName}\\n*Products/services supplied:* ${servicesText}\\n\\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
