@@ -60,6 +60,14 @@ test('restaurant pause and resume mutations fail closed without central approval
   assert.equal(writes, 0);
 });
 
+test('payout destination mutation fails closed until recipient verification and approval exist', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
+  const saved = await new RestaurantMenuService(db).setPaystackSubaccount('owner', 'ACCT_RESTAURANT123');
+  assert.equal(saved, false);
+  assert.equal(writes, 0);
+});
+
 test('does not return unrelated items or any item for an empty query', async () => {
   const rows = [{
     restaurant_name: 'Local Grill',
