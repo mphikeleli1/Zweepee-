@@ -62,6 +62,11 @@ export function createInterpretationEnvelope({
           (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(entity.toUpperCase())) ||
           (intent === 'JOB_APPLICATIONS_STATUS' && ['REPORT_SUBMITTED'].includes(entity.toUpperCase())) ||
           (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_SEEKING' && ['PREPARE_APPLICATION', 'ANSWER_SCREENING_QUESTION', 'SHOW_APPLICATION_QUESTIONS', 'CANCEL_APPLICATION_PACK', 'SHOW_CAREER_PROFILE', 'TAILOR_CV', 'CREATE_COVER_LETTER', 'INTERVIEW_PREP'].includes(entity.toUpperCase())) ||
+          (intent === 'CV_REQUEST' && ['BUILD_CV', 'DELETE_CV', 'Z83_FORM'].includes(entity.toUpperCase())) ||
+          (intent === 'BUSINESS_REGISTRATION' && ['REGISTER_EMPLOYER', 'ADD_RESTAURANT_MENU'].includes(entity.toUpperCase())) ||
+          (intent === 'BUSINESS_HELP' && ['UPDATE_RESTAURANT_MENU', 'UPDATE_RESTAURANT_ADDRESS', 'CLEAR_BUSINESS_PROFILE'].includes(entity.toUpperCase())) ||
+          (intent === 'WORK_ASSISTANT' && ['UPDATE_PROFILE_NAME'].includes(entity.toUpperCase())) ||
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
         );
