@@ -14,6 +14,9 @@ ALTER TABLE restaurant_orders ADD COLUMN prep_start_owner_notice_error TEXT;
 ALTER TABLE restaurant_orders ADD COLUMN prep_status TEXT NOT NULL DEFAULT 'NOT_STARTED'
   CHECK (prep_status IN ('NOT_STARTED','PREPARING','READY','DELAYED','OVERDUE','ESCALATED','UNRESOLVED'));
 ALTER TABLE restaurant_orders ADD COLUMN prep_revised_deadline_at INTEGER;
+ALTER TABLE restaurant_orders ADD COLUMN prep_delay_customer_notice_state TEXT NOT NULL DEFAULT 'PENDING'
+  CHECK (prep_delay_customer_notice_state IN ('PENDING','PROCESSING','SENT','UNCERTAIN','REJECTED'));
+ALTER TABLE restaurant_orders ADD COLUMN prep_delay_customer_notice_error TEXT;
 ALTER TABLE restaurant_orders ADD COLUMN prep_customer_20_notice_state TEXT NOT NULL DEFAULT 'PENDING'
   CHECK (prep_customer_20_notice_state IN ('PENDING','PROCESSING','SENT','UNCERTAIN','REJECTED'));
 ALTER TABLE restaurant_orders ADD COLUMN prep_owner_20_notice_state TEXT NOT NULL DEFAULT 'PENDING'
