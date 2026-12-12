@@ -262,6 +262,38 @@ export class WhatsAppSessionEngine {
     }
   }
 
+  // Production orchestration may start a preparation guide only from the
+  // already-validated AI task route. Never re-interpret raw text here.
+  startHeavyweightGuideFromRoute(route, session) {
+    const destinationId = String(route?.destinationId || '').trim().toUpperCase();
+    const guide = getHeavyweightGuide(destinationId);
+    if (!destinationId || !guide?.steps?.length || route?.dispatch !== 'HEAVYWEIGHT_GUIDE') {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I cannot safely start that preparation pathway because its registered guide is unavailable. Your task remains saved; nothing has been started.' };
+    }
+    const destination = getDestination(destinationId);
+    if (!destination || destination.id !== destinationId) {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I cannot verify that preparation destination. Your task remains saved; nothing has been started.' };
+    }
+    session.heavyweightJourney = {
+      destinationId,
+      destinationLabel: destination.label,
+      stepIndex: 0,
+      answers: {},
+      orchestrationTaskId: Number.isInteger(route.taskId) ? route.taskId : null,
+      startedAt: new Date().toISOString(),
+      questionKey: String(guide.steps[0].key || ''),
+      stateVersion: 1
+    };
+    return {
+      type: 'HEAVYWEIGHT_GUIDE',
+      ruleBooksLoaded: [destinationId],
+      destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+      text: `I can guide you through *${destination.label}*, one step at a time.\\n\\n${guide.steps[0].question}\\n\\n*Preparation checklist*\\n• ${guide.checklist.join('\\n• ')}\\n\\n*Official starting point:* ${guide.officialUrl}\\n\\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Nothing will be submitted, paid or changed with the official provider.`
+    };
+  }
+
+  // Legacy parser retained only for isolated compatibility tests. Production
+  // dispatch must call startHeavyweightGuideFromRoute with a validated route.
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
@@ -2497,7 +2529,7 @@ export class WhatsAppSessionEngine {
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      const guided = this.startHeavyweightGuideFromRoute({ ...orchestrationDispatch, taskId: orchestrationDispatch.taskId }, session);
       if (guided?.text) {
         await this.saveSession(waId, session);
         return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
