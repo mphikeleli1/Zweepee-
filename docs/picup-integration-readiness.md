@@ -29,6 +29,18 @@ This is a temporary generic callback boundary, **not evidence that Picup's actua
 
 Before enabling the callback for Picup production traffic, obtain Picup's documented signing method and event schema. Implement raw-body signature verification (if supported by Picup), timestamp/replay controls, durable provider event-ID deduplication, strict event-to-booking correlation, and provider retry/acknowledgement behaviour exactly as their specification requires. If Picup does not support signed callbacks or unique event IDs, document the compensating controls and require authoritative status polling/reconciliation before launch.
 
+## Current booking timeout and reconciliation behaviour
+
+The generic courier adapter currently applies a 15-second request timeout to booking submission. A timeout, network exception, unproven HTTP rejection, oversized/invalid response, or malformed success acknowledgement returns `COURIER_BOOKING_OUTCOME_UNCERTAIN`. The scheduled dispatcher records the order as `UNCERTAIN`; a stale in-flight claim is also quarantined after five minutes. Neither state is automatically reclaimed for another booking.
+
+The original food-order booking sends the order ID as its default `Idempotency-Key`. A replacement-delivery booking sends a separate stable key composed from the order ID and recovery approval ID. These keys are stable across retries within mrAI, but **do not prove Picup enforces idempotency**; that must be confirmed in Picup's API contract and sandbox.
+
+Automatic retry is allowed only when the authenticated adapter explicitly returns both `bookingCreated: false` and `retryable: true` for the same request. HTTP status alone is not enough. The retry counter is durable and capped. A confirmed booking whose ID cannot be persisted is quarantined rather than submitted again.
+
+There is currently no provider-side booking lookup in the adapter. The operator endpoint `POST /api/v25/food/courier-bookings/reconcile` records independently verified provider evidence; it does not query Picup and does not submit or retry a booking. Consequently, an ambiguous booking remains unresolved until an operator verifies a Picup booking record or obtains authoritative proof that no booking exists. This is a safe containment mechanism, **not a complete automated reconciliation integration**.
+
+The existing regression tests cover ambiguous rejection handling, safe-retry gating, stale-claim quarantine, and evidence-gated reconciliation. Picup sandbox acceptance must additionally prove timeout-after-acceptance lookup by the stable mrAI reference, duplicate submission behaviour, and the exact safe-retry conditions before production enablement.
+
 ## Required Picup onboarding package
 Obtain from Picup:
 1. API specification/OpenAPI or complete endpoint documentation.
