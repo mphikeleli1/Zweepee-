@@ -392,10 +392,9 @@ export class WhatsAppSessionEngine {
         console.error('[intent-gate] standalone journey classification failed:', error?.message || error);
         return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
       }
-      const standaloneMessageId = `standalone:${crypto.randomUUID()}`;
       const standalone = createInterpretationEnvelope({
         interpretationResult: standaloneInterpretation,
-        messageId: standaloneMessageId,
+        messageId: `standalone:${crypto.randomUUID()}`,
         actorId: waId,
         rawText: rawInboundText,
         allowedIntents: INTENT_WHITELIST
@@ -406,14 +405,7 @@ export class WhatsAppSessionEngine {
       if (standalone.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
         return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.' };
       }
-      if (standalone.envelope.tasks.length > 0) {
-        interpretationEnvelope = standalone.envelope;
-        expectedMessageId = standaloneMessageId;
-      }
     }
-      if (standalone.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
-        return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.' };
-      }
     const frontDoorSession = await this.getSession(waId);
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
