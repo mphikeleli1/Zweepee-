@@ -283,10 +283,10 @@ export class RestaurantMenuService {
   async markFoodDeliveryRecoveryPaymentInitializationUncertain(approvalId, paymentReference, reason = 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN') {
     if (!this.db || !String(approvalId || '').trim() || !String(paymentReference || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET payment_initialization_state='UNCERTAIN', updated_at=?
+      SET payment_initialization_state='UNCERTAIN', payment_initialization_error=?, updated_at=?
       WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='PROCESSING'
         AND payment_state='PENDING'`)
-      .bind(Date.now(), String(approvalId), String(paymentReference)).run();
+      .bind(String(reason).slice(0, 120), Date.now(), String(approvalId), String(paymentReference)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
