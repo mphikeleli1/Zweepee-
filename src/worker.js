@@ -2489,9 +2489,15 @@ export default {
       });
       const approvalId = String(parsed.value?.approvalId || '').trim();
       const reviewer = String(parsed.value?.reviewer || '').trim();
+      const configuredReviewer = String(env.FOOD_OPERATIONS_REVIEWER_ID || '').trim();
       if (!/^[A-Za-z0-9_-]{16,128}$/.test(approvalId) || reviewer.length < 2 || reviewer.length > 120) {
         return new Response(JSON.stringify({ error: 'Valid approvalId and reviewer are required' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!configuredReviewer || reviewer !== configuredReviewer) {
+        return new Response(JSON.stringify({ error: 'Configured operations reviewer identity is required' }), {
+          status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
       const offer = await env.DB.prepare(`SELECT r.*, o.paystack_courier_subaccount_code
