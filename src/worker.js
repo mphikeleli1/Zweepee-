@@ -2398,13 +2398,15 @@ export default {
           courierError: settlement.courierError || null
         });
         const followUpRequired = !settlement.splitVerified ||
-          settlement.reconciliationRequired || !settlement.courierBooked;
+          settlement.reconciliationRequired ||
+          (!settlement.courierBooked && !settlement.courierBookingDeferred);
         return new Response(JSON.stringify({
           status: followUpRequired ? 'accepted' : 'success',
           orderId: foodOrder.order_id,
           paymentRecorded: settlement.paymentRecorded,
           courierBooked: settlement.courierBooked,
-          reconciliationRequired: followUpRequired,
+          courierBookingDeferred: !!settlement.courierBookingDeferred,
+          reconciliationRequired: !!settlement.reconciliationRequired,
           courierError: settlement.courierError || null
         }), { status: followUpRequired ? 202 : 200,
           headers: { 'Content-Type': 'application/json' } });
