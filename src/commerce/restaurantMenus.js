@@ -474,12 +474,86 @@ export class RestaurantMenuService {
     return { updated: false, itemName: null, reason: 'CENTRAL_ACTION_APPROVAL_REQUIRED' };
   }
 
-  async updateItemAvailability(ownerPhone, itemQuery, available) {
+  async prepareItemAvailabilityChange(ownerPhone, itemQuery, available) {
     if (typeof available !== 'boolean') throw new TypeError('Availability must be an explicit boolean.');
-    return this.updateMenuItem(ownerPhone, itemQuery, item => {
-      item.available = available;
-      return {};
-    });
+    if (!this.db || !String(itemQuery || '').trim()) return { found: false };
+    const row = await this.db.prepare(`SELECT restaurant_id, restaurant_name, items_json
+      FROM restaurant_menus WHERE owner_phone=? AND status='ACTIVE' LIMIT 1`)
+      .bind(String(ownerPhone)).first();
+    if (!row) return { found: false };
+    let items;
+    try { items = JSON.parse(row.items_json || '[]'); } catch { return { found: false, reason: 'INVALID_MENU' }; }
+    if (!Array.isArray(items)) return { found: false, reason: 'INVALID_MENU' };
+    const query = String(itemQuery).trim().toLocaleLowerCase();
+    const matches = items.filter(item => String(item?.name || '').trim().toLocaleLowerCase() === query);
+    if (matches.length !== 1) return { found: false, ambiguous: matches.length > 1 };
+    const item = matches[0];
+    if (!String(item.id || '').trim()) return { found: false, reason: 'INVALID_ITEM_ID' };
+    if (item.available === available) return { found: true, unchanged: true, itemName: item.name };
+    const nextItems = items.map(entry => entry.id === item.id ? { ...entry, available } : entry);
+    return {
+      found: true, restaurantId: row.restaurant_id, restaurantName: row.restaurant_name,
+      itemId: item.id, itemName: item.name, available,
+      expectedItemsJson: row.items_json, nextItemsJson: JSON.stringify(nextItems)
+    };
+  }
+
+  async updateItemAvailabilityWithApproval({
+    ownerPhone, restaurantId, expectedItemsJson, nextItemsJson,
+    approvalId, payloadHash, expiresAt
+  }) {
+    if (!this.db || typeof this.db.batch !== 'function') throw new Error('ATOMIC_RESTAURANT_APPROVAL_STORAGE_UNAVAILABLE');
+    const rawOwner = String(ownerPhone || '').trim();
+    const actorMatch = rawOwner.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
+    if (!actorMatch || !String(restaurantId || '').trim() || !String(approvalId || '').trim() ||
+        !/^[a-f0-9]{64}$/i.test(String(payloadHash || '')) ||
+        typeof expectedItemsJson !== 'string' || typeof nextItemsJson !== 'string' ||
+        !Number.isFinite(Number(expiresAt)) || Number(expiresAt) <= Date.now()) {
+      throw new Error('INVALID_OR_EXPIRED_STOCK_APPROVAL');
+    }
+    let before, after;
+    try { before = JSON.parse(expectedItemsJson); after = JSON.parse(nextItemsJson); } catch { throw new Error('INVALID_STOCK_SNAPSHOT'); }
+    if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length ||
+        before.filter((item, index) => item?.id !== after[index]?.id ||
+          item?.name !== after[index]?.name || item?.priceCents !== after[index]?.priceCents ||
+          (item?.available !== false) !== (after[index]?.available !== false)).length !== 1) {
+      throw new Error('INVALID_STOCK_CHANGE');
+    }
+    const actorId = actorMatch[1].replace(/^\\+/, '');
+    const now = Date.now();
+    const writeMenu = this.db.prepare(`UPDATE restaurant_menus SET items_json=?, updated_at=?
+      WHERE owner_phone=? AND restaurant_id=? AND status='ACTIVE' AND items_json=?
+        AND EXISTS (SELECT 1 FROM mrai_action_approval_locks
+          WHERE user_id=? AND approval_id=? AND domain='RESTAURANT_MENU'
+            AND action='UPDATE_ITEM_AVAILABILITY' AND resource_id=? AND payload_hash=? AND expires_at>?)`)
+      .bind(nextItemsJson, now, rawOwner, restaurantId, expectedItemsJson,
+        actorId, approvalId, approvalId, payloadHash, now);
+    const tombstone = this.db.prepare(`INSERT INTO mrai_action_approval_tombstones
+      (approval_id,user_id,domain,action,resource_id,payload_hash,expires_at,terminal_state,terminal_at)
+      SELECT approval_id,user_id,domain,action,resource_id,payload_hash,expires_at,'CONSUMED',?
+      FROM mrai_action_approval_locks WHERE user_id=? AND approval_id=?
+        AND domain='RESTAURANT_MENU' AND action='UPDATE_ITEM_AVAILABILITY'
+        AND resource_id=? AND payload_hash=? AND expires_at>?
+        AND EXISTS (SELECT 1 FROM restaurant_menus WHERE owner_phone=?
+          AND restaurant_id=? AND items_json=? AND updated_at=?)
+      ON CONFLICT(approval_id) DO NOTHING`)
+      .bind(now, actorId, approvalId, approvalId, payloadHash, now,
+        rawOwner, restaurantId, nextItemsJson, now);
+    const consume = this.db.prepare(`DELETE FROM mrai_action_approval_locks
+      WHERE user_id=? AND approval_id=? AND domain='RESTAURANT_MENU'
+        AND action='UPDATE_ITEM_AVAILABILITY' AND resource_id=? AND payload_hash=? AND expires_at>?
+        AND EXISTS (SELECT 1 FROM mrai_action_approval_tombstones
+          WHERE approval_id=? AND user_id=? AND domain='RESTAURANT_MENU'
+            AND action='UPDATE_ITEM_AVAILABILITY' AND resource_id=? AND payload_hash=?
+            AND terminal_state='CONSUMED' AND terminal_at=?)`)
+      .bind(actorId, approvalId, approvalId, payloadHash, now,
+        approvalId, actorId, approvalId, payloadHash, now);
+    const results = await this.db.batch([writeMenu, tombstone, consume]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+        Number(results?.[2]?.meta?.changes || 0) !== 1) {
+      throw new Error('STOCK_CHANGE_OR_APPROVAL_NOT_CONFIRMED');
+    }
+    return { updated: true };
   }
 
   async updateItemPrice(ownerPhone, itemQuery, priceCents) {
