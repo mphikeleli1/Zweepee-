@@ -12,6 +12,23 @@ test('AI interpretation receives active journey context without changing the use
   assert.ok(INTENT_WHITELIST.includes('CV_REQUEST'));
 });
 
+test('mixed employment and food requests remain separate AI-classified tasks', () => {
+  const message = 'I need work and KFC';
+  const prompt = buildMessages(message)[0].content;
+  assert.match(prompt, /Do not collapse separate employment and food requests into one task/i);
+  const interpreted = normalizeInterpretation({
+    language: 'en',
+    tasks: [
+      { intent: 'JOB_SEEKING', summary: 'looking for work', evidence: 'I need work', confidence: 0.96 },
+      { intent: 'FOOD_GROCERY_ORDER', summary: 'wants KFC', evidence: 'KFC', entities: { store: 'KFC' }, confidence: 0.96 }
+    ]
+  }, message);
+  const tasks = buildOrchestrationTasks(interpreted);
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+  assert.deepEqual(tasks.map(task => task.evidence), ['I need work', 'KFC']);
+});
+
 test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
   const message = 'Please change my CV and add my new job at Shoprite';
   const result = normalizeInterpretation({
