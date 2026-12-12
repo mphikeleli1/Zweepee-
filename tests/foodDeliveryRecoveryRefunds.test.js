@@ -66,7 +66,7 @@ const request = {
 };
 
 test('replacement delivery refund uses its own verified payment and exact delivery amount', async () => {
-  const {db,getRow}=makeDb();
+  const {db,getRow,getBindings}=makeDb();
   const service=new FoodDeliveryRecoveryRefundService(db);
   const result=await service.requestRefund(request);
   assert.equal(result.requested,true);
