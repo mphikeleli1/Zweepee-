@@ -2273,29 +2273,10 @@ export default {
           Number(recoveryOffer.expected_platform_share_cents);
         const paidAt = typeof payload.data.paid_at === 'string' && payload.data.paid_at.trim()
           ? Date.parse(payload.data.paid_at) : NaN;
-        if (String(payload.data.currency).toUpperCase() !== 'ZAR' ||
-            amountCents !== recoveryExpectedAmount || !recoveryEvidence.splitVerified ||
-            !Number.isFinite(paidAt) || paidAt <= 0 || paidAt > Date.now()) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents,
-              String(payload.data.currency).toUpperCase(), Date.now(),
-              'Verified recovery charge did not match the exact delivery-only amount or one-courier split.')
-            .run();
-          await idempotency.complete(`paystack_${eventId}`, {
-            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
-            reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
-          });
-          return new Response(JSON.stringify({
-            status: 'accepted', paymentRecorded: false, courierBooked: false,
-            reconciliationRequired: true, reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
-          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
         const recorded = await restaurantOrders.markFoodDeliveryRecoveryPaymentVerified({
           paymentReference: txId, transactionId: providerTransactionId, eventId: String(eventId),
-          amountCents, paidAt,
+          amountCents, paidAt, currency: payload.data.currency,
+          splitVerified: recoveryEvidence.splitVerified,
           actualCourierShareCents: recoveryEvidence.actualCourierShareCents,
           actualIntegrationShareCents: recoveryEvidence.actualIntegrationShareCents,
           actualPaystackShareCents: recoveryEvidence.actualPaystackShareCents,
