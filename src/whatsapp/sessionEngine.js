@@ -47,6 +47,7 @@ import { TRADES } from '../lib/tradesRuleBook.js';
 import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
+import { hashApprovalPayload, reserveActionApproval, consumeActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
@@ -3395,6 +3396,21 @@ export class WhatsAppSessionEngine {
       if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
         const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
         if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
+        const submissionExpiry = Date.parse(pending.expiresAt || '');
+        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
+          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
+        }
+        const submissionReserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
+          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
+          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
+        });
+        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
+        const submissionConsumed = await consumeActionApproval(this.db, {
+          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
+          resourceId: pending.executionId, payloadHash: pending.payloadHash
+        });
+        if (!submissionConsumed) return { text: '🛡️ I could not verify approval for this exact submission pack. Nothing was submitted.' };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
