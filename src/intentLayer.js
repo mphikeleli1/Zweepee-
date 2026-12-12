@@ -134,7 +134,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // This bounded action enum is AI classification, not a user-supplied entity.
       // All other entity values must be grounded in the original message.
       for (const [k, v] of Object.entries(entities)) {
-        const allowedDestination = k === 'destinationId' && Boolean(getDestinationForIntent(intent, val));
+        const allowedDestination = k === 'destinationId' && Boolean(getDestinationForIntent(intent, v));
         const selectedDestination = getDestinationForIntent(intent, entities.destinationId)?.id || ({ NSFAS: 'NSFAS', TRADES_HIRE: 'TRADES' })[intent] || null;
         const selectedRuleBook = selectedDestination ? getRuleBookFlow(selectedDestination) : null;
         const allowedProblem = k === 'problemId' && Boolean(selectedRuleBook?.problems?.some(problem => problem.id === val.toUpperCase()));
