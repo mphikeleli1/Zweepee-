@@ -231,14 +231,19 @@ test('application approval is atomic and cannot be approved twice', async () => 
       }};
     },
     async batch(batchStatements) {
+      statements.push(...batchStatements);
+      assert.equal(batchStatements.length, 4);
       const update = batchStatements[0];
-      assert.match(update.sql, /l.action=\?/);
+      assert.match(update.sql, /l.action=\\?/);
       updateCount++;
       const approved = updateCount === 1;
+      const auditInserted = approved && batchStatements[3].sql.includes('INSERT INTO employment_application_events');
+      if (auditInserted) eventCount++;
       return [
         { meta: { changes: approved ? 1 : 0 } },
         { meta: { changes: approved ? 1 : 0 } },
-        { meta: { changes: approved ? 0 : 1 } }
+        { meta: { changes: approved ? 0 : 1 } },
+        { meta: { changes: auditInserted ? 1 : 0 } }
       ];
     }
   };
