@@ -3814,40 +3814,6 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // Add independently grounded work to an existing task list without disturbing its active task.
-    const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
-    if (addRequest && typeof this.aiInterpreter === 'function') {
-      try {
-        const requestedText = String(addRequest[1] || '').trim();
-        const ai = await this.aiInterpreter(requestedText);
-        const additionEnvelope = createInterpretationEnvelope({
-          interpretationResult: ai,
-          messageId: `add-request:${crypto.randomUUID()}`,
-          actorId: waId,
-          rawText: requestedText,
-          allowedIntents: INTENT_WHITELIST
-        });
-        if (!additionEnvelope.ok) return { text: 'I could not reliably classify the additional request. Nothing has been added to your task list.' };
-        if (additionEnvelope.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
-          return { text: 'I cannot provide advice, recommendations or professional judgements. I can help locate the appropriate qualified professional or responsible authority and prepare your information and questions. Nothing has been added to your task list.' };
-        }
-        const additions = buildOrchestrationTasks({ tasks: additionEnvelope.envelope.tasks });
-        if (!additions.length) return { text: 'I could not identify a clear, grounded task in that request. Nothing has been added. Please describe the task more clearly.' };
-        const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-        const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
-        const appended = additions.slice(0, Math.max(0, 12 - existing.tasks.length)).map((item, index) => ({ ...item, id: nextId + index }));
-        if (!appended.length) return { text: 'Your task list already has its 12-task limit. Finish or clear some tasks before adding more.' };
-        existing.tasks.push(...appended);
-        existing.updatedAt = Date.now();
-        if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
-        session.pendingOrchestration = existing;
-        await this.saveSession(waId, session);
-        return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\n\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
-      } catch (_) {
-        return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
-      }
-    }
-
     // Legacy phrase-scenario packs are retired from runtime routing. Their
     // examples belong in tests; new requests must use the AI envelope and
     // verified deterministic destination registry.
