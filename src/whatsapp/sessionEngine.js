@@ -170,7 +170,7 @@ export class WhatsAppSessionEngine {
       const data = await this.kvSessions.get(key);
       if (data) session = JSON.parse(data);
     }
-    if (!session && this.inMemorySessions.has(key)) session = this.inMemorySessions.get(key);
+    if (!session && this.inMemorySessions.has(key)) session = JSON.parse(JSON.stringify(this.inMemorySessions.get(key)));
     if (!session) session = {
       waId,
       step: 'STATE_IDLE',
