@@ -2552,13 +2552,7 @@ export class WhatsAppSessionEngine {
           ALREADY_DECIDED: 'That order has already been actioned.'
         };
         if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
-          return {
-            text: messages[result.reason],
-            outbound: [{
-              to: result.customerPhone, ref: orderId,
-              text: `❌ *Restaurant could not confirm your order*\n\nOrder: *${orderId}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
-            }]
-          };
+          return { text: `${messages[result.reason]} The customer notification is safely queued; no payment link was created and no payment was taken.` };
         }
         return { text: messages[result.reason] || 'I could not update that order.' };
       }
