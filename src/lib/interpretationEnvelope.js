@@ -56,7 +56,7 @@ export function createInterpretationEnvelope({
           (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(entity.toUpperCase())) ||
           (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(entity.toUpperCase())) ||
-          (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase())),
+          (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase())) ||
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase()))
         );
         const allowedDestination = name === 'destinationId' && isDestinationAllowedForIntent(intent, entity);
