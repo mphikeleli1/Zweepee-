@@ -1,6 +1,5 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
-import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { getDestination, resolveDestination } from './lib/destinationRegistry.js';
+import { getDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -362,7 +361,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
 });
 
-export function resolveOrchestrationRoute(intent, evidence = '') {
+export function resolveOrchestrationRoute(intent, _evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
 
   // The AI-selected intent is the sole route selector. Message wording may
