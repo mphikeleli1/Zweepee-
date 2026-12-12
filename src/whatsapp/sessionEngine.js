@@ -2287,6 +2287,12 @@ export class WhatsAppSessionEngine {
             Number(order.quote_expires_at) <= Date.now()) {
           statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
         }
+        if (order.status === 'PAID' && order.courier_booking_state === 'REJECTED' &&
+            order.courier_booking_error === 'COURIER_QUOTE_EXPIRED') {
+          statusText.PAID = 'Your payment is confirmed, but the courier quote expired before a booking was made. No courier has been booked. Do not pay again. A fresh delivery quote and your approval are required before mrAI can proceed.';
+        } else if (order.status === 'PAID' && order.courier_booking_state === 'UNCERTAIN') {
+          statusText.PAID = 'Your payment is confirmed, but the courier booking outcome is uncertain. No second booking will be attempted until support verifies the courier record. Do not pay again.';
+        }
         return { text: `📦 *Order status: ${orderId}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
       }
 
