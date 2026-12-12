@@ -1244,7 +1244,7 @@ export default {
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && interpretationEnvelope?.activeJourneyType === 'employment';
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
