@@ -553,8 +553,9 @@ export class RestaurantMenuService {
             courier_booking_owner_notice_error=NULL, updated_at=?
         WHERE order_id=? AND status='PAID' AND payment_status='PAID'
           AND payment_split_state='VERIFIED' AND prep_status='READY'
-          AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
-        .bind(booking, safeTracking, eta, Number(bookedAt), String(offer.order_id)),
+          AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
+          AND NOT EXISTS (SELECT 1 FROM restaurant_orders other WHERE other.courier_booking_id=? AND other.order_id<>?)`)
+        .bind(booking, safeTracking, eta, Number(bookedAt), String(offer.order_id), booking, String(offer.order_id)),
       this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
         SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
             courier_booked_at=?, offer_state='BOOKED', updated_at=?
@@ -1016,9 +1017,10 @@ export class RestaurantMenuService {
           AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='READY' AND courier_booking_state='UNCERTAIN'
           AND courier_booking_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM restaurant_orders other WHERE other.courier_booking_id=?)
           AND NOT EXISTS (SELECT 1 FROM food_courier_booking_reconciliation_audit WHERE order_id=? OR booking_id=?)`)
         .bind(reconciliationId, booking, reviewerName, evidence, timestamp,
-          order, provider, order, booking),
+          order, provider, booking, order, booking),
       this.db.prepare(`UPDATE restaurant_orders
         SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
             delivery_status='BOOKED', courier_booking_state='BOOKED',
@@ -1031,10 +1033,11 @@ export class RestaurantMenuService {
           AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='READY' AND courier_booking_state='UNCERTAIN'
           AND courier_booking_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM restaurant_orders other WHERE other.courier_booking_id=? AND other.order_id<>?)
           AND EXISTS (SELECT 1 FROM food_courier_booking_reconciliation_audit
             WHERE reconciliation_id=? AND order_id=? AND booking_id=?)`)
         .bind(booking, safeTracking, eta, timestamp, order, provider,
-          reconciliationId, order, booking),
+          booking, order, reconciliationId, order, booking),
       this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
         SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
             courier_booked_at=?, offer_state='BOOKED', updated_at=?
@@ -1130,7 +1133,7 @@ export class RestaurantMenuService {
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
         AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
-      .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId)).run();
+      .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId), String(bookingId), String(orderId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1 };
   }
 
