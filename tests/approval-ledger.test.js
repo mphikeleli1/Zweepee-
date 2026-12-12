@@ -128,7 +128,7 @@ test('release requires exact actor, approval, domain, action, resource and paylo
   });
   const exact = {
     userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL',
-    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'h1'
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'c'.repeat(64)
   };
   assert.equal(await releaseActionApproval(db, { ...exact, approvalId: 'wrong-id' }), false);
   assert.equal(await releaseActionApproval(db, { ...exact, action: 'DELETE_ACCOUNT' }), false);
