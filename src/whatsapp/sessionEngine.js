@@ -2377,7 +2377,7 @@ export class WhatsAppSessionEngine {
           }
           if (recovery.offer_state === 'PAYMENT_PENDING' &&
               recovery.payment_initialization_state === 'PROCESSING') {
-            return { text: '📦 *Order status: ' + orderId + '*\\n\\nYour approval for the replacement delivery was recorded. Paystack payment-link setup is still being checked; no usable link is confirmed and no courier has been booked. Do not pay again or retry. Ask support to reconcile if this does not update.' };
+            return { text: '📦 *Order status: ' + orderId + '*\n\nYour approval for the replacement delivery was recorded. Paystack payment-link setup is still being checked; no usable link is confirmed and no courier has been booked. Do not pay again or retry. Ask support to reconcile if this does not update.' };
           }
           if (recovery.payment_state === 'VERIFIED' &&
               ['PAYMENT_VERIFIED','BOOKING_PROCESSING'].includes(recovery.offer_state)) {
