@@ -110,7 +110,7 @@ export class MCPServerAdapter {
               {
                 type: 'text',
                 text: JSON.stringify({
-                  status: 'SUCCESS',
+                  status: matches.status || (matches.matched.length ? 'SUCCESS' : 'NO_VERIFIED_MATCHES'),
                   networkNode: 'myai_v25_open_node',
                   zeroAdBias: true,
                   vertical: matches.vertical,
