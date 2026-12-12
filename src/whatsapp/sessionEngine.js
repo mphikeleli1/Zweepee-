@@ -2479,6 +2479,7 @@ export class WhatsAppSessionEngine {
       try {
         await menuService.updateItemAvailabilityWithApproval({
           ownerPhone: waId, restaurantId: pending.restaurantId,
+          itemId: pending.itemId, available: pending.available,
           expectedItemsJson: pending.expectedItemsJson, nextItemsJson: pending.nextItemsJson,
           approvalId: pending.approvalId, payloadHash: pending.payloadHash,
           expiresAt: pending.expiresAt
