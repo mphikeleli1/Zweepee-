@@ -45,6 +45,22 @@ This document describes the food-delivery path currently implemented in mrAI. It
 - This proves Paystack included the transaction in a successful payout record for the filtered account. It is not independent proof that the beneficiary bank credited the funds. The bank-side statement/receipt check remains an external control.
 - Configure a separate high-entropy `FOOD_SETTLEMENT_REVIEW_TOKEN`. Do not reuse either refund token. Apply migration 0035 before using the endpoint. The endpoint is not enabled by default when the secret is absent.
 
+### Payment initialization crash-recovery gap
+
+The current implementation has a durable single-use claim and saves a Paystack authorization URL only after the initialization response is received. If the Worker stops after the claim is committed but before the URL is saved, the order can remain in `payment_initialization_state='PROCESSING'`. Unlike courier booking claims, there is no stale payment-initialization quarantine routine or corresponding recovery test in the current implementation.
+
+The existing read-only payment reconciliation and audited evidence-recovery endpoints verify a charge against the saved payment reference, amount and currency. They can recover a payment that actually succeeded, but they do not retrieve an unpaid Paystack checkout authorization URL and do not establish that an initialization request never created a session.
+
+Until a provider-supported initialization/session lookup is implemented and tested:
+
+- Do not issue a new payment reference or initialize a second checkout session for an order whose original initialization outcome is uncertain.
+- Do not interpret absence of a successful charge as proof that the original initialization did not create a checkout session.
+- Quarantine stale `PROCESSING` claims for operations review; do not automatically reset them to `NOT_STARTED`.
+- Recover a paid order only through the existing exact-reference Paystack verification and shared settlement coordinator.
+- Treat an unpaid uncertain order as requiring manual Paystack/provider investigation. A new session must require authoritative evidence that the original session cannot be paid, plus an explicit customer-approved recovery path.
+
+Required closure: add a stale-claim quarantine with durable audit evidence, confirm whether Paystack exposes a supported way to retrieve or invalidate an initialization session by reference, and test crash points before/after provider response and before/after authorization-URL persistence. Until then, interrupted initialization is a launch-readiness gap.
+
 ## Courier booking
 
 - Booking starts only after the payment event is verified and recorded.
