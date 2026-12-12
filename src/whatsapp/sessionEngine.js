@@ -3087,6 +3087,7 @@ export class WhatsAppSessionEngine {
         if (!to) return { text: 'I could not verify that as a South African cellphone number. Nothing has been sent.' };
         return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: documentRef, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
+    }
     // Explicit pending approvals take precedence over conversational offers.
     // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
     if (session.offer && !buttonPayload && !this._offering) {
