@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { getDestination, resolveDestination } from './lib/destinationRegistry.js';
+import { getDestination } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -365,8 +365,14 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
-  const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
+  // Destination selection is an AI intent-classification responsibility.
+  // Deterministic code may map a classified intent to its registered default,
+  // but must never infer a destination by phrase-matching raw user evidence.
+  const intentDestinationId = ({
+    SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC',
+    LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS'
+  })[intent] || null;
+  const matchedDestination = intentDestinationId ? getDestination(intentDestinationId) : null;
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
@@ -423,10 +429,9 @@ export function buildOrchestrationTasks(interpretation) {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
       // AI-generated summaries are display-only and must never select a destination.
-      const matchedDestination = resolveDestination(evidence);
       const route = resolveOrchestrationRoute(task.intent, evidence);
-      const destinationId = route?.destinationId || matchedDestination?.id || null;
-      const destination = getDestination(destinationId) || (matchedDestination?.ambiguous ? null : matchedDestination);
+      const destinationId = route?.destinationId || null;
+      const destination = getDestination(destinationId);
       return {
         id: index + 1,
         intent: task.intent,
