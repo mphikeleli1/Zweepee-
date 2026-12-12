@@ -3047,19 +3047,10 @@ export default {
         status: body?.status
       });
       if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
-      const order = await env.DB.prepare('SELECT customer_phone, order_id FROM restaurant_orders WHERE order_id=? LIMIT 1')
-        .bind(result.orderId).first();
-      if (order) {
-        try {
-          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-          await whatsapp.sendMessage(order.customer_phone, { text: body.status === 'DELIVERED'
-            ? `🎉 *Order delivered*\n\nYour restaurant order *${order.order_id}* has been marked delivered by the courier.`
-            : `🚚 *Delivery update*\n\nYour order *${order.order_id}* status: *${String(body.status).toUpperCase()}*.` });
-        } catch (error) {
-          console.error('[courier-status-notification] WhatsApp send failed:', error?.message || 'unknown');
-        }
-      }
-      return new Response(JSON.stringify({ status: 'success', deliveryUpdated: true, orderId: result.orderId }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({
+        status: 'success', deliveryUpdated: true, notificationQueued: true,
+        orderId: result.orderId, eventId: result.eventId
+      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
     return new Response('Not Found', { status: 404 });
