@@ -292,8 +292,11 @@ export class RestaurantMenuService {
 
   async getFoodDeliveryRecoveryByPaymentReference(paymentReference) {
     if (!this.db || !String(paymentReference || '').trim()) return null;
-    return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
-      WHERE payment_reference=? LIMIT 1`).bind(String(paymentReference)).first();
+    return this.db.prepare(`SELECT r.*, o.paystack_courier_subaccount_code, o.owner_phone,
+        o.delivery_address, o.pickup_address
+      FROM restaurant_food_delivery_recovery_quotes r
+      JOIN restaurant_orders o ON o.order_id=r.order_id
+      WHERE r.payment_reference=? LIMIT 1`).bind(String(paymentReference)).first();
   }
 
   async markFoodDeliveryRecoveryPaymentVerified({
