@@ -826,7 +826,7 @@ test('food courier dispatch candidates are READY and split-verified; failure not
   assert.match(noticeQuery, /courier_failure_customer_notice_state='PENDING'/);
   assert.ok(noticeLoop > noticeStart && dispatchLoop > noticeLoop);
   assert.ok(quoteGuard >= 0 && bookingCall > quoteGuard);
-  assert.match(workerSource.slice(quoteGuard, bookingCall), /markCourierBookingRejected\\(order\\.order_id, 'COURIER_QUOTE_EXPIRED'\\)/);
+  assert.match(workerSource.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
 });
 test('food delivery scheduler runs every minute without rerunning six-hour employment feeds', () => {
   const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
