@@ -24,7 +24,13 @@ export class FoodRefundService {
         recovery.length < 6 || recovery.length > 128) {
       return { requested: false, reason: 'INVALID_APPROVAL_OR_RECOVERY_EVIDENCE' };
     }
-    const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
+    const order = await this.db.prepare(`SELECT o.*,
+      EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+        WHERE r.order_id=o.order_id AND (
+          r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
+          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+        )) AS has_recovery_exposure
+      FROM restaurant_orders o WHERE o.order_id=? LIMIT 1`)
       .bind(id).first();
     if (!order) return { requested: false, reason: 'ORDER_NOT_FOUND' };
     if (!this.isEligibleOrder(order)) {
@@ -59,6 +65,16 @@ export class FoodRefundService {
             (status='PAID' AND courier_booking_state='REJECTED' AND courier_booking_id IS NULL)
             OR (status='DELIVERY_FAILED' AND delivery_status='FAILED'
               AND courier_booking_state='BOOKED' AND courier_booking_id IS NOT NULL)
+            OR (status='PAID' AND prep_status='UNRESOLVED'
+              AND customer_cancel_requested_at IS NOT NULL
+              AND courier_booking_state='NOT_STARTED' AND courier_booking_id IS NULL)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id AND (
+              r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
+              r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+            )
           )
           AND payment_reference=? AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
       )`)
@@ -83,8 +99,12 @@ export class FoodRefundService {
     const failedDuringDelivery = order?.status === 'DELIVERY_FAILED' &&
       order?.delivery_status === 'FAILED' && order?.courier_booking_state === 'BOOKED' &&
       !!clean(order?.courier_booking_id);
-    return order?.payment_status === 'PAID' && order?.payment_split_state === 'VERIFIED' &&
-      !!clean(order?.payment_reference) && (failedBeforeBooking || failedDuringDelivery) &&
+    const unresolvedPreparationCancelledByCustomer = order?.status === 'PAID' &&
+      order?.prep_status === 'UNRESOLVED' && Number(order?.customer_cancel_requested_at) > 0 &&
+      order?.courier_booking_state === 'NOT_STARTED' && !clean(order?.courier_booking_id);
+    return !Number(order?.has_recovery_exposure || 0) &&
+      order?.payment_status === 'PAID' && order?.payment_split_state === 'VERIFIED' &&
+      !!clean(order?.payment_reference) && (failedBeforeBooking || failedDuringDelivery || unresolvedPreparationCancelledByCustomer) &&
       Number.isSafeInteger(paidAt) &&
       paidAt >= refundWindowStart.getTime() && paidAt <= Date.now() + 60 * 1000 &&
       Number.isSafeInteger(Number(order?.customer_total_cents)) && Number(order.customer_total_cents) > 0;
@@ -104,7 +124,13 @@ export class FoodRefundService {
     if (String(row.approved_by).toLowerCase() === reviewer.toLowerCase()) {
       return { claimed: false, reason: 'REVIEWER_MUST_DIFFER_FROM_APPROVER' };
     }
-    const order = await this.db.prepare('SELECT * FROM restaurant_orders WHERE order_id=? LIMIT 1')
+    const order = await this.db.prepare(`SELECT o.*,
+      EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+        WHERE r.order_id=o.order_id AND (
+          r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
+          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+        )) AS has_recovery_exposure
+      FROM restaurant_orders o WHERE o.order_id=? LIMIT 1`)
       .bind(id).first();
     if (!order || !this.isEligibleOrder(order) ||
         String(order.payment_reference) !== String(row.payment_reference) ||
@@ -131,6 +157,16 @@ export class FoodRefundService {
               (o.status='PAID' AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
               OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
                 AND o.courier_booking_state='BOOKED' AND o.courier_booking_id IS NOT NULL)
+              OR (o.status='PAID' AND o.prep_status='UNRESOLVED'
+                AND o.customer_cancel_requested_at IS NOT NULL
+                AND o.courier_booking_state='NOT_STARTED' AND o.courier_booking_id IS NULL)
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+              WHERE r.order_id=o.order_id AND (
+                r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
+                r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+              )
             )
             AND o.payment_reference=food_refunds.payment_reference
             AND o.customer_total_cents=food_refunds.amount_cents
