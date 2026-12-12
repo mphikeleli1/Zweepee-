@@ -69,6 +69,31 @@ export class RestaurantMenuService {
     return false;
   }
 
+  async recoverStaleFoodDeliveryRecoveryQuoteClaims(now = Date.now(), leaseMs = 5 * 60 * 1000) {
+    const timestamp = Number(now);
+    const lease = Number(leaseMs);
+    if (!this.db || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+        !Number.isSafeInteger(lease) || lease < 60_000 || lease > 30 * 60 * 1000) return 0;
+    // Quote retrieval is read-only. A worker that died while requesting a
+    // quote can safely be reclaimed after its lease; no payment or booking
+    // permission is created by this reset.
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET recovery_quote_state='NOT_STARTED', recovery_quote_error='STALE_QUOTE_REQUEST_RECLAIMED',
+          updated_at=?
+      WHERE recovery_quote_state='PROCESSING' AND recovery_quote_attempted_at<=?
+        AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED' AND prep_status='READY'
+        AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+        AND quote_expires_at<=?
+        AND NOT EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+          WHERE r.order_id=restaurant_orders.order_id
+            AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING',
+              'PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')
+        )`).bind(timestamp, timestamp - lease, timestamp).run();
+    return Number(result?.meta?.changes || 0);
+  }
+
   async claimFoodDeliveryRecoveryQuote(orderId, now = Date.now()) {
     if (!this.db || !/^[A-Za-z0-9._:-]{8,100}$/.test(String(orderId || '')) ||
         !Number.isSafeInteger(Number(now)) || Number(now) <= 0) return false;
