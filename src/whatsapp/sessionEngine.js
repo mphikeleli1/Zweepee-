@@ -2452,8 +2452,8 @@ export class WhatsAppSessionEngine {
       pendingDispatch.actorId === String(waId) &&
       Number.isFinite(Number(pendingDispatch.expiresAt)) &&
       Date.now() < Number(pendingDispatch.expiresAt) &&
-      String(pendingDispatch.evidence || '').trim().toLowerCase().replace(/\\s+/g, ' ') ===
-        String(text || '').trim().toLowerCase().replace(/\\s+/g, ' ') &&
+      String(pendingDispatch.evidence || '').trim().toLowerCase().replace(/\s+/g, ' ') ===
+        String(text || '').trim().toLowerCase().replace(/\s+/g, ' ') &&
       interpretedIntents.has(pendingDispatch.intent)
     );
     const orchestrationDispatch = dispatchMatches ? pendingDispatch : null;
@@ -6077,9 +6077,13 @@ export class WhatsAppSessionEngine {
             if (dispatch && executableDispatches.has(dispatch) && !orchestrationDispatch) {
               session.orchestrationDispatch = {
                 taskId: task.id,
+                actorId: String(waId),
                 intent: task.intent,
                 dispatch,
-                ruleBookId: task.route.ruleBookId || null
+                ruleBookId: task.route.ruleBookId || null,
+                evidence: text,
+                createdAt: Date.now(),
+                expiresAt: Date.now() + (2 * 60 * 1000)
               };
               await this.saveSession(waId, session);
               return await this.handleIncomingMessage(waId, text, null, null);
