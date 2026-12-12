@@ -1382,3 +1382,47 @@ test('recovery payment received after quote expiry is recorded but quarantined',
   assert.deepEqual(result, { updated: true, quoteStillValid: false });
   assert.ok(statements.some(x => x.sql.includes("SET payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
 });
+
+
+test('replacement courier quote claim is one-shot and restricted to paid READY rejected orders', async () => {
+  let statement;
+  const db = {
+    prepare(sql) {
+      statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.run = async () => ({ meta: { changes: 1 } });
+      return statement;
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimFoodDeliveryRecoveryQuote('food_order_123', 200000), true);
+  assert.match(statement.sql, /status='PAID'/);
+  assert.match(statement.sql, /payment_split_state='VERIFIED'/);
+  assert.match(statement.sql, /prep_status='READY'/);
+  assert.match(statement.sql, /courier_booking_state='REJECTED'/);
+  assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /NOT EXISTS/);
+  assert.equal(await service.finishFoodDeliveryRecoveryQuote('food_order_123', 'OFFERED'), true);
+  assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
+});
+
+test('replacement quote WhatsApp notices use durable one-attempt recipient claims', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.run = async () => ({ meta: { changes: 1 } });
+      statement.all = async () => ({ results: [] });
+      return statement;
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.deepEqual(await service.listPendingFoodDeliveryRecoveryNotices(10), []);
+  assert.equal(await service.claimFoodDeliveryRecoveryNotice('recovery-approval-0001', 'customer'), true);
+  assert.match(statements[1].sql, /customer_notice_state='PENDING'/);
+  assert.equal(await service.claimFoodDeliveryRecoveryNotice('recovery-approval-0001', 'owner'), true);
+  assert.match(statements[2].sql, /owner_notice_state='PENDING'/);
+  assert.equal(await service.finishFoodDeliveryRecoveryNotice('recovery-approval-0001', 'customer', 'SENT'), true);
+  assert.match(statements[3].sql, /customer_notice_state='PROCESSING'/);
+});
