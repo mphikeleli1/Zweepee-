@@ -111,8 +111,9 @@ test('restaurant preparation notices use independent five-minute claim timestamp
   ];
   for (const prefix of noticeColumns) {
     assert.match(migration, new RegExp(prefix + '_notice_attempted_at INTEGER'));
-    assert.match(source, new RegExp(prefix + "_notice_state='PROCESSING' AND o\\\\." + prefix + '_notice_attempted_at<?'));
+    assert.ok(source.includes(`${prefix}_notice_state='PROCESSING' AND o.${prefix}_notice_attempted_at<?`));
+    assert.ok(source.includes(`SET ${prefix}_notice_state='PROCESSING'`));
   }
-  assert.match(source, /SET \\?\\{column\\}='PROCESSING', \\?\\{attemptedAtColumn\\}=\\?, updated_at=\\?/);
-  assert.match(migration, /WHERE prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at IS NULL/);
+  assert.ok(source.includes("SET ${column}='PROCESSING', ${attemptedAtColumn}=?, updated_at=?"));
+    assert.match(migration, /WHERE prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at IS NULL/);
 });
