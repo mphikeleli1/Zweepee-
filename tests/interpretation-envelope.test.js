@@ -108,3 +108,23 @@ test('interpretation envelope preserves only allowlisted job-search control acti
   assert.equal(result.envelope.tasks[0].entities.action, 'PAUSE');
   assert.equal(result.envelope.tasks[0].entities.invented, undefined);
 });
+
+
+test('production heavyweight guide dispatch requires the validated destination route, not raw text', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  const rejected = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'NOT_A_REAL_DESTINATION', taskId: 1
+  }, session);
+  assert.match(rejected.text, /cannot safely start/i);
+  assert.equal(session.heavyweightJourney, undefined);
+
+  const started = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'SASSA', taskId: 2
+  }, session);
+  assert.equal(started.type, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(session.heavyweightJourney.destinationId, 'SASSA');
+  assert.equal(session.heavyweightJourney.orchestrationTaskId, 2);
+  assert.equal(session.heavyweightJourney.questionKey, 'grantType');
+  assert.match(started.text, /Which grant/i);
+});
