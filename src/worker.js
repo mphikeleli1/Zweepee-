@@ -1172,7 +1172,7 @@ export default {
               knownFields: candidates.map((item) => item.label).filter(Boolean)
             };
           }
-          if (savedWhatsAppSession?.heavyweightJourney?.destinationId) {
+          if (savedWhatsAppSession?.heavyweightJourney?.destinationId && savedWhatsAppSession.heavyweightJourney.status !== 'PAUSED') {
             const journey = savedWhatsAppSession.heavyweightJourney;
             const guide = getHeavyweightGuide(journey.destinationId);
             const currentStep = guide?.steps?.[Number(journey.stepIndex) || 0];
