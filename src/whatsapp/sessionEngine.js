@@ -4077,7 +4077,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'Cancelled. Your restaurant menu was not published.' };
         }
-        if (/^(?:update|change|correct)\\b/i.test(menuText)) {
+        if (/^(?:update|change|correct)\b/i.test(menuText)) {
           const approval = session.restaurantMenuDraft?.approval;
           if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
           delete session.restaurantMenuDraft?.approval;
