@@ -4058,8 +4058,8 @@ export class WhatsAppSessionEngine {
       return {
         text: `🏥 *Professional Service Referral Conduit*\n` +
           `───────────────\n\n` +
-          `As your myAI™ Personal Agent, I do *not* provide direct medical, financial, or legal advice.\n\n` +
-          `Instead, I can connect you directly with licensed, verified healthcare providers, registered financial advisors, or legal experts for a consultation!`
+          `mrAI does not provide advice or professional judgements. I can help identify the appropriate qualified professional, licensed provider or responsible authority, and prepare your information and questions.\n\n` +
+          `I will only describe a contact or referral as verified when I have actually checked it. No professional consultation or referral has been booked by this message.`
       };
     }
 
