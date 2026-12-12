@@ -3505,7 +3505,7 @@ export default {
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        prep_status, courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        paid_at, prep_status, courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
           AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
@@ -3600,6 +3600,13 @@ export default {
           continue;
         }
         if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
+        // Recheck immediately before dispatch: a quote can expire between the
+        // scheduled query and this booking attempt. Payment timing alone does
+        // not make an expired courier quote bookable.
+        if (!isFoodCourierQuoteValidForBooking(order, Date.now())) {
+          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+          continue;
+        }
         const booking = await courier.bookLiveDelivery({
           orderId: order.order_id, providerId: order.courier_provider,
           providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
