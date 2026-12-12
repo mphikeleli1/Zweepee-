@@ -3184,8 +3184,11 @@ export default {
 
   async scheduled(event, env, ctx) {
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
+    const isFoodDeliveryTick = event?.cron === '* * * * *';
     const runId = String(scheduledAt);
+    const courierRunId = String(Math.floor(scheduledAt / 60_000));
     const tasks = [];
+    if (!isFoodDeliveryTick) {
     const inboundDedupeCleanupTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
       work: async () => {
@@ -3287,7 +3290,9 @@ export default {
     } });
     tasks.push(employment_dispatchTask);
 
-    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
+    }
+
+    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId: courierRunId, taskName: 'courier_retry', scheduledAt, work: async () => {
       // Paid orders receive one durable courier booking attempt. Ambiguous
       // provider outcomes are never replayed; expired quotes are escalated.
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
@@ -3992,6 +3997,7 @@ export default {
     } });
     tasks.push(courier_retryTask);
 
+    if (!isFoodDeliveryTick) {
     const sentinel_healthTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'sentinel_health', scheduledAt, work: async () => {
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
           healthReport = await sentinel.runHealthCheckAndSelfHeal();
@@ -3999,10 +4005,11 @@ export default {
           console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
     } });
     tasks.push(sentinel_healthTask);
+    }
 
     console.log('[scheduled] run completed', JSON.stringify({
       runId,
-      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      tasks: tasks.map((task, index) => ({ name: (isFoodDeliveryTick ? ['courier_retry'] : ['whatsapp_inbound_dedupe_cleanup','draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'])[index], success: task.success })),
       failed: tasks.filter(task => !task.success).length
     }));
   }};
