@@ -653,8 +653,8 @@ test('malformed or invalid saved food line items fail closed instead of booking 
 
 
 test('food basket review provides removal controls and keeps checkout available', async () => {
-  const { UIBuilder } = await import('../src/whatsapp/uiBuilder.js');
-  const builder = new UIBuilder();
+  const { WhatsAppUIBuilder } = await import('../src/whatsapp/uiBuilder.js');
+  const builder = new WhatsAppUIBuilder();
   const screen = builder.renderCartScreen({
     items: [
       { id: 'restaurant_item_1', name: 'Chicken burger', priceCents: 6500, quantity: 2 },
