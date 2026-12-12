@@ -1855,7 +1855,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && hasIntent('CV_REQUEST') && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasIntent('CV_REQUEST') && interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'DELETE_CV')) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -3960,8 +3960,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
-    if (intentMode === INTENT_MODES.EMPLOYMENT_PACK || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
-      if (/z83|government job|apply for/i.test(text)) {
+    if ((intentMode === INTENT_MODES.EMPLOYMENT_PACK && interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && ['BUILD_CV', 'Z83_FORM'].includes(String(task.entities?.action || '').toUpperCase()))) || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
+      if (interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'Z83_FORM')) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
