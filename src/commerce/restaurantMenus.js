@@ -1211,7 +1211,7 @@ export class RestaurantMenuService {
       this.db.prepare(`UPDATE restaurant_orders
         SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
         WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
-          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED')=1`)
+          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
         .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
           normalized, now, now, safeBookingId, row.delivery_status, safeBookingId),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
