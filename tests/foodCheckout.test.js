@@ -821,6 +821,17 @@ test('scheduled food courier retries revalidate quote expiry immediately before 
   assert.match(scheduledLoop.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
 });
 
+test('scheduled courier dispatch queue excludes paid orders with unverified or mismatched payment splits', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const queryStart = workerSource.indexOf('const pendingCourierOrders =');
+  const queryEnd = workerSource.indexOf('.bind(now).all()', queryStart);
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  const dispatchQuery = workerSource.slice(queryStart, queryEnd);
+  assert.match(dispatchQuery, /status='PAID'/);
+  assert.match(dispatchQuery, /payment_status='PAID'/);
+  assert.match(dispatchQuery, /payment_split_state='VERIFIED'/);
+});
+
 test('food delivery scheduler runs every minute without rerunning six-hour employment feeds', () => {
   const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
   const wrangler = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
