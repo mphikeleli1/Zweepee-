@@ -144,6 +144,9 @@ test('unmatched legacy flight concierge payments enter reconciliation, never a r
 test('delivery recovery payment split requires the exact single Picup subaccount and platform remainder', async () => {
   const { getFoodDeliveryRecoveryPaymentEvidence } = await import('../src/worker.js');
   const offer = {
+    order_id: 'food_order_123',
+    approval_id: 'recovery-approval-123',
+    payment_reference: 'mrai-food-recovery-12345678',
     paystack_courier_subaccount_code: 'ACCT_PICUP123456',
     expected_courier_share_cents: 5000,
     expected_platform_share_cents: 1000
@@ -151,6 +154,12 @@ test('delivery recovery payment split requires the exact single Picup subaccount
   const payment = {
     amount: 6000,
     fees: 120,
+    metadata: {
+      order_type: 'FOOD_DELIVERY_RECOVERY',
+      order_id: 'food_order_123',
+      approval_id: 'recovery-approval-123',
+      reference: 'mrai-food-recovery-12345678'
+    },
     split: {
       formula: {
         type: 'flat', bearer_type: 'account',
