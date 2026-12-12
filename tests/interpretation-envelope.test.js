@@ -94,3 +94,17 @@ test('account deletion is not triggered by text when AI did not classify account
   );
   assert.doesNotMatch(result.text, /account deletion request/i);
 });
+
+
+test('interpretation envelope preserves only allowlisted job-search control action enums', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEARCH_CONTROL', evidence: 'pause my job search', confidence: 0.95, entities: { action: 'PAUSE', invented: 'delete my profile' } }
+    ] } },
+    messageId: 'm5', actorId: 'user1', rawText: 'pause my job search',
+    allowedIntents: [...allowedIntents, 'JOB_SEARCH_CONTROL']
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'PAUSE');
+  assert.equal(result.envelope.tasks[0].entities.invented, undefined);
+});
