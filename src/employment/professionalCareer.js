@@ -178,7 +178,7 @@ export function buildInterviewPrep(profile = {}, vacancy = {}) {
       { question: 'Which skills would you bring to this position?', preparation: facts.skills },
       { question: 'What would you need to learn in your first 90 days?', preparation: [] }
     ],
-    instruction: 'Use real examples only. If you have not done something, say so and explain how you would learn it.'
+    instruction: 'These are neutral preparation prompts and candidate-supplied evidence only. mrAI does not coach the candidate, recommend what to say, or assess the professional suitability of an answer. The candidate supplies and approves every response.'
   };
 }
 
