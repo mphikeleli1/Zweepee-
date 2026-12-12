@@ -3972,6 +3972,14 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && session.pendingLeverQuestions?.applicationId) {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
+      const expectedQuestionVersion = Number(pending.stateVersion) || 1;
+      const suppliedQuestionVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      const exactQuestionAnswer = aiConfirmedJourneyAnswer && suppliedQuestionVersion === expectedQuestionVersion &&
+        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\\s+/g, ' ').trim().toLowerCase() === reply.replace(/\\s+/g, ' ').trim().toLowerCase();
+      if (!exactQuestionAnswer) {
+        const current = pending.questions?.[pending.index || 0];
+        return { text: `I have not attached that message to the employer's application form because it was not confirmed as an answer to the current question.\\n\\n${current?.label || 'Please resume the saved application question.'}\\n\\nNothing was submitted.` };
+      }
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
         const current = pending.questions?.[pending.index || 0];
         const choices = current?.options?.length ? '\\nOptions: ' + current.options.join(' | ') : '';
@@ -4000,6 +4008,7 @@ export class WhatsAppSessionEngine {
       const savedAnswer = await this.employmentJourney.saveCandidateApplicationAnswer(waId, question, reply);
       if (!savedAnswer.success) return { text: 'I could not safely save that answer. Please try again, or reply CANCEL to pause.' };
       pending.index = (pending.index || 0) + 1;
+      pending.stateVersion = expectedQuestionVersion + 1;
       const durableProgress = await this.employmentJourney.savePendingLeverQuestions(waId, pending);
       if (!durableProgress.success) return { text: 'Your answer was saved, but I could not safely save your place in the employer form. I have paused submission; please try again shortly.' };
       if (pending.index < pending.questions.length) {
