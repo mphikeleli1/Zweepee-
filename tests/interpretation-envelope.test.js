@@ -203,6 +203,23 @@ test('fails closed when AI interpretation is absent', () => {
   }), { ok: false, code: 'AI_INTERPRETATION_REQUIRED' });
 });
 
+
+test('location captions with no classified task fail closed before location routing', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'location-caption-no-task';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [] } },
+    messageId, actorId: '27820000000',
+    rawText: 'what should I do about this injury',
+    allowedIntents: INTENT_WHITELIST
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'what should I do about this injury', null,
+    { latitude: -26.2, longitude: 28.0 }, built.envelope, messageId
+  );
+  assert.match(result.text, /could not confirm what you want/i);
+});
+
 test('session engine rejects free text without a bound AI envelope before any route can run', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   let secondClassifierCalled = false;
