@@ -52,7 +52,7 @@ export async function composeReply({ interpretation, name = 'there', searchCatal
       const savedContext = [saved.preference, saved.childAge ? `${saved.childAge}-year-old child` : '', saved.foodType].filter(Boolean).join(', ');
       const memory = savedContext && !preference ? ` I'll keep your usual preferences in mind (${savedContext}).` : '';
       const opener = meal ? `🍽️ *${meal.toUpperCase()} REQUEST*\n\nI can locate available ${meal} listings when a connected catalogue is available.`
-        : `🍽️ *FOOD REQUEST*\n\nI can locate available food listings${childContext} when a connected catalogue is available.`;
+        : `🍽️ *FOOD REQUEST*\n\nI can locate available food listings when a connected catalogue is available.`;
       const question = childContext ? 'What kind of food do they enjoy' : 'What kind of food are you in the mood for';
       lines.push(`${opener}${childContext ? ` for your ${childAge}-year-old` : ''}.${preference}${memory}\n\n${question}?\n\n💰 *What's your budget?*\n\nI can show matching catalogue listings and their recorded details. I will not rank them or tell you which one to choose.`);
       continue;
