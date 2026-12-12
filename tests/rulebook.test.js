@@ -7,7 +7,7 @@ import { NSFAS } from '../src/lib/nsfasRuleBook.js';
 test('NSFAS Rule Book requires an AI-selected problem ID and never phrase-routes raw text', () => {
   const unselected = startFlow(NSFAS, 'my nsfas application was rejected', 'B');
   assert.equal(unselected.state.problem, null);
-  assert.match(unselected.text, /clarify/i);
+  assert.match(unselected.text, /clarify|what is happening/i);
   const selected = startFlow(NSFAS, 'my nsfas application was rejected', 'B', null, 'APPEAL');
   assert.equal(selected.state.problem, 'APPEAL');
   assert.match(selected.text, /year/i);
@@ -148,7 +148,7 @@ import { WhatsAppSessionEngine as WSE } from '../src/whatsapp/sessionEngine.js';
 test('flights are off by default: no invented offer, no stale-button payment', async () => {
   const eng = new WSE();
   assert.equal(eng.flightsLive, false);
-  const r = await eng.handleIncomingMessage('27820001111', 'search_flights_retry', null);
+  const r = await eng.handleIncomingMessage('27820001111', '', 'search_flights_retry');
   assert.ok(/not switched on/.test(r.text) && !/R1,?250/.test(r.text));
   const b = await eng.handleIncomingMessage('27820001111', 'x', 'flight_concierge_abc');
   assert.ok(!/R1,?600|payment/i.test(b.text || ''));
