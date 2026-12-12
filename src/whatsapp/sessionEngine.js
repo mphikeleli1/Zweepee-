@@ -100,11 +100,13 @@ async function findApprovalConflicts(db, waId, session, except = null, exceptApp
         ).bind(String(waId), Date.now()).first();
         if (sentinel) conflicts.push('message/call');
       }
-      {
+      // Employment uses APPLY <exact reference>, never generic YES. Do not let
+      // several pending job choices block the candidate from selecting one exact application.
+      if (except !== 'employment') {
         const phone = String(waId || '').replace(/[^0-9]/g, '');
-        const employment = await db.prepare(
-          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? AND (? IS NULL OR a.application_ref != ?) LIMIT 1"
-        ).bind(phone, Date.now(), exceptApplicationRef, exceptApplicationRef).first();
+        const employment = await this.db.prepare(
+          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? LIMIT 1"
+        ).bind(phone, Date.now()).first();
         if (employment) conflicts.push('employment application');
       }
     } catch {
