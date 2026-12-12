@@ -398,6 +398,14 @@ export class WhatsAppSessionEngine {
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
     const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
     const taskForIntent = (intent) => interpretationEnvelope?.tasks?.find(task => task.intent === intent) || null;
+
+    // FOUNDATIONAL POLICY GATE: advice-seeking is intercepted before every journey,
+    // legacy handler, provider dispatch, generated response or execution pathway.
+    // A disclaimer never makes prohibited advice acceptable.
+    if (!buttonPayload && hasIntent('PROFESSIONAL_ADVICE')) {
+      return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. Tell me the relevant service area and your location. If someone is in immediate danger or needs urgent assistance, contact local emergency services now. I will not diagnose, interpret your rights, recommend a financial decision or tell you what professional action to take.' };
+    }
+
     const businessTask = taskForIntent('BUSINESS_HELP');
     const businessAction = String(businessTask?.entities?.action || '').toUpperCase();
     const foodTask = taskForIntent('FOOD_GROCERY_ORDER');
