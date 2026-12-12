@@ -4,13 +4,27 @@ import { createInterpretationEnvelope, validateInterpretationEnvelope } from '..
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
-import { INTENT_WHITELIST } from '../src/intentLayer.js';
+import { INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
 import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../src/lib/professionalAdvicePolicy.js';
 
 // Neutral test-only standalone classifier for active-journey fixtures.
 WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
+
+
+test('professional-advice classification survives evidence-grounding rejection and blocks mixed intents', () => {
+  const interpretation = normalizeInterpretation({
+    language: 'en',
+    tasks: [
+      { intent: 'PROFESSIONAL_ADVICE', summary: 'asks for legal advice', evidence: 'paraphrased legal question', confidence: 0.98, entities: {} },
+      { intent: 'FOOD_GROCERY_ORDER', summary: 'orders food', evidence: 'KFC', confidence: 0.95, entities: {} }
+    ]
+  }, 'What legal action should I take? Also order KFC', null);
+  assert.ok(interpretation.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE'));
+  assert.ok(interpretation.tasks.some(task => task.intent === 'FOOD_GROCERY_ORDER'));
+  assert.equal(isProfessionalAdviceRequest(interpretation), true);
+});
 
 test('restaurant payout and order payment routes require structured actions and exact entities', () => {
   const payout = createInterpretationEnvelope({
