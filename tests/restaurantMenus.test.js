@@ -741,7 +741,7 @@ test('customer cancellation and restaurant warning are queued atomically', async
   assert.match(writes[0].sql, /status='CANCELLED'/);
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
   assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
-  assert.match(writes[1].sql, /SELECT \\?, o.order_id, m.owner_phone/);
+  assert.ok(writes[1].sql.includes('SELECT ?, o.order_id, m.owner_phone'));
   assert.ok(writes[1].args.includes('food-cancel-1:CUSTOMER_CANCELLED'));
   assert.ok(writes[1].args[1].includes('Do not prepare this order.'));
 });
@@ -761,7 +761,7 @@ test('restaurant cancellation notification claims are single-use and terminal ou
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-cancel-1:CUSTOMER_CANCELLED', 'SENT'
   ), true);
-  assert.match(writes[1].sql, /notification_state='SENT'/);
+  assert.equal(writes[1].args[0], 'SENT');
   assert.match(writes[1].sql, /notification_state='PROCESSING'/);
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-cancel-1:CUSTOMER_CANCELLED', 'PENDING'
