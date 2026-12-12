@@ -1,4 +1,4 @@
-import { hashApprovalPayload, reserveActionApproval, consumeActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
+import { hashApprovalPayload, reserveActionApproval, consumeActionApproval, releaseActionApproval, consumeActionApprovalWithMutation, releaseActionApprovalWithMutation } from '../lib/approvalLedger.js';
 
 export function buildFoodDeliveryRecoveryApprovalPayload(offer) {
   return {
@@ -190,7 +190,10 @@ export class RestaurantMenuService {
     if (!reserved) return { created: false, reason: 'ANOTHER_APPROVAL_IS_PENDING' };
 
     try {
-      const result = await this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
+      // Persist the offer and move the parent order out of PROCESSING in one
+      // D1 transaction. A crash cannot leave a live approval offer hidden
+      // behind a stale order-level quote state.
+      const insertOffer = this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
         (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
          goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
          currency, eta_minutes, quote_expires_at, payload_hash, approval_expires_at,
@@ -208,8 +211,17 @@ export class RestaurantMenuService {
           values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
           values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
           values.etaMinutes, expiry, values.payloadHash, approvalExpiresAt, now, now,
-          values.orderId, values.customerPhone, now).run();
-      const created = Number(result?.meta?.changes || 0) === 1;
+          values.orderId, values.customerPhone, now);
+      const publishOffer = this.db.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='OFFERED', recovery_quote_error=NULL, updated_at=?
+        WHERE order_id=? AND recovery_quote_state='PROCESSING'
+          AND EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes
+            WHERE approval_id=? AND order_id=? AND offer_state='PENDING_APPROVAL'
+          )`).bind(now, values.orderId, values.approvalId, values.orderId);
+      const results = await this.db.batch([insertOffer, publishOffer]);
+      const created = Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1;
       if (!created) {
         await releaseActionApproval(this.db, {
           userId: values.customerPhone, approvalId: values.approvalId,
@@ -236,45 +248,72 @@ export class RestaurantMenuService {
     if (Number(offer.approval_expires_at) <= now || Number(offer.quote_expires_at) <= now) {
       return { approved: false, reason: 'OFFER_EXPIRED' };
     }
-    const consumed = await consumeActionApproval(this.db, {
-      userId: customerPhone, approvalId: String(offer.approval_id),
-      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash),
-      expiresAt: Number(offer.approval_expires_at), now
-    });
-    if (!consumed) return { approved: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+    const approvalIdValue = String(offer.approval_id);
+    const customer = String(customerPhone);
+    const orderIdValue = String(offer.order_id);
+    const payloadHashValue = String(offer.payload_hash);
+    const guardSql = `SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+      WHERE r.approval_id=? AND r.customer_phone=? AND r.offer_state='PENDING_APPROVAL'
+        AND r.approval_expires_at>? AND r.quote_expires_at>?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=r.order_id AND o.customer_phone=r.customer_phone
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL
+            AND o.courier_booking_state IN ('REJECTED','NOT_STARTED')
+        )`;
+    const mutation = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
       SET offer_state='APPROVED', updated_at=?
       WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'
         AND approval_expires_at>? AND quote_expires_at>?
         AND EXISTS (
-          SELECT 1 FROM restaurant_orders
-          WHERE order_id=restaurant_food_delivery_recovery_quotes.order_id
-            AND customer_phone=restaurant_food_delivery_recovery_quotes.customer_phone
-            AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
-            AND prep_status='READY' AND courier_booking_id IS NULL
-            AND courier_booking_state IN ('REJECTED','NOT_STARTED')
-        )`)
-      .bind(now, String(offer.approval_id), String(customerPhone), now, now).run();
-    return Number(result?.meta?.changes || 0) === 1
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='FOOD_DELIVERY_RECOVERY'
+            AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
+            AND t.payload_hash=? AND t.terminal_state='CONSUMED' AND t.terminal_at=?
+        )`).bind(now, approvalIdValue, customer, now, now,
+          approvalIdValue, customer.replace(/^\\+/, ''), orderIdValue, payloadHashValue, now);
+    const approved = await consumeActionApprovalWithMutation(this.db, {
+      userId: customer, approvalId: approvalIdValue,
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: orderIdValue, payloadHash: payloadHashValue,
+      expiresAt: Number(offer.approval_expires_at), now,
+      guardSql, guardArgs: [approvalIdValue, customer, now, now],
+      mutationStatement: mutation
+    });
+    return approved
       ? { approved: true, offer }
-      : { approved: false, reason: 'APPROVAL_CONSUMED_BUT_ORDER_OR_OFFER_BECAME_STALE' };
+      : { approved: false, reason: 'EXACT_APPROVAL_OR_ORDER_STATE_NOT_AVAILABLE' };
   }
 
   async declineFoodDeliveryRecoveryOffer({ approvalId, customerPhone, now = Date.now() }) {
     const offer = await this.getFoodDeliveryRecoveryOffer(approvalId, customerPhone);
     if (!offer || offer.offer_state !== 'PENDING_APPROVAL') return { declined: false, reason: 'OFFER_NOT_PENDING' };
-    const released = await releaseActionApproval(this.db, {
-      userId: customerPhone, approvalId: String(offer.approval_id),
-      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash), now
-    });
-    if (!released) return { declined: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+    const approvalIdValue = String(offer.approval_id);
+    const customer = String(customerPhone);
+    const orderIdValue = String(offer.order_id);
+    const payloadHashValue = String(offer.payload_hash);
+    const guardSql = `SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+      WHERE r.approval_id=? AND r.customer_phone=? AND r.offer_state='PENDING_APPROVAL'`;
+    const mutation = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
       SET offer_state='DECLINED', updated_at=?
-      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'`)
-      .bind(now, String(offer.approval_id), String(customerPhone)).run();
-    return { declined: Number(result?.meta?.changes || 0) === 1 };
+      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'
+        AND EXISTS (
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='FOOD_DELIVERY_RECOVERY'
+            AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
+            AND t.payload_hash=? AND t.terminal_state='RELEASED' AND t.terminal_at=?
+        )`).bind(now, approvalIdValue, customer,
+          approvalIdValue, customer.replace(/^\\+/, ''), orderIdValue, payloadHashValue, now);
+    const declined = await releaseActionApprovalWithMutation(this.db, {
+      userId: customer, approvalId: approvalIdValue,
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: orderIdValue, payloadHash: payloadHashValue, now,
+      guardSql, guardArgs: [approvalIdValue, customer],
+      mutationStatement: mutation
+    });
+    return { declined, ...(declined ? {} : { reason: 'EXACT_APPROVAL_OR_OFFER_NOT_AVAILABLE' }) };
   }
 
   async claimFoodDeliveryRecoveryPaymentInitialization({ approvalId, customerPhone, paymentReference, now = Date.now() }) {
