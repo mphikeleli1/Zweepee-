@@ -302,3 +302,42 @@ test('empty AI classification cannot fall through to a legacy phrase handler', a
   assert.match(result.text, /could not confirm what you want/i);
   assert.equal(result.handled, undefined);
 });
+
+
+test('delivery address step rejects a stale AI answer envelope', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-address-stale', step: 'AWAITING_NEW_ADDRESS', stepVersion: 5,
+    _lastSavedStep: 'AWAITING_NEW_ADDRESS', cart: []
+  };
+  engine.inMemorySessions.set('session:user-address-stale', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [], active_journey_response: { is_answer: true, evidence: '12 Main Road, Sandton', answer_value: '12 Main Road, Sandton' }
+    } },
+    messageId: 'address-stale-1', actorId: 'user-address-stale',
+    rawText: '12 Main Road, Sandton', stateVersion: 4, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-address-stale', '12 Main Road, Sandton', null, null, built.envelope, 'address-stale-1');
+  assert.match(result.text, /not confirmed as an answer/i);
+  assert.equal(session.activeAddress, undefined);
+});
+
+test('P2P listing intake never invents a default price or category', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-p2p-no-price', step: 'AWAITING_P2P_LISTING_DETAILS', stepVersion: 2,
+    _lastSavedStep: 'AWAITING_P2P_LISTING_DETAILS', cart: []
+  };
+  engine.inMemorySessions.set('session:user-p2p-no-price', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [], active_journey_response: { is_answer: true, evidence: 'iPhone 12, Electronics', answer_value: 'iPhone 12, Electronics' }
+    } },
+    messageId: 'p2p-no-price-1', actorId: 'user-p2p-no-price',
+    rawText: 'iPhone 12, Electronics', stateVersion: 2, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-p2p-no-price', 'iPhone 12, Electronics', null, null, built.envelope, 'p2p-no-price-1');
+  assert.match(result.text, /explicit asking price/i);
+  assert.equal(session.step, 'AWAITING_P2P_LISTING_DETAILS');
+});
