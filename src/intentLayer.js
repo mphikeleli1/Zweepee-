@@ -25,7 +25,7 @@ function pickText(out) {
 
 export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
-  'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
+  'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'TRADES_QUOTE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
   'WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE', 'JOURNEY_CONTROL', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
@@ -58,6 +58,7 @@ export function buildMessages(userText, context = null) {
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to approve or reject a presented CV must be CV_REVIEW with entities.action exactly APPROVE or REJECT. Requests to approve or decline one specific job application must be JOB_APPLICATION_DECISION with entities.action exactly APPROVE or DECLINE and entities.applicationRef copied exactly from the message. Requests to list application status must be JOB_APPLICATIONS_STATUS. Requests to enable or revoke standing job-application preparation permission must be JOB_APPLICATION_MANDATE with entities.action exactly ENABLE or REVOKE. Requests to pause, stop, exit, cancel or resume a job search must be JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases.',
     'Requests to pause, cancel, stop or resume the currently active preparation journey must be classified as JOURNEY_CONTROL with entities.action exactly PAUSE, CANCEL or RESUME. This control applies only to the current active journey; never treat it as approval for an external action.',
+    'A trade professional asking to prepare or calculate a quote for their customer must be classified as TRADES_QUOTE. A customer asking to find or hire a plumber, electrician or other trade provider is TRADES_HIRE. Do not confuse the trade worker preparing a quote with the customer hiring a tradesperson.',
     'Requests to connect or link a Google account must be classified as GOOGLE_CONNECT. Requests to inspect, list, check or ask which Google accounts are connected must be classified as GOOGLE_STATUS. Understand all natural-language paraphrases and South African languages; do not require fixed command wording. These are distinct from other WORK_ASSISTANT tasks.',
     'Requests to work with the user\'s connected Google Workspace must be classified as WORK_ASSISTANT when they ask to read, search, list, create, edit, rename, move, share, or trash Google Drive files or folders, create Google Docs, draft/send Gmail, or inspect/create Calendar events. Preserve the specific requested operation and named target in entities; do not classify a new external action as a journey answer.',
     'Requests to erase or delete the user\'s mrAI account or personal data must be classified as ACCOUNT_ERASURE. Do not classify a confirmation reply as a new account-erasure request; use active_journey_response only when the entire reply answers the pending deletion confirmation.\n',
@@ -350,6 +351,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   NSFAS: { handler: 'RULEBOOK_FLOW', dispatch: 'NSFAS_FLOW', ruleBookId: 'NSFAS', capability: 'nsfas-appeal-flow', availability: 'CONNECTED' },
   SASSA: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'sassa-support', availability: 'RULEBOOK_REQUIRED' },
   TRADES_HIRE: { handler: 'RULEBOOK_FLOW', dispatch: 'TRADES_QUOTE_FLOW', ruleBookId: 'TRADES', capability: 'trades-quote-flow', availability: 'CONNECTED' },
+  TRADES_QUOTE: { handler: 'RULEBOOK_FLOW', dispatch: 'TRADES_QUOTE_FLOW', ruleBookId: 'TRADES', capability: 'trades-quote-flow', availability: 'CONNECTED' },
   LEGAL_HELP: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'legal-preparation-and-referral', availability: 'RULEBOOK_REQUIRED' },
   HEALTH_REFERRAL: { handler: 'SESSION_SERVICE_REFERRAL', capability: 'verified-health-referral', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   TRAVEL_BOOKING: { handler: 'TRAVEL_SESSION', dispatch: 'TRAVEL_UNAVAILABLE', capability: 'travel-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
