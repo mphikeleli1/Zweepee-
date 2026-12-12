@@ -66,7 +66,7 @@ export function createInterpretationEnvelope({
           (intent === 'CV_REQUEST' && ['BUILD_CV', 'DELETE_CV', 'Z83_FORM'].includes(entity.toUpperCase())) ||
           (intent === 'BUSINESS_REGISTRATION' && ['REGISTER_EMPLOYER', 'ADD_RESTAURANT_MENU'].includes(entity.toUpperCase())) ||
           (intent === 'BUSINESS_HELP' && ['UPDATE_RESTAURANT_MENU', 'UPDATE_RESTAURANT_ADDRESS', 'CLEAR_BUSINESS_PROFILE', 'ACCEPT_RESTAURANT_ORDER', 'REJECT_RESTAURANT_ORDER', 'PAUSE_RESTAURANT', 'RESUME_RESTAURANT', 'MARK_ITEM_UNAVAILABLE', 'MARK_ITEM_AVAILABLE', 'UPDATE_MENU_ITEM_PRICE'].includes(entity.toUpperCase())) ||
-          (intent === 'FOOD_GROCERY_ORDER' && ['CANCEL_ORDER'].includes(entity.toUpperCase())) ||
+          (['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER'].includes(intent) && ['CANCEL_ORDER', 'FIND_STORE', 'CLICK_AND_COLLECT'].includes(entity.toUpperCase())) ||
           (intent === 'WORK_ASSISTANT' && ['UPDATE_PROFILE_NAME'].includes(entity.toUpperCase())) ||
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
