@@ -14,7 +14,8 @@ const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
   EMPLOYMENT_MANDATE_CONTROL: Object.freeze({ action: ['ENABLE', 'REVOKE'] }),
   JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'], applicationRef: null }),
-  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
+  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] }),
+  GOOGLE_WORKSPACE_ACTION: Object.freeze({ operation: ['DRIVE_SEARCH','DRIVE_GET_FILE','GMAIL_SEARCH','GMAIL_GET_MESSAGE','CALENDAR_LIST','EMAIL_SEND','CALENDAR_CREATE','DOC_CREATE'] })
 });
 
 
@@ -29,6 +30,32 @@ export async function createStateVersion(snapshot) {
   const bytes = new TextEncoder().encode(stableSerialize(snapshot || {}));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function getGoogleWorkspaceJourneyContext(session = {}) {
+  if (session?.universalEmailDraft?.step) {
+    return { type: 'google_workspace_email_draft', step: session.universalEmailDraft.step,
+      currentQuestion: ({to:'Who should receive this email?',subject:'What is the email subject?',body:'What should the email say?'})[session.universalEmailDraft.step] || 'Please provide the requested email detail.',
+      answerContract: { type: 'free_text' } };
+  }
+  if (session?.workspaceDraft?.step) {
+    const draft = session.workspaceDraft;
+    const questions = draft.kind === 'calendar'
+      ? {title:'What is the calendar event title?',start:'When does the event start?',end:'When does the event end?'}
+      : {title:'What should the document be called?',content:'What content should the document contain?'};
+    return { type: 'google_workspace_draft', kind: draft.kind, step: draft.step,
+      currentQuestion: questions[draft.step] || 'Please provide the requested detail.',
+      answerContract: { type: 'free_text' } };
+  }
+  if (Array.isArray(session?.driveFileResults?.files) && session.driveFileResults.files.length) {
+    return { type: 'google_drive_file_selection', currentQuestion: 'Which numbered Drive file do you want to open?',
+      answerContract: { type: 'free_text' } };
+  }
+  if (Array.isArray(session?.gmailInboxResults?.messages) && session.gmailInboxResults.messages.length) {
+    return { type: 'google_gmail_message_selection', currentQuestion: 'Which numbered Gmail message do you want to open?',
+      answerContract: { type: 'free_text' } };
+  }
+  return null;
 }
 
 export function buildJourneyStateSnapshot(session = {}, employment = null) {
