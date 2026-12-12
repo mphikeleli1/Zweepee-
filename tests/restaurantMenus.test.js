@@ -1762,3 +1762,38 @@ test('courier booking is not collection: only a provider PICKED_UP event advance
   assert.equal(update.args[1], 'PICKED_UP');
   assert.match(update.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
 });
+
+test('a terminal courier delivery failure cannot later be changed to delivered', async () => {
+  const state = { delivery_status: 'BOOKED' };
+  const db = {
+    prepare(sql) {
+      return {
+        sql,
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        first: async () => ({
+          order_id: 'paid-order-2', customer_phone: '+27820000000',
+          delivery_status: state.delivery_status
+        })
+      };
+    },
+    async batch(statements) {
+      const update = statements[0];
+      state.delivery_status = update.args[0];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const failed = await service.updateCourierStatus({
+    bookingId: 'picup-booking-456', status: 'FAILED'
+  });
+  assert.equal(failed.updated, true);
+  assert.equal(state.delivery_status, 'FAILED');
+
+  const lateDelivered = await service.updateCourierStatus({
+    bookingId: 'picup-booking-456', status: 'DELIVERED'
+  });
+  assert.equal(lateDelivered.updated, false);
+  assert.equal(lateDelivered.reason, 'STATUS_REGRESSION');
+  assert.equal(state.delivery_status, 'FAILED');
+});
