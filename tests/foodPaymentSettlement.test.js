@@ -209,3 +209,30 @@ test('courier safe-retry outcome releases only the durable claim and records ope
   assert.ok(h.sql.some(item => item.query.includes('operations_reconciliation_audit')));
   assert.ok(h.sql.some(item => item.query.includes('payment_reconciliation_events')));
 });
+
+test('verified payment can complete while courier handover is explicitly deferred', async () => {
+  const h = makeHarness();
+  let bookingAttempts = 0;
+  const result = await settleVerifiedFoodOrder(coordinatorArgs(h, {
+    source: 'PAYSTACK_WEBHOOK',
+    eventId: 'CHARGE_987654321',
+    fulfillOrder: async order => {
+      assert.equal(order.status, 'PAID');
+      assert.equal(order.payment_status, 'PAID');
+      assert.equal(order.payment_split_state, 'VERIFIED');
+      bookingAttempts += 1;
+      return { booking: null, deferred: true, reason: 'AWAITING_RESTAURANT_READY' };
+    }
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.paymentRecorded, true);
+  assert.equal(result.splitVerified, true);
+  assert.equal(result.courierBooked, false);
+  assert.equal(result.courierBookingDeferred, true);
+  assert.equal(result.reconciliationRequired, false);
+  assert.equal(result.fulfillmentStarted, false);
+  assert.equal(bookingAttempts, 1);
+  assert.equal(h.state.payment_status, 'PAID');
+  assert.equal(h.state.courier_booking_id, null);
+  assert.equal(h.state.courier_booking_state, 'NOT_STARTED');
+});
