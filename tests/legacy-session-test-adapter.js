@@ -60,6 +60,8 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     if (/\b(delete my account|erase my account)\b/i.test(rawText)) testIntents.push('ACCOUNT_ERASURE');
     else if (/\b(application status|job applications status|submission status|reference number|portal reference|status of my application)\b/i.test(rawText)) testIntents.push('JOB_APPLICATIONS_STATUS');
     else if (/\b(cv|resume|curriculum vitae)\b/i.test(rawText)) testIntents.push('CV_REQUEST');
+    if (/^submitted:/i.test(rawText) || (session?.pendingAgentExecution && /^status[.! ]*$/i.test(rawText))) testIntents.push('JOB_APPLICATIONS_STATUS');
+    if (/\b(flight|hotel|travel|book a trip)\b/i.test(rawText)) testIntents.push('TRAVEL_BOOKING');
     if (/\b(job|work|employment|vacancy|learnership|find me a job)\b/i.test(rawText) && !testIntents.includes('CV_REQUEST')) testIntents.push('JOB_SEEKING');
     if (/\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\b/i.test(rawText)) testIntents.push('TRADES_HIRE');
     if (/\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order|zinger|streetwise)\b/i.test(rawText)) testIntents.push('FOOD_GROCERY_ORDER');
