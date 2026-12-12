@@ -51,6 +51,32 @@ test('caller-supplied actor and payload claims cannot bypass the central approva
   assert.equal(wrongHash.status, 'EXACT_APPROVAL_REQUIRED');
 });
 
+test('stale approval rejection cannot overwrite a concurrent execution claim', async () => {
+  const payload = { request: 'submit' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const db = fakeDb({
+    execution_id: 'exec_race_1', actor_id: '27820000000', destination: 'SARS',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: hash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  });
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T12:00:00.000Z' });
+  const result = await engine.executeApproved('exec_race_1', {
+    approved: true, actorId: '27820000000', payloadHash: '0'.repeat(64),
+    approvedAt: '2026-12-12T12:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: 'exec_race_1', payloadHash: hash,
+      expiresAt: Date.parse('2026-12-13T00:00:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'APPROVAL_PAYLOAD_MISMATCH');
+  const statusUpdate = db.calls.find(call => call.sql.includes('UPDATE agent_executions SET status=?'));
+  assert.ok(statusUpdate.sql.includes('AND status=?'));
+  assert.equal(statusUpdate.args.at(-1), 'AWAITING_APPROVAL');
+});
+
 test('missing adapter and unverified provider response never become completed', async () => {
   const payload = { request: 'submit' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
