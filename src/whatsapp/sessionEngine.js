@@ -2381,6 +2381,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // Owner-authenticated, bounded delay report. The revised ETA is recorded and sent to the customer.
+    const prepDelayCommand = String(text || '').trim().match(/^DELAY\\s+ORDER\\s+([A-Za-z0-9_-]{6,100})\\s+MINUTES\\s+(\\d{1,3})$/i);
+    if (prepDelayCommand) {
+      const result = await menuService.reportPreparationDelay(waId, prepDelayCommand[1], Number(prepDelayCommand[2]));
+      if (!result.updated) return { text: 'I could not record that delay. The order must be paid, verified and still awaiting food preparation or courier booking; enter 5–120 additional minutes.' };
+      return { text: `Delay recorded for order *${prepDelayCommand[1]}*. The customer will receive the revised ETA: ${new Date(result.revisedEta).toLocaleString('en-ZA')}.` };
+    }
+
     // Exact, owner-authenticated command. This is a status confirmation, not an AI inference.
     const readyOrderCommand = String(text || '').trim().match(/^READY\\s+ORDER\\s+([A-Za-z0-9_-]{6,100})$/i);
     if (readyOrderCommand) {
