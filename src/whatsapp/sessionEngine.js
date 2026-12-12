@@ -218,10 +218,23 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
-    if (session && (Object.prototype.hasOwnProperty.call(session, 'workspaceStateVersion') || [
+    const workspaceDraftFields = [
       'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
       'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
-    ].some((field) => session[field]))) {
+    ];
+    const workspaceDraftSnapshot = (value) => JSON.stringify(workspaceDraftFields.map((field) => value?.[field] ?? null));
+    let previousWorkspaceState = null;
+    try {
+      if (this.kvSessions) {
+        const previousData = await this.kvSessions.get(key);
+        previousWorkspaceState = previousData ? JSON.parse(previousData) : null;
+      } else {
+        previousWorkspaceState = this.inMemorySessions.get(key) || null;
+      }
+    } catch (_) {
+      previousWorkspaceState = null;
+    }
+    if (session && workspaceDraftSnapshot(previousWorkspaceState) !== workspaceDraftSnapshot(session)) {
       session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
     }
     const currentStep = String(session?.step || 'STATE_IDLE');
