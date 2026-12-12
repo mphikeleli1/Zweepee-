@@ -183,3 +183,36 @@ test('heavyweight guide answer advances only after AI confirms the current exact
   assert.equal(session.heavyweightJourney.stepIndex, 1);
   assert.equal(session.heavyweightJourney.stateVersion, 4);
 });
+
+
+test('journey control pauses only the exact active preparation journey', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-guide-control', step: 'STATE_IDLE', cart: [],
+    heavyweightJourney: {
+      destinationId: 'SASSA', destinationLabel: 'SASSA and social grants',
+      stepIndex: 1, questionKey: 'requestType', stateVersion: 5, status: 'ACTIVE',
+      answers: { grantType: 'Older persons' }, orchestrationTaskId: 4
+    },
+    pendingOrchestration: {
+      tasks: [{ id: 4, intent: 'SASSA', status: 'ACTIVE' }],
+      activeTaskId: 4, status: 'IN_PROGRESS'
+    }
+  };
+  engine.inMemorySessions.set('session:user-guide-control', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [{ intent: 'JOURNEY_CONTROL', evidence: 'pause this preparation', confidence: 0.98, entities: { action: 'PAUSE' } }],
+      active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+    } },
+    messageId: 'guide-control-1', actorId: 'user-guide-control',
+    rawText: 'pause this preparation', stateVersion: 5,
+    allowedIntents: [...allowedIntents, 'JOURNEY_CONTROL']
+  });
+  const result = await engine.handleIncomingMessage('user-guide-control', 'pause this preparation', null, null, built.envelope, 'guide-control-1');
+  assert.match(result.text, /journey is paused/i);
+  assert.equal(session.heavyweightJourney.status, 'PAUSED');
+  assert.equal(session.heavyweightJourney.answers.grantType, 'Older persons');
+  assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
+  assert.equal(session.pendingOrchestration.activeTaskId, null);
+});
