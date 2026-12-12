@@ -43,11 +43,11 @@ import { getHeavyweightGuide } from '../lib/heavyweightGuides.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
-import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
+import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
-import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
+import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
@@ -2915,13 +2915,6 @@ export class WhatsAppSessionEngine {
       session.flow = pf; await this.saveSession(waId, session);
       return { text: reask(prb, pf) };
     }
-    // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
-    if (session.flow && !buttonPayload && hasIntent('TRADES_HIRE', 'BUSINESS_HELP') &&
-        (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') &&
-        /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) {
-      session.flow = null;
-      await this.saveSession(waId, session);
-    }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = aiConfirmedJourneyAnswer && /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
@@ -3090,8 +3083,6 @@ export class WhatsAppSessionEngine {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help|ngicela|ngifuna|maak|gee)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     const startBackOffice = async (rb, textIn) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
@@ -3117,15 +3108,8 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    const qtext = fixQuoteWords(text);
-    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
-    const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && (hasIntent('TRADES_HIRE', 'BUSINESS_HELP') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW' && !session.flow && !session.jobOnboardingActive) {
       return await startBackOffice(TRADES, text);
-    }
-    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'TRADES_HIRE') && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
-      const prof0 = await loadBizProfile(this.kvUsers, waId);
-      return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
