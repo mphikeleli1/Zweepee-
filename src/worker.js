@@ -464,6 +464,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
         orderId: order.order_id,
         providerId: order.courier_provider,
         providerQuoteId: order.courier_quote_id,
+        quoteExpiresAt: order.quote_expires_at,
         pickupLocation: order.pickup_address,
         dropoffLocation: order.delivery_address,
         items: getFoodOrderItems(order)
@@ -3609,7 +3610,8 @@ export default {
         }
         const booking = await courier.bookLiveDelivery({
           orderId: order.order_id, providerId: order.courier_provider,
-          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
+          providerQuoteId: order.courier_quote_id, quoteExpiresAt: order.quote_expires_at,
+          pickupLocation: order.pickup_address,
           dropoffLocation: order.delivery_address,
           items: getFoodOrderItems(order)
         });
