@@ -749,7 +749,7 @@ export class WhatsAppSessionEngine {
         session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
         session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
         session.employerRegistrationDraft || session.restaurantMenuDraft || session.heavyweightJourney ||
-        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
+        (session.step && session.step !== 'STATE_IDLE')
       );
       const isOfficialPortalControl = Boolean(session.pendingAgentExecution) &&
         hasIntent('JOB_APPLICATIONS_STATUS') &&
@@ -2904,30 +2904,6 @@ export class WhatsAppSessionEngine {
       }
       return onboardingResult.screen;
     }
-    // Composite retail + travel requests are gated before any legacy or AI route.
-    // Age verification is real; prices, stock, hotel/car rates and courier quotes are
-    // never inferred or hard-coded into a checkout.
-    const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
-    const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && aiConfirmedJourneyAnswer && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-    if (compositeTravelRequest && compositeRetailRequest) {
-      if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
-        session.pendingCompositeText = text;
-        await this.saveSession(waId, session);
-        return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
-      }
-      return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
-    }
-
     const isGreeting = hasIntent('SMALL_TALK_GREETING') && looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
@@ -3770,25 +3746,6 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // Pending Composite Text Continuation after Age Verification (e.g. User submitted 13-digit RSA ID)
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) {
-        return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      }
-      let prof = await this.onboardingEngine.getUserProfile(waId);
-      if (prof) {
-        prof.rsaIdVerified = true;
-        await this.onboardingEngine.saveUserProfile(waId, prof);
-      }
-
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
     // 5c. Proactive Clarification Intercept for Vague Product Queries
     const isVagueProductQuery = (txt) => {
       const lower = txt.toLowerCase().trim();
@@ -3860,15 +3817,6 @@ export class WhatsAppSessionEngine {
         deliveryAddress: session.activeAddress,
         transactionId: txId
       });
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
     // Add independently grounded work to an existing task list without disturbing its active task.
