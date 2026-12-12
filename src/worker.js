@@ -3274,6 +3274,42 @@ export default {
         }
       }
 
+      // Payment is the trigger to begin preparation. Restaurant acceptance alone
+      // must never start the kitchen timer or courier dispatch.
+      const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id,
+        o.prep_start_owner_notice_state, m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.status='PAID' AND o.payment_status='PAID'
+          AND o.payment_split_state='VERIFIED' AND o.prep_status='PREPARING'
+          AND o.prep_start_owner_notice_state='PENDING'
+        ORDER BY o.paid_at ASC LIMIT 20`).all();
+      for (const order of paidPrepStarts.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET prep_start_owner_notice_state='PROCESSING', updated_at=?
+          WHERE order_id=? AND prep_start_owner_notice_state='PENDING'
+            AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'`)
+          .bind(now, order.order_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        if (!order.owner_phone) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='REJECTED',
+            prep_start_owner_notice_error='OWNER_CONTACT_MISSING' WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(order.order_id).run();
+          continue;
+        }
+        try {
+          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\\n\\nPayment is confirmed. Please start preparing the food now. Your preparation target is 30 minutes unless your restaurant has a different configured target. When the food is physically ready for collection, reply exactly:\\n*READY ORDER ${order.order_id}*\\n\\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='SENT',
+            prep_start_owner_notice_error=NULL, updated_at=? WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='UNCERTAIN',
+            prep_start_owner_notice_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+          console.error('[food-preparation-start-notice] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       // Restaurant preparation SLA: reminders and escalation are notifications only.
       // No stage cancels a paid order, issues a refund, or dispatches a courier.
       await env.DB.prepare(`UPDATE restaurant_orders
@@ -3281,7 +3317,7 @@ export default {
             prep_customer_20_notice_state='PENDING',
             prep_owner_20_notice_state='PENDING',
             updated_at=?
-        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='PREPARING'
           AND prep_deadline_at<=?`)
         .bind(now, now + 10 * 60 * 1000).run();
@@ -3290,13 +3326,13 @@ export default {
             prep_customer_30_notice_state='PENDING',
             prep_owner_30_notice_state='PENDING',
             updated_at=?
-        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='DELAYED'
           AND prep_deadline_at<=?`)
         .bind(now, now).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET prep_status='ESCALATED', prep_owner_40_notice_state='PENDING', updated_at=?
-        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='OVERDUE'
           AND prep_deadline_at<=?`)
         .bind(now, now - 10 * 60 * 1000).run();
@@ -3305,7 +3341,7 @@ export default {
             prep_customer_45_notice_state='PENDING',
             prep_owner_45_notice_state='PENDING',
             updated_at=?
-        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
           AND prep_status='ESCALATED'
           AND prep_deadline_at<=?`)
         .bind(now, now - 15 * 60 * 1000).run();
