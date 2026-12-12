@@ -2531,11 +2531,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not confirm that order as ready. Check the exact order reference, restaurant account and verified payment status. No courier was booked.' };
       }
       return {
-        text: `✅ Order *${readyOrderCommand[1]}* marked ready. mrAI will now attempt the courier booking and will confirm once the courier accepts it.`,
-        outbound: result.order?.customer_phone ? [{
-          to: result.order.customer_phone, ref: readyOrderCommand[1],
-          text: `🍽️ *Your food is ready*\n\n${result.order.restaurant_name} has confirmed order *${readyOrderCommand[1]}* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.`
-        }] : []
+        text: `✅ Order *${readyOrderCommand[1]}* marked ready. The customer notification is safely queued; mrAI will now attempt the courier booking and confirm once the courier accepts it.`
       };
     }
 
@@ -2569,14 +2565,8 @@ export class WhatsAppSessionEngine {
       const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
       return {
         text: accepted
-          ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
-          : 'Order rejected. The customer has been notified. No payment was taken.',
-        outbound: [{
-          to: result.customerPhone, ref: result.order.order_id,
-          text: accepted
-            ? `🍽️ *Restaurant accepted your order*\n\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\n*PAY ORDER ${result.order.order_id} your@email.com*\n\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
-            : `❌ *Restaurant could not accept your order*\n\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
-        }]
+          ? '✅ Order accepted. The customer notification is safely queued. Do not prepare it yet: payment and courier booking are not confirmed.'
+          : 'Order rejected. The customer notification is safely queued. No payment was taken.'
       };
     }
     if (!buttonPayload && foodAction === 'CANCEL_ORDER') {
