@@ -364,37 +364,34 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
 
 export function resolveOrchestrationRoute(intent, evidence = '') {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
-  const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] || (String(evidence || '').trim() ? ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent] : null);
-  const matchedDestination = resolveDestination(evidence) || (intentDestinationId ? getDestination(intentDestinationId) : null);
-  if (matchedDestination?.ambiguous) {
-    return {
-      handler: 'DESTINATION_CLARIFICATION',
-      dispatch: 'DESTINATION_CLARIFICATION',
-      destinationId: null,
-      candidates: matchedDestination.alternatives || [],
-      capability: 'clarification-required',
-      availability: 'AWAITING_USER_CHOICE'
-    };
-  }
-  if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
-    if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
-      return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
-    }
-    return { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: matchedDestination.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
-  }
+
+  // The AI-selected intent is the sole route selector. Message wording may
+  // provide grounded fields, but phrase/destination matching must never replace
+  // the selected capability or promote a request into a different workflow.
+  const intentDestinationId = ({
+    SASSA: 'SASSA',
+    TAX_SARS: 'SARS',
+    BUSINESS_REGISTRATION: 'CIPC',
+    LEGAL_HELP: 'LEGAL',
+    HEALTH_REFERRAL: 'HEALTH',
+    INSURANCE: 'FINANCIAL_REFERRALS'
+  })[intent] || null;
   const binding = ORCHESTRATION_ROUTE_BINDINGS[intent];
-  if (!binding) return null;
+  if (!binding) {
+    return intentDestinationId
+      ? { handler: 'DESTINATION_REFERENCE_ONLY', destinationId: intentDestinationId, capability: 'route-check-required', availability: 'PREPARATION_ONLY' }
+      : null;
+  }
+
   // A flow route is executable only if its actual deterministic Rule Book module
   // exists in the canonical registry. Never trust a label or declaration alone.
   if (binding.availability === 'RULEBOOK_REQUIRED') {
-    // A declared destination is not executable until its actual Rule Book exists.
-    // Never turn an unavailable service into a generic session dispatch.
-    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined, destinationId: intentDestinationId };
   }
   if (binding.handler === 'RULEBOOK_FLOW' && !getRuleBookFlow(binding.ruleBookId)) {
     return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
   }
-  return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
+  return { ...binding, destinationId: intentDestinationId || binding.destinationId || null, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
 }
 
 /**
@@ -422,10 +419,9 @@ export function buildOrchestrationTasks(interpretation) {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
       // AI-generated summaries are display-only and must never select a destination.
-      const matchedDestination = resolveDestination(evidence);
       const route = resolveOrchestrationRoute(task.intent, evidence);
-      const destinationId = route?.destinationId || matchedDestination?.id || null;
-      const destination = getDestination(destinationId) || (matchedDestination?.ambiguous ? null : matchedDestination);
+      const destinationId = route?.destinationId || null;
+      const destination = destinationId ? getDestination(destinationId) : null;
       return {
         id: index + 1,
         intent: task.intent,
