@@ -270,6 +270,7 @@ test('refund webhooks and reconciliation cannot replace a different provider ref
 
   const conflictingReconciliation = await service.reconcileSubmission(approval.orderId, {
     refundId: 98766, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
     amountCents: 12500, currency: 'ZAR', status: 'processing'
   });
   assert.equal(conflictingReconciliation.updated, false);
@@ -335,6 +336,7 @@ test('refund reconciliation cannot revive a failed refund with an older pending 
   getRefund().status = 'FAILED';
   const result = await service.reconcileSubmission(approval.orderId, {
     refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
     amountCents: 12500, currency: 'ZAR', status: 'pending'
   });
   assert.equal(result.updated, false);
