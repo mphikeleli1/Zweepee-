@@ -54,7 +54,7 @@ function makeDb(orderOverrides = {}) {
                   (isInitialSubmission && refund.paystack_refund_id) ||
                   (!isInitialSubmission && refund.paystack_refund_id != null &&
                     Number(refund.paystack_refund_id) !== Number(suppliedProviderId)) ||
-                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+                  args[6] !== refund.refund_reference || Number(args[7]) !== refund.amount_cents || args[8] !== refund.payment_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
@@ -181,7 +181,7 @@ test('refund submission stores provider ID and only accepts the reserved referen
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: 'wrong-reference'
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: 'wrong-reference'
   }), false);
   assert.equal(await service.finishSubmission(approval.orderId, {
     status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
