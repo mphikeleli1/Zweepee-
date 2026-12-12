@@ -2373,7 +2373,7 @@ export class WhatsAppSessionEngine {
           }
           if (recovery.offer_state === 'PAYMENT_PENDING' &&
               Number(recovery.quote_expires_at) <= Date.now()) {
-            return { text: '⚠️ *Order status: ' + orderId + '*\\n\\nThe replacement delivery quote has expired. Do not pay its old Paystack link. If you already paid, do not pay again; Paystack confirmation and support reconciliation are required. No courier booking will be attempted against the expired quote.' };
+            return { text: '⚠️ *Order status: ' + orderId + '*\n\nThe replacement delivery quote has expired. Do not pay its old Paystack link. If you already paid, do not pay again; Paystack confirmation and support reconciliation are required. No courier booking will be attempted against the expired quote.' };
           }
           if (recovery.offer_state === 'PAYMENT_PENDING' &&
               recovery.payment_initialization_state === 'PROCESSING') {
