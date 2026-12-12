@@ -393,6 +393,11 @@ export class WhatsAppSessionEngine {
         console.error('[intent-gate] standalone journey classification failed:', error?.message || error);
         return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
       }
+      // Apply the professional-advice prohibition to the classifier result
+      // before evidence filtering can discard an advice task from a mixed reply.
+      if (isProfessionalAdviceRequest(standaloneInterpretation)) {
+        return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
+      }
       const standalone = createInterpretationEnvelope({
         interpretationResult: standaloneInterpretation,
         messageId: `standalone:${crypto.randomUUID()}`,
@@ -402,9 +407,6 @@ export class WhatsAppSessionEngine {
       });
       if (!standalone.ok) {
         return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
-      }
-      if (isProfessionalAdviceRequest(standalone.envelope)) {
-        return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
       }
     }
     const frontDoorSession = await this.getSession(waId);
