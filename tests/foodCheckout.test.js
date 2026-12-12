@@ -785,6 +785,18 @@ test('scheduled food courier retries revalidate quote expiry immediately before 
   assert.match(scheduledLoop.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
 });
 
+test('food delivery scheduler runs every minute without rerunning six-hour employment feeds', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const wrangler = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
+  assert.ok(wrangler.triggers.crons.includes('* * * * *'));
+  assert.ok(wrangler.triggers.crons.includes('0 */6 * * *'));
+  assert.match(workerSource, /const isFoodDeliveryTick = event\?\.cron === '\* \* \* \* \*'/);
+  assert.match(workerSource, /if \(!isFoodDeliveryTick\) \{\s+const inboundDedupeCleanupTask/);
+  assert.match(workerSource, /const courierRunId = String\(Math\.floor\(scheduledAt \/ 60_000\)\)/);
+  assert.match(workerSource, /taskName: 'courier_retry', scheduledAt/);
+  assert.match(workerSource, /if \(!isFoodDeliveryTick\) \{\s+const sentinel_healthTask/);
+});
+
 test('food courier booking requires both timely payment and an unexpired quote at booking time', async () => {
   const { isFoodCourierQuoteValidForBooking } = await import('../src/worker.js');
   const now = Date.now();
