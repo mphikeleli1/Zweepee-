@@ -531,7 +531,7 @@ export class RestaurantMenuService {
         JSON.stringify(before.map((item, index) => changed[index] || item)) !== JSON.stringify(after)) {
       throw new Error('INVALID_STOCK_CHANGE');
     }
-    const actorId = actorMatch[1].replace(/^\\+/, '');
+    const actorId = actorMatch[1].replace(/^\+/, '');
     const now = Date.now();
     const writeMenu = this.db.prepare(`UPDATE restaurant_menus SET items_json=?, updated_at=?
       WHERE owner_phone=? AND restaurant_id=? AND status='ACTIVE' AND items_json=?
