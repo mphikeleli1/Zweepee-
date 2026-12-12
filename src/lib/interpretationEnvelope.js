@@ -50,7 +50,8 @@ export function createInterpretationEnvelope({
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
         const entity = clean(value, 120);
-        if (name && entity && sourceCompact.includes(compact(entity))) entities[name] = entity;
+        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && name === 'action' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase());
+        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction)) entities[name] = allowedControlAction ? entity.toUpperCase() : entity;
       }
     }
     validatedTasks.push(Object.freeze({
