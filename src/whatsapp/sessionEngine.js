@@ -865,7 +865,8 @@ export class WhatsAppSessionEngine {
         session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
         session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
         session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
-        session.employerRegistrationDraft || session.restaurantMenuDraft || session.heavyweightJourney ||
+        session.employerRegistrationDraft || session.restaurantMenuDraft || session.pendingPublicRestaurantBrand ||
+        session.businessStep || session.heavyweightJourney ||
         (session.step && session.step !== 'STATE_IDLE')
       );
       const isOfficialPortalControl = Boolean(session.pendingAgentExecution) &&
@@ -2153,11 +2154,12 @@ export class WhatsAppSessionEngine {
     }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
-    if (!buttonPayload && hasIntent('FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'BUSINESS_HELP')) {
-      const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
-      if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
-        const query = anyBusinessMatch[1].trim();
-        const area = anyBusinessMatch[2].trim();
+    const businessDiscoveryTask = taskForIntent('FOOD_GROCERY_ORDER') || taskForIntent('RETAIL_SHOPPING') || taskForIntent('GIFT_OR_DELIVERY_TO_OTHER');
+    const businessDiscoveryAction = String(businessDiscoveryTask?.entities?.action || '').toUpperCase();
+    if (!buttonPayload && ['FIND_STORE', 'CLICK_AND_COLLECT'].includes(businessDiscoveryAction)) {
+      const query = String(businessDiscoveryTask?.entities?.storeName || '').trim();
+      const area = String(businessDiscoveryTask?.entities?.area || '').trim();
+      if (query && area) {
         const discovery = await this.commerce.publicClickCollect.discoverAnyBusiness({ query, area, fulfilment: 'CLICK_AND_COLLECT' });
         if (!discovery.available) {
           if (discovery.code === 'HUMAN_SELECTION_REQUIRED' && discovery.candidates?.length) {
