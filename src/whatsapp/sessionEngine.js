@@ -2773,12 +2773,12 @@ export class WhatsAppSessionEngine {
         return {
           text: `📜 *Your Legal Contracts*\n` +
             `───────────────\n\n` +
-            `No signed Master Service Agreements or recruitment contracts found under your account (*ID:* ${waId}).\n\n` +
-            `When you connect with candidate agents or hire staff, signed MSA contracts with cryptographic evidence trails will automatically appear here!`
+            `No legacy contract records were found under your employer account.\n\n` +
+            `mrAI does not draft, certify or accept legal contracts. I can help locate a qualified legal practitioner and prepare factual information for review.`
         };
       }
 
-      let summaryText = `📜 *Your Signed Legal Contracts (${contracts.length})*\n` +
+      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\n` +
         `───────────────\n\n`;
 
       const buttons = [];
@@ -2792,12 +2792,12 @@ export class WhatsAppSessionEngine {
         if (idx < 3) {
           buttons.push({
             type: 'reply',
-            reply: { id: `view_contract_${c.contractId}`, title: `📄 Evidence Bundle ${idx + 1}` }
+            reply: { id: `view_contract_${c.contractId}`, title: `📄 Record ${idx + 1}` }
           });
         }
       });
 
-      summaryText += `Reply *EXPORT CONTRACT <Ref>* to receive court-admissible legal evidence trails for any agreement.`;
+      summaryText += `Reply *EXPORT CONTRACT <Ref>* to view stored metadata and its hash. mrAI does not assess legal validity, enforceability or court admissibility.`;
 
       return {
         text: summaryText,
