@@ -2,6 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+test('Picup webhook only acknowledges after durable notification queueing', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const start = source.indexOf("if (path === '/api/v25/webhook/picup' && method === 'POST')");
+  const end = source.indexOf("\n    return new Response('Not Found'", start);
+  assert.ok(start >= 0 && end > start);
+  const webhook = source.slice(start, end);
+  assert.match(webhook, /notificationQueued: true/);
+  assert.match(webhook, /eventId: result\.eventId/);
+  assert.doesNotMatch(webhook, /sendMessage\s*\(/);
+  assert.match(source, /restaurant_delivery_status_notifications/);
+  assert.match(source, /claimDeliveryStatusNotification/);
+  assert.match(source, /finishDeliveryStatusNotification/);
+});
+
 test('WhatsApp wrapper forwards the message ID with the interpretation envelope', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   assert.match(
