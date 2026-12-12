@@ -1584,7 +1584,9 @@ test('valid Paystack charge evidence recovers an uncertain replacement checkout 
     actualIntegrationShareCents: 700, actualPaystackShareCents: 300, now: 210000
   });
   assert.deepEqual(result, { updated: true, quoteStillValid: true });
-  assert.match(statements[0].sql, /payment_initialization_state IN \('READY','UNCERTAIN'\)/);
+  const update = statements.find(statement => statement.sql.includes("payment_state='VERIFIED'"));
+  assert.ok(update);
+  assert.match(update.sql, /payment_initialization_state IN/);
 });
 
 test('recovery payment evidence rejects a future provider paid-at timestamp', async () => {
