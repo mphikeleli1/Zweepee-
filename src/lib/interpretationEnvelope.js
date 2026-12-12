@@ -213,13 +213,17 @@ export function validateInterpretationEnvelope(envelope, {
   allowedIntents = [],
   now = Date.now(),
   maxAgeMs = 2 * 60 * 1000,
-  stateVersion = null
+  stateVersion = null,
+  activeJourneyType = undefined
 } = {}) {
   if (!envelope || envelope.version !== 1 || envelope.source !== 'AI_INTERPRETATION') {
     return { ok: false, code: 'MISSING_OR_INVALID_INTERPRETATION_ENVELOPE' };
   }
   if (stateVersion !== null && envelope.stateVersion !== stateVersion) {
     return { ok: false, code: 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH' };
+  }
+  if (activeJourneyType !== undefined && (envelope.activeJourneyType || null) !== (activeJourneyType || null)) {
+    return { ok: false, code: 'INTERPRETATION_ENVELOPE_JOURNEY_TYPE_MISMATCH' };
   }
   if (envelope.actorId !== actorId || envelope.id !== messageId) {
     return { ok: false, code: 'INTERPRETATION_ENVELOPE_ACTOR_OR_MESSAGE_MISMATCH' };
