@@ -125,8 +125,14 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       }
     }
     if (userText !== undefined) {
-      // Grounding: every entity value must really appear in the user's message.
-      for (const [k, v] of Object.entries(entities)) if (!inMessage(userText, v)) delete entities[k];
+      // This bounded action enum is AI classification, not a user-supplied entity.
+      // All other entity values must be grounded in the original message.
+      for (const [k, v] of Object.entries(entities)) {
+        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && k === 'action' &&
+          ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase());
+        if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
+        else if (allowedControlAction) entities[k] = String(v).toUpperCase();
+      }
     }
     const missing = Array.isArray(t?.missing) ? t.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 5) : [];
     const c = Number(t?.confidence);
