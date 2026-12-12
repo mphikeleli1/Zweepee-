@@ -176,6 +176,9 @@ export class FoodRefundService {
         String(row.currency).toUpperCase() !== 'ZAR') {
       return { updated: false, reason: 'REFUND_RECORD_MISMATCH' };
     }
+    if (clean(provider.transactionReference) !== String(row.payment_reference)) {
+      return { updated: false, reason: 'REFUND_TRANSACTION_REFERENCE_MISMATCH' };
+    }
     if (row.paystack_refund_id != null && Number(row.paystack_refund_id) !== Number(provider.refundId)) {
       return { updated: false, reason: 'PROVIDER_REFUND_ID_CONFLICT' };
     }
