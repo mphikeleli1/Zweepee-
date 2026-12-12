@@ -498,6 +498,13 @@ export class RestaurantMenuService {
     };
   }
 
+  // Legacy direct mutation remains disabled; callers must use the exact
+  // preview + central approval + atomic commit workflow above.
+  async updateItemAvailability(ownerPhone, itemQuery, available) {
+    if (typeof available !== 'boolean') throw new TypeError('Availability must be an explicit boolean.');
+    return { updated: false, itemName: null, reason: 'CENTRAL_ACTION_APPROVAL_REQUIRED' };
+  }
+
   async updateItemAvailabilityWithApproval({
     ownerPhone, restaurantId, expectedItemsJson, nextItemsJson,
     approvalId, payloadHash, expiresAt
