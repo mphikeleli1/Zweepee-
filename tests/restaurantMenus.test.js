@@ -1301,7 +1301,9 @@ test('replacement courier offer persists only for the exact paid, verified, read
     },
     async batch(items) {
       batches.push(items);
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      return items.length === 3
+        ? [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }]
+        : [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const service = new RestaurantMenuService(db);
@@ -1325,8 +1327,9 @@ test('replacement courier offer persists only for the exact paid, verified, read
   const result = await service.createFoodDeliveryRecoveryOffer(offer);
   assert.equal(result.created, true);
   assert.equal(result.approvalExpiresAt, 500000);
-  assert.equal(batches.length, 1);
+  assert.equal(batches.length, 2);
   assert.equal(batches[0].length, 3);
+  assert.equal(batches[1].length, 2);
   const insert = statements.find(statement => statement.sql.includes('INSERT INTO restaurant_food_delivery_recovery_quotes'));
   assert.ok(insert);
   assert.match(insert.sql, /status='PAID'/);
@@ -1334,6 +1337,9 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.match(insert.sql, /prep_status='READY'/);
   assert.match(insert.sql, /courier_booking_id IS NULL/);
   assert.match(insert.sql, /quote_expires_at<=\?/);
+  assert.match(insert.sql, /courier_booking_attempt_count<3/);
+  assert.match(insert.sql, /COUNT\(\*\).*< 2/s);
+  assert.match(batches[1][1].sql, /SET recovery_quote_state='OFFERED'/);
   assert.doesNotMatch(insert.sql, /UPDATE restaurant_orders|INSERT INTO payment|COURIER_BOOKINGS_URL/);
   assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
     ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2399
@@ -1381,15 +1387,16 @@ test('replacement courier quote approval consumes only the exact customer-bound 
   });
   assert.equal(result.approved, true);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0].length, 2);
+  assert.equal(batches[0].length, 3);
   assert.ok(batches[0][0].args.includes('FOOD_DELIVERY_RECOVERY'));
   assert.ok(batches[0][0].args.includes('APPROVE_REPLACEMENT_COURIER_QUOTE'));
   assert.match(batches[0][0].sql, /payload_hash/);
   const update = statements.find(statement => statement.sql.includes("SET offer_state='APPROVED'"));
   assert.ok(update);
   assert.match(update.sql, /customer_phone=\?/);
-  assert.match(update.sql, /prep_status='READY'/);
-  assert.match(update.sql, /courier_booking_id IS NULL/);
+  assert.match(batches[0][0].sql, /prep_status='READY'/);
+  assert.match(batches[0][0].sql, /courier_booking_id IS NULL/);
+  assert.match(update.sql, /mrai_action_approval_tombstones/);
 });
 
 
@@ -1432,6 +1439,7 @@ test('approved recovery payment can be claimed once only for the exact unbooked 
   assert.match(statements[0].sql, /o\.payment_split_state='VERIFIED'/);
   assert.match(statements[0].sql, /o\.prep_status='READY'/);
   assert.match(statements[0].sql, /o\.courier_booking_id IS NULL/);
+  assert.match(statements[0].sql, /o\.courier_booking_attempt_count<3/);
   assert.match(statements[0].sql, /o\.quote_expires_at<=\?/);
   assert.equal(await service.claimFoodDeliveryRecoveryPaymentInitialization({
     approvalId: payment.approval_id, customerPhone: '+27820000000',
@@ -1605,6 +1613,8 @@ test('stale read-only replacement quote claims are safely reclaimed after the le
   assert.equal(await service.recoverStaleFoodDeliveryRecoveryQuoteClaims(600000), 2);
   assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
   assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /courier_booking_attempt_count<3/);
+  assert.match(statement.sql, /COUNT\(\*\).*< 2/s);
   assert.match(statement.sql, /recovery_quote_attempted_at<=\?/);
   assert.match(statement.sql, /payment_split_state='VERIFIED'/);
   assert.match(statement.sql, /prep_status='READY'/);
@@ -1631,7 +1641,9 @@ test('replacement courier quote claim is one-shot and restricted to paid READY r
   assert.match(statement.sql, /payment_split_state='VERIFIED'/);
   assert.match(statement.sql, /prep_status='READY'/);
   assert.match(statement.sql, /courier_booking_state='REJECTED'/);
-  assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /recovery_quote_state IN \('NOT_STARTED','OFFERED'\)/);
+  assert.match(statement.sql, /courier_booking_attempt_count<3/);
+  assert.match(statement.sql, /COUNT\(\*\).*< 2/s);
   assert.match(statement.sql, /NOT EXISTS/);
   assert.equal(await service.finishFoodDeliveryRecoveryQuote('food_order_123', 'OFFERED'), true);
   assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
