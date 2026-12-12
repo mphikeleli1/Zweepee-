@@ -3119,7 +3119,13 @@ export default {
       const staleBefore = Date.now() - 5 * 60 * 1000;
       const [orders, inbound, actions] = await Promise.all([
         env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
-          courier_booking_state, courier_booking_error, courier_booking_id, prep_status,
+          payment_split_state, paid_at, payment_reference,
+          restaurant_id, restaurant_name,
+          courier_provider, courier_quote_id, courier_amount_cents,
+          customer_total_cents, quote_expires_at,
+          courier_booking_state, courier_booking_error, courier_booking_id,
+          courier_booking_attempt_count, courier_booking_attempted_at,
+          prep_status, prep_started_at, prep_deadline_at, prep_revised_deadline_at,
           restaurant_notification_state, restaurant_notification_error,
           courier_booking_customer_notice_state, courier_booking_customer_notice_error,
           courier_booking_owner_notice_state, courier_booking_owner_notice_error,
