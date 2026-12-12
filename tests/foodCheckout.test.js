@@ -1079,10 +1079,11 @@ test('unresolved paid-order cancellation is not reported as queued when restaura
 
 test('restaurant cancellation notification is a one-attempt outbox with terminal uncertain state', async () => {
   const statements = [];
+  let writeCount = 0;
   const db = {
     prepare(sql) {
       return { sql, bind(...args) { const statement = { sql, args }; statements.push(statement); return statement; },
-        run: async () => ({ meta: { changes: 1 } }) };
+        run: async () => ({ meta: { changes: ++writeCount < 3 ? 1 : 0 } }) };
     }
   };
   const service = new RestaurantMenuService(db);
@@ -1092,9 +1093,9 @@ test('restaurant cancellation notification is a one-attempt outbox with terminal
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-1:CUSTOMER_CANCELLED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
   ), true);
-  assert.match(statements[1].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
+  assert.match(statements[1].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-1:CUSTOMER_CANCELLED', 'SENT'
-  ), true);
-  assert.match(statements[2].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
+  ), false);
+  assert.match(statements[2].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
 });
