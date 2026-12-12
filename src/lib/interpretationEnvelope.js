@@ -13,7 +13,7 @@ const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
   CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
   EMPLOYMENT_MANDATE_CONTROL: Object.freeze({ action: ['ENABLE', 'REVOKE'] }),
-  JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'] }),
+  JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'], applicationRef: null }),
   JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
 });
 
@@ -130,9 +130,11 @@ export function validateInterpretationEnvelope(envelope, {
             !task.entities || typeof task.entities !== 'object' || Array.isArray(task.entities)) return true;
         const schema = CONTROL_ENTITY_SCHEMAS[task.intent];
         if (!schema) return false;
-        return Object.entries(task.entities).some(([key, value]) =>
-          !Object.prototype.hasOwnProperty.call(schema, key) || typeof value !== 'string' ||
-          !schema[key].includes(value.toUpperCase()));
+        return Object.entries(task.entities).some(([key, value]) => {
+          if (!Object.prototype.hasOwnProperty.call(schema, key) || typeof value !== 'string') return true;
+          if (Array.isArray(schema[key])) return !schema[key].includes(value.toUpperCase());
+          return key === 'applicationRef' && !/^MR-[A-Z0-9-]{4,64}$/i.test(value);
+        });
       })) {
     return { ok: false, code: 'INVALID_INTERPRETATION_TASKS' };
   }
