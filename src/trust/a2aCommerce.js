@@ -1,6 +1,7 @@
 /**
- * Advanced A2A Commerce Engine
- * Enables autonomous price negotiation, 1-tap counter-offers, and automated escrow split settlements.
+ * A2A price-proposal calculator.
+ * This module creates proposals only; it does not record approvals, execute deals,
+ * initiate payments or hold funds.
  */
 
 export class A2ACommerceEngine {
@@ -9,8 +10,8 @@ export class A2ACommerceEngine {
   }
 
   /**
-   * Autonomous Agent-to-Agent Price Negotiation
-   * Negotiates price automatically between buyer budget and seller minimum limit.
+   * Calculate a price proposal within the supplied limits.
+   * A proposal is never an agreement; both parties must approve it separately.
    */
   negotiatePrice({ buyerMaxCents, askingPriceCents, sellerMinCents }) {
     const prices = [buyerMaxCents, askingPriceCents, sellerMinCents];
@@ -60,8 +61,9 @@ export class A2ACommerceEngine {
       `Item: *${itemName}*\n` +
       `Asking Price: *R${(currentPriceCents / 100).toFixed(2)}*\n` +
       `Counter Offer: *R${(counterPriceCents / 100).toFixed(2)}*\n\n` +
-      `───────────────\n` +
-      `Tap below to accept or counter this deal!`;
+      `───────────────\n\n` +
+      `This is a proposal only, not an agreement. Both buyer and seller must explicitly approve this exact price. No payment, delivery or transaction is authorised by this screen.\n\n` +
+      `Tap below to respond to the proposal.`;
 
     return {
       type: 'A2A_COUNTER_OFFER_SCREEN',
