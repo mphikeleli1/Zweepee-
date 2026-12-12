@@ -1205,6 +1205,14 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.pendingPublicRestaurantBrand) return {
+            type: 'public-restaurant-location',
+            step: 'AWAITING_AREA',
+            stateVersion: Number(savedWhatsAppSession.pendingPublicRestaurantBrandVersion) || 1,
+            currentQuestion: 'Which suburb and city should I check for the nearest branch of the restaurant chain already selected?',
+            answerContract: { type: 'free_text', maxLength: 120 },
+            knownFields: [savedWhatsAppSession.pendingPublicRestaurantBrand]
+          };
           if (savedWhatsAppSession?.cvAwaiting) return {
             type: 'cv-experience-and-skills',
             step: 'AWAITING_WORK_HISTORY',
