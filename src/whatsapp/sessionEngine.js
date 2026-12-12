@@ -3787,7 +3787,7 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
       const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
       const hasActiveJourney = Boolean(
-        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification ||
+        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification || session.pendingAccountErasure ||
         session.pendingAgentExecution || session.pendingUniversalExecution ||
         session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
         session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
