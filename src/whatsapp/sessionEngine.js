@@ -2574,7 +2574,7 @@ export class WhatsAppSessionEngine {
         if (result.updated) {
           return {
             text: result.notificationQueued
-              ? `⚠️ Your cancellation request for paid order *${orderId}* has been recorded. The restaurant has been notified not to dispatch or hand over the food. Your full original-payment refund now requires independent two-person review. No refund has been submitted yet; we will track it until Paystack confirms the outcome.`
+              ? `⚠️ Your cancellation request for paid order *${orderId}* has been recorded. The restaurant has been notified not to dispatch or hand over the food. Support must now initiate the full original-payment refund through independent two-person review. No refund has been submitted yet; once submitted, we will track it until Paystack confirms the outcome.`
               : `⚠️ Your cancellation request for paid order *${orderId}* has been recorded, but the restaurant notification needs support attention. Your full original-payment refund still requires independent two-person review. No refund has been submitted yet.`
           };
         }
