@@ -1,4 +1,18 @@
-import { hashApprovalPayload } from '../lib/approvalLedger.js';
+import { hashApprovalPayload, reserveActionApproval, consumeActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
+
+export function buildFoodDeliveryRecoveryApprovalPayload(offer) {
+  return {
+    action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+    orderId: String(offer?.orderId ?? offer?.order_id ?? ''),
+    providerId: String(offer?.providerId ?? offer?.provider_id ?? ''),
+    providerQuoteId: String(offer?.providerQuoteId ?? offer?.provider_quote_id ?? ''),
+    amountCents: Number(offer?.customerTotalCents ?? offer?.customer_total_cents),
+    courierCostCents: Number(offer?.courierCostCents ?? offer?.courier_cost_cents),
+    courierMarginCents: Number(offer?.courierMarginCents ?? offer?.courier_margin_cents),
+    currency: String(offer?.currency || 'ZAR'),
+    quoteExpiresAt: Number(offer?.quoteExpiresAt ?? offer?.quote_expires_at)
+  };
+}
 
 const clean = (value) => String(value || '').trim();
 const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -76,6 +90,11 @@ export class RestaurantMenuService {
       payloadHash: String(payloadHash || '').trim()
     };
     const expiry = values.quoteExpiresAt;
+    const approvalExpiresAt = Math.min(expiry, now + 10 * 60 * 1000);
+    const approvalPayload = buildFoodDeliveryRecoveryApprovalPayload({
+      ...values, currency
+    });
+    const expectedPayloadHash = await hashApprovalPayload(approvalPayload);
     if (!this.db || !/^[A-Za-z0-9_-]{16,128}$/.test(values.approvalId) ||
         !/^[A-Za-z0-9._:-]{8,100}$/.test(values.orderId) ||
         !/^\+?\d{10,15}$/.test(values.customerPhone) ||
@@ -90,28 +109,109 @@ export class RestaurantMenuService {
         values.customerTotalCents !== values.courierCostCents + values.courierMarginCents ||
         currency !== 'ZAR' || !Number.isSafeInteger(values.etaMinutes) || values.etaMinutes <= 0 ||
         !Number.isSafeInteger(expiry) || expiry <= now || expiry > now + 2 * 60 * 60 * 1000 ||
-        !/^[a-f0-9]{64}$/i.test(values.payloadHash)) {
+        !/^[a-f0-9]{64}$/i.test(values.payloadHash) || values.payloadHash !== expectedPayloadHash) {
       return { created: false, reason: 'INVALID_RECOVERY_OFFER' };
     }
-    const result = await this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
-      (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
-       goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
-       currency, eta_minutes, quote_expires_at, payload_hash, offer_state, created_at, updated_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ZAR', ?, ?, ?, 'PENDING_APPROVAL', ?, ?
-      WHERE EXISTS (
-        SELECT 1 FROM restaurant_orders
-        WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
-          AND payment_split_state='VERIFIED' AND prep_status='READY'
-          AND courier_booking_id IS NULL AND courier_booking_state IN ('REJECTED','NOT_STARTED')
-          AND quote_expires_at<=?
-      )
-      ON CONFLICT(approval_id) DO NOTHING`)
-      .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
-        values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
-        values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
-        values.etaMinutes, expiry, values.payloadHash, now, now,
-        values.orderId, values.customerPhone, now).run();
-    return { created: Number(result?.meta?.changes || 0) === 1 };
+
+    let reserved = false;
+    try {
+      reserved = await reserveActionApproval(this.db, {
+        userId: values.customerPhone, approvalId: values.approvalId,
+        domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+        resourceId: values.orderId, payloadHash: values.payloadHash,
+        expiresAt: approvalExpiresAt, now
+      });
+    } catch {
+      return { created: false, reason: 'APPROVAL_STORAGE_UNAVAILABLE' };
+    }
+    if (!reserved) return { created: false, reason: 'ANOTHER_APPROVAL_IS_PENDING' };
+
+    try {
+      const result = await this.db.prepare(`INSERT INTO restaurant_food_delivery_recovery_quotes
+        (approval_id, order_id, customer_phone, provider_id, provider_quote_id, provider_name,
+         goods_subtotal_cents, courier_cost_cents, courier_margin_cents, customer_total_cents,
+         currency, eta_minutes, quote_expires_at, payload_hash, approval_expires_at,
+         offer_state, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ZAR', ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM restaurant_orders
+          WHERE order_id=? AND customer_phone=? AND status='PAID' AND payment_status='PAID'
+            AND payment_split_state='VERIFIED' AND prep_status='READY'
+            AND courier_booking_id IS NULL AND courier_booking_state IN ('REJECTED','NOT_STARTED')
+            AND quote_expires_at<=?
+        )
+        ON CONFLICT(approval_id) DO NOTHING`)
+        .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
+          values.providerQuoteId, values.providerName, values.goodsSubtotalCents,
+          values.courierCostCents, values.courierMarginCents, values.customerTotalCents,
+          values.etaMinutes, expiry, values.payloadHash, approvalExpiresAt, now, now,
+          values.orderId, values.customerPhone, now).run();
+      const created = Number(result?.meta?.changes || 0) === 1;
+      if (!created) {
+        await releaseActionApproval(this.db, {
+          userId: values.customerPhone, approvalId: values.approvalId,
+          domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+          resourceId: values.orderId, payloadHash: values.payloadHash, now
+        });
+      }
+      return { created, ...(created ? { approvalExpiresAt } : { reason: 'ORDER_NOT_ELIGIBLE_OR_OFFER_ALREADY_EXISTS' }) };
+    } catch {
+      try {
+        await releaseActionApproval(this.db, {
+          userId: values.customerPhone, approvalId: values.approvalId,
+          domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+          resourceId: values.orderId, payloadHash: values.payloadHash, now
+        });
+      } catch {}
+      return { created: false, reason: 'RECOVERY_OFFER_PERSISTENCE_FAILED' };
+    }
+  }
+
+  async approveFoodDeliveryRecoveryOffer({ approvalId, customerPhone, now = Date.now() }) {
+    const offer = await this.getFoodDeliveryRecoveryOffer(approvalId, customerPhone);
+    if (!offer || offer.offer_state !== 'PENDING_APPROVAL') return { approved: false, reason: 'OFFER_NOT_PENDING' };
+    if (Number(offer.approval_expires_at) <= now || Number(offer.quote_expires_at) <= now) {
+      return { approved: false, reason: 'OFFER_EXPIRED' };
+    }
+    const consumed = await consumeActionApproval(this.db, {
+      userId: customerPhone, approvalId: String(offer.approval_id),
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash),
+      expiresAt: Number(offer.approval_expires_at), now
+    });
+    if (!consumed) return { approved: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET offer_state='APPROVED', updated_at=?
+      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'
+        AND approval_expires_at>? AND quote_expires_at>?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders
+          WHERE order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND customer_phone=restaurant_food_delivery_recovery_quotes.customer_phone
+            AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+            AND prep_status='READY' AND courier_booking_id IS NULL
+            AND courier_booking_state IN ('REJECTED','NOT_STARTED')
+        )`)
+      .bind(now, String(offer.approval_id), String(customerPhone), now, now).run();
+    return Number(result?.meta?.changes || 0) === 1
+      ? { approved: true, offer }
+      : { approved: false, reason: 'APPROVAL_CONSUMED_BUT_ORDER_OR_OFFER_BECAME_STALE' };
+  }
+
+  async declineFoodDeliveryRecoveryOffer({ approvalId, customerPhone, now = Date.now() }) {
+    const offer = await this.getFoodDeliveryRecoveryOffer(approvalId, customerPhone);
+    if (!offer || offer.offer_state !== 'PENDING_APPROVAL') return { declined: false, reason: 'OFFER_NOT_PENDING' };
+    const released = await releaseActionApproval(this.db, {
+      userId: customerPhone, approvalId: String(offer.approval_id),
+      domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+      resourceId: String(offer.order_id), payloadHash: String(offer.payload_hash), now
+    });
+    if (!released) return { declined: false, reason: 'EXACT_APPROVAL_NOT_AVAILABLE' };
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET offer_state='DECLINED', updated_at=?
+      WHERE approval_id=? AND customer_phone=? AND offer_state='PENDING_APPROVAL'`)
+      .bind(now, String(offer.approval_id), String(customerPhone)).run();
+    return { declined: Number(result?.meta?.changes || 0) === 1 };
   }
 
   async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
