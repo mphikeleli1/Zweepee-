@@ -557,6 +557,42 @@ test('26. Foundational advice prohibition blocks medical, legal, financial, tax 
   }
 });
 
+test('26C. An unrelated request cannot be consumed as Google Workspace draft content', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const waId = '27888888888';
+  const session = {
+    driveWriteDraft: { step: 'name', accountEmail: 'owner@example.com' },
+    workspaceStateVersion: 1
+  };
+  engine.getSession = async () => ({ ...session });
+  engine.saveSession = async () => {};
+  const message = 'I need work';
+  const envelope = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'JOB_SEEKING',
+          evidence: message,
+          confidence: 0.95,
+          entities: {},
+          missing: []
+        }]
+      }
+    },
+    messageId: 'workspace-draft-unrelated-1',
+    actorId: waId,
+    rawText: message,
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
+  });
+  assert.equal(envelope.ok, true);
+  const result = await engine.handleIncomingMessage(
+    waId, message, null, null, envelope.envelope, 'workspace-draft-unrelated-1'
+  );
+  assert.match(result.text, /Google Workspace draft or result list is unchanged/i);
+  assert.equal(session.driveWriteDraft.step, 'name');
+});
+
 test('26B. Advice request cannot be hidden as an active-journey answer', async () => {
   const engine = new WhatsAppSessionEngine();
   const message = 'what should I do about my health?';
