@@ -1249,8 +1249,28 @@ export class EmploymentJourneyEngine {
             WHERE v.vacancy_id=employment_applications.vacancy_id
               AND v.status='ACTIVE' AND v.source_verified=1
               AND (v.expires_at IS NULL OR v.expires_at > ?)
+              AND v.title=? AND v.company_name=?
+              AND COALESCE(v.employer_id, '') = COALESCE(?, '')
+              AND COALESCE(v.salary_min_cents, 0) = COALESCE(?, 0)
+              AND COALESCE(v.salary_max_cents, 0) = COALESCE(?, 0)
+              AND v.source_name=?
+              AND COALESCE(v.expires_at, 0) = COALESCE(?, 0)
+              AND COALESCE(v.application_url, '') = COALESCE(?, '')
+              AND COALESCE(v.raw_json, '{}') = COALESCE(?, '{}')
+              AND COALESCE(v.description, '') = COALESCE(?, '')
+              AND COALESCE(v.location, '') = COALESCE(?, '')
+              AND COALESCE(v.application_method, '') = COALESCE(?, '')
+              AND COALESCE(v.source_reference, '') = COALESCE(?, '')
+              AND COALESCE(v.posted_at, 0) = COALESCE(?, 0)
           )
-      `).bind(claimedAt, row.application_id, claimedAt).run();
+      `).bind(
+        claimedAt, row.application_id, claimedAt,
+        row.title, row.company_name, row.employer_id || null,
+        row.salary_min_cents || 0, row.salary_max_cents || 0, row.source_name,
+        row.expires_at || 0, row.application_url || null, row.raw_json || '{}',
+        row.description || '', row.location || '', row.application_method || '',
+        row.source_reference || '', row.posted_at || 0
+      ).run();
       if (Number(claim.meta?.changes || 0) !== 1) {
         // If the vacancy went stale after selection, close this approved queue
         // item instead of leaving it silently stranded or attempting submission.
