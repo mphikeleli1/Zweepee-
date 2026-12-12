@@ -3684,9 +3684,12 @@ export default {
             await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'RECOVERY_ORDER_DATA_INVALID');
             continue;
           }
-          const quoteResult = await courier.getLiveQuotes({
-            pickupLocation: order.pickup_address, dropoffLocation: order.delivery_address,
-            items, totalWeightKg: 1, requiredVehicleClass: 'BIKE'
+          // Use the same canonical load-classification path as the original
+          // food checkout. Do not hard-code a vehicle class in recovery.
+          const quoteResult = await courier.getQuotes({
+            pickupLocation: order.pickup_address,
+            dropoffLocation: order.delivery_address,
+            items
           });
           const quote = quoteResult?.cheapestQuote;
           if (!quote || String(quote.providerId) !== expectedCourierProviderId) {
