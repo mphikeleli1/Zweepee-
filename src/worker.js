@@ -1359,6 +1359,20 @@ export default {
             answerContract: { type: 'free_text', maxLength: 3000 },
             knownFields: [savedWhatsAppSession.businessName].filter(Boolean)
           };
+          if (savedWhatsAppSession?.foodRecommendationPending) return {
+            type: 'food-discovery-budget',
+            step: 'AWAITING_BUDGET',
+            currentQuestion: 'What is your food budget?',
+            answerContract: { type: 'free_text', maxLength: 32 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.foodRecommendationAwaitingFoodType) return {
+            type: 'food-discovery-type',
+            step: 'AWAITING_FOOD_TYPE',
+            currentQuestion: 'What kind of food are you in the mood for?',
+            answerContract: { type: 'free_text', maxLength: 80 },
+            knownFields: [savedWhatsAppSession.foodRecommendationBudgetCents].filter(Boolean)
+          };
           if (savedWhatsAppSession?.restaurantMenuStep) return {
             type: 'restaurant-menu-journey',
             step: String(savedWhatsAppSession.restaurantMenuStep),
