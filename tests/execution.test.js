@@ -179,6 +179,11 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
   assert.match(atomicApprovalUpdate.sql, /action = \\?/);
   assert.match(consumedLock.sql, /action = \\?/);
   assert.match(consumedLock.sql, /state = 'APPROVED'/);
-  assert.equal(atomicApprovalUpdate.args.at(-1), Date.parse('2027-01-01T00:09:59.999Z'));
+  assert.equal(atomicApprovalUpdate.args[11], Date.parse('2027-01-01T00:09:59.999Z'));
+  assert.match(atomicApprovalUpdate.sql, /preview_json IS \?/);
+  assert.match(atomicApprovalUpdate.sql, /operation_json IS \?/);
+  assert.match(atomicApprovalUpdate.sql, /preview_version = \?/);
+  assert.equal(atomicApprovalUpdate.args[17], row.preview_json);
+  assert.equal(atomicApprovalUpdate.args[18], row.operation_json);
   assert.ok(consumedLock);
 });
