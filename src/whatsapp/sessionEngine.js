@@ -2765,55 +2765,37 @@ export class WhatsAppSessionEngine {
       return this.uiBuilder.renderFlightOptionsScreen({ flight });
     }
 
-    // 0b. Employer Legal Contracts Retrieval & Export Commands
-    const upperText = text.toUpperCase().trim();
-    if (buttonPayload === 'view_my_contracts' || (hasIntent('BUSINESS_HELP', 'WORK_ASSISTANT') && (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS'))) {
+    // Contract records are metadata-only and strictly owner-bound.
+    const contractTask = interpretationEnvelope?.tasks?.find(task =>
+      task.intent === 'WORK_ASSISTANT' && ['LIST_CONTRACTS', 'EXPORT_CONTRACT'].includes(String(task.entities?.action || '').toUpperCase())
+    ) || null;
+    const listContractsRequested = buttonPayload === 'view_my_contracts' ||
+      String(contractTask?.entities?.action || '').toUpperCase() === 'LIST_CONTRACTS';
+    if (listContractsRequested) {
       const contracts = await this.contractEngine.getEmployerContracts(waId);
       if (contracts.length === 0) {
         return {
-          text: `📜 *Your Legal Contracts*\n` +
-            `───────────────\n\n` +
-            `No legacy contract records were found under your employer account.\n\n` +
-            `mrAI does not draft, certify or accept legal contracts. I can help locate a qualified legal practitioner and prepare factual information for review.`
+          text: 'No legacy contract records were found under your employer account. mrAI does not draft, certify or accept legal contracts. I can help locate a qualified legal practitioner and prepare factual information for review.'
         };
       }
-
-      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\n` +
-        `───────────────\n\n`;
-
+      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\\n\\n`;
       const buttons = [];
-      contracts.forEach((c, idx) => {
-        summaryText += `${idx + 1}️⃣ *Ref:* ${c.contractId}\n` +
-          `• Company: *${c.companyName}*\n` +
-          `• Status: *${c.status}*\n` +
-          `• Executed: *${c.isoDate ? c.isoDate.split('T')[0] : 'Today'}*\n` +
-          `• SHA-256 Sig: \`${c.sha256DigitalSignature ? c.sha256DigitalSignature.substring(0, 12) : 'Verified'}...\`\n\n`;
-
-        if (idx < 3) {
-          buttons.push({
-            type: 'reply',
-            reply: { id: `view_contract_${c.contractId}`, title: `📄 Record ${idx + 1}` }
-          });
-        }
+      contracts.forEach((record, idx) => {
+        summaryText += `${idx + 1}. *Ref:* ${record.contractId}\\n• Company: *${record.companyName}*\\n• Record status: *${record.status}*\\n• Recorded: *${record.isoDate || 'not available'}*\\n\\n`;
+        if (idx < 3) buttons.push({ type: 'reply', reply: { id: `view_contract_${record.contractId}`, title: `📄 Record ${idx + 1}` } });
       });
-
-      summaryText += `Reply *EXPORT CONTRACT <Ref>* to view stored metadata and its hash. mrAI does not assess legal validity, enforceability or court admissibility.`;
-
-      return {
-        text: summaryText,
-        buttons: buttons.length > 0 ? buttons : undefined
-      };
+      summaryText += 'Reply *EXPORT CONTRACT <Ref>* to view stored metadata and its hash. mrAI does not assess legal validity, enforceability or court admissibility.';
+      return { text: summaryText, buttons: buttons.length ? buttons : undefined };
     }
 
-    if (buttonPayload === 'view_my_contracts' || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
-      const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
-      const contractId = match ? match[1] : text.split(/\s+/).pop();
-      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
-
-      if (!bundle.success) {
-        return { text: `❌ Contract reference *${contractId}* not found under your employer record.` };
-      }
-
+    const buttonContractId = typeof buttonPayload === 'string' && buttonPayload.startsWith('view_contract_')
+      ? buttonPayload.slice('view_contract_'.length) : '';
+    const requestedContractId = buttonContractId || String(contractTask?.entities?.contractId || '').trim();
+    const exportRequested = Boolean(buttonContractId) || String(contractTask?.entities?.action || '').toUpperCase() === 'EXPORT_CONTRACT';
+    if (exportRequested) {
+      if (!requestedContractId) return { text: 'Please provide the exact contract reference. I have not retrieved any record.' };
+      const bundle = await this.contractEngine.getContractEvidenceBundle(requestedContractId, waId);
+      if (!bundle.success) return { text: 'I could not find that contract record under your employer account.' };
       return { text: bundle.evidenceText };
     }
 
