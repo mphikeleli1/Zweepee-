@@ -11,7 +11,7 @@ import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid } from '../privacy/accountErasure.js';
-import { reserveActionApproval } from '../lib/approvalLedger.js';
+import { reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -2362,7 +2362,16 @@ export class WhatsAppSessionEngine {
       }
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = approval;
-      await this.saveSession(waId, erasureSession);
+      try {
+        await this.saveSession(waId, erasureSession);
+      } catch (error) {
+        await releaseActionApproval(this.db, {
+          userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+          action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+          payloadHash: approval.payloadHash
+        });
+        throw error;
+      }
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed within 10 minutes, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
@@ -2411,6 +2420,14 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && aiConfirmedJourneyAnswer && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
+        const approval = erasureSession.pendingAccountErasure;
+        if (approval.approvalId && approval.payloadHash) {
+          await releaseActionApproval(this.db, {
+            userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+            action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+            payloadHash: approval.payloadHash
+          });
+        }
         delete erasureSession.pendingAccountErasure;
         await this.saveSession(waId, erasureSession);
         return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
