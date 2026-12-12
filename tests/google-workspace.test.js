@@ -203,6 +203,31 @@ function whatsappEmailHarness() {
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
+  engine.aiInterpreter = async (rawText) => {
+    const value = String(rawText || '').trim();
+    const activeJourney = Boolean(
+      engine.session.pendingUniversalExecution || engine.session.pendingAgentExecution ||
+      engine.session.driveBrowseDraft || engine.session.driveFileResults ||
+      engine.session.driveManagementDraft || engine.session.driveFolderDraft ||
+      engine.session.driveWriteDraft || engine.session.googleDocDraft ||
+      engine.session.gmailInboxResults || engine.session.universalEmailDraft ||
+      engine.session.workspaceDraft || engine.session.offer
+    );
+    const isWorkspaceRequest = /\\b(drive|gmail|inbox|calendar|email|document|file|folder|google workspace)\\b/i.test(value);
+    return {
+      ok: true,
+      interpretation: {
+        tasks: !activeJourney && isWorkspaceRequest
+          ? [{ intent: 'WORK_ASSISTANT', evidence: value, confidence: 0.99 }]
+          : [],
+        active_journey_response: {
+          is_answer: activeJourney,
+          evidence: activeJourney ? value : '',
+          answer_value: activeJourney ? value.toLowerCase() : ''
+        }
+      }
+    };
+  };
   const calls = { prepare:0, execute:0, preparedInput:null };
   engine.universalExecution = {
     googleOAuth: {
