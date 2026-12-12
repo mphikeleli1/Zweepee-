@@ -3699,33 +3699,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // A selected orchestration task carries a one-shot dispatch instruction.
-    // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
-    if (orchestrationDispatch) {
-      delete session.orchestrationDispatch;
-      await this.saveSession(waId, session);
-    }
-    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
-      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
-    }
-    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
-      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
-      if (guided?.text) {
-        await this.saveSession(waId, session);
-        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
-      }
-      delete session.activeOrchestrationTaskId;
-    }
-    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
-      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
-      return {
-        type: 'GUIDED_PREPARATION',
-        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
-      };
-    }
-
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length) {
