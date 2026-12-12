@@ -6,6 +6,8 @@ import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { requestApproval } from '../src/lib/sentinelGate.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { INTENT_WHITELIST } from '../src/intentLayer.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -283,6 +285,33 @@ test('Google Workspace YES fails closed when a Sentinel approval is also pending
   };
   const result = await engine.handleIncomingMessage('27820000000', 'YES');
   assert.match(result.text, /Another approval may also be pending/);
+  assert.equal(calls.execute, 0);
+  assert.ok(engine.session.pendingUniversalExecution);
+});
+
+test('a generic YES without an AI-confirmed answer to the exact pending preview cannot execute', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const phone = '27820000000';
+  engine.session.pendingUniversalExecution = {
+    id: 'execution-1', previewVersion: 1, service: 'Google Drive', action: 'create file'
+  };
+  const messageId = 'unconfirmed-yes';
+  const built = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+      }
+    },
+    messageId,
+    actorId: phone,
+    rawText: 'YES',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(built.ok, true);
+  const result = await engine.handleIncomingMessage(phone, 'YES', null, null, built.envelope, messageId);
+  assert.match(result.text, /awaiting approval/i);
   assert.equal(calls.execute, 0);
   assert.ok(engine.session.pendingUniversalExecution);
 });
