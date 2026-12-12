@@ -240,3 +240,10 @@ test('Paystack webhook never books Picup before the restaurant-ready dispatcher'
   assert.match(claim, /prep_status='READY'/);
   assert.match(claim, /courier_booking_state='NOT_STARTED'/);
 });
+
+test('Paystack webhook signature rejects malformed and non-hex SHA-512 digests before verification', async () => {
+  const gateway = new PaystackPaymentGateway('sk_live_test_key');
+  assert.equal(await gateway.verifyWebhookSignature('payload', 'a'.repeat(127)), false);
+  assert.equal(await gateway.verifyWebhookSignature('payload', 'g'.repeat(128)), false);
+  assert.equal(await gateway.verifyWebhookSignature('payload', 'a'.repeat(130)), false);
+});
