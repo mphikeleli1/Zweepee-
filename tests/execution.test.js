@@ -131,9 +131,9 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
     id: 'exec-d1', user_id: 'u1', provider: 'test-provider', domain: 'email',
     action: 'send', account_id: null, state: 'PREPARED', preview_version: 1,
     preview_json: null, operation_json: null, submission_json: null, evidence_json: null,
-    error_code: null, created_at: '2026-12-12T00:00:00.000Z',
-    updated_at: '2026-12-12T00:00:00.000Z',
-    expires_at: '2026-12-12T00:10:00.000Z'
+    error_code: null, created_at: '2027-01-01T00:00:00.000Z',
+    updated_at: '2027-01-01T00:00:00.000Z',
+    expires_at: '2027-01-01T00:10:00.000Z'
   };
   const db = {
     prepare(sql) {
@@ -163,9 +163,9 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
   assert.equal(loaded.expiresAt, row.expires_at);
 
   await store.compareAndSet('exec-d1', 'PREPARED', {
-    state: 'APPROVED', approvedAt: '2026-12-12T00:09:59.999Z',
-    updatedAt: '2026-12-12T00:09:59.999Z'
+    state: 'APPROVED', approvedAt: '2027-01-01T00:09:59.999Z',
+    updatedAt: '2027-01-01T00:09:59.999Z'
   });
   assert.match(statements[2].sql, /expires_at IS NOT NULL AND expires_at > \?/);
-  assert.equal(statements[2].args.at(-1), '2026-12-12T00:09:59.999Z');
+  assert.equal(statements[2].args.at(-1), '2027-01-01T00:09:59.999Z');
 });
