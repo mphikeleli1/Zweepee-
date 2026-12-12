@@ -220,7 +220,7 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
       return {
         bind() {
           return {
-            first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') ? null : row),
+            first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') || String(sql).includes('mrai_executions') ? null : row),
             run: async () => ({ meta: { changes: 1 } })
           };
         }
