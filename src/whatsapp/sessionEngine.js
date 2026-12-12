@@ -5030,10 +5030,10 @@ export class WhatsAppSessionEngine {
     const qtext = fixQuoteWords(text);
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && (hasIntent('TRADES_HIRE', 'BUSINESS_HELP') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && (hasIntent('TRADES_QUOTE') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive) {
       return await startBackOffice(TRADES, text);
     }
-    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'TRADES_HIRE') && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+    if (!buttonPayload && hasIntent('TRADES_QUOTE') && !session.flow && !session.jobOnboardingActive) {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
