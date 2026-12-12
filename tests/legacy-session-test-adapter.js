@@ -70,8 +70,9 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     if (/\b(pay|payment|paid|invoice|quote|business|stokvel|business agent|create a business)\b/i.test(rawText)) testIntents.push('BUSINESS_HELP');
     if (/\b(at work|at home|switch location|change location|work address|home address)\b/i.test(rawText)) testIntents.push('WORK_ASSISTANT');
     const startsNewRequest = /^(?:please|can you|could you|i need|i want|i'm|im|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
-    const shouldConfirmAnswer = Boolean(answerValue || ((hasWorkspaceJourney || activeStep || activeFlow) &&
-      !(testIntents.length && startsNewRequest)));
+    const unconfirmedUniversalApproval = Boolean(session?.pendingUniversalExecution && /^(yes|y|no|n)[.! ]*$/i.test(rawText));
+    const shouldConfirmAnswer = Boolean(!unconfirmedUniversalApproval && (answerValue || ((hasWorkspaceJourney || activeStep || activeFlow) &&
+      !(testIntents.length && startsNewRequest))));
     const tasks = workspaceAction ? [{
       intent: 'WORKSPACE_ACTION', summary: 'Google Workspace action', evidence: rawText,
       confidence: 0.99, entities: {
@@ -80,7 +81,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
         ...(workspaceTitle ? { title: workspaceTitle } : {}),
         ...(recipientEmail ? { recipientEmail } : {})
       }, missing: []
-    }] : (!shouldConfirmAnswer ? (testIntents.length ? testIntents : ['SMALL_TALK_GREETING']).map(intent => ({
+    }] : (!shouldConfirmAnswer && !unconfirmedUniversalApproval ? (testIntents.length ? testIntents : ['SMALL_TALK_GREETING']).map(intent => ({
       intent, summary: 'test-only downstream handler classification', evidence: rawText,
       confidence: 0.99, entities: {}, missing: []
     })) : []);
