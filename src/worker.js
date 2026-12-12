@@ -4007,6 +4007,7 @@ export default {
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
         paid_at, prep_status, courier_booking_state, courier_booking_error, courier_failure_customer_notice_state, courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
           AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
             OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
