@@ -3315,7 +3315,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         return { text: 'I cannot verify every item in this basket or confirm that they come from one restaurant. Nothing has been ordered or paid. Please rebuild your basket.' };
       }
-      const goodsSubtotalCents = cart.reduce((sum, item) => sum + item.priceCents, 0);
+      const goodsSubtotalCents = cart.reduce((sum, item) => sum + item.priceCents * (item.quantity || 1), 0);
       if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0) {
         return { text: 'The basket total is invalid. Nothing has been ordered or paid.' };
       }
@@ -3546,10 +3546,11 @@ export class WhatsAppSessionEngine {
           const item = cart[0];
           const quote = session.deliveryQuote;
           const quoteExpiry = Date.parse(quote?.expiresAt || '');
-          const goodsSubtotalCents = cart.reduce((sum, entry) => sum + Number(entry?.priceCents || 0), 0);
+          const goodsSubtotalCents = cart.reduce((sum, entry) => sum + Number(entry?.priceCents || 0) * (entry.quantity || 1), 0);
           if (!item?.storeId || cart.length === 0 || cart.length > 20 ||
               cart.some(entry => entry?.storeId !== item.storeId || entry.priceStatus !== 'OWNER_CONFIRMED' ||
                 !Number.isSafeInteger(entry.priceCents) || entry.priceCents <= 0 ||
+                (entry.quantity !== undefined && (!Number.isSafeInteger(entry.quantity) || entry.quantity < 1 || entry.quantity > 20)) ||
                 entry.pickupAddress !== item.pickupAddress) ||
               !quote?.isLive || !Number.isSafeInteger(quote.rawQuoteCents) ||
               !Number.isFinite(quoteExpiry) || quoteExpiry <= Date.now() ||
@@ -3568,7 +3569,7 @@ export class WhatsAppSessionEngine {
               restaurantId: item.storeId,
               itemName: cart.map(entry => entry.name).join(', '),
               itemPriceCents: goodsSubtotalCents,
-              items: cart.map(entry => ({ id: entry.id, name: entry.name, priceCents: entry.priceCents, quantity: 1 })),
+              items: cart.map(entry => ({ id: entry.id, name: entry.name, priceCents: entry.priceCents, quantity: entry.quantity || 1 })),
               deliveryAddress: session.activeAddress,
               pickupAddress: item.pickupAddress,
               courierProvider: quote.providerId,
@@ -3655,17 +3656,21 @@ export class WhatsAppSessionEngine {
         if (cart.length && cart[0].storeId !== item.storeId) {
           return { text: 'One delivery basket can contain items from one restaurant only. Finish or clear your current basket before choosing another restaurant.' };
         }
-        if (cart.some(existing => existing.id === item.id)) {
-          return { text: 'That item is already in your basket. Choose another item or continue to delivery.' };
+        const existingItem = cart.find(existing => existing.id === item.id);
+        if (existingItem) {
+          const currentQuantity = Number.isSafeInteger(existingItem.quantity) ? existingItem.quantity : 1;
+          if (currentQuantity >= 20) return { text: 'You have reached the 20-unit limit for that item.' };
+          existingItem.quantity = currentQuantity + 1;
+        } else {
+          if (cart.length >= 20) return { text: 'This basket has reached its 20-item limit. Continue to delivery or start a separate order.' };
+          cart.push({ ...item, quantity: 1 });
         }
-        if (cart.length >= 20) return { text: 'This basket has reached its 20-item limit. Continue to delivery or start a separate order.' };
-        cart.push(item);
         session.cart = cart;
         session.step = 'STATE_CART_REVIEW';
         session.deliveryQuote = null; session.pricing = null; session.transactionId = null;
         await this.saveSession(waId, session);
         return this.uiBuilder.renderCartScreen({
-          items: cart, goodsSubtotalCents: cart.reduce((sum, entry) => sum + entry.priceCents, 0)
+          items: cart, goodsSubtotalCents: cart.reduce((sum, entry) => sum + entry.priceCents * (entry.quantity || 1), 0)
         });
       }
 
@@ -3678,6 +3683,7 @@ export class WhatsAppSessionEngine {
         if (!cart.length || cart.length > 20 || cart.some(item =>
           item?.storeId !== storeId || item.priceStatus !== 'OWNER_CONFIRMED' ||
           !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0 ||
+          (item.quantity !== undefined && (!Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 20)) ||
           item.pickupAddress !== cart[0].pickupAddress)) {
           return { text: 'Your basket is empty or contains unverified/mixed-restaurant items. Nothing has been ordered or paid. Please rebuild it.' };
         }
@@ -3692,7 +3698,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
         }
-        const subtotal = cart.reduce((sum, item) => sum + item.priceCents, 0);
+        const subtotal = cart.reduce((sum, item) => sum + item.priceCents * (item.quantity || 1), 0);
         const quotes = await this.transport.getQuotes({
           pickupLocation: cart[0].pickupAddress, dropoffLocation: address, items: cart
         });
