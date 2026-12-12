@@ -554,7 +554,10 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && taskPlan?.tasks?.length) {
       const expectedPlanVersion = Number(taskPlan.version) || 1;
       const suppliedPlanVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
-      if (aiConfirmedJourneyAnswer && !session.heavyweightJourney && suppliedPlanVersion !== expectedPlanVersion) {
+      const exactHeavyweightAnswer = Boolean(session.heavyweightJourney && aiConfirmedJourneyAnswer &&
+        suppliedPlanVersion === Number(session.heavyweightJourney.stateVersion) &&
+        interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\\s+/g, ' ').trim().toLowerCase() === rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase());
+      if (aiConfirmedJourneyAnswer && !exactHeavyweightAnswer && suppliedPlanVersion !== expectedPlanVersion) {
         return { text: 'Your task list changed after that question was shown. Nothing was started or changed. Please send *my tasks* and choose from the current list.' };
       }
       if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
