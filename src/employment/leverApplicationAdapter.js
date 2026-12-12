@@ -88,6 +88,15 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
     const end = Math.min(binary.length, offset + 0x8000);
     for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
   }
+  const expectedHash = clean(document.approvedSha256);
+  if (!/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_APPROVAL_HASH_MISSING' };
+  }
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actualHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (actualHash !== expectedHash.toLowerCase()) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_CHANGED_AFTER_APPROVAL' };
+  }
   const fileName = clean(document.fileName) || 'candidate-document.pdf';
   const contentType = clean(document.contentType) || 'application/pdf';
   const uploadForm = new FormData();
@@ -180,6 +189,55 @@ export class LeverApplicationAdapter {
     this.fetch = fetchImpl;
   }
 
+  async prepareApprovalSnapshot({ candidate } = {}) {
+    if (!candidate || !isObject(candidate.profile)) {
+      return { success: false, status: 'CANDIDATE_PROFILE_UNAVAILABLE' };
+    }
+    const profile = { ...candidate.profile };
+    const documents = [
+      ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+      ...(Array.isArray(profile.documents) ? profile.documents : [])
+    ];
+    if (profile.resumeObjectKey && !documents.some((doc) =>
+      clean(doc.objectKey || doc.key) === clean(profile.resumeObjectKey))) {
+      documents.push({ objectKey: profile.resumeObjectKey });
+    }
+    const approvedDocumentHashes = {};
+    const keys = [...new Set(documents.map((doc) => clean(doc?.objectKey || doc?.key)).filter(Boolean))];
+    for (const key of keys) {
+      if (!this.resumesStore?.get) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_STORE_UNAVAILABLE' };
+      }
+      let stored;
+      try { stored = await this.resumesStore.get(key); } catch {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
+      }
+      if (typeof stored !== 'string' || stored.length > 14 * 1024 * 1024) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      let binary;
+      try { binary = atob(stored); } catch {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      if (!binary.length || binary.length > 10 * 1024 * 1024) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      const bytes = new Uint8Array(binary.length);
+      for (let offset = 0; offset < binary.length; offset += 0x8000) {
+        const end = Math.min(binary.length, offset + 0x8000);
+        for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
+      }
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      approvedDocumentHashes[key] = [...new Uint8Array(digest)]
+        .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    profile.approvedDocumentHashes = approvedDocumentHashes;
+    return {
+      success: true,
+      candidate: { ...candidate, profile }
+    };
+  }
+
   async apiKeyForVacancy(vacancy, raw) {
     const employerId = clean(vacancy?.employer_id || raw?.lever?.employerId);
     if (employerId) {
@@ -265,17 +323,23 @@ export class LeverApplicationAdapter {
 
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
+    const approvedDocumentHashes = isObject(candidate?.profile?.approvedDocumentHashes)
+      ? candidate.profile.approvedDocumentHashes : {};
     const candidateDocuments = [
       ...(Array.isArray(candidate?.profile?.pendingDocuments) ? candidate.profile.pendingDocuments : []),
       ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
-    ];
+    ].map((document) => ({
+      ...document,
+      approvedSha256: clean(approvedDocumentHashes[clean(document?.objectKey || document?.key)])
+    }));
     if (candidate?.profile?.resumeObjectKey && !candidateDocuments.some((doc) =>
       clean(doc.objectKey || doc.key) === clean(candidate.profile.resumeObjectKey))) {
       candidateDocuments.push({
         objectKey: candidate.profile.resumeObjectKey,
         fileName: candidate.profile.resumeFileName || 'candidate-cv.pdf',
         contentType: candidate.profile.resumeContentType || 'application/pdf',
-        classification: 'CV'
+        classification: 'CV',
+        approvedSha256: clean(approvedDocumentHashes[clean(candidate.profile.resumeObjectKey)])
       });
     }
     const uploadedByKey = new Map();
