@@ -251,10 +251,10 @@ test('Lever adapter refuses a CV whose stored bytes changed after candidate appr
     ...candidate,
     profile: { ...candidate.profile, resumeObjectKey: 'private/approved-cv.pdf' }
   };
-  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithCv });
+  const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate: candidateWithCv });
   assert.equal(approved.success, true);
   stored = btoa('%PDF-1.7\\nreplacement CV');
-  const result = await submitApproved(adapter, { vacancy, candidate: approved.candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, false);
   assert.equal(result.status, 'CANDIDATE_DOCUMENT_CHANGED_AFTER_APPROVAL');
   assert.equal(uploadCalls, 0);
