@@ -1649,7 +1649,7 @@ export class RestaurantMenuService {
     }
     const revisedEta = Date.now() + minutes * 60 * 1000;
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET prep_status='DELAYED', prep_revised_deadline_at=?,
+      SET prep_status='DELAYED', prep_deadline_at=?, prep_revised_deadline_at=?,
           prep_delay_customer_notice_state='PENDING',
           prep_delay_customer_notice_error=NULL, updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
@@ -1660,7 +1660,7 @@ export class RestaurantMenuService {
           SELECT 1 FROM restaurant_menus m
           WHERE m.restaurant_id=restaurant_orders.restaurant_id
             AND m.owner_phone=? AND m.status='ACTIVE'
-        )`).bind(revisedEta, Date.now(), String(orderId), String(ownerPhone)).run();
+        )`).bind(revisedEta, revisedEta, Date.now(), String(orderId), String(ownerPhone)).run();
     return Number(result?.meta?.changes || 0) === 1
       ? { updated: true, revisedEta }
       : { updated: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_DELAY' };
