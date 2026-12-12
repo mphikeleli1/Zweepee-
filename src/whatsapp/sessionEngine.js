@@ -1649,7 +1649,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const calendarCommand = normalisedMessage.toLowerCase();
     if (hasWorkspaceAction('LIST_CALENDAR')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
@@ -1787,7 +1786,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = String(workspaceTask?.entities?.recipientEmail || '').trim() || normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      const inlineRecipient = String(workspaceTask?.entities?.recipientEmail || '').trim() || null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
