@@ -3261,7 +3261,7 @@ export class WhatsAppSessionEngine {
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (intakeSession.pendingCvProfileDraft && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
         const extracted = intakeSession.pendingCvProfileDraft.fields || {};
         const jobProfile = {
           ...(profile.jobProfile || {}),
@@ -3283,7 +3283,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: '✅ I have added the CV details you confirmed to your private career profile and attached the original document. No employer has received it. Say *MY CAREER PROFILE* to review your profile.' };
       }
-      if (intakeSession.pendingCvProfileDraft && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
@@ -4483,7 +4483,7 @@ export class WhatsAppSessionEngine {
 
     // 0b. Employer Legal Contracts Retrieval & Export Commands
     const upperText = text.toUpperCase().trim();
-    if (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS' || buttonPayload === 'view_my_contracts') {
+    if (buttonPayload === 'view_my_contracts' || (hasIntent('BUSINESS_HELP', 'WORK_ASSISTANT') && (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS'))) {
       const contracts = await this.contractEngine.getEmployerContracts(waId);
       if (contracts.length === 0) {
         return {
@@ -4813,7 +4813,7 @@ export class WhatsAppSessionEngine {
         return { text: dec.text };
       }
       // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
+      const callRequest = hasIntent('WORK_ASSISTANT') ? String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i) : null;
       if (callRequest) {
         const localNumber = normaliseZaNumber(callRequest[1]);
         const purpose = String(callRequest[2] || '').trim();
@@ -4830,7 +4830,7 @@ export class WhatsAppSessionEngine {
           }, Date.now(), this.db)
         };
       }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      const sp = hasIntent('BUSINESS_HELP') ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -4845,7 +4845,7 @@ export class WhatsAppSessionEngine {
     // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
     if (session.offer && !buttonPayload && !this._offering) {
       const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
-      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
+      const yesLike = aiConfirmedJourneyAnswer && /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
       if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
         this._offering = true;
         try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
@@ -4976,10 +4976,10 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
-    if (session.cvAwaiting && !buttonPayload && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
+    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
       return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
-    if (session.cvAwaiting && !buttonPayload) {
+    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer) {
       session.cvAwaiting = false;
       await this.saveSession(waId, session);
       if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
