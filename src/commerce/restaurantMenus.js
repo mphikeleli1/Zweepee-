@@ -1710,9 +1710,11 @@ export class RestaurantMenuService {
 
   async reportPreparationDelay(ownerPhone, orderId, additionalMinutes) {
     const minutes = Number(additionalMinutes);
+    // One owner-requested extension per order, capped at 30 minutes.
+    // A populated revised deadline is the durable single-use marker.
     if (!this.db || !String(ownerPhone || '').trim() ||
         !/^[A-Za-z0-9_-]{6,100}$/.test(String(orderId || '')) ||
-        !Number.isInteger(minutes) || minutes < 5 || minutes > 120) {
+        !Number.isInteger(minutes) || minutes < 5 || minutes > 30) {
       return { updated: false, reason: 'INVALID_DELAY' };
     }
     const revisedEta = Date.now() + minutes * 60 * 1000;
@@ -1723,6 +1725,7 @@ export class RestaurantMenuService {
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
         AND prep_status IN ('PREPARING','DELAYED','OVERDUE')
+        AND prep_revised_deadline_at IS NULL
         AND courier_booking_id IS NULL
         AND EXISTS (
           SELECT 1 FROM restaurant_menus m
