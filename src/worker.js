@@ -3690,6 +3690,7 @@ export default {
         }
       }
 
+      await menuService.expireFoodDeliveryRecoveryOffers(now);
       const pendingRecoveryNotices = await menuService.listPendingFoodDeliveryRecoveryNotices(20);
       for (const offer of pendingRecoveryNotices) {
         const expiry = new Date(Number(offer.quote_expires_at)).toLocaleString('en-ZA');
@@ -3697,12 +3698,15 @@ export default {
         if (offer.customer_notice_state === 'PENDING' &&
             await menuService.claimFoodDeliveryRecoveryNotice(offer.approval_id, 'customer')) {
           try {
-            await whatsapp.sendMessage(offer.customer_phone, { text:
-              '🚚 *A new delivery quote is available for your paid food order*\n\nOrder: *' + offer.order_id +
-              '*\nCourier: *' + offer.provider_name + '*\nAdditional delivery payment: *R' + amount +
-              '*\nETA: *' + offer.eta_minutes + ' minutes*\nQuote expires: *' + expiry +
-              '*\n\nYour food payment is already recorded. This is a separate delivery-only payment; your food will not be charged again. Nothing will be charged or booked unless you approve.\n\nReply exactly:\n*APPROVE DELIVERY ' +
-              offer.approval_id + '*\nor\n*DECLINE DELIVERY ' + offer.approval_id + '*' });
+            const customerText = offer.offer_state === 'EXPIRED'
+              ? '⚠️ *The replacement delivery quote has expired*\n\nOrder: *' + offer.order_id +
+                '*\nNo additional payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.'
+              : '🚚 *A new delivery quote is available for your paid food order*\n\nOrder: *' + offer.order_id +
+                '*\nCourier: *' + offer.provider_name + '*\nAdditional delivery payment: *R' + amount +
+                '*\nETA: *' + offer.eta_minutes + ' minutes*\nQuote expires: *' + expiry +
+                '*\n\nYour food payment is already recorded. This is a separate delivery-only payment; your food will not be charged again. Nothing will be charged or booked unless you approve.\n\nReply exactly:\n*APPROVE DELIVERY ' +
+                offer.approval_id + '*\nor\n*DECLINE DELIVERY ' + offer.approval_id + '*';
+            await whatsapp.sendMessage(offer.customer_phone, { text: customerText });
             await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'SENT');
           } catch (error) {
             await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -3715,9 +3719,12 @@ export default {
             await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
           } else {
             try {
-              await whatsapp.sendMessage(offer.owner_phone, { text:
-                '⚠️ *Replacement delivery quote awaiting customer approval*\n\nOrder: *' + offer.order_id +
-                '*\nA fresh ' + offer.provider_name + ' quote is available. The customer has been asked to approve the separate delivery payment. Do not hand over the food until mrAI confirms payment and courier booking.' });
+              const ownerText = offer.offer_state === 'EXPIRED'
+                ? '⚠️ Replacement delivery quote expired for paid order *' + offer.order_id +
+                  '*. The customer was not charged again and no courier was booked. Support must arrange the next step. Do not hand over the food.'
+                : '⚠️ *Replacement delivery quote awaiting customer approval*\n\nOrder: *' + offer.order_id +
+                  '*\nA fresh ' + offer.provider_name + ' quote is available. The customer has been asked to approve the separate delivery payment. Do not hand over the food until mrAI confirms payment and courier booking.';
+              await whatsapp.sendMessage(offer.owner_phone, { text: ownerText });
               await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'SENT');
             } catch (error) {
               await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
