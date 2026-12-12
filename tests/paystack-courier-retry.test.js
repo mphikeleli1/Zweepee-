@@ -220,3 +220,23 @@ test('Paystack accepts the exact underscore-bearing food recovery payment refere
   assert.equal(sentPayload.split.subaccounts.length, 1);
   assert.equal(sentPayload.split.subaccounts[0].share, 5000);
 });
+
+test('Paystack webhook never books Picup before the restaurant-ready dispatcher', async () => {
+  const worker = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../src/commerce/restaurantMenus.js', import.meta.url), 'utf8');
+  const start = worker.indexOf('async function fulfillVerifiedFoodOrder(');
+  const end = worker.indexOf('\\n}\\n\\nexport default {', start);
+  assert.ok(start >= 0 && end > start);
+  const paymentPath = worker.slice(start, end);
+  assert.match(paymentPath, /deferred: true/);
+  assert.match(paymentPath, /AWAITING_RESTAURANT_READY/);
+  assert.doesNotMatch(paymentPath, /claimCourierBooking|bookLiveDelivery|recordCourierBooking/);
+  const claimStart = menus.indexOf('async claimCourierBooking(');
+  const claimEnd = menus.indexOf('\\n  async getCourierBookingAttemptCount', claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = menus.slice(claimStart, claimEnd);
+  assert.match(claim, /payment_status='PAID'/);
+  assert.match(claim, /payment_split_state='VERIFIED'/);
+  assert.match(claim, /prep_status='READY'/);
+  assert.match(claim, /courier_booking_state='NOT_STARTED'/);
+});
