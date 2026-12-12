@@ -74,8 +74,8 @@ test('replacement delivery refund uses its own verified payment and exact delive
   assert.equal(getRow().amount_cents,2400);
   assert.match(getRow().refund_reference,/^MFRD_[a-f0-9]{56}$/);
   const insert = getBindings().find(item => item.sql.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
-  assert.match(insert.sql,/r\\.paid_at>=\\? AND r\\.paid_at<=\\?/);
-  assert.equal((insert.sql.match(/\\?/g) || []).length, insert.args.length);
+  assert.match(insert.sql,/r\.paid_at>=\? AND r\.paid_at<=\?/);
+  assert.equal((insert.sql.match(/\?/g) || []).length, insert.args.length);
   assert.equal(insert.args.at(-2) <= Date.now(), true);
 });
 
