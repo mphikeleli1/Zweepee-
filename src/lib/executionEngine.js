@@ -217,23 +217,38 @@ export class AgentExecutionEngine {
   async beginPortalHandoff(executionId, actorId, portalUrl) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const row = await this.db.prepare(
-      'SELECT status, actor_id, expires_at FROM agent_executions WHERE execution_id=?'
+      'SELECT status, actor_id, expires_at, portal_url FROM agent_executions WHERE execution_id=?'
     ).bind(executionId).first();
     if (!row || row.actor_id !== actorId) return { success: false, status: 'EXECUTION_NOT_FOUND' };
-    if (!['AWAITING_APPROVAL', 'APPROVED', 'AWAITING_USER_PORTAL'].includes(row.status)) {
-      return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF' };
+    // A portal handoff is downstream of an already-recorded central approval.
+    // It must never turn a merely prepared execution into an authorised action.
+    if (row.status === 'AWAITING_USER_PORTAL') {
+      if (typeof portalUrl !== 'string' || portalUrl !== row.portal_url) {
+        return { success: false, status: 'PORTAL_HANDOFF_ALREADY_BOUND' };
+      }
+      return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl, reused: true };
     }
-    if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
+    if (row.status !== 'APPROVED') {
+      return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF', currentStatus: row.status };
+    }
+    const now = this.clock();
+    const nowMs = Date.parse(now);
+    if (!Number.isFinite(nowMs) || Date.parse(row.expires_at) <= nowMs) {
       await this.#setStatus(executionId, 'EXPIRED');
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
     if (typeof portalUrl !== 'string' || !/^https:\/\//i.test(portalUrl)) {
       return { success: false, status: 'INVALID_PORTAL_URL' };
     }
-    await this.db.prepare(`
+    const nextExpiry = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const updated = await this.db.prepare(`
       UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
-        portal_url=?, expires_at=?, updated_at=? WHERE execution_id=? AND actor_id=? AND status IN ('APPROVED','AWAITING_APPROVAL','AWAITING_USER_PORTAL')
-    `).bind(portalUrl, new Date(Date.parse(this.clock()) + 30 * 24 * 60 * 60 * 1000).toISOString(), this.clock(), executionId, actorId).run();
+        portal_url=?, expires_at=?, updated_at=?
+      WHERE execution_id=? AND actor_id=? AND status='APPROVED' AND expires_at > ?
+    `).bind(portalUrl, nextExpiry, now, executionId, actorId, now).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'PORTAL_HANDOFF_NOT_CLAIMED' };
+    }
     return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl };
   }
 
