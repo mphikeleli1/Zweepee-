@@ -1113,3 +1113,48 @@ test('rejects zero, fractional and excessive item quantities', async () => {
     }), /complete one-restaurant basket/i);
   }
 });
+
+
+test('replacement courier offer persists only for the exact paid, verified, ready order and never charges or books', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.run = async () => ({ meta: { changes: 1 } });
+        return statement;
+      } };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const offer = {
+    approvalId: 'recovery-approval-0001',
+    orderId: 'food_order_123',
+    customerPhone: '+27820000000',
+    providerId: 'picup',
+    providerQuoteId: 'picup-quote-456',
+    providerName: 'Picup',
+    goodsSubtotalCents: 10000,
+    courierCostCents: 2000,
+    courierMarginCents: 200,
+    customerTotalCents: 12200,
+    currency: 'ZAR',
+    etaMinutes: 35,
+    quoteExpiresAt: 500000,
+    payloadHash: 'a'.repeat(64),
+    now: 100000
+  };
+  assert.deepEqual(await service.createFoodDeliveryRecoveryOffer(offer), { created: true });
+  assert.equal(statements.length, 1);
+  assert.match(statements[0].sql, /status='PAID'/);
+  assert.match(statements[0].sql, /payment_split_state='VERIFIED'/);
+  assert.match(statements[0].sql, /prep_status='READY'/);
+  assert.match(statements[0].sql, /courier_booking_id IS NULL/);
+  assert.match(statements[0].sql, /quote_expires_at<=\?/);
+  assert.doesNotMatch(statements[0].sql, /UPDATE restaurant_orders|INSERT INTO payment|COURIER_BOOKINGS_URL/);
+  assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
+    ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 12199
+  }), { created: false, reason: 'INVALID_RECOVERY_OFFER' });
+  assert.equal(statements.length, 1);
+});
