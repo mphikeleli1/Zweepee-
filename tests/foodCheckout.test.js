@@ -349,6 +349,22 @@ test('Paystack success event requires real reference, amount, currency, status a
 });
 
 
+test('courier booking adapter rejects an expired quote before making a provider request', async () => {
+  let calls = 0;
+  const adapter = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    fetchImpl: async () => { calls += 1; return new Response('{}', { status: 200 }); }
+  });
+  const result = await adapter.bookLiveDelivery({
+    orderId: 'order-expired-quote', providerId: 'courier-a', providerQuoteId: 'quote-expired',
+    quoteExpiresAt: Date.now() - 1, pickupLocation: 'Pickup', dropoffLocation: 'Dropoff',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_QUOTE_EXPIRED');
+  assert.equal(calls, 0);
+});
+
 test('courier booking adapter requires configuration and complete order inputs', async () => {
   const unconfigured = await new TransportAggregator().bookLiveDelivery({
     orderId: 'order-1', providerId: 'pingo', providerQuoteId: 'quote-1',
