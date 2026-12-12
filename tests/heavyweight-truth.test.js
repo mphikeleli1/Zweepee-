@@ -94,7 +94,8 @@ test('each heavyweight answer must be AI-confirmed and bound to the exact curren
   await engine.saveSession(WA_ID, session);
 
   const before = await engine.getSession(WA_ID);
-  const stale = confirmedAnswer('Gauteng, Johannesburg', before.heavyweightJourney.stateVersion - 1);
+  const beforeStateVersion = Number(before.heavyweightJourney.stateVersion);
+  const stale = confirmedAnswer('Gauteng, Johannesburg', beforeStateVersion - 1);
   const rejected = await engine.handleIncomingMessage(WA_ID, 'Gauteng, Johannesburg', null, null, stale.envelope, stale.messageId);
   assert.match(rejected.text, /question has changed/i);
   assert.deepEqual((await engine.getSession(WA_ID)).heavyweightJourney.answers, {});
@@ -103,7 +104,7 @@ test('each heavyweight answer must be AI-confirmed and bound to the exact curren
   assert.match(accepted.text, /Are you the tenant/i);
   const after = await engine.getSession(WA_ID);
   assert.equal(after.heavyweightJourney.answers.province, 'Gauteng, Johannesburg');
-  assert.equal(after.heavyweightJourney.stateVersion, before.heavyweightJourney.stateVersion + 1);
+  assert.equal(after.heavyweightJourney.stateVersion, beforeStateVersion + 1);
 });
 
 test('a complete rental-housing preparation journey stores answers but never claims filing', async () => {
