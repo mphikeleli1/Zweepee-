@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
-import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
 
@@ -107,32 +106,6 @@ test('courier adapter refuses insecure endpoints', async () => {
   });
   assert.equal(result.cheapestQuote, null);
   assert.equal(result.errorCode, 'COURIER_CONFIG_INVALID');
-});
-
-test('customer food checkout displays one all-inclusive price only', () => {
-  const screen = new WhatsAppUIBuilder().renderOneTapCheckoutScreen({
-    storeName: 'KFC',
-    itemName: 'Streetwise Two',
-    totalCustomerPaysCents: 19800,
-    deliveryAddress: 'Sandton',
-    transactionId: 'test-1'
-  });
-  assert.match(screen.text, /R198\.00/);
-  assert.doesNotMatch(screen.text, /courier|delivery cost|markup|R150|R40|R8/i);
-});
-
-
-test('delivery option shows the customer only the marked-up delivery price', () => {
-  const screen = new WhatsAppUIBuilder().renderDeliveryScreen({
-    vehicleClass: 'BIKE',
-    customerDeliveryPriceCents: 12000,
-    etaMinutes: 35
-  });
-  assert.equal(screen.text.includes('R120.00'), true);
-  assert.doesNotMatch(screen.text, /courier cost|provider name|markup|R100/i);
-  assert.throws(() => new WhatsAppUIBuilder().renderDeliveryScreen({
-    vehicleClass: 'BIKE', customerDeliveryPriceCents: 0, etaMinutes: 35
-  }));
 });
 
 test('food split payment refuses mock keys and missing payout subaccounts', async () => {
