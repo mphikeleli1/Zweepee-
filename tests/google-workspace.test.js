@@ -5,6 +5,7 @@ import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLim
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { requestApproval } from '../src/lib/sentinelGate.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -245,6 +246,23 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+test('pending Sentinel approval takes priority over a conversational yes-offer', async () => {
+  const { engine } = whatsappEmailHarness();
+  engine.kvUsers = null;
+  engine.session.offer = { command:'make my cv', at:Date.now() };
+  const phone = '27820000009';
+  await requestApproval(null, phone, {
+    action:'PLACE_PHONE_CALL',
+    ref:'CALL-priority-test',
+    to:'+27821234567',
+    text:'Confirm the appointment'
+  });
+  const result = await engine.handleIncomingMessage(phone,'YES');
+  assert.equal(result.phoneCall?.authorized,true);
+  assert.equal(result.phoneCall?.toNumber,'+27821234567');
+  assert.equal(engine.session.offer,undefined);
+});
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
