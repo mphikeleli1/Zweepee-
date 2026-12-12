@@ -1110,8 +1110,10 @@ export default {
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         const savedWhatsAppProfile = sender ? await sessionEngine.onboardingEngine.getUserProfile(sender) : {};
+        let restoredDocumentState = false;
         if (!savedWhatsAppSession.pendingDocumentIntake && savedWhatsAppProfile?.pendingDocumentIntake?.objectKey) {
           savedWhatsAppSession.pendingDocumentIntake = { ...savedWhatsAppProfile.pendingDocumentIntake };
+          restoredDocumentState = true;
         }
         if (!savedWhatsAppSession.pendingDocumentIntake && Array.isArray(savedWhatsAppProfile?.pendingDocuments)) {
           const resumableDocument = [...savedWhatsAppProfile.pendingDocuments].reverse().find(doc =>
@@ -1124,18 +1126,15 @@ export default {
               contentType: resumableDocument.contentType,
               stateVersion: 1
             };
+            restoredDocumentState = true;
           }
         }
         if (savedWhatsAppSession.pendingDocumentIntake && !savedWhatsAppSession.pendingCvProfileDraft &&
             savedWhatsAppProfile?.pendingCvProfileDraft) {
           savedWhatsAppSession.pendingCvProfileDraft = savedWhatsAppProfile.pendingCvProfileDraft;
+          restoredDocumentState = true;
         }
-        if (savedWhatsAppSession.pendingDocumentIntake &&
-            (!savedWhatsAppProfile?.pendingDocumentIntake?.objectKey ||
-             savedWhatsAppSession.pendingDocumentIntake.stateVersion !== savedWhatsAppProfile.pendingDocumentIntake.stateVersion ||
-             !savedWhatsAppSession.pendingCvProfileDraft && savedWhatsAppProfile?.pendingCvProfileDraft)) {
-          await sessionEngine.saveSession(sender, savedWhatsAppSession);
-        }
+        if (restoredDocumentState) await sessionEngine.saveSession(sender, savedWhatsAppSession);
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
