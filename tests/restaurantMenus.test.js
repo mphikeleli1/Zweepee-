@@ -1532,3 +1532,24 @@ test('customer recovery status lookup is bound to both exact order and WhatsApp 
   assert.match(statement.sql, /ORDER BY created_at DESC LIMIT 1/);
   assert.deepEqual(statement.args, ['food_order_123', '27820000000']);
 });
+
+
+test('replacement courier booking claim fails closed when either atomic claim changes no row', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      return statement;
+    },
+    batch: async (items) => {
+      statements.push(...items);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db).claimFoodDeliveryRecoveryBooking(
+    'food_recovery_0123456789abcdef0123456789abcdef', 200000
+  );
+  assert.deepEqual(result, { claimed: false, reason: 'RECOVERY_BOOKING_CLAIM_NOT_ATOMIC' });
+  assert.equal(statements.length, 2);
+});
