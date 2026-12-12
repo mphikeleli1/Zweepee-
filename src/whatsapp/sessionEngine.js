@@ -3683,7 +3683,7 @@ export class WhatsAppSessionEngine {
         };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV remains safely stored. I could not update your career profile yet; nothing was shared. Please try again.' };
-        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
         delete intakeSession.pendingCvProfileDraft;
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
@@ -3694,7 +3694,7 @@ export class WhatsAppSessionEngine {
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV is safely stored, but I could not attach it to your career profile yet. Nothing was shared.' };
-        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
         delete intakeSession.pendingCvProfileDraft;
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
@@ -3712,7 +3712,11 @@ export class WhatsAppSessionEngine {
         if (Object.keys(draft.fields).length) {
           intakeSession.pendingCvProfileDraft = draft;
           intakeSession.pendingDocumentIntake.stateVersion = expectedDocumentVersion + 1;
-          await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+          await this.onboardingEngine.saveUserProfile(waId, {
+            pendingDocuments,
+            pendingCvProfileDraft: draft,
+            pendingDocumentIntake: { ...intakeSession.pendingDocumentIntake }
+          });
           await this.saveSession(waId, intakeSession);
           const fields = draft.fields;
           const preview = [
@@ -3735,7 +3739,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: 'Your CV is attached privately. I could not reliably extract structured details, so I have not guessed or added any. No employer has received it.' };
       }
-      await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+      await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
       delete intakeSession.pendingDocumentIntake;
       await this.saveSession(waId, intakeSession);
       return { text: 'I have safely stored your ' + kind.toLowerCase() + ' document. It remains private and has not been sent anywhere.' };
