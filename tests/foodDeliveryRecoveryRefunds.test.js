@@ -73,7 +73,7 @@ test('replacement delivery refund uses its own verified payment and exact delive
   assert.match(getRow().refund_reference,/^MFRD_[a-f0-9]{56}$/);
 });
 
-test('replacement delivery refund is rejected while payment is not verified', async () => {
+test('replacement delivery refund is blocked outside Paystack one-year window', async () => {\n  for (const paid_at of [Date.now() - 366 * 24 * 60 * 60 * 1000, Date.now() + 5 * 60 * 1000]) {\n    const {db}=makeDb({paid_at});\n    const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);\n    assert.equal(result.requested,false);\n    assert.equal(result.reason,'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND');\n  }\n});\n\ntest('replacement delivery refund is rejected while payment is not verified', async () => {
   const {db}=makeDb({payment_state:'PENDING'});
   const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);
   assert.equal(result.requested,false);
