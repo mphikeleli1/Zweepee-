@@ -1573,14 +1573,14 @@ export default {
           }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
-        sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc, envelope) => {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
             const s1 = await sessionEngine.getSession(id);
             const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
             if (mapped) { btn = mapped; incoming = ''; }
           }
-          const res = await innerHandle(id, incoming, btn, loc);
+          const res = await innerHandle(id, incoming, btn, loc, envelope);
           const s2 = await sessionEngine.getSession(id);
           s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
           await sessionEngine.saveSession(id, s2);
@@ -1607,7 +1607,7 @@ export default {
         }
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
-        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, interpretationEnvelope);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
