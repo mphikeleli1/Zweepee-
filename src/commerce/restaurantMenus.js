@@ -273,7 +273,7 @@ export class RestaurantMenuService {
             AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
             AND t.payload_hash=? AND t.terminal_state='CONSUMED' AND t.terminal_at=?
         )`).bind(now, approvalIdValue, customer, now, now,
-          approvalIdValue, customer.replace(/^\\+/, ''), orderIdValue, payloadHashValue, now);
+          approvalIdValue, customer.replace('+', ''), orderIdValue, payloadHashValue, now);
     const approved = await consumeActionApprovalWithMutation(this.db, {
       userId: customer, approvalId: approvalIdValue,
       domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
@@ -305,7 +305,7 @@ export class RestaurantMenuService {
             AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE' AND t.resource_id=?
             AND t.payload_hash=? AND t.terminal_state='RELEASED' AND t.terminal_at=?
         )`).bind(now, approvalIdValue, customer,
-          approvalIdValue, customer.replace(/^\\+/, ''), orderIdValue, payloadHashValue, now);
+          approvalIdValue, customer.replace('+', ''), orderIdValue, payloadHashValue, now);
     const declined = await releaseActionApprovalWithMutation(this.db, {
       userId: customer, approvalId: approvalIdValue,
       domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
