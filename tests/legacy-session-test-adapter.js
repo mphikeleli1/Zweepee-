@@ -12,7 +12,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
   waId, incomingText, buttonPayload = null, locationObj = null,
   interpretationEnvelope = null, expectedMessageId = null
 ) {
-  if (!buttonPayload && !locationObj && !interpretationEnvelope && String(incomingText || '').trim()) {
+  if (!buttonPayload && !locationObj && !interpretationEnvelope && typeof this.aiInterpreter !== 'function' && String(incomingText || '').trim()) {
     const messageId = `test-neutral:${++sequence}`;
     const session = await this.getSession(waId);
     const employment = await this.jobOnboardingEngine?.getOnboardingState?.(waId) || null;
