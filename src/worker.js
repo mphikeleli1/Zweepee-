@@ -497,55 +497,16 @@ export function isFoodCourierQuoteValidForBooking(order, now = Date.now()) {
     paidAt < quoteExpiresAt && Number.isFinite(now) && now < quoteExpiresAt;
 }
 
-async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
-  let booking = null;
-  // Payment is recorded before courier dispatch. A durable one-time claim
-  // prevents concurrent webhooks or recovery workers from booking twice.
-  // Ambiguous provider outcomes remain quarantined.
-  if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
-      await restaurantOrders.claimCourierBooking(order.order_id)) {
-    const courier = new TransportAggregator({ env });
-    booking = isFoodCourierQuoteValidForBooking(order, Date.now())
-      ? await courier.bookLiveDelivery({
-        orderId: order.order_id,
-        providerId: order.courier_provider,
-        providerQuoteId: order.courier_quote_id,
-        quoteExpiresAt: order.quote_expires_at,
-        pickupLocation: order.pickup_address,
-        dropoffLocation: order.delivery_address,
-        items: getFoodOrderItems(order)
-      })
-      : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
-    if (!booking?.success) {
-      if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
-        await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
-      } else {
-        await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
-      }
-    }
-    if (booking?.success) {
-      const recorded = await restaurantOrders.recordCourierBooking({
-        orderId: order.order_id, bookingId: booking.bookingId,
-        trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-      });
-      if (!recorded.updated) {
-        const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
-        if (latestOrder?.courier_booking_id !== booking.bookingId) {
-          // The provider has confirmed a booking, but our durable order record
-          // did not. Quarantine the in-flight claim immediately: never leave a
-          // known provider success looking retryable while waiting for the
-          // stale-claim sweeper. The conditional update cannot overwrite a
-          // concurrently persisted booking; the sweeper remains the fallback
-          // if this database write also fails.
-          await restaurantOrders.markCourierBookingUncertain(
-            order.order_id, 'COURIER_BOOKING_PERSISTENCE_FAILED'
-          );
-          booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
-        }
-      }
-    }
+async function fulfillVerifiedFoodOrder({ order }) {
+  // A payment webhook proves payment only. Restaurant preparation and the
+  // courier handover are separate lifecycle steps. The scheduled dispatcher
+  // is the sole path that may book Picup, after prep_status='READY' is
+  // durably confirmed and the atomic courier claim succeeds.
+  if (order?.status !== 'PAID' || order?.payment_status !== 'PAID' ||
+      order?.payment_split_state !== 'VERIFIED') {
+    return { booking: null, deferred: true, reason: 'PAYMENT_NOT_DURABLY_VERIFIED' };
   }
-  return { booking };
+  return { booking: null, deferred: true, reason: 'AWAITING_RESTAURANT_READY' };
 }
 
 export default {
