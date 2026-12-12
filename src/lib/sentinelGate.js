@@ -1,3 +1,4 @@
+import { reserveActionApproval, releaseActionApproval, consumeActionApproval } from './approvalLedger.js';
 /**
  * Sentinel approval gate. Anything that leaves the chat on the owner's behalf (a message to a third party)
  * is first PREPARED, shown word for word, and only released when the owner types YES.
@@ -38,10 +39,22 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
   if (!db?.prepare && kv) {
     return '🛡️ Approval is temporarily unavailable because secure single-use approval storage is not connected. Nothing has been sent or called. Please try again later.';
   }
-  const payload = { action, ref, to, text, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
+  if (!db?.prepare && kv) return '🛡️ Secure approval storage is unavailable. Nothing has been sent or called. Please try again later.';
+  const approvalId = crypto.randomUUID();
+  const payload = { action, ref, to, text, approvalId, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
   if (db?.prepare) {
-    await db.prepare('INSERT INTO sentinel_approvals (user_id, payload_json, payload_hash, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET payload_json = excluded.payload_json, payload_hash = excluded.payload_hash, expires_at = excluded.expires_at').bind(String(waId), JSON.stringify(payload), rec.hash, rec.expires).run();
+    const reserved = await reserveActionApproval(db, {
+      userId: String(waId), approvalId, domain: 'SENTINEL', action,
+      resourceId: String(ref), payloadHash: rec.hash, expiresAt: rec.expires, now
+    });
+    if (!reserved) return '🛡️ Another action is already awaiting your approval. Resolve it first. Nothing has been sent or called.';
+    try {
+      await db.prepare('INSERT INTO sentinel_approvals (user_id, payload_json, payload_hash, expires_at) VALUES (?, ?, ?, ?)').bind(String(waId), JSON.stringify(payload), rec.hash, rec.expires).run();
+    } catch (error) {
+      await releaseActionApproval(db, String(waId), approvalId, 'SENTINEL');
+      throw error;
+    }
   } else {
     await put(kv, aKey(waId), JSON.stringify(rec));
   }
@@ -90,9 +103,25 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   }
   if (!rec) return null;
   if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
-  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
+  if ((await hashPayload(rec.payload)) !== rec.hash) {
+    if (db?.prepare && rec.payload?.approvalId) await releaseActionApproval(db, String(waId), rec.payload.approvalId, 'SENTINEL');
+    await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref });
+    return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' };
+  }
+  if (db?.prepare) {
+    if (!rec.payload?.approvalId) return { text: '🛡️ This older approval cannot be safely verified. Nothing has been sent or called. Please request it again.' };
+    if (no || now >= rec.expires) {
+      await releaseActionApproval(db, String(waId), rec.payload.approvalId, 'SENTINEL');
+    } else {
+      const consumed = await consumeActionApproval(db, {
+        userId: String(waId), approvalId: rec.payload.approvalId, domain: 'SENTINEL',
+        resourceId: String(rec.payload.ref), payloadHash: rec.hash, now
+      });
+      if (!consumed) return { text: '🛡️ I could not match this reply to the one live approval for that exact action. Nothing has been sent or called.' };
+    }
+  }
+  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍'; }
   if (now >= rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
-  if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }
   await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
   return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
 }
