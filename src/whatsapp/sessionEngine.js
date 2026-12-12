@@ -2459,7 +2459,7 @@ export class WhatsAppSessionEngine {
     const orchestrationDispatch = dispatchMatches ? pendingDispatch : null;
     if (pendingDispatch) {
       delete session.orchestrationDispatch;
-      if (!dispatchMatches) {
+      if (!dispatchMatches && !aiConfirmedJourneyAnswer) {
         const plan = session.pendingOrchestration;
         const interrupted = plan?.tasks?.find((item) => item.id === pendingDispatch.taskId);
         if (interrupted && interrupted.status === 'ACTIVE') {
