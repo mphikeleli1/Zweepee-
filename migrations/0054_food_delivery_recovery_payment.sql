@@ -36,3 +36,6 @@ CREATE UNIQUE INDEX idx_food_recovery_payment_reference
 CREATE UNIQUE INDEX idx_food_recovery_payment_event
   ON restaurant_food_delivery_recovery_quotes(payment_event_id)
   WHERE payment_event_id IS NOT NULL;
+
+ALTER TABLE restaurant_food_delivery_recovery_quotes
+  ADD COLUMN approval_expires_at INTEGER;
