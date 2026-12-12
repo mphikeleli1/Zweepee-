@@ -1169,3 +1169,53 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.equal(batches.length, 1);
 });
 
+
+
+test('replacement courier quote approval consumes only the exact customer-bound single-use approval', async () => {
+  const statements = [];
+  const batches = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001',
+    order_id: 'food_order_123',
+    customer_phone: '+27820000000',
+    provider_id: 'picup',
+    provider_quote_id: 'picup-quote-456',
+    customer_total_cents: 2400,
+    courier_cost_cents: 2000,
+    courier_margin_cents: 400,
+    currency: 'ZAR',
+    quote_expires_at: 500000,
+    approval_expires_at: 400000,
+    payload_hash: 'a'.repeat(64),
+    offer_state: 'PENDING_APPROVAL'
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.first = async () => sql.includes('FROM restaurant_food_delivery_recovery_quotes') ? offer : null;
+        statement.run = async () => ({ meta: { changes: 1 } });
+        return statement;
+      } };
+    },
+    async batch(items) {
+      batches.push(items);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db).approveFoodDeliveryRecoveryOffer({
+    approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000
+  });
+  assert.equal(result.approved, true);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /FOOD_DELIVERY_RECOVERY/);
+  assert.match(batches[0][0].sql, /APPROVE_REPLACEMENT_COURIER_QUOTE/);
+  assert.match(batches[0][0].sql, /payload_hash/);
+  const update = statements.find(statement => statement.sql.includes("SET offer_state='APPROVED'"));
+  assert.ok(update);
+  assert.match(update.sql, /customer_phone=\?/);
+  assert.match(update.sql, /prep_status='READY'/);
+  assert.match(update.sql, /courier_booking_id IS NULL/);
+});
