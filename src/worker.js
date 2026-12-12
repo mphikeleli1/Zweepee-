@@ -1473,6 +1473,15 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        // Enforce the foundational no-professional-advice rule before ANY
+        // worker-level Google, employment, provider or session side effect.
+        // The session engine repeats this gate as defence in depth.
+        if (frontDoorTasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
+          await transportAdapter.sendMessage(sender, {
+            text: 'I cannot provide advice, recommendations or professional judgements. I can help you locate the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. Tell me the relevant service area and your location. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.'
+          });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'professional-advice-routed', status: 'SAFE_REFERRAL_ONLY' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Google account actions are dispatched only after AI has classified the
         // user's message into a dedicated capability intent. Natural-language
         // wording is interpreted by AI; these branches do not parse user phrases.
