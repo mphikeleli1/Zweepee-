@@ -193,14 +193,16 @@ export async function interpretMessage(env, userText, context = null) {
           )];
           for (const verifierModel of models.filter(candidate => candidate !== model)) {
             try {
+              // The second model independently receives the same exact journey question.
+              // "No new request" is NOT proof that this message answers that question.
               const verifierOut = await env.AI.run(verifierModel, {
-                messages: buildMessages(userText, null),
+                messages: buildMessages(userText, context),
                 max_tokens: 600,
                 temperature: 0.1
               });
               const verifierParsed = extractJson(pickText(verifierOut));
               if (!verifierParsed || !Array.isArray(verifierParsed.tasks)) continue;
-              const verifier = normalizeInterpretation(verifierParsed, userText, null);
+              const verifier = normalizeInterpretation(verifierParsed, userText, context);
               const actionable = (verifier?.tasks || []).filter(task =>
                 task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
               );
@@ -210,8 +212,27 @@ export async function interpretMessage(env, userText, context = null) {
                 );
                 if (!duplicate) combinedTasks.push(task);
               }
-              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
+              const firstAnswer = interpretation.active_journey_response;
+              const secondAnswer = verifier?.active_journey_response;
+              const answerAgreement = firstAnswer?.is_answer === true &&
+                secondAnswer?.is_answer === true &&
+                compact(firstAnswer.evidence) === compact(secondAnswer.evidence) &&
+                compact(firstAnswer.evidence) === compact(userText) &&
+                String(firstAnswer.answer_value || '') === String(secondAnswer.answer_value || '');
+              interpretation.verification = {
+                model: verifierModel,
+                outcome: actionable.length ? 'new-request-detected' :
+                  answerAgreement ? 'exact-journey-answer-confirmed' : 'journey-answer-not-confirmed'
+              };
               verified = true;
+              if (actionable.length) {
+                interpretation.tasks = combinedTasks.slice(0, 6);
+                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
+              } else if (!answerAgreement) {
+                // Fail closed: do not advance the journey on one model's guess.
+                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
+                interpretation.tasks = [];
+              }
               break;
             } catch (verifyError) {
               errors.push(`${verifierModel} verification: ${String(verifyError?.message || verifyError).slice(0, 80)}`);
