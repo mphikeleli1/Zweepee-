@@ -461,23 +461,20 @@ export class RestaurantMenuService {
     return { updated: Number(result?.meta?.changes || 0) === 1, orderId: row.order_id };
   }
 
-  async updatePickupAddress(ownerPhone, pickupAddress) {
-    const address = clean(pickupAddress);
-    if (!this.db || address.length < 8 || address.length > 240) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET pickup_address=?, updated_at=? WHERE owner_phone=?')
-      .bind(address, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  // Direct restaurant profile/menu mutations are disabled until each operation
+  // is wired to the central action-bound approval ledger. Owner identity alone
+  // is not authorisation for a consequential write.
+  async updatePickupAddress() {
+    return false;
   }
 
-  async setRestaurantStatus(ownerPhone, status) {
-    if (!this.db || !['ACTIVE', 'PAUSED'].includes(status)) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET status=?, updated_at=? WHERE owner_phone=?')
-      .bind(status, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  async setRestaurantStatus() {
+    return false;
   }
 
-  async updateMenuItem(ownerPhone, itemQuery, mutate) {
-    if (!this.db) return { updated: false, itemName: null };
+  async updateMenuItem() {
+    return { updated: false, itemName: null, reason: 'CENTRAL_ACTION_APPROVAL_REQUIRED' };
+  }
     const owner = String(ownerPhone || '').trim();
     const query = String(itemQuery || '').toLowerCase().trim();
     if (!owner || !query) return { updated: false, ambiguous: false, itemName: null };
