@@ -2178,7 +2178,7 @@ test('unresolved paid-order cancellation is not reported as queued when restaura
   assert.equal(result.updated, true);
   assert.equal(result.notificationQueued, false);
   assert.match(writes[0].sql, /r\.payment_state IN \('PENDING','VERIFIED','UNCERTAIN'\)/);
-  assert.match(writes[0].sql, /r\.offer_state IN \('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN'\)/);
+  assert.match(writes[0].sql, /r\.offer_state IN \('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED',\s*'BOOKING_PROCESSING','BOOKED','UNCERTAIN'\)/);
   assert.doesNotMatch(writes[0].sql, /r\.offer_state[^)]*'REJECTED'/);
   assert.match(writes[1].sql, /m\.owner_phone IS NOT NULL/);
   assert.match(writes[1].sql, /TRIM\(m\.owner_phone\)<>''/);
