@@ -1125,23 +1125,18 @@ test('CV repair asks only for the missing job title and experience, then restore
   assert.equal((await onboarding.getOnboardingState(sender)).step, 'COMPLETED');
 });
 
-test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
+test('41. mrAI refuses to draft or accept legal contracts', async () => {
   const contractEngine = new RecruitmentContractEngine();
-
-  const msaText = contractEngine.getContractText('Pick n Pay Sandton');
-  assert.ok(msaText.includes('12-MONTH NON-CIRCUMVENTION CLAUSE'));
-  assert.ok(msaText.includes('14-DAY FREE REPLACEMENT GUARANTEE'));
-
-  const acceptRes = await contractEngine.acceptContract({
+  assert.match(contractEngine.getContractText('Pick n Pay Sandton'), /does not draft or certify legal contracts/i);
+  const result = await contractEngine.acceptContract({
     employerId: 'emp_pnp_sandton',
     companyName: 'Pick n Pay Sandton',
     candidateId: 'cand_sipho_101'
   });
-
-  assert.equal(acceptRes.success, true);
-  assert.ok(acceptRes.contractId.startsWith('msa_'));
-  assert.equal(acceptRes.record.status, 'ACCEPTED_LEGAL_BINDING');
-  assert.ok(acceptRes.confirmationText.includes('Master Service Agreement Signed & Recorded'));
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'LEGAL_REVIEW_REQUIRED');
+  assert.match(result.message, /qualified legal practitioner/i);
+  assert.equal((await contractEngine.getEmployerContracts('emp_pnp_sandton')).length, 0);
 });
 
 test('42. Retail sourcing requests are AI-classified and queued without invented offers', async () => {
@@ -1167,25 +1162,31 @@ test('43. Composite requests remain separated and no age-sensitive action occurs
   assert.equal((await engine.getSession('27843333333')).cart?.length || 0, 0);
 });
 
-test('44. Employer contract evidence is retrievable with a verifiable SHA-256 trail', async () => {
+test('44. Legacy contract retrieval exposes metadata without legal-validity claims', async () => {
   const contractEngine = new RecruitmentContractEngine();
-  const signed = await contractEngine.acceptContract({
-    employerId: 'emp_woolies_sandton', companyName: 'Woolworths Sandton',
-    candidateId: 'cand_lerato_808', ipAddress: '102.165.20.1',
-    userAgent: 'WhatsApp/2.24.1'
-  });
-  assert.equal(signed.success, true);
-  assert.ok(signed.contractId.startsWith('msa_'));
-  assert.match(signed.record.sha256DigitalSignature, /^[a-f0-9]{64}$/i);
-  assert.equal(signed.record.clientMetadata.ipAddress, '102.165.20.1');
+  const legacyRecord = {
+    contractId: 'msa_legacy_123',
+    employerId: 'emp_woolies_sandton',
+    companyName: 'Woolworths Sandton',
+    candidateId: 'cand_lerato_808',
+    acceptedAt: 1765000000000,
+    isoDate: '2026-12-06T00:00:00.000Z',
+    status: 'ACCEPTED_LEGAL_BINDING',
+    sha256DigitalSignature: 'a'.repeat(64),
+    contractText: 'Legacy generated contract terms are not reproduced.'
+  };
+  contractEngine.acceptedContracts.set(legacyRecord.contractId, legacyRecord);
   const contracts = await contractEngine.getEmployerContracts('emp_woolies_sandton');
   assert.equal(contracts.length, 1);
-  assert.equal(contracts[0].contractId, signed.contractId);
-  const bundle = await contractEngine.getContractEvidenceBundle(signed.contractId);
+  assert.equal(contracts[0].status, 'LEGACY_RECORD_REQUIRES_LEGAL_REVIEW');
+  assert.equal('contractText' in contracts[0], false);
+  const bundle = await contractEngine.getContractEvidenceBundle(legacyRecord.contractId);
   assert.equal(bundle.success, true);
-  assert.ok(bundle.evidenceText.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
-  assert.ok(bundle.evidenceText.includes(signed.record.sha256DigitalSignature));
+  assert.match(bundle.evidenceText, /Stored Contract Record — Metadata Only/);
+  assert.match(bundle.evidenceText, /does not establish legal validity, enforceability, statutory compliance, or court admissibility/i);
+  assert.doesNotMatch(bundle.evidenceText, /COURT-ADMISSIBLE|ECTA Act|ACCEPTED_LEGAL_BINDING/);
+  assert.match(bundle.evidenceText, new RegExp(legacyRecord.sha256DigitalSignature));
+  assert.equal('contractText' in bundle.record, false);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
