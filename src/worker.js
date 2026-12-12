@@ -3753,6 +3753,29 @@ export default {
         SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
         WHERE notification_state='PROCESSING' AND updated_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_delivery_status_notifications
+        SET owner_notification_state='UNCERTAIN', owner_notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE owner_notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingDeliveryStatusOwnerNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        owner_phone, delivery_status FROM restaurant_delivery_status_notifications
+        WHERE owner_notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
+      for (const notice of pendingDeliveryStatusOwnerNotices.results || []) {
+        if (!await menuService.claimDeliveryStatusOwnerNotification(notice.event_id)) continue;
+        try {
+          const message = notice.delivery_status === 'DELIVERED'
+            ? `✅ *Courier marked delivered*\\n\\nOrder: *${notice.order_id}*\\nPicup has reported this delivery as delivered. This is a courier status report, not independently verified proof of delivery.`
+            : notice.delivery_status === 'FAILED'
+              ? `⚠️ *Courier delivery failed*\\n\\nOrder: *${notice.order_id}*\\nPicup reported a delivery failure. Please hold any further handover and await support/recovery instructions.`
+              : `🚚 *Courier update*\\n\\nOrder: *${notice.order_id}*\\nDelivery status: *${notice.delivery_status}*.`;
+          await whatsapp.sendMessage(notice.owner_phone, { text: message });
+          await menuService.finishDeliveryStatusOwnerNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishDeliveryStatusOwnerNotification(notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+          console.error('[courier-status-owner-notification] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       const pendingDeliveryStatusNotices = await env.DB.prepare(`SELECT event_id, order_id,
         customer_phone, delivery_status FROM restaurant_delivery_status_notifications
         WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
