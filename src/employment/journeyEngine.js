@@ -347,6 +347,7 @@ export class EmploymentJourneyEngine {
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
+            AND c.full_name=? AND c.profile_json=?
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -739,8 +740,10 @@ export class EmploymentJourneyEngine {
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
       SELECT a.application_id, a.status, a.application_ref, a.approval_expires_at, c.candidate_id,
-             v.status AS vacancy_status, v.source_verified, v.expires_at,
-             v.title, v.company_name, v.application_url
+             c.full_name, c.phone_number, c.profile_json,
+             v.vacancy_id, v.employer_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
+             v.title, v.company_name, v.location, v.description, v.salary_min_cents, v.salary_max_cents,
+             v.application_url, v.application_method, v.source_name, v.source_reference, v.posted_at, v.raw_json
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -763,10 +766,42 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
-    const approvalId = `employment:${row.application_id}`;
+    const approvedSubmission = {
+      candidate: {
+        fullName: row.full_name,
+        phone: row.phone_number || phoneNumber,
+        profile: parseJson(row.profile_json, {})
+      },
+      vacancy: {
+        vacancy_id: row.vacancy_id,
+        employer_id: row.employer_id,
+        title: row.title,
+        company_name: row.company_name,
+        location: row.location,
+        description: row.description,
+        salary_min_cents: row.salary_min_cents,
+        salary_max_cents: row.salary_max_cents,
+        application_url: row.application_url,
+        application_method: row.application_method,
+        source_name: row.source_name,
+        source_reference: row.source_reference,
+        source_verified: row.source_verified,
+        posted_at: row.posted_at,
+        expires_at: row.expires_at,
+        status: row.vacancy_status,
+        raw_json: row.raw_json || '{}'
+      }
+    };
+    if (!approvedSubmission.candidate.fullName || !approvedSubmission.candidate.profile ||
+        typeof approvedSubmission.candidate.profile !== 'object' || Array.isArray(approvedSubmission.candidate.profile)) {
+      return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+    }
+    const approvedSubmissionJson = JSON.stringify(approvedSubmission);
+    const approvedSubmissionHash = await hashApprovalPayload(approvedSubmission);
+    const approvalId = `employment:${row.application_id}:${approvalExpiresAt}`;
     const approvalPayloadHash = await hashApprovalPayload({
       applicationId: row.application_id, applicationRef: ref, candidateId: row.candidate_id,
-      title: row.title, companyName: row.company_name, applicationUrl: row.application_url || null
+      approvedSubmissionHash
     });
     const reserved = await reserveActionApproval(this.db, {
       userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
@@ -785,7 +820,8 @@ export class EmploymentJourneyEngine {
     const action = 'SUBMIT_JOB_APPLICATION';
     const approvalUpdate = this.db.prepare(`
       UPDATE employment_applications
-      SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
+      SET status='QUEUED', approval_status='APPROVED', approved_at=?,
+          approved_submission_json=?, approved_submission_hash=?, updated_at=?
       WHERE application_id=? AND application_ref=? AND candidate_id=?
         AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
         AND EXISTS (
@@ -800,6 +836,12 @@ export class EmploymentJourneyEngine {
             AND (v.expires_at IS NULL OR v.expires_at > ?)
             AND v.title=? AND v.company_name=?
             AND COALESCE(v.application_url, '') = COALESCE(?, '')
+            AND COALESCE(v.raw_json, '{}') = COALESCE(?, '{}')
+            AND COALESCE(v.description, '') = COALESCE(?, '')
+            AND COALESCE(v.location, '') = COALESCE(?, '')
+            AND COALESCE(v.application_method, '') = COALESCE(?, '')
+            AND COALESCE(v.source_reference, '') = COALESCE(?, '')
+            AND COALESCE(v.posted_at, 0) = COALESCE(?, 0)
         )
         AND EXISTS (
           SELECT 1 FROM mrai_action_approval_locks l
@@ -807,8 +849,12 @@ export class EmploymentJourneyEngine {
             AND l.action=? AND l.resource_id=? AND l.payload_hash=? AND l.expires_at > ?
         )
     `).bind(
-      approvedAt, approvedAt, row.application_id, ref, row.candidate_id,
-      approvedAt, phoneNumber, approvedAt, row.title, row.company_name, row.application_url || null,
+      approvedAt, approvedSubmissionJson, approvedSubmissionHash, approvedAt,
+      row.application_id, ref, row.candidate_id,
+      approvedAt, phoneNumber, row.full_name, row.profile_json, approvedAt,
+      row.title, row.company_name, row.application_url || null, row.raw_json || '{}',
+      row.description || '', row.location || '', row.application_method || '',
+      row.source_reference || '', row.posted_at || 0,
       phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt
     );
     const consumeTombstone = this.db.prepare(`
