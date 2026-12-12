@@ -436,6 +436,13 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
+export function isFoodCourierQuoteExpiredWhenReady(order, now = Date.now()) {
+  const expiresAt = Number(order?.quote_expires_at);
+  return order?.prep_status === 'READY' &&
+    Number.isSafeInteger(expiresAt) && expiresAt > 0 &&
+    Number.isFinite(now) && now >= expiresAt;
+}
+
 export function isFoodPaymentWithinCourierQuote(order) {
   const paidAt = Number(order?.paid_at);
   const quoteExpiresAt = Number(order?.quote_expires_at);
@@ -3495,10 +3502,11 @@ export default {
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        prep_status, courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
+          AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
+            OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
@@ -3548,7 +3556,7 @@ export default {
         }
       }
       for (const order of pendingCourierOrders.results || []) {
-        const quoteExpired = Number(order.quote_expires_at) <= now;
+        const quoteExpired = isFoodCourierQuoteExpiredWhenReady(order, now);
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
           if (!await menuService.claimCourierBooking(order.order_id)) continue;
           await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
