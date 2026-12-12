@@ -2408,12 +2408,13 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
       }
     }
+    const session = await this.getSession(waId);
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
     // This front-door stop protects every downstream raw-text parser.
     if (!buttonPayload && !locationObj && rawInboundText &&
         (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
-        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
+        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true && !session.pendingUniversalExecution) {
       return { text: 'I could not confirm what you want me to do, so I have not started, changed, submitted or cancelled anything. Please explain the outcome you want in your own words.' };
     }
 
@@ -2518,7 +2519,6 @@ export class WhatsAppSessionEngine {
 
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
-    const session = await this.getSession(waId);
     const earlyDriveSession = session;
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
