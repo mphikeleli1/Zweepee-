@@ -1300,3 +1300,85 @@ test('recovery payment link is persisted only against its claimed unexpired paym
   }), false);
   assert.equal(statements.length, 1);
 });
+
+
+test('recovery payment evidence is recorded only against the exact pending delivery payment', async () => {
+  const statements = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001',
+    order_id: 'food_order_123',
+    payment_reference: 'mrai-food-recovery-00000001',
+    payment_initialization_state: 'READY',
+    payment_state: 'PENDING',
+    offer_state: 'PAYMENT_PENDING',
+    expected_courier_share_cents: 5000,
+    expected_platform_share_cents: 1000,
+    quote_expires_at: 500000
+  };
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.first = async () => offer;
+      statement.run = async () => ({ meta: { changes: 1 } });
+      return statement;
+    }
+  };
+  const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
+    paymentReference: offer.payment_reference,
+    transactionId: '987654321',
+    eventId: 'CHARGE_987654321',
+    amountCents: 6000,
+    paidAt: 200000,
+    actualCourierShareCents: 5000,
+    actualIntegrationShareCents: 700,
+    actualPaystackShareCents: 300,
+    paystackFeeCents: 120,
+    now: 210000
+  });
+  assert.deepEqual(result, { updated: true, quoteStillValid: true });
+  const update = statements.find(x => x.sql.includes("SET payment_state='VERIFIED'"));
+  assert.ok(update);
+  assert.match(update.sql, /payment_initialization_state='READY'/);
+  assert.match(update.sql, /payment_state='PENDING'/);
+  assert.match(update.sql, /offer_state='PAYMENT_PENDING'/);
+  assert.match(update.sql, /expected_courier_share_cents/);
+  assert.match(update.sql, /expected_platform_share_cents/);
+});
+
+test('recovery payment received after quote expiry is recorded but quarantined', async () => {
+  const statements = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001',
+    order_id: 'food_order_123',
+    payment_reference: 'mrai-food-recovery-00000001',
+    payment_initialization_state: 'READY',
+    payment_state: 'PENDING',
+    offer_state: 'PAYMENT_PENDING',
+    expected_courier_share_cents: 5000,
+    expected_platform_share_cents: 1000,
+    quote_expires_at: 150000
+  };
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.first = async () => offer;
+      statement.run = async () => ({ meta: { changes: 1 } });
+      return statement;
+    }
+  };
+  const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
+    paymentReference: offer.payment_reference,
+    transactionId: '987654322',
+    eventId: 'CHARGE_987654322',
+    amountCents: 6000,
+    paidAt: 140000,
+    actualCourierShareCents: 5000,
+    actualIntegrationShareCents: 700,
+    actualPaystackShareCents: 300,
+    now: 160000
+  });
+  assert.deepEqual(result, { updated: true, quoteStillValid: false });
+  assert.ok(statements.some(x => x.sql.includes("SET payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
+});
