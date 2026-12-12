@@ -46,7 +46,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'negotiate_a2a_deal',
-        description: 'Enables autonomous inter-agent price negotiation within human-set limits.',
+        description: 'Calculates a proposal within stated limits only. Both buyer and seller must explicitly approve; no deal or transaction is executed.',
         inputSchema: {
           type: 'object',
           properties: {
