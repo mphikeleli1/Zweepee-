@@ -326,10 +326,12 @@ export class LeverApplicationAdapter {
         clearTimeout(timeout);
       }
       const formData = formResponse?.data;
-      if (!isObject(formData) || !Array.isArray(formData.personalInformation) ||
-          !Array.isArray(formData.customQuestions) || !Array.isArray(formData.urls)) {
+      if (!isObject(formData)) {
         return { success: false, status: 'LEVER_APPROVAL_FORM_INVALID' };
       }
+      formData.personalInformation = Array.isArray(formData.personalInformation) ? formData.personalInformation : [];
+      formData.customQuestions = Array.isArray(formData.customQuestions) ? formData.customQuestions : [];
+      formData.urls = Array.isArray(formData.urls) ? formData.urls : [];
       const formJson = stableJson(formData);
       if (formJson.length > 256 * 1024) {
         return { success: false, status: 'LEVER_APPROVAL_FORM_TOO_LARGE' };
