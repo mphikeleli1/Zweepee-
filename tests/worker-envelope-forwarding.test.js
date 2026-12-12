@@ -130,10 +130,11 @@ test('customer restaurant cancellation queues an owner notice and never sends in
   assert.match(worker, /claimRestaurantOrderCancellationNotification/);
   assert.match(worker, /finishRestaurantOrderCancellationNotification/);
   assert.match(worker, /restaurantOrderCancellationNotifications: restaurantOrderCancellationNotifications\.results/);
-  const cancelStart = engine.indexOf("if (!buttonPayload && foodAction === 'CANCEL_ORDER')");
+  const cancelStart = engine.indexOf("if (!buttonPayload && (foodAction === 'CANCEL_ORDER' || explicitCancelOrderCommand))");
   const cancelEnd = engine.indexOf("if (!buttonPayload && ['PAUSE_RESTAURANT'", cancelStart);
   assert.ok(cancelStart >= 0 && cancelEnd > cancelStart);
   const cancelPath = engine.slice(cancelStart, cancelEnd);
+  assert.match(cancelPath, /CANCEL\\\\s\+ORDER/);
   assert.match(cancelPath, /notificationQueued/);
   assert.doesNotMatch(cancelPath, /outbound:/);
   const buttonStart = engine.indexOf("if (buttonPayload.startsWith('tap_cancel_'))");
