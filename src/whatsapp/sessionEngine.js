@@ -3804,17 +3804,59 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // The front-door envelope is the sole source of new-task routing. Never
-    // reclassify the same free text later or let a second model call override it.
-    if (!buttonPayload && !taskPlan?.activeTaskId && interpretationEnvelope?.tasks?.length) {
-      const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
-      if (plan) {
-        if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
-          return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
+    // The front-door AI envelope is the only source of new-task routing.
+    // Compound requests and requests that interrupt a live journey are queued
+    // before any legacy phrase handler can consume only part of the message.
+    if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
+      const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
+      const hasActiveJourney = Boolean(
+        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification ||
+        session.pendingAgentExecution || session.driveBrowseDraft || session.driveFileResults ||
+        session.universalEmailDraft || session.pendingCvProfileDraft || session.cvAwaiting ||
+        session.employerRegistrationDraft || session.restaurantMenuDraft ||
+        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
+      );
+      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
+        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
+      if (additions.length && needsQueue) {
+        const plan = taskPlan || {
+          version: 1, tasks: [], activeTaskId: null,
+          status: 'AWAITING_TASK_SELECTION', createdAt: Date.now()
+        };
+        if (plan.activeTaskId) {
+          const active = plan.tasks.find((item) => item.id === plan.activeTaskId);
+          if (active && active.status === 'ACTIVE') {
+            active.status = 'PAUSED';
+            active.updatedAt = Date.now();
+          }
+          plan.activeTaskId = null;
         }
-        session.pendingOrchestration = { ...plan, createdAt: Date.now() };
+        if (session.flow) {
+          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
+          session.flow = null;
+        }
+        if (session.jobOnboardingActive) {
+          session.parkedJobOnboarding = true;
+          session.jobOnboardingActive = false;
+        }
+        delete session.pendingDestinationClarification;
+        const nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+        for (const addition of additions) {
+          if (plan.tasks.some((item) => item.intent === addition.intent && item.evidence === addition.evidence &&
+              ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) continue;
+          plan.tasks.push({ ...addition, id: nextId + plan.tasks.length - (taskPlan ? taskPlan.tasks.length : 0) });
+        }
+        if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
+        plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
+        session.pendingOrchestration = plan;
         await this.saveSession(waId, session);
-        return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
+        const intro = hasActiveJourney
+          ? 'I have paused your current journey without discarding its saved answers. Your new request is safely queued.'
+          : 'I have separated your requests so none is silently dropped.';
+        return {
+          text: intro + '\n\n' + (additions.length > 1 && !taskPlan ? formatOrchestrationPlan(plan) : formatOrchestrationStatus(plan)),
+          type: 'UNIVERSAL_TASK_PLAN'
+        };
       }
     }
 
