@@ -2381,6 +2381,22 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // Exact, owner-authenticated command. This is a status confirmation, not an AI inference.
+    const readyOrderCommand = String(text || '').trim().match(/^READY\\s+ORDER\\s+([A-Za-z0-9_-]{6,100})$/i);
+    if (readyOrderCommand) {
+      const result = await menuService.confirmOrderReady(waId, readyOrderCommand[1]);
+      if (!result.updated) {
+        return { text: 'I could not confirm that order as ready. Check the exact order reference, restaurant account and verified payment status. No courier was booked.' };
+      }
+      return {
+        text: `✅ Order *${readyOrderCommand[1]}* marked ready. mrAI will now attempt the courier booking and will confirm once the courier accepts it.`,
+        outbound: result.order?.customer_phone ? [{
+          to: result.order.customer_phone, ref: readyOrderCommand[1],
+          text: `🍽️ *Your food is ready*\\n\\n${result.order.restaurant_name} has confirmed order *${readyOrderCommand[1]}* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.`
+        }] : []
+      };
+    }
+
     // Restaurant order and menu operations are dispatched only by bounded AI action enums.
     if (!buttonPayload && ['ACCEPT_RESTAURANT_ORDER', 'REJECT_RESTAURANT_ORDER'].includes(businessAction)) {
       const orderId = String(businessTask?.entities?.orderId || '').trim();
