@@ -8,17 +8,18 @@ import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.
 
 const original = WhatsAppSessionEngine.prototype.handleIncomingMessage;
 let sequence = 0;
-WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
+WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
   waId, incomingText, buttonPayload = null, locationObj = null,
   interpretationEnvelope = null, expectedMessageId = null
 ) {
   if (!buttonPayload && !locationObj && !interpretationEnvelope && String(incomingText || '').trim()) {
+    const session = await this.getSession(waId);
     const messageId = `test-neutral:${++sequence}`;
     const rawText = String(incomingText);
     const normalised = rawText.trim().toLowerCase();
-    const pendingUniversal = this.session?.pendingUniversalExecution;
-    const pendingSubmission = this.session?.pendingAgentExecution;
-    const pendingSentinelTestApproval = this.session?.offer;
+    const pendingUniversal = session?.pendingUniversalExecution;
+    const pendingSubmission = session?.pendingAgentExecution;
+    const pendingSentinelTestApproval = session?.offer;
     const universalAnswer = pendingUniversal && /^(yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(rawText)
       ? (/^(yes|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
       : '';
@@ -51,14 +52,24 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
       || rawText.match(/(?:search|find) (?:my )?(?:gmail|inbox)(?: for)? (.+)$/i)?.[1]?.trim();
     const workspaceTitle = rawText.match(/(?:called|named) (.{1,180})$/i)?.[1]?.trim();
     const recipientEmail = rawText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
-    const hasWorkspaceJourney = Boolean(this.session?.driveFolderDraft || this.session?.driveFileDraft ||
-      this.session?.driveWriteDraft || this.session?.driveRenameDraft || this.session?.driveManagementDraft || this.session?.driveBrowseDraft ||
-      this.session?.driveFileResults || this.session?.gmailInboxResults || this.session?.universalEmailDraft ||
-      this.session?.calendarDraft || this.session?.googleDocDraft || this.session?.workspaceDraft);
-    const activeStep = Boolean(this.session?.step && this.session.step !== 'STATE_IDLE');
-    const activeFlow = Boolean(this.session?.flow || this.session?.heavyweightJourney ||
-      this.session?.pendingDocumentIntake || this.session?.employerRegistrationDraft ||
-      this.session?.pendingOrchestration?.tasks?.length);
+    const hasWorkspaceJourney = Boolean(session?.driveFolderDraft || session?.driveFileDraft ||
+      session?.driveWriteDraft || session?.driveRenameDraft || session?.driveManagementDraft || session?.driveBrowseDraft ||
+      session?.driveFileResults || session?.gmailInboxResults || session?.universalEmailDraft ||
+      session?.calendarDraft || session?.googleDocDraft || session?.workspaceDraft);
+    const activeStep = Boolean(session?.step && this.session.step !== 'STATE_IDLE');
+    const activeFlow = Boolean(session?.flow || session?.heavyweightJourney ||
+      session?.pendingDocumentIntake || session?.employerRegistrationDraft ||
+      session?.pendingOrchestration?.tasks?.length);
+    const shouldConfirmAnswer = Boolean(answerValue || hasWorkspaceJourney || activeStep || activeFlow);
+    const testIntent = /\\b(delete my account|erase my account)\\b/i.test(rawText) ? 'ACCOUNT_ERASURE'
+      : /\\b(cv|resume|curriculum vitae)\\b/i.test(rawText) ? 'CV_REQUEST'
+      : /\\b(job|work|employment|vacancy|learnership)\\b/i.test(rawText) ? 'JOB_SEEKING'
+      : /\\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\\b/i.test(rawText) ? 'TRADES_HIRE'
+      : /\\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order)\\b/i.test(rawText) ? 'FOOD_GROCERY_ORDER'
+      : /\\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license)\\b/i.test(rawText) ? 'GOV_APPLICATION'
+      : /\\b(cancel|complaint|dispute|refund|landlord|fibre)\\b/i.test(rawText) ? 'COMPLAINT_DISPUTE'
+      : /\\b(pay|payment|paid|invoice|quote|business|stokvel)\\b/i.test(rawText) ? 'BUSINESS_HELP'
+      : null;
     const tasks = workspaceAction ? [{
       intent: 'WORKSPACE_ACTION', summary: 'Google Workspace action', evidence: rawText,
       confidence: 0.99, entities: {
@@ -67,13 +78,15 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
         ...(workspaceTitle ? { title: workspaceTitle } : {}),
         ...(recipientEmail ? { recipientEmail } : {})
       }, missing: []
-    }] : [];
-    const shouldConfirmAnswer = Boolean(answerValue || hasWorkspaceJourney || activeStep || activeFlow);
-    const stateVersion = this.session?.heavyweightJourney?.stateVersion ??
-      (this.session?.pendingDocumentIntake ? Number(this.session.pendingDocumentIntake.stateVersion) || 1 : null) ??
-      (this.session?.employerRegistrationDraft ? Number(this.session.employerRegistrationDraft.stateVersion) || 1 : null) ??
-      (this.session?.flow ? Number(this.session.flow.stateVersion) || 1 : null) ??
-      (this.session?.pendingOrchestration ? Number(this.session.pendingOrchestration.version) || 1 : null) ??
+    }] : (!shouldConfirmAnswer ? [{
+      intent: testIntent || 'SMALL_TALK_GREETING', summary: 'test-only downstream handler classification',
+      evidence: rawText, confidence: 0.99, entities: {}, missing: []
+    }] : []);
+    const stateVersion = session?.heavyweightJourney?.stateVersion ??
+      (session?.pendingDocumentIntake ? Number(this.session.pendingDocumentIntake.stateVersion) || 1 : null) ??
+      (session?.employerRegistrationDraft ? Number(this.session.employerRegistrationDraft.stateVersion) || 1 : null) ??
+      (session?.flow ? Number(this.session.flow.stateVersion) || 1 : null) ??
+      (session?.pendingOrchestration ? Number(this.session.pendingOrchestration.version) || 1 : null) ??
       (activeStep ? Number(this.session.stepVersion) || 1 : null);
     const built = createInterpretationEnvelope({
       interpretationResult: {
