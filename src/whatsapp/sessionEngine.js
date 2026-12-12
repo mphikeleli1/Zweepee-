@@ -2344,7 +2344,6 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.pendingUniversalExecution && hasNewGoogleWriteTask) {
       return { text: 'A Google Workspace action is already awaiting your approval. I have not replaced its preview. Please approve or cancel that exact action before preparing another Google write.' };
     }
-    const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.driveWriteDraft || earlyDriveSession.driveFolderDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
     const isHigherPriorityControlAnswer = aiConfirmedJourneyAnswer && ['account_erasure_confirmation', 'external_action_approval'].includes(activeJourneyType);
     if (hasActiveGoogleDraft && !isHigherPriorityControlAnswer && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
       return { text: 'I could not confirm that your message answers the current Google Workspace question. Nothing has been changed. Please answer the question directly, or send a separate request.' };
