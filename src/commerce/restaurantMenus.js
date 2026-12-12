@@ -384,6 +384,42 @@ export class RestaurantMenuService {
     return { updated: false, reason: 'RECOVERY_PAYMENT_STATE_RACE' };
   }
 
+  async listPendingFoodDeliveryRecoveryNotices(limit = 20) {
+    if (!this.db || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return [];
+    const result = await this.db.prepare(`SELECT r.*, o.owner_phone
+      FROM restaurant_food_delivery_recovery_quotes r
+      JOIN restaurant_orders o ON o.order_id=r.order_id
+      WHERE r.offer_state='PENDING_APPROVAL'
+        AND (r.customer_notice_state='PENDING' OR r.owner_notice_state='PENDING')
+      ORDER BY r.created_at ASC LIMIT ?`).bind(limit).all();
+    return Array.isArray(result?.results) ? result.results : [];
+  }
+
+  async claimFoodDeliveryRecoveryNotice(approvalId, recipient) {
+    const column = recipient === 'customer' ? 'customer_notice_state'
+      : recipient === 'owner' ? 'owner_notice_state' : null;
+    if (!this.db || !column || !String(approvalId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET ${column}='PROCESSING', updated_at=?
+      WHERE approval_id=? AND offer_state='PENDING_APPROVAL' AND ${column}='PENDING'`)
+      .bind(Date.now(), String(approvalId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishFoodDeliveryRecoveryNotice(approvalId, recipient, state, reason = null) {
+    const column = recipient === 'customer' ? 'customer_notice_state'
+      : recipient === 'owner' ? 'owner_notice_state' : null;
+    const errorColumn = recipient === 'customer' ? 'customer_notice_error'
+      : recipient === 'owner' ? 'owner_notice_error' : null;
+    if (!this.db || !column || !['SENT','UNCERTAIN','REJECTED'].includes(state) ||
+        !String(approvalId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET ${column}=?, ${errorColumn}=?, updated_at=?
+      WHERE approval_id=? AND ${column}='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(approvalId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
     if (!this.db || !String(approvalId || '').trim() || !String(customerPhone || '').trim()) return null;
     return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
