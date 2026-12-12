@@ -3479,52 +3479,7 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Resolve tied destination names before onboarding or legacy handlers can intercept.
-    // This is deterministic catalogue matching; no AI guess is used to choose a destination.
-    const directDestinationMatch = null; // Raw text is not a destination authority; AI intent tasks own destination selection.
-    if (
-      directDestinationMatch?.ambiguous &&
-      !session.pendingDestinationClarification &&
-      !session.pendingOrchestration?.tasks?.length
-    ) {
-      const candidates = directDestinationMatch.alternatives || [];
-      const task = {
-        id: 1,
-        intent: 'DESTINATION_SELECTION',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: candidates,
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: {
-          handler: 'DESTINATION_CLARIFICATION',
-          dispatch: 'DESTINATION_CLARIFICATION',
-          destinationId: null,
-          candidates,
-          capability: 'clarification-required',
-          availability: 'AWAITING_USER_CHOICE'
-        },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = {
-        version: 1,
-        tasks: [task],
-        activeTaskId: null,
-        status: 'AWAITING_TASK_SELECTION',
-        createdAt: Date.now()
-      };
-      session.pendingDestinationClarification = { taskId: task.id, candidates };
-      await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-      return {
-        type: 'DESTINATION_CLARIFICATION',
-        text: `I found more than one possible destination. Please choose before starting anything:\n\n${options}\n\nReply with the number or service name. Nothing has been started.`
-      };
-    }
-
+    // Destination ambiguity must come from AI-produced task data, never a second raw-text classifier.
     if (session.pendingDestinationClarification) {
       const pending = session.pendingDestinationClarification;
       const plan = session.pendingOrchestration;
