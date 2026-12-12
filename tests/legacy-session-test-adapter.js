@@ -61,14 +61,14 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session?.pendingDocumentIntake || session?.employerRegistrationDraft ||
       session?.pendingOrchestration?.tasks?.length);
     const shouldConfirmAnswer = Boolean(answerValue || hasWorkspaceJourney || activeStep || activeFlow);
-    const testIntent = /\\b(delete my account|erase my account)\\b/i.test(rawText) ? 'ACCOUNT_ERASURE'
-      : /\\b(cv|resume|curriculum vitae)\\b/i.test(rawText) ? 'CV_REQUEST'
-      : /\\b(job|work|employment|vacancy|learnership)\\b/i.test(rawText) ? 'JOB_SEEKING'
-      : /\\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\\b/i.test(rawText) ? 'TRADES_HIRE'
-      : /\\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order)\\b/i.test(rawText) ? 'FOOD_GROCERY_ORDER'
-      : /\\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license)\\b/i.test(rawText) ? 'GOV_APPLICATION'
-      : /\\b(cancel|complaint|dispute|refund|landlord|fibre)\\b/i.test(rawText) ? 'COMPLAINT_DISPUTE'
-      : /\\b(pay|payment|paid|invoice|quote|business|stokvel)\\b/i.test(rawText) ? 'BUSINESS_HELP'
+    const testIntent = /\b(delete my account|erase my account)\b/i.test(rawText) ? 'ACCOUNT_ERASURE'
+      : /\b(cv|resume|curriculum vitae)\b/i.test(rawText) ? 'CV_REQUEST'
+      : /\b(job|work|employment|vacancy|learnership)\b/i.test(rawText) ? 'JOB_SEEKING'
+      : /\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\b/i.test(rawText) ? 'TRADES_HIRE'
+      : /\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order)\b/i.test(rawText) ? 'FOOD_GROCERY_ORDER'
+      : /\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license)\b/i.test(rawText) ? 'GOV_APPLICATION'
+      : /\b(cancel|complaint|dispute|refund|landlord|fibre)\b/i.test(rawText) ? 'COMPLAINT_DISPUTE'
+      : /\b(pay|payment|paid|invoice|quote|business|stokvel)\b/i.test(rawText) ? 'BUSINESS_HELP'
       : null;
     const tasks = workspaceAction ? [{
       intent: 'WORKSPACE_ACTION', summary: 'Google Workspace action', evidence: rawText,
