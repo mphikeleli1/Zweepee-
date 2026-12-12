@@ -188,7 +188,7 @@ export class PaystackPaymentGateway {
     if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
       throw new Error('A real Paystack secret key is required for food delivery recovery.');
     }
-    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new TypeError('A valid customer email is required by Paystack.');
     }
     if (!reference || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
