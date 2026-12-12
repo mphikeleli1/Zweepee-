@@ -297,7 +297,8 @@ test('12. External Agent Interoperability & Catalog Ingestion Extractor', async 
   };
 
   const response = await interop.handleExternalAgentQuery(request);
-  assert.equal(response.status, 'SUCCESS');
+  assert.equal(response.status, 'NO_VERIFIED_MATCHES');
+  assert.deepEqual(response.matches, []);
   assert.equal(response.protocol, 'GOOGLE_A2A_V1');
 
   const extractor = new CatalogExtractor();
