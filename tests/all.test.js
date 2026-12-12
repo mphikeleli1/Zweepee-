@@ -564,8 +564,9 @@ test('26C. An unrelated request cannot be consumed as Google Workspace draft con
     driveWriteDraft: { step: 'name', accountEmail: 'owner@example.com' },
     workspaceStateVersion: 1
   };
-  engine.getSession = async () => ({ ...session });
-  engine.saveSession = async () => {};
+  let storedSession = { ...session };
+  engine.getSession = async () => storedSession;
+  engine.saveSession = async (_waId, nextSession) => { storedSession = nextSession; };
   const message = 'I need work';
   const envelope = createInterpretationEnvelope({
     interpretationResult: {
@@ -589,8 +590,9 @@ test('26C. An unrelated request cannot be consumed as Google Workspace draft con
   const result = await engine.handleIncomingMessage(
     waId, message, null, null, envelope.envelope, 'workspace-draft-unrelated-1'
   );
-  assert.match(result.text, /Google Workspace draft or result list is unchanged/i);
-  assert.equal(session.driveWriteDraft.step, 'name');
+  assert.match(result.text, /paused your current journey|safely queued/i);
+  assert.equal(storedSession.driveWriteDraft.step, 'name');
+  assert.equal(storedSession.pendingOrchestration.tasks[0].intent, 'JOB_SEEKING');
 });
 
 test('26B. Advice request cannot be hidden as an active-journey answer', async () => {
