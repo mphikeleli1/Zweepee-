@@ -305,12 +305,15 @@ test('official submission consumes its exact approval and claims execution in on
   assert.equal(result.status, 'PROVIDER_NOT_CONNECTED');
   assert.equal(result.approved, true);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0].length, 2);
+  assert.equal(batches[0].length, 3);
   assert.match(batches[0][0].sql, /EXISTS\s*\(\s*SELECT 1 FROM mrai_action_approval_locks/i);
-  assert.match(batches[0][1].sql, /DELETE FROM mrai_action_approval_locks/i);
-  assert.match(batches[0][1].sql, /status=\?/i);
+  assert.match(batches[0][1].sql, /INSERT INTO mrai_action_approval_tombstones/i);
+  assert.match(batches[0][1].sql, /'CONSUMED'/i);
+  assert.match(batches[0][2].sql, /DELETE FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][2].sql, /mrai_action_approval_tombstones/i);
   assert.equal(batches[0][0].args[16], Date.parse(clock()));
-  assert.equal(batches[0][1].args[6], Date.parse(clock()));
+  assert.equal(batches[0][1].args[0], Date.parse(clock()));
+  assert.equal(batches[0][2].args[6], Date.parse(clock()));
 });
 
 test('official submission refuses a missing or mismatched central approval without changing execution', async () => {
