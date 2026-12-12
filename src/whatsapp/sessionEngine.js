@@ -870,7 +870,7 @@ export class WhatsAppSessionEngine {
       if (!currentStep || currentStep.key !== journey.questionKey) {
         return { text: 'The saved preparation step no longer matches the registered guide. I have not changed your answers. Please resume the task from *my tasks*.' };
       }
-      if (/\\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\\b/i.test(rawInboundText) || /\\b\\d{13}\\b/.test(rawInboundText)) {
+      if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(rawInboundText) || /\b\d{13}\b/.test(rawInboundText)) {
         return { text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. I have not stored that message. Please answer in general terms.' };
       }
       if (!rawInboundText || rawInboundText.length > 600) {
