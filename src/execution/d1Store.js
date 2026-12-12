@@ -102,7 +102,7 @@ export class D1ExecutionStore {
         item.createdAt,item.updatedAt,item.expiresAt
       ).run();
     } catch (error) {
-      await releaseActionApproval(this.db, item.userId, item.id, 'UNIVERSAL_EXECUTION');
+      await releaseActionApproval(this.db, { userId: item.userId, approvalId: item.id, domain: 'UNIVERSAL_EXECUTION', action: item.action, resourceId: item.id, payloadHash });
       throw error;
     }
   }
@@ -145,7 +145,17 @@ export class D1ExecutionStore {
       }
     } else if (expectedState === 'PREPARED' && patch.state === 'FAILED') {
       const item = await this.get(id);
-      if (item) await releaseActionApproval(this.db, item.userId, id, 'UNIVERSAL_EXECUTION');
+      if (item) {
+        const payloadHash = await hashApprovalPayload({
+          id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
+          action: item.action, accountId: item.accountId, previewVersion: item.previewVersion || 1,
+          preview: item.preview, operation: item.operation
+        });
+        await releaseActionApproval(this.db, {
+          userId: item.userId, approvalId: id, domain: 'UNIVERSAL_EXECUTION',
+          action: item.action, resourceId: id, payloadHash
+        });
+      }
     }
     const columns = {
       state: 'state', approvedAt: 'approved_at', submittedAt: 'submitted_at',
