@@ -626,6 +626,28 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0);
   }
 
+  // A worker that stops during a recipient send must not leave the notice
+  // permanently PROCESSING. Quarantine both recipient legs after the lease;
+  // never return them to PENDING because the send outcome may be ambiguous.
+  async quarantineStaleFoodDeliveryRecoveryNotices(now = Date.now(), leaseMs = 5 * 60 * 1000) {
+    const timestamp = Number(now);
+    const lease = Number(leaseMs);
+    if (!this.db?.batch || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+        !Number.isSafeInteger(lease) || lease < 60_000 || lease > 30 * 60 * 1000) return 0;
+    const staleBefore = timestamp - lease;
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET customer_notice_state='UNCERTAIN', customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE offer_state IN ('PENDING_APPROVAL','EXPIRED')
+          AND customer_notice_state='PROCESSING' AND updated_at<=?`).bind(timestamp, staleBefore),
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET owner_notice_state='UNCERTAIN', owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE offer_state IN ('PENDING_APPROVAL','EXPIRED')
+          AND owner_notice_state='PROCESSING' AND updated_at<=?`).bind(timestamp, staleBefore)
+    ]);
+    return results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+  }
+
   async listPendingFoodDeliveryRecoveryNotices(limit = 20) {
     if (!this.db || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return [];
     const result = await this.db.prepare(`SELECT r.*, m.owner_phone
