@@ -3601,6 +3601,15 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    if (session.heavyweightJourney && !buttonPayload && aiConfirmedJourneyAnswer) {
+      const guided = this.processHeavyweightRuleBookRequest(
+        waId, rawInboundText, session, null, { journeyAnswerConfirmed: true }
+      );
+      if (guided?.text) {
+        await this.saveSession(waId, session);
+        return guided;
+      }
+    }
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
@@ -3787,6 +3796,22 @@ export class WhatsAppSessionEngine {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
         if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
         if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        if (item.heavyweightProgress) {
+          session.heavyweightJourney = {
+            ...item.heavyweightProgress,
+            answers: { ...(item.heavyweightProgress.answers || {}) },
+            orchestrationTaskId: item.id
+          };
+          delete item.heavyweightProgress;
+          item.status = 'ACTIVE';
+          item.updatedAt = Date.now();
+          taskPlan.activeTaskId = item.id;
+          taskPlan.status = 'IN_PROGRESS';
+          await this.saveSession(waId, session);
+          const guide = getHeavyweightGuide(session.heavyweightJourney.destinationId);
+          const step = guide?.steps?.[session.heavyweightJourney.stepIndex || 0];
+          return { text: `Resuming *Task ${item.id}: ${item.summary}*. Your previous answers are saved.\\n\\n${step?.question || 'Please continue with the next preparation detail.'}\\n\\nReply *CANCEL* to stop.` };
+        }
         if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
           const candidates = item.route.candidates || item.destinationOptions || [];
           session.pendingDestinationClarification = { taskId: item.id, candidates };
@@ -3833,7 +3858,7 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
       const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
       const hasActiveJourney = Boolean(
-        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification ||
+        session.flow || session.jobOnboardingActive || session.heavyweightJourney || session.pendingDestinationClarification ||
         session.pendingAgentExecution || session.driveBrowseDraft || session.driveFileResults ||
         session.universalEmailDraft || session.pendingCvProfileDraft || session.cvAwaiting ||
         session.employerRegistrationDraft || session.restaurantMenuDraft ||
@@ -3861,6 +3886,18 @@ export class WhatsAppSessionEngine {
         if (session.jobOnboardingActive) {
           session.parkedJobOnboarding = true;
           session.jobOnboardingActive = false;
+        }
+        if (session.heavyweightJourney) {
+          const heavyTask = plan.tasks.find(item => item.id === session.heavyweightJourney.orchestrationTaskId);
+          if (heavyTask) {
+            heavyTask.heavyweightProgress = {
+              ...session.heavyweightJourney,
+              answers: { ...(session.heavyweightJourney.answers || {}) }
+            };
+            heavyTask.status = 'PAUSED';
+            heavyTask.updatedAt = Date.now();
+          }
+          session.heavyweightJourney = null;
         }
         delete session.pendingDestinationClarification;
         const nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
