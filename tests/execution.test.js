@@ -139,13 +139,19 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
     prepare(sql) {
       return {
         bind(...args) {
-          statements.push({ sql, args });
-          return {
+          const statement = {
+            sql, args,
             async run() { return { meta: { changes: 1 } }; },
             async first() { return row; }
           };
+          statements.push(statement);
+          return statement;
         }
       };
+    },
+    async batch(batchStatements) {
+      statements.push(...batchStatements);
+      return batchStatements.map(() => ({ meta: { changes: 1 } }));
     }
   };
   const store = new D1ExecutionStore(db, 'x'.repeat(32));
@@ -166,9 +172,13 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
     state: 'APPROVED', approvedAt: '2027-01-01T00:09:59.999Z',
     updatedAt: '2027-01-01T00:09:59.999Z'
   });
-  const atomicApprovalUpdate = statements.find((entry) => entry.sql.includes('UPDATE mrai_executions'));
+  const atomicApprovalUpdate = statements.find((entry) =>
+    entry.sql.includes('UPDATE mrai_executions') && entry.sql.includes('mrai_action_approval_locks'));
   const consumedLock = statements.find((entry) => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
   assert.match(atomicApprovalUpdate.sql, /expires_at IS NOT NULL AND expires_at > \\?/);
-  assert.equal(atomicApprovalUpdate.args.at(-1), '2027-01-01T00:09:59.999Z');
+  assert.match(atomicApprovalUpdate.sql, /action = \\?/);
+  assert.match(consumedLock.sql, /action = \\?/);
+  assert.match(consumedLock.sql, /state = 'APPROVED'/);
+  assert.equal(atomicApprovalUpdate.args.at(-1), Date.parse('2027-01-01T00:09:59.999Z'));
   assert.ok(consumedLock);
 });
