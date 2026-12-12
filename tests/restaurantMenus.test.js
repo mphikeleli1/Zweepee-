@@ -632,7 +632,7 @@ test('only the registered restaurant owner can accept a pending order once', asy
               status: 'PENDING_RESTAURANT', items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500 }]),
               restaurant_status: 'ACTIVE', current_items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500, available: true }]),
               menu_confirmed_at: Date.now(), pickup_address: '12 Main Road, Sandton',
-              current_pickup_address: '12 Main Road, Sandton'
+              current_pickup_address: '12 Main Road, Sandton', restaurant_prep_time_minutes: 30
             }
           : { owner_phone: '+27820000000' },
         run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
@@ -736,8 +736,27 @@ test('courier booking claim requires a verified Paystack split', async () => {
   assert.equal(claimed, true);
   assert.match(write.sql, /payment_split_state='VERIFIED'/);
   assert.match(write.sql, /payment_status='PAID'/);
+  assert.match(write.sql, /prep_status='READY'/);
   assert.match(write.sql, /courier_booking_attempt_count=courier_booking_attempt_count\+1/);
   assert.match(write.sql, /courier_booking_attempt_count < 3/);
+});
+
+test('only the registered restaurant owner can confirm a verified paid order ready', async () => {
+  let write;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; },
+        first: async () => ({ order_id: 'paid-order-1', customer_phone: '+27821111111', restaurant_name: 'Local Grill' })
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).confirmOrderReady('+27820000000', 'paid-order-1');
+  assert.equal(result.updated, true);
+  assert.match(write.sql, /status='PAID'/);
+  assert.match(write.sql, /payment_split_state='VERIFIED'/);
+  assert.match(write.sql, /m\\.owner_phone=\\?/);
+  assert.match(write.sql, /prep_status='READY'/);
 });
 
 test('releases a courier booking claim only from an in-flight or uncertain paid order with no booking', async () => {
