@@ -70,6 +70,39 @@ import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
+
+/**
+ * Prevent an approval from being interpreted by one execution system while
+ * another system has a live approval for the same WhatsApp actor.
+ */
+async function findApprovalConflicts(db, waId, session, except = null) {
+  const conflicts = [];
+  if (except !== 'universal' && session?.pendingUniversalExecution) conflicts.push('Google Workspace');
+  if (except !== 'submission' && session?.pendingAgentExecution) conflicts.push('official submission');
+  if (db?.prepare) {
+    try {
+      if (except !== 'sentinel') {
+        const sentinel = await db.prepare(
+          'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? LIMIT 1'
+        ).bind(String(waId)).first();
+        if (sentinel) conflicts.push('message/call');
+      }
+      if (except !== 'employment') {
+        const phone = String(waId || '').replace(/[^0-9]/g, '');
+        const employment = await db.prepare(
+          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? LIMIT 1"
+        ).bind(phone, Date.now()).first();
+        if (employment) conflicts.push('employment application');
+      }
+    } catch {
+      return { blocked: true, reason: 'I could not verify all pending approvals safely.' };
+    }
+  } else if (except === 'universal' || except === 'submission' || except === 'sentinel' || except === 'employment') {
+    return { blocked: true, reason: 'Secure approval status is unavailable.' };
+  }
+  return { blocked: conflicts.length > 0, conflicts };
+}
+
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
     this.kvSessions = kvSessions;
@@ -2942,6 +2975,8 @@ export class WhatsAppSessionEngine {
     if (intakeSession.pendingUniversalExecution) {
       const pending = intakeSession.pendingUniversalExecution;
       if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, intakeSession, 'universal');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not executed anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then review this exact preview again.` };
         try {
           const result = await this.universalExecution.service.approveAndExecute({
             executionId: pending.id,
@@ -3343,6 +3378,8 @@ export class WhatsAppSessionEngine {
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
       if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
@@ -4025,6 +4062,8 @@ export class WhatsAppSessionEngine {
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
+      const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment');
+      if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') {
         const dispatch = await this.employmentJourney.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
@@ -4465,6 +4504,11 @@ export class WhatsAppSessionEngine {
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
+      const isApprovalDecision = /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
+      if (isApprovalDecision) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'sentinel');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not sent or called anyone. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then reply YES or NO to this exact preview.` };
+      }
       const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
       if (dec) {
         // This inbound message has been consumed by an explicit approval
