@@ -3759,7 +3759,7 @@ export default {
         .bind(now, now - 5 * 60 * 1000).run();
       const pendingDeliveryStatusOwnerNotices = await env.DB.prepare(`SELECT event_id, order_id,
         owner_phone, delivery_status FROM restaurant_delivery_status_notifications
-        WHERE owner_notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
+        WHERE owner_notification_state='PENDING' AND owner_phone IS NOT NULL AND TRIM(owner_phone)<>'' ORDER BY created_at ASC LIMIT 30`).all();
       for (const notice of pendingDeliveryStatusOwnerNotices.results || []) {
         if (!await menuService.claimDeliveryStatusOwnerNotification(notice.event_id)) continue;
         try {
