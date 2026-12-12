@@ -1133,6 +1133,7 @@ export default {
           actorId: sender,
           rawText: incomingForIntent,
           stateVersion: interpretationStateVersion,
+          activeJourneyType: activeJourney?.type || null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
@@ -1200,7 +1201,7 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyType === 'employment' && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1234,7 +1235,7 @@ export default {
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyType === 'employment' && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
