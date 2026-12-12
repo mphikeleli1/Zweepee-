@@ -93,7 +93,7 @@ test('Lever adapter submits only with configured employer credentials and provid
 test('Lever approval snapshot freezes every employer form field and candidate answer', async () => {
   const form = {
     personalInformation: [{ name: 'fullName', text: 'Full name', required: true }, { name: 'email', text: 'Email', required: true }],
-    customQuestions: [{ id: 'screening', fields: [{ id: 'history', text: 'Describe your work history', required: true }] }],
+    customQuestions: [{ id: 'screening', fields: [{ id: 'history', text: 'Work history', required: true }] }],
     urls: [{ name: 'portfolio', text: 'Portfolio URL', required: false }]
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () =>
@@ -101,7 +101,7 @@ test('Lever approval snapshot freezes every employer form field and candidate an
   const prepared = await adapter.prepareApprovalSnapshot({ vacancy, candidate });
   assert.equal(prepared.success, true);
   assert.equal(prepared.candidate.profile.approvedLeverPreview.length, 4);
-  assert.equal(prepared.candidate.profile.approvedLeverPreview[2].label, 'Describe your work history');
+  assert.equal(prepared.candidate.profile.approvedLeverPreview[2].label, 'Work history');
   assert.equal(prepared.candidate.profile.approvedLeverPreview[2].value, 'Retail assistant for two years');
   assert.match(prepared.candidate.profile.approvedLeverFormHash, /^[a-f0-9]{64}$/);
 });
