@@ -145,7 +145,7 @@ export class TransportAggregator {
    * Live booking contract. This is deliberately separate from quoting:
    * a quote is not a reservation. Call only after payment is verified.
    */
-  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items, quoteExpiresAt }) {
+  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items, quoteExpiresAt, idempotencyKey }) {
     const endpoint = String(this.env?.COURIER_BOOKINGS_URL || '').trim();
     const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
     if (!endpoint || !token) {
@@ -184,7 +184,7 @@ export class TransportAggregator {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
-          'Idempotency-Key': String(orderId)
+          'Idempotency-Key': String(idempotencyKey || orderId)
         },
         body: JSON.stringify({
           orderId: String(orderId),
