@@ -11,6 +11,7 @@ const MAX_EVIDENCE = 200;
 
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+import { getDestinationForIntent } from './destinationRegistry.js';
 
 export function createInterpretationEnvelope({
   interpretationResult,
@@ -50,6 +51,7 @@ export function createInterpretationEnvelope({
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
         const entity = clean(value, 120);
+        const allowedDestination = name === 'destinationId' && Boolean(getDestinationForIntent(intent, entity));
         const allowedControlAction = name === 'action' && (
           (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(entity.toUpperCase())) ||
@@ -58,7 +60,7 @@ export function createInterpretationEnvelope({
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
         );
-        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction)) entities[name] = allowedControlAction ? entity.toUpperCase() : entity;
+        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination)) entities[name] = allowedControlAction ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
       }
     }
     validatedTasks.push(Object.freeze({
