@@ -4,7 +4,7 @@ import { createInterpretationEnvelope, validateInterpretationEnvelope } from '..
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
-import { INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
+import { INTENT_WHITELIST, normalizeInterpretation, buildMessages } from '../src/intentLayer.js';
 import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../src/lib/professionalAdvicePolicy.js';
 
 // Neutral test-only standalone classifier for active-journey fixtures.
@@ -43,6 +43,13 @@ test('professional-advice policy checks both envelope and raw interpretation tas
     tasks: [],
     interpretation: { tasks: [{ intent: ' professional_advice ' }] }
   }), true);
+});
+
+
+test('intent prompt explicitly classifies career and employment decisions as professional advice', () => {
+  const messages = buildMessages('What career should I choose?');
+  assert.match(messages[0].content, /career or employment decision/i);
+  assert.match(messages[0].content, /whether a job offer or qualification is suitable/i);
 });
 
 test('professional-advice intent matching is case- and whitespace-insensitive', () => {
