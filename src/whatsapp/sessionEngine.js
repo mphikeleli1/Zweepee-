@@ -748,8 +748,11 @@ export class WhatsAppSessionEngine {
         session.employerRegistrationDraft || session.restaurantMenuDraft || session.heavyweightJourney ||
         session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
       );
-      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
-        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
+      const isOfficialPortalControl = Boolean(session.pendingAgentExecution) &&
+        hasIntent('JOB_APPLICATIONS_STATUS') &&
+        !interpretationEnvelope.tasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.applicationRef);
+      const needsQueue = !isOfficialPortalControl && (additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
+        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION'));
       if (additions.length && needsQueue) {
         const plan = taskPlan || {
           version: 1, tasks: [], activeTaskId: null,
