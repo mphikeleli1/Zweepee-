@@ -75,7 +75,7 @@ import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '..
  * Prevent an approval from being interpreted by one execution system while
  * another system has a live approval for the same WhatsApp actor.
  */
-async function findApprovalConflicts(db, waId, session, except = null) {
+async function findApprovalConflicts(db, waId, session, except = null, exceptApplicationRef = null) {
   const conflicts = [];
   if (except !== 'universal' && session?.pendingUniversalExecution) conflicts.push('Google Workspace');
   if (except !== 'submission' && session?.pendingAgentExecution) conflicts.push('official submission');
@@ -90,8 +90,8 @@ async function findApprovalConflicts(db, waId, session, except = null) {
       if (except !== 'employment') {
         const phone = String(waId || '').replace(/[^0-9]/g, '');
         const employment = await db.prepare(
-          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? LIMIT 1"
-        ).bind(phone, Date.now()).first();
+          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? AND (? IS NULL OR a.application_ref != ?) LIMIT 1"
+        ).bind(phone, Date.now(), exceptApplicationRef, exceptApplicationRef).first();
         if (employment) conflicts.push('employment application');
       }
     } catch {
@@ -4062,7 +4062,7 @@ export class WhatsAppSessionEngine {
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
-      const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment');
+      const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment', approveMatch[1]);
       if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') {
