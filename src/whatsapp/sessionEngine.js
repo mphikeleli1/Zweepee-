@@ -2443,6 +2443,214 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
+    // A selected orchestration task carries a one-shot dispatch instruction.
+    // Consume it immediately so it cannot leak into later replies or sessions.
+    const orchestrationDispatch = session.orchestrationDispatch || null;
+    if (orchestrationDispatch) {
+      delete session.orchestrationDispatch;
+      await this.saveSession(waId, session);
+    }
+    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
+      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
+    }
+    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
+      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      if (guided?.text) {
+        await this.saveSession(waId, session);
+        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
+      }
+      delete session.activeOrchestrationTaskId;
+    }
+    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
+      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
+      return {
+        type: 'GUIDED_PREPARATION',
+        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
+      };
+    }
+
+    // Universal orchestration controls. These are session commands, not inferred service actions.
+    const taskPlan = session.pendingOrchestration;
+    if (!buttonPayload && taskPlan?.tasks?.length) {
+      if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
+        return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
+      }
+      if (aiConfirmedJourneyAnswer && /^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
+        session.pendingOrchestration = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
+      }
+      if (aiConfirmedJourneyAnswer && /^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
+        const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
+        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
+        active.status = 'PAUSED'; active.updatedAt = Date.now();
+        taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
+      }
+      const done = aiConfirmedJourneyAnswer ? text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i) : null;
+      if (done) {
+        const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
+        if (!item) return { text: 'That task number is not on your list.' };
+        item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
+        if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
+        taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
+        await this.saveSession(waId, session);
+        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
+      }
+      const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
+      const selectedId = nextCommand
+        ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
+        : session.pendingDestinationClarification ? null : parseTaskSelectionCommand(text);
+      if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
+      if (selectedId !== null) {
+        const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
+        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
+        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
+          const candidates = item.route.candidates || item.destinationOptions || [];
+          session.pendingDestinationClarification = { taskId: item.id, candidates };
+          await this.saveSession(waId, session);
+          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
+        }
+        const restartSelected = aiConfirmedJourneyAnswer && /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
+        if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+          const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
+          const answers = item.preparedAnswers || {};
+          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
+          return {
+            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
+          };
+        }
+        if (restartSelected && item.status === 'PREPARATION_READY') {
+          delete item.preparedAnswers;
+          delete item.preparedSummary;
+          delete item.preparedAt;
+          item.status = 'PAUSED';
+        }
+        const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
+        if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
+        item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
+        taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        if (!item.route || !item.route.dispatch) {
+          item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+          await this.saveSession(waId, session);
+          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
+        }
+        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
+        await this.saveSession(waId, session);
+        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        return result && typeof result.text === 'string'
+          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
+          : result;
+      }
+    }
+
+    // The front-door AI envelope is the only source of new-task routing.
+    // Compound requests and requests that interrupt a live journey are queued
+    // before any legacy phrase handler can consume only part of the message.
+    if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
+      const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
+      const hasActiveJourney = Boolean(
+        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification || session.pendingAccountErasure ||
+        session.pendingAgentExecution || session.pendingUniversalExecution ||
+        session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
+        session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
+        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft ||
+        session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
+        session.employerRegistrationDraft || session.restaurantMenuDraft ||
+        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
+      );
+      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
+        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
+      if (additions.length && needsQueue) {
+        const plan = taskPlan || {
+          version: 1, tasks: [], activeTaskId: null,
+          status: 'AWAITING_TASK_SELECTION', createdAt: Date.now()
+        };
+        if (plan.activeTaskId) {
+          const active = plan.tasks.find((item) => item.id === plan.activeTaskId);
+          if (active && active.status === 'ACTIVE') {
+            active.status = 'PAUSED';
+            active.updatedAt = Date.now();
+          }
+          plan.activeTaskId = null;
+        }
+        if (session.flow) {
+          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
+          session.flow = null;
+        }
+        if (session.jobOnboardingActive) {
+          session.parkedJobOnboarding = true;
+          session.jobOnboardingActive = false;
+        }
+        delete session.pendingDestinationClarification;
+        let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+        for (const addition of additions) {
+          if (plan.tasks.some((item) => item.intent === addition.intent && item.evidence === addition.evidence &&
+              ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) continue;
+          plan.tasks.push({ ...addition, id: nextId++ });
+        }
+        if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
+        plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
+        session.pendingOrchestration = plan;
+        await this.saveSession(waId, session);
+        const intro = hasActiveJourney
+          ? 'I have paused your current journey without discarding its saved answers. Your new request is safely queued.'
+          : 'I have separated your requests so none is silently dropped.';
+        return {
+          text: intro + '\n\n' + (additions.length > 1 && !taskPlan ? formatOrchestrationPlan(plan) : formatOrchestrationStatus(plan)),
+          type: 'UNIVERSAL_TASK_PLAN'
+        };
+      }
+    }
+
+    if (session.pendingDestinationClarification) {
+      if (!aiConfirmedJourneyAnswer) {
+        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
+      }
+      const pending = session.pendingDestinationClarification;
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find((item) => item.id === pending.taskId);
+      const answer = String(text || '').trim().toLowerCase();
+      if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
+      }
+      const choice = pending.candidates?.find((candidate, index) =>
+        answer === String(index + 1) ||
+        answer === candidate.label.toLowerCase() ||
+        answer.includes(candidate.label.toLowerCase())
+      );
+      if (!choice) {
+        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+      }
+      if (!task) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
+      }
+      const guide = getHeavyweightGuide(choice.id);
+      const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
+      task.destinationId = choice.id;
+      task.destination = choice.label;
+      task.destinationOptions = [];
+      task.route = guide?.steps?.length
+        ? { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' }
+        : hasRuleBook
+          ? { handler: 'RULEBOOK_FLOW', dispatch: `${choice.id}_FLOW`, ruleBookId: choice.id, destinationId: choice.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' }
+          : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
+      task.capability = task.route.capability;
+      task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
+      delete session.pendingDestinationClarification;
+      await this.saveSession(waId, session);
+      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
+    }
+    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
@@ -3676,214 +3884,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // A selected orchestration task carries a one-shot dispatch instruction.
-    // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
-    if (orchestrationDispatch) {
-      delete session.orchestrationDispatch;
-      await this.saveSession(waId, session);
-    }
-    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
-      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
-    }
-    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
-      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
-      if (guided?.text) {
-        await this.saveSession(waId, session);
-        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
-      }
-      delete session.activeOrchestrationTaskId;
-    }
-    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
-      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
-      return {
-        type: 'GUIDED_PREPARATION',
-        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
-      };
-    }
-
-    // Universal orchestration controls. These are session commands, not inferred service actions.
-    const taskPlan = session.pendingOrchestration;
-    if (!buttonPayload && taskPlan?.tasks?.length) {
-      if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
-        return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
-      }
-      if (aiConfirmedJourneyAnswer && /^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
-        session.pendingOrchestration = null;
-        await this.saveSession(waId, session);
-        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
-      }
-      if (aiConfirmedJourneyAnswer && /^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
-        const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
-        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
-        active.status = 'PAUSED'; active.updatedAt = Date.now();
-        taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
-        await this.saveSession(waId, session);
-        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
-      }
-      const done = aiConfirmedJourneyAnswer ? text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i) : null;
-      if (done) {
-        const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
-        if (!item) return { text: 'That task number is not on your list.' };
-        item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
-        if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
-        taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
-        await this.saveSession(waId, session);
-        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
-      }
-      const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
-      const selectedId = nextCommand
-        ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
-        : session.pendingDestinationClarification ? null : parseTaskSelectionCommand(text);
-      if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
-      if (selectedId !== null) {
-        const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
-        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
-        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
-        if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
-          const candidates = item.route.candidates || item.destinationOptions || [];
-          session.pendingDestinationClarification = { taskId: item.id, candidates };
-          await this.saveSession(waId, session);
-          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
-        }
-        const restartSelected = aiConfirmedJourneyAnswer && /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
-        if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
-          const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
-          const answers = item.preparedAnswers || {};
-          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
-          return {
-            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
-          };
-        }
-        if (restartSelected && item.status === 'PREPARATION_READY') {
-          delete item.preparedAnswers;
-          delete item.preparedSummary;
-          delete item.preparedAt;
-          item.status = 'PAUSED';
-        }
-        const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
-        if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
-        item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
-        taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
-        if (!item.route || !item.route.dispatch) {
-          item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
-          await this.saveSession(waId, session);
-          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
-        }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
-        await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
-        return result && typeof result.text === 'string'
-          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
-          : result;
-      }
-    }
-
-    // The front-door AI envelope is the only source of new-task routing.
-    // Compound requests and requests that interrupt a live journey are queued
-    // before any legacy phrase handler can consume only part of the message.
-    if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
-      const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
-      const hasActiveJourney = Boolean(
-        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification || session.pendingAccountErasure ||
-        session.pendingAgentExecution || session.pendingUniversalExecution ||
-        session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
-        session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
-        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft ||
-        session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
-        session.employerRegistrationDraft || session.restaurantMenuDraft ||
-        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
-      );
-      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
-        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
-      if (additions.length && needsQueue) {
-        const plan = taskPlan || {
-          version: 1, tasks: [], activeTaskId: null,
-          status: 'AWAITING_TASK_SELECTION', createdAt: Date.now()
-        };
-        if (plan.activeTaskId) {
-          const active = plan.tasks.find((item) => item.id === plan.activeTaskId);
-          if (active && active.status === 'ACTIVE') {
-            active.status = 'PAUSED';
-            active.updatedAt = Date.now();
-          }
-          plan.activeTaskId = null;
-        }
-        if (session.flow) {
-          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
-          session.flow = null;
-        }
-        if (session.jobOnboardingActive) {
-          session.parkedJobOnboarding = true;
-          session.jobOnboardingActive = false;
-        }
-        delete session.pendingDestinationClarification;
-        let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
-        for (const addition of additions) {
-          if (plan.tasks.some((item) => item.intent === addition.intent && item.evidence === addition.evidence &&
-              ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) continue;
-          plan.tasks.push({ ...addition, id: nextId++ });
-        }
-        if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
-        plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
-        session.pendingOrchestration = plan;
-        await this.saveSession(waId, session);
-        const intro = hasActiveJourney
-          ? 'I have paused your current journey without discarding its saved answers. Your new request is safely queued.'
-          : 'I have separated your requests so none is silently dropped.';
-        return {
-          text: intro + '\n\n' + (additions.length > 1 && !taskPlan ? formatOrchestrationPlan(plan) : formatOrchestrationStatus(plan)),
-          type: 'UNIVERSAL_TASK_PLAN'
-        };
-      }
-    }
-
-    if (session.pendingDestinationClarification) {
-      if (!aiConfirmedJourneyAnswer) {
-        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
-      }
-      const pending = session.pendingDestinationClarification;
-      const plan = session.pendingOrchestration;
-      const task = plan?.tasks?.find((item) => item.id === pending.taskId);
-      const answer = String(text || '').trim().toLowerCase();
-      if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
-        delete session.pendingDestinationClarification;
-        await this.saveSession(waId, session);
-        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
-      }
-      const choice = pending.candidates?.find((candidate, index) =>
-        answer === String(index + 1) ||
-        answer === candidate.label.toLowerCase() ||
-        answer.includes(candidate.label.toLowerCase())
-      );
-      if (!choice) {
-        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
-      }
-      if (!task) {
-        delete session.pendingDestinationClarification;
-        await this.saveSession(waId, session);
-        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
-      }
-      const guide = getHeavyweightGuide(choice.id);
-      const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
-      task.destinationId = choice.id;
-      task.destination = choice.label;
-      task.destinationOptions = [];
-      task.route = guide?.steps?.length
-        ? { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' }
-        : hasRuleBook
-          ? { handler: 'RULEBOOK_FLOW', dispatch: `${choice.id}_FLOW`, ruleBookId: choice.id, destinationId: choice.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' }
-          : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
-      task.capability = task.route.capability;
-      task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
-      delete session.pendingDestinationClarification;
-      await this.saveSession(waId, session);
-      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
-    }
-    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
