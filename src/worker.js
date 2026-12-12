@@ -4246,6 +4246,7 @@ export default {
       const expectedCourierProviderId = String(env.COURIER_EXPECTED_PROVIDER_ID || '').trim();
       if (expectedCourierProviderId) {
         // Reclaim abandoned read-only quote lookups after a bounded lease.
+      await menuService.reconcileFoodDeliveryRecoveryApprovalTombstones(now);
       await menuService.recoverStaleFoodDeliveryRecoveryQuoteClaims(now);
       const recoveryCandidates = await env.DB.prepare("SELECT order_id, customer_phone, restaurant_id, item_name, items_json, item_price_cents, pickup_address, delivery_address, quote_expires_at FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED' AND prep_status='READY' AND courier_booking_id IS NULL AND courier_booking_state='REJECTED' AND quote_expires_at<=? AND recovery_quote_state IN ('NOT_STARTED','OFFERED') AND courier_booking_attempt_count<3 AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts WHERE attempts.order_id=restaurant_orders.order_id)<2 AND NOT EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r WHERE r.order_id=restaurant_orders.order_id AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')) ORDER BY quote_expires_at ASC LIMIT 10").bind(now).all();
         for (const order of recoveryCandidates.results || []) {
