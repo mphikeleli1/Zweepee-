@@ -1939,15 +1939,6 @@ export default {
             return result;
           };
         }
-        if (env?.AI && env?.USERS_KV) {
-          sessionEngine.aiInterpreter = async (txt) => {
-            aiUsedForReply = true;
-            if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
-            const result = await interpretMessage(env, txt);
-            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
-            return result;
-          };
-        }
         inboundPhase = 'SIDE_EFFECT';
         if (!buttonPayload && !locationObj && isAiDebugCommand(messageText)) {
           const entries = await readInterpretations(env?.SESSIONS_KV, sender);
