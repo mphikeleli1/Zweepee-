@@ -403,6 +403,122 @@ export class WhatsAppSessionEngine {
     const businessAction = String(businessTask?.entities?.action || '').toUpperCase();
     const foodTask = taskForIntent('FOOD_GROCERY_ORDER');
     const foodAction = String(foodTask?.entities?.action || '').toUpperCase();
+
+    // Submission approval, official portal hand-off and reference capture.
+    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATIONS_STATUS') || aiConfirmedJourneyAnswer) && (hasIntent('JOB_APPLICATIONS_STATUS') || (aiConfirmedJourneyAnswer && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*)$/i.test(text)))) {
+      const pendingSession = await this.getSession(waId);
+      const pending = pendingSession.pendingAgentExecution;
+      if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
+        const status = await this.executionEngine.get(pending.executionId, waId);
+        if (status.success) {
+          const execution = status.execution;
+          const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
+          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
+          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
+        }
+        return { text: 'I could not retrieve that execution record. Please try again.' };
+      }
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
+          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
+        delete pendingSession.pendingAgentExecution;
+        await this.saveSession(waId, pendingSession);
+        return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
+      }
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
+          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        // Reconcile durable execution state before creating another approval lock.
+        // This prevents a retry after an ambiguous D1 response from minting a
+        // fresh approval for an execution that may already have been claimed.
+        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
+        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
+          const state = priorExecution.execution.status;
+          if (state === 'APPROVED') {
+            const channel = getSubmissionChannel(pending.destinationId);
+            const portalUrl = channel?.portalUrls?.[0];
+            if (portalUrl) {
+              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+              if (handoff.success) {
+                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+                await this.saveSession(waId, pendingSession);
+                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
+              }
+            }
+            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
+          }
+          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
+        }
+        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
+        const submissionExpiry = Date.parse(pending.expiresAt || '');
+        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
+          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
+        }
+        const submissionReserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
+          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
+          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
+        });
+        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
+        const result = await this.executionEngine.executeApproved(pending.executionId, {
+          approved: true, actorId: waId, payloadHash: pending.payloadHash,
+          approvedAt: new Date().toISOString(),
+          actionApprovalLock: {
+            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+            resourceId: pending.executionId, payloadHash: pending.payloadHash,
+            expiresAt: submissionExpiry
+          }
+        });
+        if (result.status === 'COMPLETED') {
+          delete pendingSession.pendingAgentExecution;
+          await this.saveSession(waId, pendingSession);
+          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
+        }
+        if (result.status === 'PROVIDER_NOT_CONNECTED') {
+          const channel = getSubmissionChannel(pending.destinationId);
+          const portalUrl = channel?.portalUrls?.[0];
+          if (portalUrl) {
+            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+            if (handoff.success) {
+              pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+              pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+              await this.saveSession(waId, pendingSession);
+              return {
+                text: `Your submission pack is ready and approved. No verified submission connection yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                execution: { ...result, handoff }
+              };
+            }
+          }
+          await this.saveSession(waId, pendingSession);
+          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
+        }
+        await this.saveSession(waId, pendingSession);
+        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
+      }
+      const portalReportTask = interpretationEnvelope?.tasks?.find(task =>
+        task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED'
+      );
+      const reportedReference = String(portalReportTask?.entities?.reference || '').trim();
+      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportedReference) {
+        const report = await this.executionEngine.recordUserReportedSubmission(
+          pending.executionId, waId, reportedReference
+        );
+        if (report.success) {
+          pending.status = 'USER_REPORTED_SUBMISSION';
+          pending.userReportedReference = report.providerReference;
+          await this.saveSession(waId, pendingSession);
+          return {
+            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
+            execution: report
+          };
+        }
+        await this.saveSession(waId, pendingSession);
+        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
+      }
+    }
+
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureTasks = interpretationEnvelope?.tasks || [];
       if (erasureTasks.length !== 1) {
@@ -1897,121 +2013,6 @@ export class WhatsAppSessionEngine {
         return { text: '🗑️ Your saved CV has been deleted from private storage. No employer was contacted.' };
       } catch {
         return { text: 'I could not delete your CV right now. It remains saved privately; please try again.' };
-      }
-    }
-
-    // Submission approval, official portal hand-off and reference capture.
-    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATIONS_STATUS') || aiConfirmedJourneyAnswer) && (hasIntent('JOB_APPLICATIONS_STATUS') || (aiConfirmedJourneyAnswer && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*)$/i.test(text)))) {
-      const pendingSession = await this.getSession(waId);
-      const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
-        const status = await this.executionEngine.get(pending.executionId, waId);
-        if (status.success) {
-          const execution = status.execution;
-          const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
-          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
-          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
-        }
-        return { text: 'I could not retrieve that execution record. Please try again.' };
-      }
-      if (pending && aiConfirmedJourneyAnswer &&
-          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
-          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
-        delete pendingSession.pendingAgentExecution;
-        await this.saveSession(waId, pendingSession);
-        return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
-      }
-      if (pending && aiConfirmedJourneyAnswer &&
-          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
-          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
-        // Reconcile durable execution state before creating another approval lock.
-        // This prevents a retry after an ambiguous D1 response from minting a
-        // fresh approval for an execution that may already have been claimed.
-        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
-        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
-          const state = priorExecution.execution.status;
-          if (state === 'APPROVED') {
-            const channel = getSubmissionChannel(pending.destinationId);
-            const portalUrl = channel?.portalUrls?.[0];
-            if (portalUrl) {
-              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
-              if (handoff.success) {
-                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
-                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
-                await this.saveSession(waId, pendingSession);
-                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
-              }
-            }
-            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
-          }
-          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
-        }
-        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
-        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
-        const submissionExpiry = Date.parse(pending.expiresAt || '');
-        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
-          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
-        }
-        const submissionReserved = await reserveActionApproval(this.db, {
-          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
-          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
-          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
-        });
-        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
-        const result = await this.executionEngine.executeApproved(pending.executionId, {
-          approved: true, actorId: waId, payloadHash: pending.payloadHash,
-          approvedAt: new Date().toISOString(),
-          actionApprovalLock: {
-            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
-            resourceId: pending.executionId, payloadHash: pending.payloadHash,
-            expiresAt: submissionExpiry
-          }
-        });
-        if (result.status === 'COMPLETED') {
-          delete pendingSession.pendingAgentExecution;
-          await this.saveSession(waId, pendingSession);
-          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
-        }
-        if (result.status === 'PROVIDER_NOT_CONNECTED') {
-          const channel = getSubmissionChannel(pending.destinationId);
-          const portalUrl = channel?.portalUrls?.[0];
-          if (portalUrl) {
-            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
-            if (handoff.success) {
-              pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
-              pendingSession.pendingAgentExecution.portalUrl = portalUrl;
-              await this.saveSession(waId, pendingSession);
-              return {
-                text: `Your submission pack is ready and approved. No verified submission connection yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
-                execution: { ...result, handoff }
-              };
-            }
-          }
-          await this.saveSession(waId, pendingSession);
-          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
-        }
-        await this.saveSession(waId, pendingSession);
-        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
-      }
-      const portalReportTask = interpretationEnvelope?.tasks?.find(task =>
-        task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED'
-      );
-      const reportedReference = String(portalReportTask?.entities?.reference || '').trim();
-      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportedReference) {
-        const report = await this.executionEngine.recordUserReportedSubmission(
-          pending.executionId, waId, reportedReference
-        );
-        if (report.success) {
-          pending.status = 'USER_REPORTED_SUBMISSION';
-          pending.userReportedReference = report.providerReference;
-          await this.saveSession(waId, pendingSession);
-          return {
-            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
-            execution: report
-          };
-        }
-        await this.saveSession(waId, pendingSession);
-        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
       }
     }
 
