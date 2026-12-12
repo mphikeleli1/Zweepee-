@@ -3953,6 +3953,8 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && session.restaurantMenuStep) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
+        const approval = session.restaurantMenuDraft?.approval;
+        if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
         session.restaurantMenuStep = null;
         session.restaurantMenuDraft = null;
         await this.saveSession(waId, session);
@@ -3994,30 +3996,73 @@ export class WhatsAppSessionEngine {
       if (step === 'ITEMS') {
         const items = parseRestaurantMenu(menuText);
         if (!items.length) return { text: 'I could not read any reliable item-and-price pairs. Please use one per line, like *Chicken burger - R65*. I will not guess missing prices.' };
-        session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), items };
+        if (!this.db?.prepare) return { text: '🛡️ Secure approval storage is unavailable. Your menu has not been published. Please try again later.' };
+        const draft = { ...(session.restaurantMenuDraft || {}), items };
+        const approvalId = `restaurant-menu:${crypto.randomUUID()}`;
+        const payloadHash = await hashApprovalPayload({
+          ownerPhone: String(waId), restaurantName: draft.restaurantName,
+          pickupAddress: draft.pickupAddress || null, items
+        });
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+        const reserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId, domain: 'RESTAURANT_MENU',
+          action: 'PUBLISH_RESTAURANT_MENU', resourceId: approvalId,
+          payloadHash, expiresAt
+        });
+        if (!reserved) return { text: '🛡️ Another action is already awaiting your approval. Your menu has not been published. Resolve that approval first.' };
+        draft.approval = { id: approvalId, payloadHash, expiresAt };
+        session.restaurantMenuDraft = draft;
         session.restaurantMenuStep = 'REVIEW';
         await this.saveSession(waId, session);
-        return { text: renderMenuReview(session.restaurantMenuDraft.restaurantName, items) };
+        return { text: renderMenuReview(draft.restaurantName, items) + '\\n\\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
       }
       if (step === 'REVIEW') {
-        if (/^yes\b/i.test(menuText)) {
+        if (/^yes[.! ]*$/i.test(menuText)) {
           const draft = session.restaurantMenuDraft || {};
+          const approval = draft.approval;
+          if (!approval || !this.db?.prepare || !Number.isFinite(Number(approval.expiresAt)) || Number(approval.expiresAt) <= Date.now()) {
+            return { text: '🛡️ This menu approval is missing or expired. Nothing has been published. Please send the menu again for a fresh review.' };
+          }
+          const payloadHash = await hashApprovalPayload({
+            ownerPhone: String(waId), restaurantName: draft.restaurantName,
+            pickupAddress: draft.pickupAddress || null, items: draft.items || []
+          });
+          if (payloadHash !== approval.payloadHash) {
+            await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+            return { text: '🛡️ The menu changed after your review. Nothing has been published. Please send it again for a fresh review.' };
+          }
+          const consumed = await consumeActionApproval(this.db, {
+            userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU',
+            resourceId: approval.id, payloadHash, now: Date.now()
+          });
+          if (!consumed) return { text: '🛡️ I could not verify approval for this exact menu. Nothing has been published.' };
           try {
             const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [], pickupAddress: draft.pickupAddress || null });
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
-            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
+            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\\n\\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\\n\\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
           } catch (error) {
-            return { text: 'I could not save the menu yet because restaurant menu storage is not ready. Nothing has been published. Please try again later.' };
+            return { text: 'I could not save the menu. The approval has been used, so nothing will be retried automatically. Please send the menu again for a fresh review.' };
           }
         }
-        if (/^(?:update|change|correct)\b/i.test(menuText)) {
+        if (/^no[.! ]*$/i.test(menuText)) {
+          const approval = session.restaurantMenuDraft?.approval;
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+          session.restaurantMenuStep = null;
+          session.restaurantMenuDraft = null;
+          await this.saveSession(waId, session);
+          return { text: 'Cancelled. Your restaurant menu was not published.' };
+        }
+        if (/^(?:update|change|correct)\\b/i.test(menuText)) {
+          const approval = session.restaurantMenuDraft?.approval;
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+          delete session.restaurantMenuDraft?.approval;
           session.restaurantMenuStep = 'ITEMS';
           await this.saveSession(waId, session);
           return { text: 'Send the corrected full menu, one item and price per line.' };
         }
-        return { text: 'Please reply *YES* to publish these prices, or send the corrected full menu.' };
+        return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
     if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
