@@ -213,8 +213,9 @@ function whatsappEmailHarness() {
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
-    if (contract?.type === 'free_text') {
-      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:'answer' } } };
+    if (contract?.type === 'free_text' || contract?.type === 'free_text_or_cancel') {
+      const answerValue = contract.type === 'free_text_or_cancel' && /^(cancel|stop|no)$/i.test(message) ? 'cancel' : 'answer';
+      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:answerValue } } };
     }
     const operations = [
       [/^(show|list|open).*files.*folder/i,'DRIVE_LIST_FOLDER'],
@@ -307,6 +308,11 @@ test('Google Workspace operations survive AI normalisation only as closed typed 
   },'Supplier meeting',{activeJourney:{type:'google_workspace_draft',answerContract:{type:'free_text'}}});
   assert.equal(freeTextAnswer.active_journey_response.is_answer,true);
   assert.equal(freeTextAnswer.active_journey_response.answer_value,'answer');
+  const cancelAnswer = normalizeInterpretation({
+    language:'en',tasks:[],
+    active_journey_response:{is_answer:true,evidence:'stop this',answer_value:'cancel'}
+  },'stop this',{activeJourney:{type:'google_workspace_draft',answerContract:{type:'free_text_or_cancel'}}});
+  assert.equal(cancelAnswer.active_journey_response.answer_value,'cancel');
   const bad = normalizeInterpretation({
     language:'en',
     tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DELETE_ALL_FILES'}}]
