@@ -38,8 +38,8 @@ function makeDb(offerOverrides = {}) {
               row.status='UNCERTAIN'; return { meta: { changes: 1 } };
             }
             if (sql.includes('SET status=CASE')) {
-              if (!row || row.payment_reference !== args[7] || row.amount_cents !== args[6] ||
-                  row.refund_reference !== args[5]) return { meta: { changes: 0 } };
+              if (!row || row.payment_reference !== args[8] || row.amount_cents !== args[7] ||
+                  row.refund_reference !== args[6]) return { meta: { changes: 0 } };
               row.status=args[0]; row.paystack_refund_id=args[1];
               row.paystack_refund_reference=args[2];
               return { meta: { changes: 1 } };
