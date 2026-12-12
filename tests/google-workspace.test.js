@@ -209,10 +209,28 @@ function whatsappEmailHarness() {
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
     const isNewRequest = /\bjoke\b/i.test(String(text));
-    if (context?.activeJourney && !values.length && !isNewRequest) {
+    const isGoogleCommand = /^(send|write|compose).*email|^search drive |^(create|make|save).*drive|^(edit|update|replace).*drive|^(rename|change name).*drive|^(show|list|open).*files .*folder|^(check|show|read).*calendar|^(check|show|read) (my )?(inbox|gmail)|^(create|add|schedule).*calendar|^(create|make).*doc/i.test(String(text));
+    if (context?.activeJourney && !values.length && !isNewRequest && !isGoogleCommand) {
       return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:text } } };
     }
-    return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
+    const lower = String(text).toLowerCase();
+    let intent = isNewRequest ? 'SMALL_TALK_GREETING' : 'OTHER';
+    const entities = {};
+    if (/^(send|write|compose) .*email/.test(lower) || lower === 'send an email') intent = 'GOOGLE_GMAIL_SEND';
+    else if (/^search drive /.test(lower)) { intent = 'GOOGLE_DRIVE_SEARCH'; entities.query = String(text).replace(/^search drive /i,'').trim(); }
+    else if (/^(show|list|open) .*files .*folder/.test(lower)) intent = 'GOOGLE_DRIVE_BROWSE';
+    else if (/^(create|make) .*folder .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_FOLDER_CREATE';
+    else if (/^(create|make|save) .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_FILE_CREATE';
+    else if (/^(edit|update|replace) .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_EDIT';
+    else if (/^(rename|change name) .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_RENAME';
+    else if (/^(share|give access) .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_SHARE';
+    else if (/^move .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_MOVE';
+    else if (/^(delete|trash|remove) .*file .*drive/.test(lower)) intent = 'GOOGLE_DRIVE_DELETE';
+    else if (/^(check|show|read) .*calendar/.test(lower)) intent = 'GOOGLE_CALENDAR_LIST';
+    else if (/^(check|show|read) (my )?(inbox|gmail)/.test(lower)) intent = 'GOOGLE_GMAIL_SEARCH';
+    else if (/^(create|make) .*doc(ument)?/.test(lower)) intent = 'GOOGLE_DOC_CREATE';
+    else if (/^(create|add|schedule) .*calendar/.test(lower)) intent = 'GOOGLE_CALENDAR_CREATE';
+    return { ok:true, interpretation:{ tasks:[{ intent, evidence:text, confidence:0.99, entities }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
@@ -721,4 +739,16 @@ test('a new request does not overwrite an active Gmail draft answer', async () =
   assert.equal(calls.execute,0);
   assert.equal(engine.session.universalEmailDraft.step,draftBefore.step);
   assert.equal(engine.session.universalEmailDraft.to,draftBefore.to);
+});
+
+
+test('a new Google operation cannot overwrite an active Gmail draft', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  const before = { ...engine.session.universalEmailDraft };
+  const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
+  assert.match(result.text,/current Google Workspace task is saved/i);
+  assert.equal(engine.session.universalEmailDraft.step,before.step);
+  assert.equal(engine.session.universalEmailDraft.to,before.to);
+  assert.equal(calls.execute,0);
 });

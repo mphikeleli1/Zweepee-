@@ -9,7 +9,7 @@ const MAX_TASKS = 6;
 const MAX_TEXT = 12000;
 const MAX_EVIDENCE = 200;
 
-const ACTIVE_JOURNEY_TYPES = new Set(['account_erasure_confirmation', 'external_action_approval', 'employment', 'google_docs_draft', 'gmail_draft', 'google_workspace_draft', 'google_drive_folder_search', 'google_drive_file_search', 'google_drive_rename', 'gmail_message_selection', 'google_drive_file_selection', 'google_drive_folder_selection', 'google_drive_destination_folder_selection', 'google_drive_share_recipient', 'google_drive_edit_content']);
+const ACTIVE_JOURNEY_TYPES = new Set(['account_erasure_confirmation', 'external_action_approval', 'employment', 'google_docs_draft', 'gmail_draft', 'google_workspace_draft', 'google_drive_folder_search', 'google_drive_file_search', 'google_drive_rename', 'gmail_message_selection', 'google_drive_file_selection', 'google_drive_folder_selection', 'google_drive_destination_folder_selection', 'google_drive_share_recipient', 'google_drive_edit_content', 'google_drive_file_create', 'google_drive_folder_create', 'google_drive_share_role']);
 
 const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
@@ -43,6 +43,8 @@ export function buildJourneyStateSnapshot(session = {}, employment = null) {
     workspaceDraft: session?.workspaceDraft ? { kind: session.workspaceDraft.kind || null, step: session.workspaceDraft.step || null, accountEmail: session.workspaceDraft.accountEmail || null, title: session.workspaceDraft.title || null, start: session.workspaceDraft.start || null } : null,
     driveBrowseDraft: session?.driveBrowseDraft ? { step: session.driveBrowseDraft.step || null, accountEmail: session.driveBrowseDraft.accountEmail || null, folderIds: (session.driveBrowseDraft.folders || []).map(item => item.id) } : null,
     driveManagementDraft: session?.driveManagementDraft ? { mode: session.driveManagementDraft.mode || null, step: session.driveManagementDraft.step || null, accountEmail: session.driveManagementDraft.accountEmail || null, fileId: session.driveManagementDraft.file?.id || null, folderIds: (session.driveManagementDraft.folders || []).map(item => item.id) } : null,
+    driveWriteDraft: session?.driveWriteDraft ? { step: session.driveWriteDraft.step || null, accountEmail: session.driveWriteDraft.accountEmail || null, name: session.driveWriteDraft.name || null } : null,
+    driveFolderDraft: session?.driveFolderDraft ? { step: session.driveFolderDraft.step || null, accountEmail: session.driveFolderDraft.accountEmail || null } : null,
     gmailInboxResults: session?.gmailInboxResults ? { email: session.gmailInboxResults.email || null, messageIds: (session.gmailInboxResults.messages || []).map(item => item.id) } : null,
     driveFileResults: session?.driveFileResults ? { email: session.driveFileResults.email || null, fileIds: (session.driveFileResults.files || []).map(item => item.id) } : null
   };
@@ -77,7 +79,7 @@ export function buildActiveJourneyContext(session = {}, employment = null) {
     return { type: 'google_workspace_draft', kind: session.workspaceDraft.kind, step: session.workspaceDraft.step, currentQuestion: questions[session.workspaceDraft.step] || 'Please answer the current Google Workspace preparation question.', answerContract: { type: 'free_text' } };
   }
   if (session?.driveBrowseDraft?.step === 'folderSelect' && session.driveBrowseDraft.folders?.length) {
-    return { type: 'google_drive_folder_selection', currentQuestion: 'Which folder number should I open?', answerContract: { type: 'choice', values: session.driveBrowseDraft.folders.map((_, index) => String(index + 1)) } };
+    return { type: 'google_drive_folder_selection', currentQuestion: 'Which folder number should I open?', answerContract: { type: 'choice', values: [...session.driveBrowseDraft.folders.map((_, index) => String(index + 1)), 'cancel'] } };
   }
   if (session?.driveBrowseDraft?.step === 'query') {
     return { type: 'google_drive_folder_search', currentQuestion: 'Which Drive folder should I search for?', answerContract: { type: 'free_text' } };
@@ -85,8 +87,18 @@ export function buildActiveJourneyContext(session = {}, employment = null) {
   if (session?.driveManagementDraft?.step === 'folderQuery') {
     return { type: 'google_drive_folder_search', currentQuestion: 'Which destination folder should receive the file?', answerContract: { type: 'free_text' } };
   }
+  if (session?.driveWriteDraft) {
+    const question = session.driveWriteDraft.step === 'name' ? 'What should the new Drive file be called?' : 'What exact text should be saved in the Drive file?';
+    return { type: 'google_drive_file_create', step: session.driveWriteDraft.step, currentQuestion: question, answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveFolderDraft) {
+    return { type: 'google_drive_folder_create', currentQuestion: 'What should the new Drive folder be called?', answerContract: { type: 'free_text' } };
+  }
   if (session?.driveManagementDraft?.step === 'recipient') {
     return { type: 'google_drive_share_recipient', currentQuestion: 'Which email address should receive access?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'role') {
+    return { type: 'google_drive_share_role', currentQuestion: 'What access level should be granted?', answerContract: { type: 'choice', values: ['view', 'comment', 'edit', 'cancel'] } };
   }
   if (session?.driveManagementDraft?.step === 'replacement') {
     return { type: 'google_drive_edit_content', currentQuestion: 'What complete replacement text should I use?', answerContract: { type: 'free_text' } };
@@ -95,16 +107,16 @@ export function buildActiveJourneyContext(session = {}, employment = null) {
     return { type: 'google_drive_file_search', mode: session.driveManagementDraft.mode, currentQuestion: 'Which Drive file should I find?', answerContract: { type: 'free_text' } };
   }
   if (session?.driveManagementDraft?.step === 'folderSelect' && session.driveManagementDraft.folders?.length) {
-    return { type: 'google_drive_destination_folder_selection', currentQuestion: 'Which destination folder number should I use?', answerContract: { type: 'choice', values: session.driveManagementDraft.folders.map((_, index) => String(index + 1)) } };
+    return { type: 'google_drive_destination_folder_selection', currentQuestion: 'Which destination folder number should I use?', answerContract: { type: 'choice', values: [...session.driveManagementDraft.folders.map((_, index) => String(index + 1)), 'cancel'] } };
   }
   if (session?.driveManagementDraft?.step === 'select' && session.driveFileResults?.files?.length) {
-    return { type: 'google_drive_file_selection', currentQuestion: 'Which file number should I select?', answerContract: { type: 'choice', values: session.driveFileResults.files.map((_, index) => String(index + 1)) } };
+    return { type: 'google_drive_file_selection', currentQuestion: 'Which file number should I select?', answerContract: { type: 'choice', values: [...session.driveFileResults.files.map((_, index) => String(index + 1)), 'cancel'] } };
   }
   if (session?.driveManagementDraft?.step === 'newName') {
     return { type: 'google_drive_rename', currentQuestion: 'What exact new filename should I use?', answerContract: { type: 'free_text' } };
   }
   if (session?.gmailInboxResults?.messages?.length) {
-    return { type: 'gmail_message_selection', currentQuestion: 'Which message number should I open?', answerContract: { type: 'choice', values: session.gmailInboxResults.messages.map((_, index) => String(index + 1)) } };
+    return { type: 'gmail_message_selection', currentQuestion: 'Which message number should I open?', answerContract: { type: 'choice', values: [...session.gmailInboxResults.messages.map((_, index) => String(index + 1)), 'cancel'] } };
   }
   if (session?.driveFileResults?.files?.length) {
     return { type: 'google_drive_file_selection', currentQuestion: 'Which file number should I open?', answerContract: { type: 'choice', values: session.driveFileResults.files.map((_, index) => String(index + 1)) } };

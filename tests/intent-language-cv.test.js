@@ -82,3 +82,18 @@ test('AI distinguishes CV delivery and job-search controls from other employment
   }, 'Please pause my job search');
   assert.equal(control.tasks[0].entities.action, 'PAUSE');
 });
+
+
+test('Google Workspace operations are classified by distinct typed intents', () => {
+  const prompt = buildMessages('Find the project proposal in my Google Drive')[0].content;
+  for (const intent of ['GOOGLE_GMAIL_SEND','GOOGLE_GMAIL_SEARCH','GOOGLE_CALENDAR_CREATE','GOOGLE_CALENDAR_LIST','GOOGLE_DOC_CREATE','GOOGLE_DRIVE_SEARCH','GOOGLE_DRIVE_BROWSE','GOOGLE_DRIVE_FILE_CREATE','GOOGLE_DRIVE_FOLDER_CREATE','GOOGLE_DRIVE_EDIT','GOOGLE_DRIVE_RENAME','GOOGLE_DRIVE_SHARE','GOOGLE_DRIVE_MOVE','GOOGLE_DRIVE_DELETE']) {
+    assert.ok(INTENT_WHITELIST.includes(intent), intent);
+    assert.match(prompt, new RegExp(intent));
+  }
+  const result = normalizeInterpretation({
+    language:'en',
+    tasks:[{ intent:'GOOGLE_DRIVE_SEARCH', evidence:'Find the project proposal in my Google Drive', confidence:0.99, entities:{ query:'project proposal' } }]
+  },'Find the project proposal in my Google Drive');
+  assert.equal(result.tasks[0].intent,'GOOGLE_DRIVE_SEARCH');
+  assert.equal(result.tasks[0].entities.query,'project proposal');
+});
