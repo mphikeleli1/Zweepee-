@@ -22,7 +22,7 @@ import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
-import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
+import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
