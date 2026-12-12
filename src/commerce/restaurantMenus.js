@@ -1131,7 +1131,7 @@ export class RestaurantMenuService {
           delivery_status='BOOKED', courier_booking_state='BOOKED', courier_booking_error=NULL,
           status='COURIER_BOOKED', updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-        AND payment_split_state='VERIFIED'
+        AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
         AND NOT EXISTS (SELECT 1 FROM restaurant_orders other WHERE other.courier_booking_id=? AND other.order_id<>?)`)
       .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId), String(bookingId), String(orderId)).run();
@@ -1194,7 +1194,7 @@ export class RestaurantMenuService {
     const row = await this.db.prepare(
       `SELECT order_id, customer_phone, delivery_status,
         (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?) AS booking_count
-       FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1`
+       FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED' LIMIT 1`
     ).bind(safeBookingId, safeBookingId).first();
     if (!row) return { updated: false, reason: 'BOOKING_NOT_FOUND' };
     if (Number(row.booking_count) !== 1) {
@@ -1210,16 +1210,16 @@ export class RestaurantMenuService {
     const results = await this.db.batch([
       this.db.prepare(`UPDATE restaurant_orders
         SET delivery_status=?, status=?, delivered_at=CASE WHEN ?='DELIVERED' THEN ? ELSE delivered_at END, updated_at=?
-        WHERE courier_booking_id=? AND delivery_status=?
-          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
+        WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
+          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED')=1`)
         .bind(normalized, normalized === 'FAILED' ? 'DELIVERY_FAILED' : normalized,
           normalized, now, now, safeBookingId, row.delivery_status, safeBookingId),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
         (event_id, order_id, booking_id, delivery_status, customer_phone, notification_state, created_at, updated_at)
         SELECT ?, order_id, courier_booking_id, ?, customer_phone, 'PENDING', ?, ?
         FROM restaurant_orders
-        WHERE courier_booking_id=? AND delivery_status=?
-          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
+        WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
+          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED')=1`)
         .bind(eventId, normalized, now, now, safeBookingId, normalized, safeBookingId)
     ]);
     if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
