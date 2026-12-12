@@ -2,8 +2,8 @@ import { hashApprovalPayload, consumeActionApproval } from '../lib/approvalLedge
 
 function accountErasureActorId(value) {
   const raw = String(value || '').trim();
-  const match = raw.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
-  return match ? match[1].replace(/^\\+/, '') : '';
+  const match = raw.match(/^(\+?\d{10,15})(?:@(c\.us|s\.whatsapp\.net))?$/i);
+  return match ? match[1].replace(/^\+/, '') : '';
 }
 
 export const ACCOUNT_ERASURE_APPROVAL_TTL_MS = 10 * 60 * 1000;
