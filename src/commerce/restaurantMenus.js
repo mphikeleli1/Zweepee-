@@ -1631,7 +1631,7 @@ export class RestaurantMenuService {
             WHERE order_id=? AND status='REJECTED_BY_RESTAURANT'`)
             .bind(`${String(orderId)}:ORDER_REJECTED`, `❌ *Restaurant could not confirm your order*\n\nOrder: *${String(orderId)}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`, now, now, String(orderId))
         ]);
-        return { updated: Number(rejected?.[0]?.meta?.changes || 0) === 1, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
+        return { updated: false, reason: 'MENU_CHANGED', customerPhone: row.customer_phone, notificationQueued: Number(rejected?.[1]?.meta?.changes || 0) === 1 };
       }
     }
     const now = Date.now();
