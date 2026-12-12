@@ -2972,7 +2972,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
       }
-      if (!interpretationEnvelope?.tasks?.length) {
+      if (!interpretationEnvelope?.tasks?.length && !aiConfirmedJourneyAnswer) {
         return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply YES to perform exactly the preview shown, or NO to cancel. A different request will not approve this action.` };
       }
       // A newly understood request is allowed to continue; the pending preview remains parked.
