@@ -49,7 +49,8 @@ test('interview preparation is grounded in actual profile evidence', () => {
   const prep = buildInterviewPrep(profile, { title: 'Operations Manager' });
   assert.equal(prep.role, 'Operations Manager');
   assert.ok(prep.questions[1].preparation.includes('Reduced dispatch delays by 18%'));
-  assert.match(prep.instruction, /real examples only/);
+  assert.match(prep.instruction, /neutral preparation prompts and candidate-supplied evidence only/i);
+  assert.doesNotMatch(prep.instruction, /recommend what to say|assess the professional suitability/i);
 });
 
 test('professional tools understand existing mrAI job-seeker onboarding fields', () => {
