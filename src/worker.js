@@ -1223,6 +1223,19 @@ export default {
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
           };
+          const stockApproval = savedWhatsAppSession?.restaurantStockApproval;
+          if (stockApproval) return {
+            type: 'restaurant-stock-approval',
+            step: 'AWAITING_APPROVAL',
+            stateVersion: Number(stockApproval.stateVersion) || 1,
+            currentQuestion: 'This exact restaurant stock change is awaiting approval: ' +
+              String(stockApproval.available ? 'MARK AVAILABLE' : 'MARK SOLD OUT') +
+              ' for ' + String(stockApproval.itemName || 'the selected menu item') +
+              '. Reply YES to approve only this change, or NO to cancel it.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [stockApproval.restaurantId, stockApproval.itemId, stockApproval.itemName,
+              stockApproval.approvalId, stockApproval.payloadHash].filter(Boolean)
+          };
           const submission = savedWhatsAppSession?.pendingAgentExecution;
           if (submission) return {
             type: 'official-submission-approval',
