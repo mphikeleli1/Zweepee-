@@ -4288,11 +4288,8 @@ export class WhatsAppSessionEngine {
     // Self-collection and face-to-face escrow PIN release are retired.
     // mrAI supports courier-fulfilled Pay & Collect only; six-digit messages are ordinary user text.
 
-    if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
-      const txId = session.transactionId || 'tx_p2p_recent';
-      const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-      return { text: releaseResult.message };
-    }
+    // Retired escrow-release shortcut intentionally removed. Any future payment
+    // release must use the verified order state and the centralized approval ledger.
 
     // 3b. Multilingual Preference Detection
     const detectedLang = detectLanguage(text);
