@@ -3643,6 +3643,28 @@ export class WhatsAppSessionEngine {
         return { text: '❌ Checkout cancelled. No payment was taken and no order was placed. What else can I help with?' };
       }
 
+      if (buttonPayload.startsWith('remove_item_')) {
+        let itemId = '';
+        try { itemId = decodeURIComponent(buttonPayload.slice('remove_item_'.length)); } catch {
+          return { text: 'I could not verify which basket item you want removed. Your basket is unchanged.' };
+        }
+        const cart = Array.isArray(session.cart) ? session.cart : [];
+        const index = cart.findIndex(item => String(item?.id || '') === itemId);
+        if (!itemId || index < 0) return { text: 'That item is no longer in your basket. Your basket is unchanged.' };
+        cart.splice(index, 1);
+        session.cart = cart;
+        session.deliveryQuote = null;
+        session.pricing = null;
+        session.transactionId = null;
+        session.step = cart.length ? 'STATE_CART_REVIEW' : 'STATE_IDLE';
+        await this.saveSession(waId, session);
+        if (!cart.length) return { text: 'That was the last item. Your basket is now empty. Nothing has been ordered or paid.' };
+        return this.uiBuilder.renderCartScreen({
+          items: cart,
+          goodsSubtotalCents: cart.reduce((sum, entry) => sum + entry.priceCents * (entry.quantity || 1), 0)
+        });
+      }
+
       if (buttonPayload.startsWith('add_')) {
         const itemId = buttonPayload.slice(4);
         const catalogue = await this.commerce.searchCatalog('');
