@@ -1303,6 +1303,7 @@ export default {
             return {
               type: 'employer-registration',
               step: String(draft.step || 'IN_PROGRESS'),
+              stateVersion: Number(draft.stateVersion) || 1,
               currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
               knownFields: Object.keys(draft.data || {})
             };
