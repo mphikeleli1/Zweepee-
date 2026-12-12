@@ -82,12 +82,12 @@ test('location messages with captions still pass through the AI safety gate', as
 
 test('operations review includes stale courier-failure customer and owner notices', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
-  const reviewStart = source.indexOf("if (path === '/api/v25/ops/review' && method === 'GET')");
-  const reviewEnd = source.indexOf("\n    return new Response('Not Found'", reviewStart);
+  const reviewStart = source.indexOf("const staleBefore = Date.now() - 5 * 60 * 1000;");
+  const reviewEnd = source.indexOf("status: 'read_only_review'", reviewStart);
   assert.ok(reviewStart >= 0 && reviewEnd > reviewStart);
   const review = source.slice(reviewStart, reviewEnd);
   assert.match(review, /courier_failure_customer_notice_state='UNCERTAIN'/);
   assert.match(review, /courier_failure_owner_notice_state='UNCERTAIN'/);
-  assert.match(review, /courier_failure_customer_notice_state='PROCESSING' AND o\.updated_at<\?/);
-  assert.match(review, /courier_failure_owner_notice_state='PROCESSING' AND o\.updated_at<\?/);
+  assert.match(review, /courier_failure_customer_notice_state='PROCESSING' AND o\\.updated_at<\\?/);
+  assert.match(review, /courier_failure_owner_notice_state='PROCESSING' AND o\\.updated_at<\\?/);
 });
