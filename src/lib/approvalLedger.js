@@ -6,10 +6,10 @@ function canonicalActorId(value) {
   const raw = String(value || '').trim();
   // Accept only documented individual WhatsApp phone JIDs or phone numbers.
   // Never turn arbitrary text, group JIDs, or malformed identifiers into an actor.
-  const jid = raw.match(/^(\+?\d{10,15})@(c\.us|s\.whatsapp\.net)$/i);
-  const phone = raw.match(/^\+?\d{10,15}$/);
+  const jid = raw.match(/^(\\+?\\d{10,15})@(c\\.us|s\\.whatsapp\\.net)$/i);
+  const phone = raw.match(/^\\+?\\d{10,15}$/);
   if (!jid && !phone) throw new TypeError('INVALID_APPROVAL_ACTOR_ID');
-  return (jid ? jid[1] : phone[0]).replace(/^\+/, '');
+  return (jid ? jid[1] : phone[0]).replace(/^\\+/, '');
 }
 
 export async function hashApprovalPayload(value) {
@@ -47,12 +47,22 @@ export async function reserveActionApproval(db, { userId, approvalId, domain, ac
   return Number(result.meta?.changes || 0) === 1;
 }
 
-export async function releaseActionApproval(db, userId, approvalId, domain = null) {
+/**
+ * Release only the exact reservation whose actor, approval, domain, action,
+ * resource and payload digest all match. Missing identity fails closed.
+ */
+export async function releaseActionApproval(db, {
+  userId, approvalId, domain, action, resourceId, payloadHash
+}) {
   if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  for (const [name, value] of Object.entries({ approvalId, domain, action, resourceId, payloadHash })) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
+  }
   const result = await db.prepare(`
     DELETE FROM mrai_action_approval_locks
-    WHERE user_id = ? AND approval_id = ? AND (? IS NULL OR domain = ?)
-  `).bind(canonicalActorId(userId), String(approvalId), domain, domain).run();
+    WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ?
+      AND resource_id = ? AND payload_hash = ?
+  `).bind(canonicalActorId(userId), approvalId, domain, action, resourceId, payloadHash).run();
   return Number(result.meta?.changes || 0) === 1;
 }
 
