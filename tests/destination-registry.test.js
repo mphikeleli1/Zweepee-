@@ -10,7 +10,7 @@ import { HOME_AFFAIRS } from '../src/lib/homeAffairsRuleBook.js';
 test('Home Affairs separates death registration/certificate requests from deceased-estate administration', () => {
   for (const phrase of ['I need a death certificate', 'register a death', 'get an unabridged death certificate']) {
     assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'DEATH_REGISTRATION', phrase);
-    const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
+    const started = startFlow(HOME_AFFAIRS, phrase, 'Test', null, 'DEATH_REGISTRATION');
     assert.equal(started.state.problem, 'DEATH_REGISTRATION');
     assert.match(started.text, /Has the death already been registered/i);
   }
@@ -59,7 +59,7 @@ test('destination resolver routes known intents deterministically', () => {
 test('Home Affairs marriage requests enter the dedicated marriage-record preparation flow', () => {
   assert.equal(resolveDestination('I need a copy of my marriage certificate')?.id, 'HOME_AFFAIRS');
   assert.equal(classifyProblem(HOME_AFFAIRS, 'I need a copy of my marriage certificate'), 'MARRIAGE_RECORD');
-  const started = startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test');
+  const started = startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test', null, 'MARRIAGE_RECORD');
   assert.equal(started.state.problem, 'MARRIAGE_RECORD');
   assert.match(started.text, /What do you need: register a civil\/customary marriage/i);
   const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'MARRIAGE_RECORD').finish({
@@ -73,7 +73,7 @@ test('Home Affairs personal-particulars changes use a dedicated safe preparation
   const phrase = 'I need to change my surname on my Smart ID';
   assert.equal(resolveDestination(phrase)?.id, 'HOME_AFFAIRS');
   assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'PERSONAL_DETAILS');
-  const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
+  const started = startFlow(HOME_AFFAIRS, phrase, 'Test', null, 'PERSONAL_DETAILS');
   assert.equal(started.state.problem, 'PERSONAL_DETAILS');
   assert.match(started.text, /What needs to be corrected or changed/i);
   const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'PERSONAL_DETAILS').finish({
