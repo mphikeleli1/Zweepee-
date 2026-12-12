@@ -822,14 +822,29 @@ export class EmploymentJourneyEngine {
     `).bind(
       phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, row.application_id
     );
+    const auditEventId = id('application_event');
+    const auditEvent = this.db.prepare(`
+      INSERT INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, ?, 'APPROVED_BY_CANDIDATE', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM employment_applications
+        WHERE application_id=? AND candidate_id=?
+          AND status='QUEUED' AND approval_status='APPROVED' AND approved_at=?
+      )
+    `).bind(
+      auditEventId, row.application_id,
+      'Candidate explicitly approved this individual application in WhatsApp.',
+      ref, approvedAt, row.application_id, row.candidate_id, approvedAt
+    );
     const approvalResults = await this.db.batch([
-      approvalUpdate, consumeExactApproval, releaseIfNotApproved
+      approvalUpdate, consumeExactApproval, releaseIfNotApproved, auditEvent
     ]);
     if (Number(approvalResults?.[0]?.meta?.changes || 0) !== 1 ||
-        Number(approvalResults?.[1]?.meta?.changes || 0) !== 1) {
+        Number(approvalResults?.[1]?.meta?.changes || 0) !== 1 ||
+        Number(approvalResults?.[3]?.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
-    await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
     return {
       success: true, status: 'APPROVED', applicationId: row.application_id,
       applicationRef: ref, title: row.title, companyName: row.company_name,
