@@ -242,6 +242,7 @@ export class WhatsAppSessionEngine {
       'parkedJobOnboarding',
       'universalEmailDraft',
         'gmailInboxResults',
+      'workspaceStateVersion',
       'workspaceDraft',
       'pendingUniversalExecution'
     ];
