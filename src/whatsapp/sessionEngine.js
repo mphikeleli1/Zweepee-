@@ -2403,6 +2403,15 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
       }
     }
+    // A valid envelope is not enough: free text with no AI-confirmed task and no
+    // exact active-journey answer must never fall through to legacy phrase handlers.
+    // This front-door stop protects every downstream raw-text parser.
+    if (!buttonPayload && !locationObj && rawInboundText &&
+        (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
+        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
+      return { text: 'I could not confirm what you want me to do, so I have not started, changed, submitted or cancelled anything. Please explain the outcome you want in your own words.' };
+    }
+
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
     const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
@@ -4915,6 +4924,12 @@ export class WhatsAppSessionEngine {
         if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
       } else {
         const flowCtx = session.flow.ctx || {};
+        const expectedFlowVersion = Number(session.flow.stateVersion) || 1;
+        const suppliedFlowVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+        if (!aiConfirmedJourneyAnswer || suppliedFlowVersion !== expectedFlowVersion ||
+            String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase()) {
+          return { text: 'I have not advanced this Rule Book journey because the AI could not confirm that your entire message answers its current question. Your saved progress is unchanged. Please answer the question shown, or tell me what new task you want.' };
+        }
         const fres = stepFlow(frb, session.flow, text);
         session.flow = fres.state;
         if (fres.rejected && fres.state && fres.state.fails >= 2) { // two refused answers in a row: pause instead of nagging
