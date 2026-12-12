@@ -17,6 +17,33 @@ const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
 });
 
+
+function stableSerialize(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(stableSerialize).join(',') + ']';
+  return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stableSerialize(value[key])).join(',') + '}';
+}
+
+/** Hash only the state that can change the meaning of the current pending answer/approval. */
+export async function createStateVersion(snapshot) {
+  const bytes = new TextEncoder().encode(stableSerialize(snapshot || {}));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function buildJourneyStateSnapshot(session = {}, employment = null) {
+  const activeEmployment = employment && typeof employment === 'object'
+    ? { step: employment.step || null, isPaused: employment.isPaused === true, data: employment.data || {} }
+    : null;
+  return {
+    pendingAccountErasure: session?.pendingAccountErasure === true,
+    pendingUniversalExecution: session?.pendingUniversalExecution
+      ? { id: session.pendingUniversalExecution.id || null, previewVersion: session.pendingUniversalExecution.previewVersion || null }
+      : null,
+    employment: activeEmployment
+  };
+}
+
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -115,10 +142,14 @@ export function validateInterpretationEnvelope(envelope, {
   messageId,
   allowedIntents = [],
   now = Date.now(),
-  maxAgeMs = 2 * 60 * 1000
+  maxAgeMs = 2 * 60 * 1000,
+  stateVersion = null
 } = {}) {
   if (!envelope || envelope.version !== 1 || envelope.source !== 'AI_INTERPRETATION') {
     return { ok: false, code: 'MISSING_OR_INVALID_INTERPRETATION_ENVELOPE' };
+  }
+  if (stateVersion !== null && envelope.stateVersion !== stateVersion) {
+    return { ok: false, code: 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH' };
   }
   if (envelope.actorId !== actorId || envelope.id !== messageId) {
     return { ok: false, code: 'INTERPRETATION_ENVELOPE_ACTOR_OR_MESSAGE_MISMATCH' };

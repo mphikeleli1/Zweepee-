@@ -45,7 +45,7 @@ import { buildCv, getCvMissingFields, getCvStorage } from './employment/cvBuilde
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
-import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from './lib/interpretationEnvelope.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1099,16 +1099,26 @@ export default {
         const incomingForIntent = String(messageText || '').trim();
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        const savedEmploymentState = sender
+          ? await new JobSeekerOnboardingEngine(env?.USERS_KV).getOnboardingState(sender)
           : null;
+        const savedSessionState = !buttonPayload && !locationObj && incomingForIntent.length > 0
+          ? await sessionEngine.getSession(sender)
+          : null;
+        const journeyStateSnapshot = buildJourneyStateSnapshot(savedSessionState || {}, savedEmploymentState);
+        const interpretationStateVersion = await createStateVersion(journeyStateSnapshot);
+        const activeJourney = savedSessionState?.pendingAccountErasure
+          ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
+          : savedSessionState?.pendingUniversalExecution
+            ? { type: 'external_action_approval', currentQuestion: `A prepared ${savedSessionState.pendingUniversalExecution.service || 'Google Workspace'} action (${savedSessionState.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } }
+            : savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
+              ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+              : null;
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-                  : null
+                activeJourney
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
@@ -1128,6 +1138,7 @@ export default {
           messageId: interpretationMessageId,
           actorId: sender,
           rawText: incomingForIntent,
+          stateVersion: interpretationStateVersion,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
@@ -1221,6 +1232,12 @@ export default {
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const latestSessionState = await sessionEngine.getSession(sender);
+          const currentJourneyStateVersion = await createStateVersion(buildJourneyStateSnapshot(latestSessionState, onboardingState));
+          if (interpretationEnvelope?.stateVersion !== currentJourneyStateVersion) {
+            await transportAdapter.sendMessage(sender, { text: 'Your saved journey changed while I was interpreting that message. I have not applied it. Please send your request again so I can check it against the current state.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'stale-journey-state', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;

@@ -198,6 +198,17 @@ function whatsappEmailHarness() {
   engine.commerce = { async searchCatalog() { return []; } };
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
+  engine.aiInterpreter = async (text, context = null) => {
+    const values = context?.activeJourney?.answerContract?.values || [];
+    if (values.length) {
+      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+        : null;
+      if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
+    }
+    const isNewRequest = /\bjoke\b/i.test(String(text));
+    return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
+  };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
   const calls = { prepare:0, execute:0, preparedInput:null };
@@ -677,4 +688,20 @@ test('Google Drive response reader caps streamed text when Content-Length is abs
 test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
+});
+
+
+test('a new AI-interpreted request does not approve or erase a pending Google preview', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const pendingBefore = { ...engine.session.pendingUniversalExecution };
+  const result = await engine.handleIncomingMessage('27820000000','tell me a joke');
+  assert.ok(result.text);
+  assert.equal(calls.execute,0);
+  assert.equal(engine.session.pendingUniversalExecution.id,pendingBefore.id);
+  assert.equal(engine.session.pendingUniversalExecution.previewVersion,pendingBefore.previewVersion);
+  assert.doesNotMatch(result.text,/awaiting approval/i);
 });

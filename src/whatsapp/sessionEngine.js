@@ -36,7 +36,7 @@ import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.j
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
-import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -66,8 +66,6 @@ import { PaystackPaymentGateway } from '../payments/paystack.js';
 import { PayFastPaymentGateway } from '../payments/payfast.js';
 import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
-import { processRound2RuleBookRequest } from './round2Handlers.js';
-import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 export class WhatsAppSessionEngine {
@@ -390,21 +388,8 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (r2Result) {
-      const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
-      const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
-      if (providerUnavailable) {
-        const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
-        return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
-      }
-      return r2Result;
-    }
-
-    const regResult = processRegressionRuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (regResult) {
-      return regResult;
-    }
+    // Legacy Round-2 and regression phrase packs are retired from runtime routing.
+    // Their scenarios remain available to unit tests; free text must use the AI envelope.
 
     const lower = (rawText || '').toLowerCase();
 
@@ -2256,21 +2241,37 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
+    // Read the exact pending-state snapshot before validating the AI envelope.
+    // The same snapshot version is checked at the Worker boundary and here.
+    const gateSession = !buttonPayload && !locationObj && rawInboundText ? await this.getSession(waId) : null;
+    const gateEmploymentState = !buttonPayload && !locationObj && rawInboundText
+      ? await this.jobOnboardingEngine?.getOnboardingState?.(waId) || null
+      : null;
+    const gateStateVersion = !buttonPayload && !locationObj && rawInboundText
+      ? await createStateVersion(buildJourneyStateSnapshot(gateSession || {}, gateEmploymentState))
+      : null;
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
-      // Internal redispatches (for example, resuming a saved task) are new
-      // interpretation events. They must go through AI too; they do not inherit
-      // the original user's envelope or bypass the same contract.
+      // Internal redispatches are fresh interpretation events bound to current state.
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
-          const internalInterpretation = await this.aiInterpreter(rawInboundText);
+          const internalInterpretation = await this.aiInterpreter(rawInboundText, {
+            activeJourney: gateSession?.pendingAccountErasure
+              ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
+              : gateSession?.pendingUniversalExecution
+                ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+                : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
+                  ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
+                  : null
+          });
           const internalId = `internal:${crypto.randomUUID()}`;
           const internalResult = createInterpretationEnvelope({
             interpretationResult: internalInterpretation,
             messageId: internalId,
             actorId: waId,
             rawText: rawInboundText,
+            stateVersion: gateStateVersion,
             allowedIntents: INTENT_WHITELIST
           });
           interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
@@ -2282,7 +2283,8 @@ export class WhatsAppSessionEngine {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
-        allowedIntents: INTENT_WHITELIST
+        allowedIntents: INTENT_WHITELIST,
+        stateVersion: gateStateVersion
       });
       if (!envelopeCheck.ok) {
         console.error('[intent-gate] session engine rejected unbound or invalid AI envelope:', envelopeCheck.code);
@@ -2298,7 +2300,7 @@ export class WhatsAppSessionEngine {
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
-    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'confirm') {
       const erasureSession = await this.getSession(waId);
       if (!erasureSession.pendingAccountErasure) {
         return { text: 'There is no pending account deletion request. Nothing was deleted.' };
@@ -2320,7 +2322,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'cancel') {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
         delete erasureSession.pendingAccountErasure;
@@ -2941,7 +2943,10 @@ export class WhatsAppSessionEngine {
     // and send only after the user explicitly approves that exact preview.
     if (intakeSession.pendingUniversalExecution) {
       const pending = intakeSession.pendingUniversalExecution;
-      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+      const approvalAnswer = aiConfirmedJourneyAnswer
+        ? String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase()
+        : '';
+      if (approvalAnswer === 'yes') {
         try {
           const result = await this.universalExecution.service.approveAndExecute({
             executionId: pending.id,
@@ -2965,12 +2970,15 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
         }
       }
-      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+      if (approvalAnswer === 'no') {
         delete intakeSession.pendingUniversalExecution;
         await this.saveSession(waId, intakeSession);
         return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
       }
-      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+      if (!interpretationEnvelope?.tasks?.length) {
+        return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply YES to perform exactly the preview shown, or NO to cancel. A different request will not approve this action.` };
+      }
+      // A newly understood request is allowed to continue; the pending preview remains parked.
     }
 
     if (intakeSession.universalEmailDraft) {
@@ -3471,52 +3479,7 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Resolve tied destination names before onboarding or legacy handlers can intercept.
-    // This is deterministic catalogue matching; no AI guess is used to choose a destination.
-    const directDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (
-      directDestinationMatch?.ambiguous &&
-      !session.pendingDestinationClarification &&
-      !session.pendingOrchestration?.tasks?.length
-    ) {
-      const candidates = directDestinationMatch.alternatives || [];
-      const task = {
-        id: 1,
-        intent: 'DESTINATION_SELECTION',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: candidates,
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: {
-          handler: 'DESTINATION_CLARIFICATION',
-          dispatch: 'DESTINATION_CLARIFICATION',
-          destinationId: null,
-          candidates,
-          capability: 'clarification-required',
-          availability: 'AWAITING_USER_CHOICE'
-        },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = {
-        version: 1,
-        tasks: [task],
-        activeTaskId: null,
-        status: 'AWAITING_TASK_SELECTION',
-        createdAt: Date.now()
-      };
-      session.pendingDestinationClarification = { taskId: task.id, candidates };
-      await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-      return {
-        type: 'DESTINATION_CLARIFICATION',
-        text: `I found more than one possible destination. Please choose before starting anything:\n\n${options}\n\nReply with the number or service name. Nothing has been started.`
-      };
-    }
-
+    // Destination ambiguity must come from AI-produced task data, never a second raw-text classifier.
     if (session.pendingDestinationClarification) {
       const pending = session.pendingDestinationClarification;
       const plan = session.pendingOrchestration;

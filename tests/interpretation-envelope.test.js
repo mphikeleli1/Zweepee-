@@ -160,3 +160,19 @@ test('drops control intents without a required decision while allowing missing a
   assert.equal(result.envelope.tasks[0].entities.decision, 'APPROVE');
   assert.equal(result.envelope.tasks[0].entities.applicationRef, undefined);
 });
+
+
+test('binds active approvals to a deterministic pending-state version', async () => {
+  const { createStateVersion, buildJourneyStateSnapshot } = await import('../src/lib/interpretationEnvelope.js');
+  const first = buildJourneyStateSnapshot({ pendingUniversalExecution: { id: 'exec-1', previewVersion: 'v1' } }, null);
+  const second = buildJourneyStateSnapshot({ pendingUniversalExecution: { id: 'exec-2', previewVersion: 'v1' } }, null);
+  const firstVersion = await createStateVersion(first);
+  const secondVersion = await createStateVersion(second);
+  assert.notEqual(firstVersion, secondVersion);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{ intent: 'JOB_SEEKING', evidence: 'find work', confidence: 0.9 }] } },
+    messageId: 'state-1', actorId: 'user1', rawText: 'find work', stateVersion: firstVersion, allowedIntents
+  });
+  assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: firstVersion }).ok, true);
+  assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: secondVersion }).code, 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH');
+});
