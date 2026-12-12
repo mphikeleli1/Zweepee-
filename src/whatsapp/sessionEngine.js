@@ -4702,48 +4702,31 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // 2. Multi-Vertical Dispute Handler
-    const lowerText = text.toLowerCase();
-    if (hasIntent('COMPLAINT_DISPUTE') && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
-      let vertical = 'FLEET_FAULT_DELIVERY';
-      let issueCode = 'DELIVERY_FAILURE';
-
-      if (lowerText.includes('meter') || lowerText.includes('electricity') || lowerText.includes('token')) {
-        vertical = 'AIRTIME_DATA_ELECTRICITY';
-        issueCode = 'TOKEN_NOT_RECEIVED';
-      } else if (lowerText.includes('hotel') || lowerText.includes('checkin') || lowerText.includes('flight')) {
-        vertical = 'TRAVEL_HOTEL_FLIGHT';
-        issueCode = 'CHECKIN_REFUSED';
-      } else if (lowerText.includes('deposit') || lowerText.includes('rental')) {
-        vertical = 'CAR_RENTAL';
-        issueCode = 'DEPOSIT_HOLD_DISPUTE';
-      } else if (lowerText.includes('ticket') || lowerText.includes('barcode') || lowerText.includes('quicket')) {
-        vertical = 'EVENT_TICKETS';
-        issueCode = 'INVALID_BARCODE';
-      } else if (lowerText.includes('esim') || lowerText.includes('airalo')) {
-        vertical = 'ESIM_DATA';
-        issueCode = 'PROFILE_ACTIVATION_FAILED';
-      } else if (lowerText.includes('locker') || lowerText.includes('pudo') || lowerText.includes('pin expired')) {
-        vertical = 'COURIER_LOCKER';
-        issueCode = 'LOCKER_PIN_EXPIRED';
-      } else if (lowerText.includes('double debited') || lowerText.includes('duplicate payment') || lowerText.includes('stitch')) {
-        vertical = 'INSTANT_EFT_BANK';
-        issueCode = 'DUPLICATE_DEBIT';
-      } else if (lowerText.includes('rates') || lowerText.includes('tshwane') || lowerText.includes('joburg')) {
-        vertical = 'MUNICIPAL_RATES';
-        issueCode = 'PAYMENT_CLEARANCE_QUERY';
+    // 2. Multi-Vertical Dispute Handler.
+    // The AI-selected destination is the only routing key; raw wording is
+    // retained solely as the user's evidence/details, never as a route selector.
+    const disputeTask = (interpretationEnvelope?.tasks || []).find(task => task.intent === 'COMPLAINT_DISPUTE');
+    const disputeDestinationId = String(disputeTask?.entities?.destinationId || '').toUpperCase();
+    const disputeRoute = ({
+      MUNICIPAL: { vertical: 'MUNICIPAL_RATES', issueCode: 'PAYMENT_CLEARANCE_QUERY' },
+      TRAVEL: { vertical: 'TRAVEL_HOTEL_FLIGHT', issueCode: 'CHECKIN_REFUSED' },
+      COURIER: { vertical: 'COURIER_LOCKER', issueCode: 'LOCKER_PIN_EXPIRED' },
+      PAYMENTS: { vertical: 'INSTANT_EFT_BANK', issueCode: 'DUPLICATE_DEBIT' },
+      GROCERY: { vertical: 'FLEET_FAULT_DELIVERY', issueCode: 'DELIVERY_FAILURE' },
+      TRANSPORT: { vertical: 'FLEET_FAULT_DELIVERY', issueCode: 'DELIVERY_FAILURE' }
+    })[disputeDestinationId];
+    if (hasIntent('COMPLAINT_DISPUTE')) {
+      if (!disputeRoute) {
+        return { text: 'I understand this is a complaint or dispute, but I could not verify a supported dispute pathway for the destination. I have not opened a case or contacted a provider. Please clarify which service or organisation the dispute concerns.' };
       }
-
       const dispute = await this.disputeEngine.fileMultiVerticalDispute({
         orderId: session.transactionId || 'tx_recent_order',
         customerPhone: waId,
-        vertical,
-        issueCode,
+        vertical: disputeRoute.vertical,
+        issueCode: disputeRoute.issueCode,
         details: text
       });
-
       const autoRes = await this.disputeEngine.autoResolveVerticalDispute(dispute.disputeId);
-
       return this.uiBuilder.renderDisputeResolutionScreen({
         disputeId: dispute.disputeId,
         resolutionMessage: autoRes.customerMessage
