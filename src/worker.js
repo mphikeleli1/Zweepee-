@@ -4089,7 +4089,6 @@ export default {
               created.reason || 'RECOVERY_OFFER_NOT_CREATED');
             continue;
           }
-          await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'OFFERED');
         }
       }
 
