@@ -1124,6 +1124,44 @@ export default {
               knownFields: Object.keys(savedRuleBookFlow.answers || {})
             }
           : null;
+        let pendingEmployerFormJourney = null;
+        if (env?.DB?.prepare && sender) {
+          try {
+            const pendingForm = await new EmploymentJourneyEngine(env.DB).getPendingLeverQuestions(sender);
+            if (pendingForm?.pending) {
+              const current = pendingForm.pending.questions?.[pendingForm.pending.index];
+              if (current) pendingEmployerFormJourney = {
+                type: 'employer-application-form',
+                step: `${pendingForm.pending.applicationId}:${pendingForm.pending.index}`,
+                currentQuestion: String(current.label || current.text || current.fieldName || 'Please answer the employer application question.'),
+                answerContract: { type: 'text' },
+                knownFields: [pendingForm.pending.applicationId, current.fieldName].filter(Boolean)
+              };
+            }
+          } catch (error) {
+            console.error('[intent-gate] pending employer question context unavailable:', error?.message || error);
+          }
+        }
+        const menuJourneyPrompts = {
+          NAME: 'What is the restaurant name?',
+          AUTH: 'Are you authorised to manage this restaurant? Reply yes or no.',
+          ADDRESS_ONLY: 'What is the restaurant pickup address?',
+          ADDRESS: 'What is the restaurant pickup address?',
+          ITEMS: 'Please provide the restaurant menu items and their prices.',
+          REVIEW: 'Review the exact restaurant menu preview. Do you approve publishing this menu, or do you want changes?'
+        };
+        const activeMenuStep = String(savedWhatsAppSession?.restaurantMenuStep || '').toUpperCase();
+        const activeMenuJourney = activeMenuStep && menuJourneyPrompts[activeMenuStep]
+          ? {
+              type: 'restaurant-menu-setup',
+              step: activeMenuStep,
+              currentQuestion: menuJourneyPrompts[activeMenuStep],
+              answerContract: ['AUTH', 'REVIEW'].includes(activeMenuStep)
+                ? { type: 'choice', values: activeMenuStep === 'AUTH' ? ['yes', 'no'] : ['yes', 'no', 'update', 'change'] }
+                : { type: 'text' },
+              knownFields: []
+            }
+          : null;
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1179,7 +1217,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney || activeRuleBookJourney ||
+        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
