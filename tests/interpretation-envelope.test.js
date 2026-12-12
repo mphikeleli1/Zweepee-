@@ -189,3 +189,12 @@ test('binds an active answer to its exact journey type', () => {
   const forged={...built.envelope,activeJourneyType:'unknown_journey'};
   assert.equal(validateInterpretationEnvelope(forged,{ actorId:'user1',messageId:'journey-type-1',allowedIntents,stateVersion:'state-v1' }).code,'INVALID_ACTIVE_JOURNEY_TYPE');
 });
+
+
+test('rejects an active answer that is not bound to a named journey', () => {
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:'yes', answer_value:'yes' } } },
+    messageId:'journey-type-missing', actorId:'user1', rawText:'yes', allowedIntents
+  });
+  assert.equal(validateInterpretationEnvelope(built.envelope,{ actorId:'user1',messageId:'journey-type-missing',allowedIntents }).code,'ACTIVE_JOURNEY_TYPE_REQUIRED');
+});
