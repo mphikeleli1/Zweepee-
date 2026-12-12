@@ -274,16 +274,27 @@ export class WhatsAppSessionEngine {
     if (!destination || destination.id !== destinationId) {
       return { type: 'HEAVYWEIGHT_GUIDE', text: 'I cannot verify that preparation destination. Your task remains saved; nothing has been started.' };
     }
-    session.heavyweightJourney = {
-      destinationId,
-      destinationLabel: destination.label,
-      stepIndex: 0,
-      answers: {},
-      orchestrationTaskId: Number.isInteger(route.taskId) ? route.taskId : null,
-      startedAt: new Date().toISOString(),
-      questionKey: String(guide.steps[0].key || ''),
-      stateVersion: 1
-    };
+    const taskId = Number.isInteger(route.taskId) ? route.taskId : null;
+    const existing = session.heavyweightJourney;
+    if (existing?.destinationId === destinationId && existing.orchestrationTaskId === taskId &&
+        existing.status === 'PAUSED' && Number.isInteger(Number(existing.stepIndex)) &&
+        guide.steps[Number(existing.stepIndex)]?.key === existing.questionKey) {
+      existing.status = 'ACTIVE';
+      existing.stateVersion = (Number(existing.stateVersion) || 0) + 1;
+      delete existing.pausedAt;
+    } else {
+      session.heavyweightJourney = {
+        destinationId,
+        destinationLabel: destination.label,
+        stepIndex: 0,
+        answers: {},
+        orchestrationTaskId: taskId,
+        startedAt: new Date().toISOString(),
+        questionKey: String(guide.steps[0].key || ''),
+        stateVersion: 1,
+        status: 'ACTIVE'
+      };
+    }
     return {
       type: 'HEAVYWEIGHT_GUIDE',
       ruleBooksLoaded: [destinationId],
