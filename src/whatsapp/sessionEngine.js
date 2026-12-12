@@ -2308,6 +2308,25 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
     const text = String(incomingText || buttonPayload || '').trim();
+    if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
+      if (typeof this.aiInterpreter !== 'function') {
+        return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
+      }
+      const internalMessageId = 'internal:' + crypto.randomUUID();
+      const interpretationResult = await this.aiInterpreter(rawInboundText);
+      const generated = createInterpretationEnvelope({
+        interpretationResult,
+        messageId: internalMessageId,
+        actorId: waId,
+        rawText: rawInboundText,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!generated.ok) {
+        return { text: 'I could not confidently classify that request. Nothing has been executed. Please rephrase it.' };
+      }
+      interpretationEnvelope = generated.envelope;
+      expectedMessageId = internalMessageId;
+    }
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
