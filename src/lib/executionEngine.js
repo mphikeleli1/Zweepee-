@@ -94,16 +94,69 @@ export class AgentExecutionEngine {
       return { success: false, status: 'EXPLICIT_APPROVAL_REQUIRED' };
     }
     const adapter = this.adapters[row.destination];
-    if (!adapter || typeof adapter.execute !== 'function') {
-      return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
-    }
+    const canExecute = !!adapter && typeof adapter.execute === 'function';
+    const approvedAt = approval.approvedAt;
+    const updatedAt = this.clock();
 
-    const claimed = await this.db.prepare(`
-      UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
-      WHERE execution_id=? AND status='AWAITING_APPROVAL'
-    `).bind(approval.approvedAt, this.clock(), executionId).run();
-    if (Number(claimed.meta?.changes || 0) !== 1) {
-      return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
+    // For WhatsApp official submissions, consume the exact central approval
+    // and claim the execution in one D1 transaction. A crash can therefore
+    // never burn an approval while leaving the execution unclaimed.
+    if (approval.actionApprovalLock) {
+      const lock = approval.actionApprovalLock;
+      const actorId = String(row.actor_id || '').replace(/^\\+/, '').replace(/@(c\\.us|s\\.whatsapp\\.net)$/i, '');
+      if (!/^\\d{10,15}$/.test(actorId) ||
+          lock.domain !== 'OFFICIAL_SUBMISSION' ||
+          lock.action !== 'SUBMIT_OR_LODGE' ||
+          lock.resourceId !== executionId ||
+          lock.payloadHash !== row.payload_hash ||
+          !Number.isFinite(Number(lock.expiresAt)) ||
+          Number(lock.expiresAt) <= Date.now() ||
+          typeof this.db.batch !== 'function') {
+        return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
+      }
+      const nextState = canExecute ? 'EXECUTING' : 'APPROVED';
+      const update = this.db.prepare(`
+        UPDATE agent_executions
+        SET status=?, approved_at=?, updated_at=?
+        WHERE execution_id=? AND actor_id=? AND destination=? AND action=?
+          AND status='AWAITING_APPROVAL' AND payload_hash=? AND payload_json=?
+          AND expires_at > ?
+      `).bind(nextState, approvedAt, updatedAt, executionId, row.actor_id,
+        row.destination, row.action, row.payload_hash, row.payload_json, approvedAt);
+      const consume = this.db.prepare(`
+        DELETE FROM mrai_action_approval_locks
+        WHERE user_id=? AND approval_id=? AND domain=? AND action=?
+          AND resource_id=? AND payload_hash=? AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM agent_executions
+            WHERE execution_id=? AND actor_id=? AND status=? AND approved_at=?
+              AND payload_hash=? AND payload_json=?
+          )
+      `).bind(actorId, executionId, lock.domain, lock.action, lock.resourceId,
+        lock.payloadHash, Number(lock.expiresAt), executionId, row.actor_id,
+        nextState, approvedAt, row.payload_hash, row.payload_json);
+      let batch;
+      try { batch = await this.db.batch([update, consume]); }
+      catch (_) { return { success: false, status: 'APPROVAL_CLAIM_UNCERTAIN', executed: 'UNKNOWN', retryAllowed: false, executionId }; }
+      if (Number(batch?.[0]?.meta?.changes || 0) !== 1 ||
+          Number(batch?.[1]?.meta?.changes || 0) !== 1) {
+        return { success: false, status: 'EXACT_APPROVAL_NOT_CLAIMED', executed: false, executionId };
+      }
+      if (!canExecute) {
+        return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId, approved: true };
+      }
+    } else {
+      // Legacy callers are retained only for non-ledger test/compatibility paths.
+      if (!canExecute) {
+        return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
+      }
+      const claimed = await this.db.prepare(`
+        UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
+        WHERE execution_id=? AND status='AWAITING_APPROVAL'
+      `).bind(approvedAt, updatedAt, executionId).run();
+      if (Number(claimed.meta?.changes || 0) !== 1) {
+        return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
+      }
     }
 
     let result;
