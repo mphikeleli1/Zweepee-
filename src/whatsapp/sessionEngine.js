@@ -2395,29 +2395,25 @@ export class WhatsAppSessionEngine {
         if (!this.db?.prepare) {
           return { text: '🛡️ Secure approval storage is unavailable. Nothing was deleted. Please try again later.' };
         }
-        // Re-reserve only the exact same erasure action so an interrupted,
-        // partially completed deletion can be retried only after the user
-        // repeats the full destructive confirmation phrase.
-        const reserved = await reserveActionApproval(this.db, {
-          userId: waId, approvalId: erasureApproval.approvalId, domain: 'PRIVACY',
-          action: 'ERASE_PERSONAL_ACCOUNT', resourceId: erasureApproval.actorId,
-          payloadHash: erasureApproval.payloadHash, expiresAt: erasureApproval.expiresAt
-        });
-        if (!reserved) return { text: '🛡️ I could not revalidate the exact account-deletion approval. Nothing was deleted.' };
         const result = await erasePersonalAccount({
           env: this.env,
           waId,
           approval: erasureApproval,
           googleOAuth: this.universalExecution?.googleOAuth || null
         });
-        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        if (!result.success) {
+          if (result.status === 'ERASURE_APPROVAL_NOT_FOUND' || result.status === 'ERASURE_APPROVAL_INVALID') {
+            return { text: 'The exact account-deletion approval is no longer active. Nothing was deleted. Please request account deletion again and review the confirmation before proceeding.' };
+          }
+          return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        }
         const googleNote = result.googleRevocationUnconfirmed
           ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
           : '';
         return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
       } catch (error) {
         console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please request account deletion again, review the confirmation, and confirm again; if the problem continues, contact mrAI support.' };
       }
     }
 
