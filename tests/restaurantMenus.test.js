@@ -1848,7 +1848,7 @@ test('courier booking is not collection: only a provider PICKED_UP event advance
   assert.ok(update);
   assert.equal(update.args[0], 'PICKED_UP');
   assert.equal(update.args[1], 'PICKED_UP');
-  assert.match(update.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
+  assert.ok(update.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
 });
 
 test('a terminal courier delivery failure cannot later be changed to delivered', async () => {
