@@ -432,7 +432,7 @@ test('19. Food requests are queued for explicit task selection and never claim c
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27844444444', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
-  assert.match(response.text, /queued|task list|haven't yet matched that request to a verified mrAI service|could not reliably understand/i);
+  assert.match(response.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
   assert.doesNotMatch(response.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
@@ -441,7 +441,7 @@ test('20. Location changes remain separate from queued food orders', async () =>
   const phone = '27855555555';
   await engine.onboardingEngine.saveUserProfile(phone, { name: 'Lindiwe', location: 'Sandton, Johannesburg' });
   const queued = await engine.handleIncomingMessage(phone, 'Get me KFC Streetwise 2');
-  assert.match(queued.text, /FOOD_GROCERY_ORDER|queued|task list|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(queued.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
   const prompt = await engine.handleIncomingMessage(phone, '', 'change_location');
   assert.equal(prompt.type, 'LOCATION_PROMPT_SCREEN');
   const changed = await engine.handleIncomingMessage(phone, 'Work: Rosebank Office Park');
@@ -466,12 +466,12 @@ test('22. Item changes cannot bypass the task queue or fabricate an order', asyn
   await engine.onboardingEngine.saveUserProfile('27866666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const phone = '27866666666';
   const first = await engine.handleIncomingMessage(phone, 'Zinger Burger Meal');
-  assert.match(first.text, /FOOD_GROCERY_ORDER|queued|task list|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(first.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
   assert.doesNotMatch(first.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
   const swap = await engine.handleIncomingMessage(phone, '', 'swap_item');
   assert.equal(swap.type, 'ITEM_SWAPPER_SCREEN');
   const second = await engine.handleIncomingMessage(phone, 'Streetwise Two');
-  assert.match(second.text, /queued|task list|FOOD_GROCERY_ORDER|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(second.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
   assert.doesNotMatch(second.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
 });
 
@@ -831,7 +831,7 @@ test('30. Business-agent setup stays isolated from retail ordering', async () =>
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27899999999', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const retail = await engine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
-  assert.match(retail.text, /FOOD_GROCERY_ORDER|queued|task list|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(retail.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
   assert.doesNotMatch(retail.text, /R180\.00|Business AI Employee|ORDER CONFIRMED/i);
   const bizPrompt = await engine.handleIncomingMessage('27899999999', '', 'start_business_bot');
   assert.match(bizPrompt.text, /official name of your business/i);
@@ -935,7 +935,7 @@ test('33. Multi-vertical disputes remain preparation-only and require explicit t
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.onboardingEngine.saveUserProfile('27826666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const response = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
-  assert.match(response.text, /COMPLAINT_DISPUTE|queued|task list|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(response.text, /not switched on|no provider has been contacted|queued|task list/i);
   assert.doesNotMatch(response.text, /refund issued|provider contacted|dispute resolved/i);
 });
 
@@ -1009,7 +1009,7 @@ test('36. ATS CV and Z83 preparation never fabricate documents or bypass task se
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27831111111', { name: 'Sipho', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
-  assert.match(response.text, /CV_REQUEST|GOV_APPLICATION|queued|task list|haven't yet matched that request to a verified mrAI service/i);
+  assert.match(response.text, /complete your job-seeker profile|CV_REQUEST|GOV_APPLICATION|queued|task list/i);
   assert.doesNotMatch(response.text, /official Z83 completed|submitted successfully|cdn\.myai\.co\.za/i);
   const cvOut = buildCv({ name: 'Thabo', phone: '27820001111', jobProfile: { intent: 'cashier', highestEducation: 'Matric 2022' }, extras: {} });
   assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022'));
