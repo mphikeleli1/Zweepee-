@@ -1232,6 +1232,12 @@ export default {
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const latestSessionState = await sessionEngine.getSession(sender);
+          const currentJourneyStateVersion = await createStateVersion(buildJourneyStateSnapshot(latestSessionState, onboardingState));
+          if (interpretationEnvelope?.stateVersion !== currentJourneyStateVersion) {
+            await transportAdapter.sendMessage(sender, { text: 'Your saved journey changed while I was interpreting that message. I have not applied it. Please send your request again so I can check it against the current state.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'stale-journey-state', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+          }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
