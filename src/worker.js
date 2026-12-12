@@ -443,12 +443,12 @@ export function isFoodCourierQuoteExpiredWhenReady(order, now = Date.now()) {
     Number.isFinite(now) && now >= expiresAt;
 }
 
-export function isFoodPaymentWithinCourierQuote(order) {
+export function isFoodCourierQuoteValidForBooking(order, now = Date.now()) {
   const paidAt = Number(order?.paid_at);
   const quoteExpiresAt = Number(order?.quote_expires_at);
   return Number.isSafeInteger(paidAt) && paidAt > 0 &&
     Number.isSafeInteger(quoteExpiresAt) && quoteExpiresAt > 0 &&
-    paidAt < quoteExpiresAt;
+    paidAt < quoteExpiresAt && Number.isFinite(now) && now < quoteExpiresAt;
 }
 
 async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
@@ -459,7 +459,7 @@ async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentR
   if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
       await restaurantOrders.claimCourierBooking(order.order_id)) {
     const courier = new TransportAggregator({ env });
-    booking = isFoodPaymentWithinCourierQuote(order)
+    booking = isFoodCourierQuoteValidForBooking(order, Date.now())
       ? await courier.bookLiveDelivery({
         orderId: order.order_id,
         providerId: order.courier_provider,
