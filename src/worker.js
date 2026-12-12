@@ -1257,9 +1257,7 @@ export default {
             experienceAndSkills: 'EXPERIENCE_SKILLS',
             email: 'EMAIL'
           };
-          if (mixedConsequentialRequest) {
-            employmentReply = 'I understood more than one request, including an approval or permission change. For safety, I have not changed anything. Please send the approval or permission decision in a separate message.';
-          } else if (resumeJobSearch) {
+          if (resumeJobSearch) {
             const badField = Object.keys(contaminatedFieldSteps)
               .find(field => contaminatedAnswer(onboardingState.data?.[field]));
             if (badField) {
@@ -1268,7 +1266,9 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          if (savedJobTitleQuery && hasSavedJobState) {
+          if (mixedConsequentialRequest) {
+            employmentReply = 'I understood more than one request, including an approval or permission change. For safety, I have not changed anything. Please send the approval or permission decision in a separate message.';
+          } else if (savedJobTitleQuery && hasSavedJobState) {
             // A profile question previously swallowed as an education answer is not valid profile data.
             const savedEducation = String(onboardingState.data?.highestEducation || '');
             if (/\b(?:what|wat)\b.*\b(job title|profile)\b/i.test(savedEducation)) {
@@ -1505,8 +1505,8 @@ export default {
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
           } else if (mandateControlAction === 'REVOKE') {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
