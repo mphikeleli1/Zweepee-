@@ -1507,3 +1507,24 @@ test('expired replacement quotes are terminalized and remain eligible for one cu
   assert.deepEqual(await service.listPendingFoodDeliveryRecoveryNotices(10), []);
   assert.match(statements[1].sql, /offer_state IN \('PENDING_APPROVAL','EXPIRED'\)/);
 });
+
+
+test('customer recovery status lookup is bound to both exact order and WhatsApp identity', async () => {
+  let statement;
+  const expected = { order_id: 'food_order_123', customer_phone: '27820000000', offer_state: 'PAYMENT_PENDING' };
+  const db = {
+    prepare(sql) {
+      statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.first = async () => expected;
+      return statement;
+    }
+  };
+  const result = await new RestaurantMenuService(db).getLatestFoodDeliveryRecoveryForOrder(
+    'food_order_123', '27820000000'
+  );
+  assert.equal(result, expected);
+  assert.match(statement.sql, /WHERE order_id=\? AND customer_phone=\?/);
+  assert.match(statement.sql, /ORDER BY created_at DESC LIMIT 1/);
+  assert.deepEqual(statement.args, ['food_order_123', '27820000000']);
+});
