@@ -36,3 +36,11 @@ test('worker does not attach a competing raw-text classifier to the session engi
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /sessionEngine\.aiInterpreter\s*=/);
 });
+
+test('worker applies the professional-advice block before session execution', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const gate = source.indexOf('isProfessionalAdviceRequest(frontDoorInterpretation)');
+  const dispatch = source.indexOf('sessionEngine.handleIncomingMessage(sender');
+  assert.ok(gate >= 0 && dispatch > gate,
+    'professional-advice policy must run before session execution');
+});
