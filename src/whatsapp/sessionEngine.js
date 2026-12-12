@@ -3997,6 +3997,8 @@ export class WhatsAppSessionEngine {
         const items = parseRestaurantMenu(menuText);
         if (!items.length) return { text: 'I could not read any reliable item-and-price pairs. Please use one per line, like *Chicken burger - R65*. I will not guess missing prices.' };
         if (!this.db?.prepare) return { text: '🛡️ Secure approval storage is unavailable. Your menu has not been published. Please try again later.' };
+        const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'restaurant-menu');
+        if (approvalConflict.blocked) return { text: `🛡️ Another approval is already pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Your menu has not been published. Resolve that action first.` };
         const draft = { ...(session.restaurantMenuDraft || {}), items };
         const approvalId = `restaurant-menu:${crypto.randomUUID()}`;
         const payloadHash = await hashApprovalPayload({
