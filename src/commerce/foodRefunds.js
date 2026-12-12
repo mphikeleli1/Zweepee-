@@ -54,9 +54,13 @@ export class FoodRefundService {
       WHERE EXISTS (
         SELECT 1 FROM restaurant_orders
         WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-          AND payment_split_state='VERIFIED' AND courier_booking_state='REJECTED'
-          AND courier_booking_id IS NULL AND payment_reference=?
-          AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
+          AND payment_split_state='VERIFIED'
+          AND (
+            (status='PAID' AND courier_booking_state='REJECTED' AND courier_booking_id IS NULL)
+            OR (status='DELIVERY_FAILED' AND delivery_status='FAILED'
+              AND courier_booking_state='BOOKED' AND courier_booking_id IS NOT NULL)
+          )
+          AND payment_reference=? AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
       )`)
       .bind(id, String(order.payment_reference), refundReference, Number(order.customer_total_cents),
         approver, note, recovery, now, now, id, String(order.payment_reference),
@@ -74,10 +78,14 @@ export class FoodRefundService {
     const paidAt = Number(order?.paid_at);
     const refundWindowStart = new Date();
     refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
-    return order?.status === 'PAID' && order?.payment_status === 'PAID' &&
-      order?.payment_split_state === 'VERIFIED' &&
-      !!clean(order?.payment_reference) && order?.courier_booking_state === 'REJECTED' &&
-      !order?.courier_booking_id && Number.isSafeInteger(paidAt) &&
+    const failedBeforeBooking = order?.status === 'PAID' &&
+      order?.courier_booking_state === 'REJECTED' && !order?.courier_booking_id;
+    const failedDuringDelivery = order?.status === 'DELIVERY_FAILED' &&
+      order?.delivery_status === 'FAILED' && order?.courier_booking_state === 'BOOKED' &&
+      !!clean(order?.courier_booking_id);
+    return order?.payment_status === 'PAID' && order?.payment_split_state === 'VERIFIED' &&
+      !!clean(order?.payment_reference) && (failedBeforeBooking || failedDuringDelivery) &&
+      Number.isSafeInteger(paidAt) &&
       paidAt >= refundWindowStart.getTime() && paidAt <= Date.now() + 60 * 1000 &&
       Number.isSafeInteger(Number(order?.customer_total_cents)) && Number(order.customer_total_cents) > 0;
   }
@@ -119,8 +127,11 @@ export class FoodRefundService {
           WHERE o.order_id=food_refunds.order_id
             AND o.status='PAID' AND o.payment_status='PAID'
             AND o.payment_split_state='VERIFIED'
-            AND o.courier_booking_state='REJECTED'
-            AND o.courier_booking_id IS NULL
+            AND (
+              (o.status='PAID' AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
+              OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
+                AND o.courier_booking_state='BOOKED' AND o.courier_booking_id IS NOT NULL)
+            )
             AND o.payment_reference=food_refunds.payment_reference
             AND o.customer_total_cents=food_refunds.amount_cents
             AND o.paid_at>=? AND o.paid_at<=?
