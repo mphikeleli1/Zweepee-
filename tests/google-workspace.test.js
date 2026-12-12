@@ -202,7 +202,21 @@ function whatsappEmailHarness() {
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
-  engine.saveSession = async (_userId, session) => { engine.session = session; };
+  let savedWorkspaceSnapshot = JSON.stringify([
+    'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+    'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+  ].map((field) => engine.session[field] ?? null));
+  engine.saveSession = async (_userId, session) => {
+    const snapshot = JSON.stringify([
+      'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+      'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+    ].map((field) => session[field] ?? null));
+    if (snapshot !== savedWorkspaceSnapshot) {
+      session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
+      savedWorkspaceSnapshot = snapshot;
+    }
+    engine.session = session;
+  };
   engine.aiInterpreter = async (rawText) => {
     const value = String(rawText || '').trim();
     const activeJourney = Boolean(
