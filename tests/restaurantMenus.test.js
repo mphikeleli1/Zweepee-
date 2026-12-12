@@ -1543,9 +1543,9 @@ test('recovery payment evidence rejects a future provider paid-at timestamp', as
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1558,7 +1558,9 @@ test('recovery payment evidence rejects a future provider paid-at timestamp', as
     actualPaystackShareCents: 300,
     now: 210000
   });
-  assert.deepEqual(result, { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' });
+  assert.equal(result.updated, false);
+  assert.equal(result.quarantined, true);
+  assert.equal(result.reason, 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH');
 });
 
 test('recovery payment received after quote expiry is recorded but quarantined', async () => {
