@@ -2203,9 +2203,9 @@ test('restaurant cancellation notification is a one-attempt outbox with terminal
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-1:CUSTOMER_CANCELLED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
   ), true);
-  assert.match(statements[1].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
+  assert.match(statements[1].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
   assert.equal(await service.finishRestaurantOrderCancellationNotification(
     'food-1:CUSTOMER_CANCELLED', 'SENT'
   ), false);
-  assert.match(statements[2].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
+  assert.match(statements[2].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
 });
