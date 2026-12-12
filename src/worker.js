@@ -1162,6 +1162,59 @@ export default {
               knownFields: []
             }
           : null;
+        const googleDrafts = [
+          savedWhatsAppSession?.driveManagementDraft && {
+            draft: savedWhatsAppSession.driveManagementDraft,
+            kind: 'drive-management',
+            question: ({ query: 'Which Drive file should I work with? Send its current filename or a search phrase.',
+              select: 'Choose the exact Drive file from the latest results by replying with its number.',
+              folderQuery: 'Which destination folder should receive the selected file?',
+              folderSelect: 'Choose the exact destination folder from the latest results by replying with its number.',
+              replacement: 'Send the complete replacement text for the selected Drive file.',
+              newName: 'What should the new file name be?',
+              recipient: 'What email address should receive access?',
+              role: 'Choose access: VIEW, COMMENT, or EDIT.' })[savedWhatsAppSession.driveManagementDraft.step]
+          },
+          savedWhatsAppSession?.driveBrowseDraft && {
+            draft: savedWhatsAppSession.driveBrowseDraft,
+            kind: 'drive-browse',
+            question: savedWhatsAppSession.driveBrowseDraft.step === 'folderSelect'
+              ? 'Choose the folder to open from the latest results by replying with its number.'
+              : 'Which Drive folder should I open? Send its name or part of its name.'
+          },
+          savedWhatsAppSession?.googleDocDraft && {
+            draft: savedWhatsAppSession.googleDocDraft, kind: 'google-doc',
+            question: savedWhatsAppSession.googleDocDraft.step === 'body'
+              ? 'What should the Google document contain? Send its text or say SKIP for a blank document.'
+              : 'What should the Google Doc be called?'
+          },
+          savedWhatsAppSession?.driveWriteDraft && {
+            draft: savedWhatsAppSession.driveWriteDraft, kind: 'drive-file',
+            question: savedWhatsAppSession.driveWriteDraft.step === 'content'
+              ? 'Send the exact text you want saved in the Drive file.'
+              : 'What should the new Drive file be called?'
+          },
+          savedWhatsAppSession?.driveFolderDraft && {
+            draft: savedWhatsAppSession.driveFolderDraft, kind: 'drive-folder',
+            question: 'What should the new Google Drive folder be called?'
+          },
+          savedWhatsAppSession?.workspaceDraft && {
+            draft: savedWhatsAppSession.workspaceDraft, kind: 'workspace',
+            question: 'Please answer the current Google Calendar or Docs preparation question.'
+          },
+          savedWhatsAppSession?.universalEmailDraft && {
+            draft: savedWhatsAppSession.universalEmailDraft, kind: 'gmail',
+            question: 'Please answer the current email draft question.'
+          }
+        ].filter(Boolean);
+        const activeGoogleDraft = googleDrafts[0] || null;
+        const activeGoogleJourney = activeGoogleDraft ? {
+          type: 'google-workspace-draft',
+          step: `${activeGoogleDraft.kind}:${activeGoogleDraft.draft.step || 'pending'}`,
+          currentQuestion: activeGoogleDraft.question,
+          answerContract: { type: 'text' },
+          knownFields: Object.keys(activeGoogleDraft.draft || {})
+        } : null;
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1217,7 +1270,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney ||
+        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
