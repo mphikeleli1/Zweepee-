@@ -4243,8 +4243,12 @@ export default {
           trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
         });
         if (!saved.updated) {
-          // The provider may already have booked the courier. Leave PROCESSING locked
-          // for reconciliation; never submit the same delivery again automatically.
+          // The provider has confirmed a booking but the order row did not
+          // record it. Quarantine immediately rather than waiting for the
+          // stale-claim sweep; never submit the same delivery again.
+          await menuService.markCourierBookingUncertain(
+            order.order_id, 'COURIER_BOOKING_PERSISTENCE_FAILED'
+          );
           continue;
         }
         // Confirmation delivery is handled only by the durable notice outbox
