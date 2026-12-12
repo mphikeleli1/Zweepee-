@@ -965,6 +965,8 @@ test('recovery payment reconciliation is provider-evidence based and never submi
   const routeEnd = workerSource.indexOf("path === '/api/v25/food/recovery-refunds/request'", routeStart);
   const route = workerSource.slice(routeStart, routeEnd);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.match(route, /FOOD_OPERATIONS_REVIEWER_ID/);
+  assert.match(route, /reviewer !== configuredReviewer/);
   assert.match(route, /verifyFoodPayment/);
   assert.match(route, /getFoodDeliveryRecoveryPaymentEvidence/);
   assert.match(route, /markFoodDeliveryRecoveryPaymentVerified/);
