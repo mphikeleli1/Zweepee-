@@ -4008,8 +4008,8 @@ export default {
         ['prep_customer_30_notice_state','customer','Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.'],
         ['prep_owner_30_notice_state','owner','The 30-minute preparation target has passed. Please update the customer with a realistic ETA.'],
         ['prep_owner_40_notice_state','owner','The order is 40 minutes old and has been escalated for human support intervention.'],
-        ['prep_customer_45_notice_state','customer','Your order remains unresolved after 45 minutes. You can keep waiting, or reply CANCEL ORDER followed by this order number to request cancellation. If you cancel, the full original-payment refund enters independent two-person review; it is not automatic or instant.'],
-        ['prep_owner_45_notice_state','owner','The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
+        ['prep_customer_45_notice_state','customer','Your agreed preparation window has passed and the delay has been escalated. You can keep waiting, or reply CANCEL ORDER followed by this order number to request cancellation. If you cancel, the full original-payment refund enters independent two-person review; it is not automatic or instant.'],
+        ['prep_owner_45_notice_state','owner','The agreed preparation target and escalation window have passed. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
       ];
       const prepText = {
         prep_customer_20_notice_state: 'A quick update: your restaurant is preparing your order. We will keep you informed.',
