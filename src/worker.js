@@ -1173,6 +1173,7 @@ export default {
           if (pendingSentinelApproval) return {
             type: 'sentinel-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pendingSentinelApproval.stateVersion) || 1,
             currentQuestion: pendingSentinelApproval.action === 'PLACE_PHONE_CALL'
               ? 'A specific phone call is awaiting approval. Reply YES to place only that exact call, or NO to cancel.'
               : 'A specific outbound document/message is awaiting approval. Reply YES to send only that exact item, or NO to cancel.',
@@ -1183,6 +1184,7 @@ export default {
           if (pending) return {
             type: 'google-workspace-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pending.previewVersion) || 1,
             currentQuestion: `The exact ${pending.service || 'Google Workspace'} action preview is awaiting approval. Reply YES to perform only that exact preview, or NO to cancel it.`,
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
@@ -1191,6 +1193,7 @@ export default {
           if (submission) return {
             type: 'official-submission-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(submission.previewVersion) || 1,
             currentQuestion: 'The prepared official submission pack is awaiting your explicit approval. Reply SUBMIT to approve this exact pack, or CANCEL to cancel it.',
             answerContract: { type: 'choice', values: ['submit', 'cancel'] },
             knownFields: [submission.executionId, submission.destinationId, submission.payloadHash].filter(Boolean)
