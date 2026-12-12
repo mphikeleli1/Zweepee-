@@ -3205,8 +3205,8 @@ export default {
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
       const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, foodRefunds] = await Promise.all([
-        env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.payment_status,
-          o.payment_split_state, o.paid_at, o.payment_reference,
+        env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
+          o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
           o.courier_provider, o.courier_quote_id, o.courier_amount_cents,
           o.customer_total_cents, o.quote_expires_at,
@@ -3242,9 +3242,17 @@ export default {
           o.prep_owner_45_notice_state, o.updated_at
           FROM restaurant_orders o
           LEFT JOIN restaurant_food_delivery_recovery_quotes rq
-            ON rq.order_id=o.order_id AND rq.offer_state='UNCERTAIN'
+            ON rq.approval_id=(
+              SELECT latest.approval_id
+              FROM restaurant_food_delivery_recovery_quotes latest
+              WHERE latest.order_id=o.order_id
+                AND latest.offer_state IN ('UNCERTAIN','BOOKED')
+              ORDER BY latest.created_at DESC LIMIT 1
+            )
           WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
               AND o.courier_booking_state='REJECTED')
+            OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
+              AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED')
             OR o.restaurant_notification_state='UNCERTAIN'
             OR o.courier_booking_state='UNCERTAIN'
             OR o.courier_booking_customer_notice_state='UNCERTAIN'
@@ -3318,6 +3326,13 @@ export default {
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
+        failedDeliveryReviewWorkflow: {
+          failedPaidOrdersRemainVisibleUntilResolved: true,
+          originalFoodPaymentRequestEndpoint: '/api/v25/food/refunds/request',
+          replacementDeliveryPaymentRequestEndpoint: '/api/v25/food/recovery-refunds/request',
+          automaticRefunds: false,
+          requiresIndependentHumanReview: true
+        },
         recoveryDeliveryRefundWorkflow: {
           requestEndpoint: '/api/v25/food/recovery-refunds/request',
           independentReviewEndpoint: '/api/v25/food/recovery-refunds/execute',
