@@ -3408,7 +3408,7 @@ export class WhatsAppSessionEngine {
         if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
         const submissionConsumed = await consumeActionApproval(this.db, {
           userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
-          resourceId: pending.executionId, payloadHash: pending.payloadHash
+          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId, payloadHash: pending.payloadHash
         });
         if (!submissionConsumed) return { text: '🛡️ I could not verify approval for this exact submission pack. Nothing was submitted.' };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
@@ -4035,7 +4035,7 @@ export class WhatsAppSessionEngine {
           }
           const consumed = await consumeActionApproval(this.db, {
             userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU',
-            resourceId: approval.id, payloadHash, now: Date.now()
+            action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash, now: Date.now()
           });
           if (!consumed) return { text: '🛡️ I could not verify approval for this exact menu. Nothing has been published.' };
           try {
