@@ -5,7 +5,7 @@
  * It converts a successful AI interpretation into a bounded, immutable
  * contract that downstream dispatchers can validate before routing.
  */
-import { DESTINATION_REGISTRY } from './destinationRegistry.js';
+import { isDestinationAllowedForIntent } from './destinationRegistry.js';
 
 const MAX_TASKS = 6;
 const MAX_TEXT = 12000;
@@ -59,8 +59,7 @@ export function createInterpretationEnvelope({
           (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase())),
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase()))
         );
-        const allowedDestination = name === 'destinationId' &&
-          DESTINATION_REGISTRY.some(destination => destination.id === entity.toUpperCase());
+        const allowedDestination = name === 'destinationId' && isDestinationAllowedForIntent(intent, entity);
         if (name === 'action' && !allowedControlAction) continue;
         if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination)) {
           entities[name] = allowedControlAction || allowedDestination ? entity.toUpperCase() : entity;
