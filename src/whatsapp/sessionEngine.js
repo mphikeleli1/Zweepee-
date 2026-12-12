@@ -265,9 +265,40 @@ export class WhatsAppSessionEngine {
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
-  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
-    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
-    if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
+  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile, options = {}) {
+    // Active journey answers are admitted only after the front-door AI has
+    // independently confirmed the exact current question.
+    if (options.journeyAnswerConfirmed === true) {
+      if (!session?.heavyweightJourney?.destinationId) {
+        return { type: 'HEAVYWEIGHT_GUIDE', text: 'There is no active preparation question to answer. Nothing was saved.' };
+      }
+      return this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, {
+        journeyAnswerConfirmed: true
+      });
+    }
+
+    // Starting a guide is destination-ID driven. Never reclassify the original
+    // message through the legacy phrase router after the AI has selected a route.
+    const destinationId = String(options.destinationId || '').trim().toUpperCase();
+    const destination = destinationId ? getDestination(destinationId) : null;
+    const guide = destination ? getHeavyweightGuide(destinationId) : null;
+    if (!destination || !guide?.steps?.length) {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I could not verify a preparation guide for the AI-selected destination. Nothing has been started.' };
+    }
+    session.heavyweightJourney = {
+      destinationId: destination.id,
+      destinationLabel: destination.label,
+      stepIndex: 0,
+      answers: {},
+      orchestrationTaskId: session.activeOrchestrationTaskId || null,
+      startedAt: new Date().toISOString()
+    };
+    delete session.activeOrchestrationTaskId;
+    return {
+      type: 'HEAVYWEIGHT_GUIDE',
+      destination,
+      text: `*Preparing: ${destination.label}*\\n\\nThis is preparation only. No application, payment or external submission has been made.\\n\\n${guide.steps[0].question}\\n\\nReply *CANCEL* to stop. Do not send passwords, OTPs, bank details or identity numbers.`
+    };
     // These legacy scenario objects are demo render-shapes, not provider
     // executions. Only a complete, independently verified receipt may bypass
     // this boundary; a provider name or "active" string is not evidence.
@@ -288,7 +319,7 @@ export class WhatsAppSessionEngine {
     };
   }
 
-  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile, options = {}) {
     const incoming = String(rawText || '').trim();
     const activeJourney = session?.heavyweightJourney;
     if (activeJourney?.destinationId) {
@@ -305,7 +336,7 @@ export class WhatsAppSessionEngine {
         session.heavyweightJourney = null;
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
-      const newlyDetected = resolveDestination(incoming);
+      const newlyDetected = options.journeyAnswerConfirmed === true ? null : resolveDestination(incoming);
       if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
@@ -3700,7 +3731,7 @@ export class WhatsAppSessionEngine {
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null, { destinationId: orchestrationDispatch.destinationId });
       if (guided?.text) {
         await this.saveSession(waId, session);
         return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
