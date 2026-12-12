@@ -1224,22 +1224,22 @@ export default {
           knownFields: Object.keys(activeGoogleDraft.draft || {})
         } : null;
         const pendingTaskPlan = savedWhatsAppSession?.pendingOrchestration;
-        const activeTaskSelectionJourney = pendingTaskPlan?.tasks?.length &&
-          (pendingTaskPlan.status === 'AWAITING_TASK_SELECTION' || pendingTaskPlan.activeTaskId == null)
+        const activeTaskSelectionJourney = savedWhatsAppSession?.pendingDestinationClarification
           ? {
-              type: 'orchestration-task-selection',
-              step: String(pendingTaskPlan.status || 'AWAITING_TASK_SELECTION'),
-              currentQuestion: 'Choose which saved mrAI task to start or resume. The numbered list is the current task list.',
+              type: 'destination-clarification',
+              step: String(savedWhatsAppSession.pendingDestinationClarification.taskId || 'pending'),
+              currentQuestion: 'Choose the exact destination from the destination options shown in the previous message.',
               answerContract: { type: 'text' },
-              knownFields: pendingTaskPlan.tasks.map(task => task.summary).filter(Boolean).slice(0, 8)
+              knownFields: (savedWhatsAppSession.pendingDestinationClarification.candidates || []).map(item => item.label).filter(Boolean)
             }
-          : savedWhatsAppSession?.pendingDestinationClarification
+          : pendingTaskPlan?.tasks?.length &&
+            (pendingTaskPlan.status === 'AWAITING_TASK_SELECTION' || pendingTaskPlan.activeTaskId == null)
             ? {
-                type: 'destination-clarification',
-                step: String(savedWhatsAppSession.pendingDestinationClarification.taskId || 'pending'),
-                currentQuestion: 'Choose the exact destination from the destination options shown in the previous message.',
+                type: 'orchestration-task-selection',
+                step: String(pendingTaskPlan.status || 'AWAITING_TASK_SELECTION'),
+                currentQuestion: 'Choose which saved mrAI task to start or resume. The numbered list is the current task list.',
                 answerContract: { type: 'text' },
-                knownFields: (savedWhatsAppSession.pendingDestinationClarification.candidates || []).map(item => item.label).filter(Boolean)
+                knownFields: pendingTaskPlan.tasks.map(task => task.summary).filter(Boolean).slice(0, 8)
               }
             : null;
                 const activeDocumentJourney = savedWhatsAppSession?.pendingDocumentIntake
