@@ -46,10 +46,10 @@ test('Lever API credentials are selected by vacancy employer, without cross-empl
     ['employer_alpha', 'alpha-test-key'],
     ['employer_beta', 'beta-test-key']
   ]) {
-    const result = await adapter.submitApplication({
-      vacancy: { ...baseVacancy, employer_id: employerId },
-      candidate
-    });
+    const vacancy = { ...baseVacancy, employer_id: employerId };
+    const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate });
+    assert.equal(approved.success, true);
+    const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
     assert.equal(result.success, true);
     assert.equal(observed.at(-2), 'Basic ' + btoa(expectedKey + ':'));
     assert.equal(observed.at(-1), 'Basic ' + btoa(expectedKey + ':'));
@@ -60,7 +60,7 @@ test('Lever API credentials are selected by vacancy employer, without cross-empl
     LEVER_API_KEY: 'legacy-test-key',
     LEVER_EMPLOYER_API_KEYS: JSON.stringify({ employer_alpha: 'alpha-test-key' })
   }, async () => { calls++; throw new Error('should not contact Lever'); });
-  const blocked = await missingCredentialAdapter.submitApplication({
+  const blocked = await missingCredentialAdapter.prepareApprovalSnapshot({
     vacancy: { ...baseVacancy, employer_id: 'employer_gamma' },
     candidate
   });
