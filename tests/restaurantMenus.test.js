@@ -1219,3 +1219,84 @@ test('replacement courier quote approval consumes only the exact customer-bound 
   assert.match(update.sql, /prep_status='READY'/);
   assert.match(update.sql, /courier_booking_id IS NULL/);
 });
+
+
+test('approved recovery payment can be claimed once only for the exact unbooked paid order', async () => {
+  const statements = [];
+  const payment = {
+    approval_id: 'recovery-approval-0001',
+    order_id: 'food_order_123',
+    payment_reference: 'mrai-food-recovery-00000001',
+    customer_email: 'customer@example.com',
+    paystack_courier_subaccount_code: 'ACCT_COURIER123',
+    courier_cost_cents: 2000,
+    courier_margin_cents: 400
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.run = async () => ({ meta: { changes: 1 } });
+        statement.first = async () => payment;
+        return statement;
+      } };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const result = await service.claimFoodDeliveryRecoveryPaymentInitialization({
+    approvalId: payment.approval_id,
+    customerPhone: '+27820000000',
+    paymentReference: payment.payment_reference,
+    now: 200000
+  });
+  assert.equal(result.claimed, true);
+  assert.equal(result.payment.customer_email, 'customer@example.com');
+  assert.equal(result.payment.paystack_courier_subaccount_code, 'ACCT_COURIER123');
+  assert.equal(statements.length, 2);
+  assert.match(statements[0].sql, /offer_state='APPROVED'/);
+  assert.match(statements[0].sql, /payment_initialization_state='NOT_STARTED'/);
+  assert.match(statements[0].sql, /payment_state='NOT_STARTED'/);
+  assert.match(statements[0].sql, /o\.payment_split_state='VERIFIED'/);
+  assert.match(statements[0].sql, /o\.prep_status='READY'/);
+  assert.match(statements[0].sql, /o\.courier_booking_id IS NULL/);
+  assert.match(statements[0].sql, /o\.quote_expires_at<=\?/);
+  assert.equal(await service.claimFoodDeliveryRecoveryPaymentInitialization({
+    approvalId: payment.approval_id, customerPhone: '+27820000000',
+    paymentReference: 'not-a-recovery-reference', now: 200000
+  }).then(x => x.claimed), false);
+  assert.equal(statements.length, 2);
+});
+
+test('recovery payment link is persisted only against its claimed unexpired payment reference', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.run = async () => ({ meta: { changes: 1 } });
+        return statement;
+      } };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.saveFoodDeliveryRecoveryPaymentInitialization({
+    approvalId: 'recovery-approval-0001',
+    customerPhone: '+27820000000',
+    paymentReference: 'mrai-food-recovery-00000001',
+    authorizationUrl: 'https://checkout.paystack.com/recovery-link',
+    now: 200000
+  }), true);
+  assert.match(statements[0].sql, /payment_initialization_state='PROCESSING'/);
+  assert.match(statements[0].sql, /payment_state='PENDING'/);
+  assert.match(statements[0].sql, /offer_state='PAYMENT_PENDING'/);
+  assert.equal(await service.saveFoodDeliveryRecoveryPaymentInitialization({
+    approvalId: 'recovery-approval-0001',
+    customerPhone: '+27820000000',
+    paymentReference: 'mrai-food-recovery-00000001',
+    authorizationUrl: 'http://checkout.paystack.com/insecure',
+    now: 200000
+  }), false);
+  assert.equal(statements.length, 1);
+});
