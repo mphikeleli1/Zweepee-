@@ -3921,7 +3921,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL') || aiConfirmedJourneyAnswer) && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATIONS_STATUS') || aiConfirmedJourneyAnswer) && (hasIntent('JOB_APPLICATIONS_STATUS') || (aiConfirmedJourneyAnswer && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*)$/i.test(text)))) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
@@ -4014,10 +4014,13 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
       }
-      const reportMatch = text.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i);
-      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
+      const portalReportTask = interpretationEnvelope?.tasks?.find(task =>
+        task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED'
+      );
+      const reportedReference = String(portalReportTask?.entities?.reference || '').trim();
+      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportedReference) {
         const report = await this.executionEngine.recordUserReportedSubmission(
-          pending.executionId, waId, reportMatch[1]
+          pending.executionId, waId, reportedReference
         );
         if (report.success) {
           pending.status = 'USER_REPORTED_SUBMISSION';
