@@ -2245,7 +2245,7 @@ export class WhatsAppSessionEngine {
     // The same snapshot version is checked at the Worker boundary and here.
     const gateSession = !buttonPayload && !locationObj && rawInboundText ? await this.getSession(waId) : null;
     const gateEmploymentState = !buttonPayload && !locationObj && rawInboundText
-      ? await this.jobOnboardingEngine.getOnboardingState(waId)
+      ? await this.jobOnboardingEngine?.getOnboardingState?.(waId) || null
       : null;
     const gateStateVersion = !buttonPayload && !locationObj && rawInboundText
       ? await createStateVersion(buildJourneyStateSnapshot(gateSession || {}, gateEmploymentState))
