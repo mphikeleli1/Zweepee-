@@ -3828,6 +3828,9 @@ export class WhatsAppSessionEngine {
 
     // Professional career tools: deterministic outputs grounded in the saved candidate profile.
     const careerCommand = String(text || '').trim();
+    const jobCareerTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING') || null;
+    const jobCareerAction = String(jobCareerTask?.entities?.action || '').toUpperCase();
+    const jobCareerEntities = jobCareerTask?.entities || {};
     const careerProfile = {
       ...(userProfile.jobProfile || {}),
       ...(userProfile.cvExtras || {}),
@@ -3837,7 +3840,9 @@ export class WhatsAppSessionEngine {
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
     };
 
-    const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
+    const screeningAnswerMatch = jobCareerAction === 'ANSWER_SCREENING_QUESTION'
+      ? careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i)
+      : null;
     if (screeningAnswerMatch) {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
@@ -3861,7 +3866,7 @@ export class WhatsAppSessionEngine {
           'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
         '\nNothing has been sent to the employer.' };
     }
-    if (/^SHOW APPLICATION QUESTIONS$/i.test(careerCommand)) {
+    if (jobCareerAction === 'SHOW_APPLICATION_QUESTIONS') {
       const pack = session.pendingApplicationPack;
       if (!pack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const questions = pack.screeningAnswers || [];
@@ -3874,9 +3879,9 @@ export class WhatsAppSessionEngine {
 
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
-    const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\s+(\d+)$/i);
-    if (preparePackMatch) {
-      const index = Number(preparePackMatch[1]) - 1;
+    const applicationIndex = Number(jobCareerEntities.applicationIndex);
+    if (jobCareerAction === 'PREPARE_APPLICATION' && Number.isInteger(applicationIndex) && applicationIndex > 0) {
+      const index = applicationIndex - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
       if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
       const savedScreening = await this.employmentJourney.getCandidateApplicationAnswers(waId);
@@ -3914,13 +3919,13 @@ export class WhatsAppSessionEngine {
         (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
         '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
     }
-    if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand)) {
+    if (jobCareerAction === 'CANCEL_APPLICATION_PACK') {
       session.pendingApplicationPack = null;
       await this.saveSession(waId, session);
       return { text: 'Your application-pack draft has been discarded. No application was submitted.' };
     }
 
-    if (/^(my career profile|career profile|profile completeness)[\s!.?]*$/i.test(careerCommand)) {
+    if (jobCareerAction === 'SHOW_CAREER_PROFILE') {
       const report = buildProfessionalProfile(careerProfile);
       return { text: '👤 *Your career profile*\n\nCompleteness: *' + report.completeness + '%*\nTarget roles: ' + (report.profile.targetRoles.join(', ') || 'Not supplied') +
         '\nSkills recorded: ' + report.profile.skills.length + '\nWork-history entries: ' + report.profile.experience.length +
@@ -3928,7 +3933,7 @@ export class WhatsAppSessionEngine {
         (report.missing.length ? 'Still needed: ' + report.missing.join(', ') + '.' : 'Your core profile is ready for CV tailoring.') +
         '\n\nI only use facts you provide.' };
     }
-    const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\s+for\s+(.+))?$/i);
+    const tailorMatch = jobCareerAction === 'TAILOR_CV' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (tailorMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
@@ -3937,14 +3942,14 @@ export class WhatsAppSessionEngine {
         (cv.omittedSections.length ? 'Not yet supplied: ' + cv.omittedSections.join(', ') + '.\n' : '') +
         'Review every detail before sending. I have not invented missing information.' };
     }
-    const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\s+for\s+(.+))?$/i);
+    const letterMatch = jobCareerAction === 'CREATE_COVER_LETTER' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (letterMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
       return { text: '✉️ *COVER LETTER — ' + role + '*\n\n' + generateCoverLetter(careerProfile, { title: role }) +
         '\n\nReview and personalise this before submission.' };
     }
-    const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\s+for\s+(.+))?$/i);
+    const interviewMatch = jobCareerAction === 'INTERVIEW_PREP' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (interviewMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
