@@ -3880,6 +3880,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
+    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
@@ -4313,7 +4314,9 @@ export class WhatsAppSessionEngine {
     // A direct answer to mrAI's food-budget question belongs to that food conversation,
     // not to the money/payment intent classifier.
     if (!buttonPayload && session.foodRecommendationPending) {
-      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+      }
+
+    const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
       if (budgetMatch) {
         const budget = Number(budgetMatch[1].replace(',', '.'));
         if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
