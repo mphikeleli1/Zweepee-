@@ -147,39 +147,39 @@ test('candidate-reported external application is tracked without claiming provid
 });
 
 
-test('application approval atomically rechecks vacancy freshness after reading it', async () => {
+test('application approval atomically rechecks vacancy freshness and exact action reservation', async () => {
+  const statements = [];
   let approvalUpdateSql = '';
   let approvalUpdateArgs = [];
   const db = {
     prepare(sql) {
-      return {
-        bind(...args) {
-          return {
-            first: async () => ({
-              application_id: 'app_approval_race',
-              status: 'AWAITING_APPROVAL',
-              application_ref: 'MR-RACE',
-              candidate_id: 'candidate_race',
-              vacancy_status: 'ACTIVE',
-              source_verified: 1,
-              expires_at: null,
-              approval_expires_at: Date.now() + 86400000,
-              title: 'Driver',
-              company_name: 'Example',
-              application_url: 'https://example.com/apply'
-            }),
-            run: async () => {
-              if (sql.includes("SET status='QUEUED', approval_status='APPROVED'")) {
-                approvalUpdateSql = sql;
-                approvalUpdateArgs = args;
-                // The vacancy may close after the initial SELECT. Atomic EXISTS rejects it.
-                return { meta: { changes: 0 } };
-              }
-              return { meta: { changes: 1 } };
-            }
-          };
-        }
-      };
+      return { bind(...args) {
+        const statement = {
+          sql, args,
+          first: async () => ({
+            application_id: 'app_approval_race',
+            status: 'AWAITING_APPROVAL',
+            application_ref: 'MR-RACE',
+            candidate_id: 'candidate_race',
+            vacancy_status: 'ACTIVE',
+            source_verified: 1,
+            expires_at: null,
+            approval_expires_at: Date.now() + 86400000,
+            title: 'Driver',
+            company_name: 'Example',
+            application_url: 'https://example.com/apply'
+          }),
+          run: async () => ({ meta: { changes: 1 } })
+        };
+        statements.push(statement);
+        return statement;
+      }};
+    },
+    async batch(batchStatements) {
+      assert.equal(batchStatements.length, 3);
+      approvalUpdateSql = batchStatements[0].sql;
+      approvalUpdateArgs = batchStatements[0].args;
+      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
     }
   };
   const engine = new EmploymentJourneyEngine(db);
@@ -191,7 +191,11 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
   assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 11);
+  assert.ok(approvalUpdateSql.includes('mrai_action_approval_locks'));
+  assert.ok(approvalUpdateSql.includes("l.action=?"));
+  assert.equal(approvalUpdateArgs.length, 17);
+  assert.equal(approvalUpdateArgs[13], 'SUBMIT_JOB_APPLICATION');
+  assert.ok(batchStatementsSafe(statements, 'DELETE FROM mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes('v.title=?'));
   assert.ok(approvalUpdateSql.includes('v.company_name=?'));
   assert.ok(approvalUpdateSql.includes('v.application_url'));
@@ -205,29 +209,36 @@ test('application approval is atomic and cannot be approved twice', async () => 
   const statements = [];
   const db = {
     prepare(sql) {
-      statements.push({ sql });
-      return {
-        bind() {
-          return {
-            first: async () => ({
-              application_id: 'app_once', status: 'AWAITING_APPROVAL',
-              application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
-              vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
-              approval_expires_at: Date.now() + 86400000,
-              title: 'Store Assistant', company_name: 'Example Stores',
-              application_url: 'https://example.com/apply'
-            }),
-            run: async () => {
-              if (sql.includes("SET status='QUEUED'")) {
-                updateCount++;
-                return { meta: { changes: updateCount === 1 ? 1 : 0 } };
-              }
-              if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
-              return { meta: { changes: 1 } };
-            }
-          };
-        }
-      };
+      return { bind(...args) {
+        const statement = {
+          sql, args,
+          first: async () => ({
+            application_id: 'app_once', status: 'AWAITING_APPROVAL',
+            application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
+            vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
+            approval_expires_at: Date.now() + 86400000,
+            title: 'Store Assistant', company_name: 'Example Stores',
+            application_url: 'https://example.com/apply'
+          }),
+          run: async () => {
+            if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
+            return { meta: { changes: 1 } };
+          }
+        };
+        statements.push(statement);
+        return statement;
+      }};
+    },
+    async batch(batchStatements) {
+      const update = batchStatements[0];
+      assert.match(update.sql, /l.action=\?/);
+      updateCount++;
+      const approved = updateCount === 1;
+      return [
+        { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 0 : 1 } }
+      ];
     }
   };
   const engine = new EmploymentJourneyEngine(db);
@@ -237,10 +248,14 @@ test('application approval is atomic and cannot be approved twice', async () => 
   assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
   assert.equal(updateCount, 2);
   assert.equal(eventCount, 1);
-  assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \?, last_checked_at/.test(entry.sql)),
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_locks')));
+  assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \\?, last_checked_at/.test(entry.sql)),
     'audit event recording must not overwrite the QUEUED dispatch state');
 });
 
+function batchStatementsSafe(statements, prefix) {
+  return statements.some(entry => entry.sql.includes(prefix));
+}
 
 test('job vacancy aggregator starts empty and rejects unsourced sample records', async () => {
   const { SAJobAggregator } = await import('../src/employment/jobAggregator.js');
