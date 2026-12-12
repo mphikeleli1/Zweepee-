@@ -288,7 +288,7 @@ test('Universal orchestration routes fibre cancellation to its dedicated guided 
 
 test('Universal orchestration: heavyweight guided destinations start their dedicated journey when selected', () => {
   const [task] = buildOrchestrationTasks({ tasks: [
-    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', confidence: 0.94, missing: [] }
+    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', entities: { destinationId: 'RENTAL_HOUSING' }, confidence: 0.94, missing: [] }
   ] });
   assert.equal(task.destinationId, 'RENTAL_HOUSING');
   assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
@@ -544,4 +544,19 @@ test('AI employment controls: action enums are accepted only for their dedicated
     { intent: 'FOOD_GROCERY_ORDER', summary: 'food', evidence: 'approve my CV', entities: { action: 'APPROVE' }, missing: [], confidence: 0.9 }
   ] }, 'approve my CV');
   assert.equal(wrong.tasks[0].entities.action, undefined);
+});
+
+
+test('Production orchestration never chooses a destination from raw evidence alone', () => {
+  const [unrouted] = buildOrchestrationTasks({ tasks: [
+    { intent: 'COMPLAINT_DISPUTE', summary: 'fibre cancellation', evidence: 'cancel my fibre subscription', confidence: 0.95 }
+  ] });
+  assert.equal(unrouted.destinationId, null);
+  assert.equal(unrouted.route.dispatch, 'GUIDED_PREPARATION');
+  const [routed] = buildOrchestrationTasks({ tasks: [
+    { intent: 'COMPLAINT_DISPUTE', summary: 'fibre cancellation', evidence: 'cancel my fibre subscription',
+      entities: { destinationId: 'SUBSCRIPTIONS' }, confidence: 0.95 }
+  ] });
+  assert.equal(routed.destinationId, 'SUBSCRIPTIONS');
+  assert.equal(routed.route.dispatch, 'HEAVYWEIGHT_GUIDE');
 });
