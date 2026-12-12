@@ -14,11 +14,30 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
 ) {
   if (!buttonPayload && !locationObj && !interpretationEnvelope && String(incomingText || '').trim()) {
     const messageId = `test-neutral:${++sequence}`;
+    const rawText = String(incomingText);
+    const normalised = rawText.trim().toLowerCase();
+    const pendingUniversal = this.session?.pendingUniversalExecution;
+    const pendingSubmission = this.session?.pendingAgentExecution;
+    const universalAnswer = pendingUniversal && /^(yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(rawText)
+      ? (/^(yes|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
+      : '';
+    const submissionAnswer = pendingSubmission && /^(submit|cancel)[.! ]*$/i.test(rawText)
+      ? normalised.replace(/[.! ]+$/g, '')
+      : '';
+    const answerValue = universalAnswer || submissionAnswer;
     const built = createInterpretationEnvelope({
-      interpretationResult: { ok: true, interpretation: { tasks: [] } },
+      interpretationResult: {
+        ok: true,
+        interpretation: {
+          tasks: [],
+          active_journey_response: answerValue
+            ? { is_answer: true, evidence: rawText, answer_value: answerValue }
+            : { is_answer: false, evidence: '', answer_value: '' }
+        }
+      },
       messageId,
       actorId: waId,
-      rawText: String(incomingText),
+      rawText,
       allowedIntents: INTENT_WHITELIST
     });
     interpretationEnvelope = built.ok ? built.envelope : null;
