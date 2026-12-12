@@ -1,9 +1,15 @@
 import { hashApprovalPayload, consumeActionApproval } from '../lib/approvalLedger.js';
 
+function accountErasureActorId(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
+  return match ? match[1].replace(/^\\+/, '') : '';
+}
+
 export const ACCOUNT_ERASURE_APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 export async function createAccountErasureApproval(waId, now = Date.now()) {
-  const actorId = String(waId || '').replace(/[^0-9]/g, '');
+  const actorId = accountErasureActorId(waId);
   if (!/^\d{10,15}$/.test(actorId)) throw new TypeError('INVALID_ERASURE_ACTOR');
   const action = 'ERASE_PERSONAL_ACCOUNT';
   const scopeVersion = 1;
@@ -18,7 +24,7 @@ export async function createAccountErasureApproval(waId, now = Date.now()) {
 export async function isAccountErasureApprovalValid(approval, now = Date.now(), waId = null) {
   const requestedAt = Number(approval?.requestedAt);
   const expiresAt = Number(approval?.expiresAt);
-  const actorId = String(waId ?? approval?.actorId ?? '').replace(/[^0-9]/g, '');
+  const actorId = accountErasureActorId(waId ?? approval?.actorId ?? '');
   if (approval?.action !== 'ERASE_PERSONAL_ACCOUNT' || approval.scopeVersion !== 1 ||
       !/^\d{10,15}$/.test(actorId) || actorId !== approval.actorId ||
       typeof approval.approvalId !== 'string' || !approval.approvalId ||
