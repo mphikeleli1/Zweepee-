@@ -822,7 +822,7 @@ test('food courier dispatch candidates are READY and split-verified; failure not
   assert.match(dispatchQuery, /prep_status='READY'/);
   assert.match(dispatchQuery, /courier_booking_state='NOT_STARTED'/);
   assert.doesNotMatch(dispatchQuery, /courier_failure_.*notice_state/);
-  assert.match(noticeQuery, /courier_booking_state IN \\('REJECTED','UNCERTAIN'\\)/);
+  assert.match(noticeQuery, /courier_booking_state IN \('REJECTED','UNCERTAIN'\)/);
   assert.match(noticeQuery, /courier_failure_customer_notice_state='PENDING'/);
   assert.ok(noticeLoop > noticeStart && dispatchLoop > noticeLoop);
   assert.ok(quoteGuard >= 0 && bookingCall > quoteGuard);
