@@ -3167,7 +3167,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, recoveryPaymentReview, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
           o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3280,6 +3280,22 @@ export default {
           JOIN restaurant_food_delivery_recovery_quotes r ON r.approval_id=f.approval_id
           WHERE f.status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
           ORDER BY f.updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT r.approval_id, r.order_id, r.offer_state, r.payment_state,
+          r.payment_initialization_state, r.payment_initialization_error, r.payment_reference,
+          r.expected_courier_share_cents, r.expected_platform_share_cents, r.customer_total_cents,
+          r.paid_at, r.updated_at, o.courier_booking_state, o.courier_booking_error,
+          e.provider_event_id, e.amount_cents AS event_amount_cents,
+          e.currency AS event_currency, e.status AS event_status,
+          e.received_at AS event_received_at, e.resolution_note AS event_resolution_note
+          FROM restaurant_food_delivery_recovery_quotes r
+          JOIN restaurant_orders o ON o.order_id=r.order_id
+          LEFT JOIN payment_reconciliation_events e
+            ON e.payment_reference=r.payment_reference
+            AND e.status='NEEDS_RECONCILIATION'
+          WHERE r.payment_initialization_state='UNCERTAIN'
+            OR r.payment_state='UNCERTAIN' OR r.offer_state='UNCERTAIN'
+            OR e.provider_event_id IS NOT NULL
+          ORDER BY COALESCE(e.received_at,r.updated_at) ASC LIMIT 100`).all(),
         env.DB.prepare(`SELECT event_id, order_id, booking_id, delivery_status,
           notification_state, notification_error, created_at, updated_at
           FROM restaurant_delivery_status_notifications
@@ -3322,6 +3338,7 @@ export default {
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
+        recoveryPaymentReview: recoveryPaymentReview.results || [],
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         recoveryOfferNotifications: recoveryOfferNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
@@ -3342,6 +3359,12 @@ export default {
           automaticRefunds: false,
           requiresDistinctApproverAndReviewer: true,
           uncertainSubmissionMayNotBeResubmitted: true
+        },
+        recoveryPaymentReconciliation: {
+          endpoint: '/api/v25/food/recovery-payments/reconcile',
+          requiresProviderVerifiedReferenceAmountCurrencyMetadataAndSplit: true,
+          automaticBookingOnlyAfterExistingCustomerApprovalAndLiveQuote: true,
+          automaticRefunds: false
         },
         courierReconciliation: {
           endpoint: '/api/v25/food/courier-bookings/reconcile',
