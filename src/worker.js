@@ -1240,6 +1240,8 @@ export default {
           const cancelJobSearch = hasSavedJobState && ['CANCEL', 'PAUSE'].includes(jobSearchControlAction);
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
+          const consequentialEmploymentIntents = new Set(['CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION']);
+          const mixedConsequentialRequest = frontDoorTasks.length > 1 && frontDoorTasks.some(task => consequentialEmploymentIntents.has(task.intent));
 
           const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
           // Repair profile-lookup / RESUME commands that earlier versions accidentally
@@ -1255,7 +1257,9 @@ export default {
             experienceAndSkills: 'EXPERIENCE_SKILLS',
             email: 'EMAIL'
           };
-          if (resumeJobSearch) {
+          if (mixedConsequentialRequest) {
+            employmentReply = 'I understood more than one request, including an approval or permission change. For safety, I have not changed anything. Please send the approval or permission decision in a separate message.';
+          } else if (resumeJobSearch) {
             const badField = Object.keys(contaminatedFieldSteps)
               .find(field => contaminatedAnswer(onboardingState.data?.[field]));
             if (badField) {
@@ -1484,6 +1488,8 @@ export default {
           } else if (cvApprovalDecision === 'APPROVE') {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else if (onboardingState.data?.cvApproval !== 'PENDING_REVIEW') {
+              employmentReply = 'There is no CV awaiting approval. I have not changed your CV status.';
             } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'APPROVED';
@@ -1492,7 +1498,9 @@ export default {
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
           } else if (cvApprovalDecision === 'REJECT') {
-            if (hasSavedJobState) {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED' || onboardingState.data?.cvApproval !== 'PENDING_REVIEW') {
+              employmentReply = 'There is no CV awaiting review. I have not changed your CV status.';
+            } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
               onboardingState.data.cvApprovedAt = null;
