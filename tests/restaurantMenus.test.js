@@ -699,28 +699,32 @@ test('restaurant cannot accept an order after its menu price or availability cha
 });
 
 
-test('customer can cancel only their own pending restaurant order and owner is returned for notification', async () => {
+test('customer cancellation and restaurant warning are queued atomically', async () => {
   const writes = [];
   const db = {
-    prepare: (sql) => ({
-      bind: (...args) => ({
-        first: async () => {
-          if (sql.includes('FROM restaurant_orders')) return {
-            order_id: 'food-cancel-1',
-            customer_phone: '+27821111111',
-            restaurant_id: 'rest_1',
-            restaurant_name: 'Local Grill',
-            quote_expires_at: Date.now() + 60000,
-            status: 'PENDING_RESTAURANT'
-          };
-          return { owner_phone: '+27820000000', restaurant_name: 'Local Grill' };
-        },
-        run: async () => {
-          writes.push({ sql, args });
-          return { meta: { changes: 1 } };
-        }
-      })
-    })
+    prepare: sql => {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.first = async () => ({
+        order_id: 'food-cancel-1',
+        customer_phone: '+27821111111',
+        restaurant_id: 'rest_1',
+        restaurant_name: 'Local Grill',
+        current_restaurant_name: 'Local Grill',
+        owner_phone: '+27820000000',
+        quote_expires_at: Date.now() + 60000,
+        status: 'PENDING_RESTAURANT'
+      });
+      statement.run = async () => {
+        writes.push(statement);
+        return { meta: { changes: 1 } };
+      };
+      return statement;
+    },
+    batch: async statements => {
+      writes.push(...statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
   };
   const service = new RestaurantMenuService(db);
   const denied = await service.cancelPendingOrder('+27829999999', 'food-cancel-1');
@@ -732,9 +736,36 @@ test('customer can cancel only their own pending restaurant order and owner is r
   assert.equal(cancelled.updated, true);
   assert.equal(cancelled.ownerPhone, '+27820000000');
   assert.equal(cancelled.restaurantName, 'Local Grill');
-  assert.equal(writes.length, 1);
+  assert.equal(cancelled.notificationQueued, true);
+  assert.equal(writes.length, 2);
   assert.match(writes[0].sql, /status='CANCELLED'/);
   assert.match(writes[0].sql, /status='PENDING_RESTAURANT'/);
+  assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
+  assert.match(writes[1].sql, /SELECT \\?, o.order_id, m.owner_phone/);
+  assert.ok(writes[1].args.includes('food-cancel-1:CUSTOMER_CANCELLED'));
+  assert.ok(writes[1].args[1].includes('Do not prepare this order.'));
+});
+
+test('restaurant cancellation notification claims are single-use and terminal outcomes are guarded', async () => {
+  const writes = [];
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimRestaurantOrderCancellationNotification('food-cancel-1:CUSTOMER_CANCELLED'), true);
+  assert.match(writes[0].sql, /notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-cancel-1:CUSTOMER_CANCELLED', 'SENT'
+  ), true);
+  assert.match(writes[1].sql, /notification_state='SENT'/);
+  assert.match(writes[1].sql, /notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-cancel-1:CUSTOMER_CANCELLED', 'PENDING'
+  ), false);
 });
 
 test('stale original courier booking claims are quarantined and never automatically reclaimed', async () => {
