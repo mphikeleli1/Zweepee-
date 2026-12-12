@@ -378,6 +378,39 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
       }
     }
+    // An AI-confirmed active-journey answer is independently classified without
+    // journey context. This prevents a follow-up advice request from being
+    // swallowed as an answer to the previous question.
+    if (interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && rawInboundText) {
+      if (typeof this.aiStandaloneInterpreter !== 'function') {
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      let standaloneInterpretation;
+      try {
+        standaloneInterpretation = await this.aiStandaloneInterpreter(rawInboundText);
+      } catch (error) {
+        console.error('[intent-gate] standalone journey classification failed:', error?.message || error);
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      const standaloneMessageId = `standalone:${crypto.randomUUID()}`;
+      const standalone = createInterpretationEnvelope({
+        interpretationResult: standaloneInterpretation,
+        messageId: standaloneMessageId,
+        actorId: waId,
+        rawText: rawInboundText,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!standalone.ok) {
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      if (standalone.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
+        return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.' };
+      }
+      if (standalone.envelope.tasks.length > 0) {
+        interpretationEnvelope = standalone.envelope;
+        expectedMessageId = standaloneMessageId;
+      }
+    }
     const frontDoorSession = await this.getSession(waId);
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
