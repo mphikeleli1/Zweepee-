@@ -4,6 +4,7 @@ import { FoodRefundService } from '../src/commerce/foodRefunds.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 
 function makeDb(orderOverrides = {}) {
+  const webhookBindings = [];
   const order = {
     order_id: 'food-order-123', status: 'PAID', payment_status: 'PAID',
     paid_at: Date.now(), payment_reference: 'food-payment-123',
@@ -14,6 +15,7 @@ function makeDb(orderOverrides = {}) {
   const db = {
     prepare(sql) {
       return { bind(...args) {
+        if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) webhookBindings.push({ sql, args });
         return {
           first: async () => sql.includes('FROM restaurant_orders') ? order :
             sql.includes('FROM food_refunds') ? refund : null,
@@ -86,7 +88,7 @@ function makeDb(orderOverrides = {}) {
       }};
     }
   };
-  return { db, getRefund: () => refund };
+  return { db, getRefund: () => refund, getWebhookBindings: () => webhookBindings };
 }
 
 const approval = {
@@ -212,7 +214,7 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
 });
 
 test('out-of-order refund webhooks cannot move the refund status backwards', async () => {
-  const { db, getRefund } = makeDb();
+  const { db, getRefund, getWebhookBindings } = makeDb();
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
@@ -234,6 +236,10 @@ test('out-of-order refund webhooks cannot move the refund status backwards', asy
   });
   assert.equal(latePending.updated, false);
   assert.equal(getRefund().status, 'PROCESSING');
+  const pendingUpdate = getWebhookBindings().find(entry => entry.args[0] === 'PENDING');
+  assert.ok(pendingUpdate, 'pending webhook update must reach the database guard');
+  assert.equal(pendingUpdate.args.slice(8, -2).includes('PROCESSING'), false,
+    'pending webhook SQL must not permit a PROCESSING refund to regress');
 
   const processed = await service.applyWebhook({
     event: 'refund.processed', transactionReference: 'food-payment-123',
