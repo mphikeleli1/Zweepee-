@@ -11,6 +11,7 @@ CREATE TABLE restaurant_food_delivery_recovery_quotes (
   courier_cost_cents INTEGER NOT NULL CHECK (courier_cost_cents > 0),
   courier_margin_cents INTEGER NOT NULL CHECK (courier_margin_cents >= 0),
   customer_total_cents INTEGER NOT NULL CHECK (customer_total_cents > 0),
+  -- This is the additional delivery-only payment; the already-paid food subtotal is never charged again.
   currency TEXT NOT NULL CHECK (currency = 'ZAR'),
   eta_minutes INTEGER NOT NULL CHECK (eta_minutes > 0),
   quote_expires_at INTEGER NOT NULL,
