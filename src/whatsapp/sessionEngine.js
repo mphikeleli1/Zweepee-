@@ -51,6 +51,12 @@ import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND 
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
+const WORKSPACE_DRAFT_FIELDS = [
+  'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+  'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+];
+const workspaceDraftSnapshot = (value) => JSON.stringify(WORKSPACE_DRAFT_FIELDS.map((field) => value?.[field] ?? null));
+
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
@@ -161,6 +167,7 @@ export class WhatsAppSessionEngine {
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
     this.inMemorySessions = new Map();
+    this.workspaceDraftSnapshots = new Map();
   }
 
   async getSession(waId) {
@@ -168,9 +175,15 @@ export class WhatsAppSessionEngine {
     let session = null;
     if (this.kvSessions) {
       const data = await this.kvSessions.get(key);
-      if (data) session = JSON.parse(data);
+      if (data) {
+        session = JSON.parse(data);
+        this.workspaceDraftSnapshots.set(key, workspaceDraftSnapshot(session));
+      }
     }
-    if (!session && this.inMemorySessions.has(key)) session = JSON.parse(JSON.stringify(this.inMemorySessions.get(key)));
+    if (!session && this.inMemorySessions.has(key)) {
+      session = this.inMemorySessions.get(key);
+      if (!this.workspaceDraftSnapshots.has(key)) this.workspaceDraftSnapshots.set(key, workspaceDraftSnapshot(session));
+    }
     if (!session) session = {
       waId,
       step: 'STATE_IDLE',
@@ -218,23 +231,21 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
-    const workspaceDraftFields = [
-      'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
-      'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
-    ];
-    const workspaceDraftSnapshot = (value) => JSON.stringify(workspaceDraftFields.map((field) => value?.[field] ?? null));
-    let previousWorkspaceState = null;
-    try {
-      if (this.kvSessions) {
-        const previousData = await this.kvSessions.get(key);
-        previousWorkspaceState = previousData ? JSON.parse(previousData) : null;
-      } else {
-        previousWorkspaceState = this.inMemorySessions.get(key) || null;
+    let previousWorkspaceSnapshot = this.workspaceDraftSnapshots.get(key);
+    if (previousWorkspaceSnapshot === undefined) {
+      try {
+        if (this.kvSessions) {
+          const previousData = await this.kvSessions.get(key);
+          previousWorkspaceSnapshot = workspaceDraftSnapshot(previousData ? JSON.parse(previousData) : null);
+        } else {
+          previousWorkspaceSnapshot = workspaceDraftSnapshot(this.inMemorySessions.get(key) || null);
+        }
+      } catch (_) {
+        previousWorkspaceSnapshot = workspaceDraftSnapshot(null);
       }
-    } catch (_) {
-      previousWorkspaceState = null;
     }
-    if (session && workspaceDraftSnapshot(previousWorkspaceState) !== workspaceDraftSnapshot(session)) {
+    const nextWorkspaceSnapshot = workspaceDraftSnapshot(session);
+    if (session && previousWorkspaceSnapshot !== nextWorkspaceSnapshot) {
       session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
     }
     const currentStep = String(session?.step || 'STATE_IDLE');
@@ -279,8 +290,10 @@ export class WhatsAppSessionEngine {
     }
     if (this.kvSessions) {
       await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
+      this.workspaceDraftSnapshots.set(key, nextWorkspaceSnapshot);
     } else {
       this.inMemorySessions.set(key, session);
+      this.workspaceDraftSnapshots.set(key, nextWorkspaceSnapshot);
     }
   }
 
