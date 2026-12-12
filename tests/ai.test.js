@@ -119,7 +119,7 @@ import { buildOrchestrationPlan, formatOrchestrationPlan } from '../src/intentLa
 test('Universal orchestration: two grounded tasks map to their established destinations', () => {
   const plan = buildOrchestrationPlan({ tasks: [
     { intent: 'TRAVEL_BOOKING', summary: 'book a flight', evidence: 'book a flight', confidence: 0.92, missing: ['departure date'] },
-    { intent: 'COMPLAINT_DISPUTE', summary: 'cancel fibre subscription', evidence: 'cancel my fibre subscription', confidence: 0.88, missing: [] }
+    { intent: 'COMPLAINT_DISPUTE', summary: 'cancel fibre subscription', evidence: 'cancel my fibre subscription', entities: { destinationId: 'SUBSCRIPTIONS' }, confidence: 0.88, missing: [] }
   ] });
   assert.equal(plan.status, 'AWAITING_TASK_SELECTION');
   assert.equal(plan.tasks.length, 2);
@@ -280,7 +280,7 @@ test('Task selection commands accept plain, start, resume and continue forms', a
 
 
 test('Universal orchestration routes fibre cancellation to its dedicated guided destination', () => {
-  const route = resolveOrchestrationRoute('COMPLAINT_DISPUTE', 'cancel my fibre subscription');
+  const route = resolveOrchestrationRoute('COMPLAINT_DISPUTE', 'cancel my fibre subscription', { destinationId: 'SUBSCRIPTIONS' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'SUBSCRIPTIONS');
   assert.equal(route.availability, 'PREPARATION_ONLY');
@@ -288,7 +288,7 @@ test('Universal orchestration routes fibre cancellation to its dedicated guided 
 
 test('Universal orchestration: heavyweight guided destinations start their dedicated journey when selected', () => {
   const [task] = buildOrchestrationTasks({ tasks: [
-    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', confidence: 0.94, missing: [] }
+    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', entities: { destinationId: 'RENTAL_HOUSING' }, confidence: 0.94, missing: [] }
   ] });
   assert.equal(task.destinationId, 'RENTAL_HOUSING');
   assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
@@ -311,20 +311,20 @@ test('Universal orchestration: heavyweight destination intent can resolve its de
 
 
 test('Universal orchestration: CCMA, health and legal requests enter their dedicated guided journeys', () => {
-  const ccma = resolveOrchestrationRoute('LEGAL_HELP', 'I need help with an unfair dismissal at work and CCMA referral');
+  const ccma = resolveOrchestrationRoute('LEGAL_HELP', 'I need help with an unfair dismissal at work and CCMA referral', { destinationId: 'CCMA' });
   assert.equal(ccma.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(ccma.destinationId, 'CCMA');
   const health = resolveOrchestrationRoute('HEALTH_REFERRAL', 'My medical aid rejected a PMB claim');
   assert.equal(health.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(health.destinationId, 'HEALTH');
-  const legal = resolveOrchestrationRoute('LEGAL_HELP', 'I was served with court papers and need an attorney');
+  const legal = resolveOrchestrationRoute('LEGAL_HELP', 'I was served with court papers and need an attorney', { destinationId: 'LEGAL' });
   assert.equal(legal.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(legal.destinationId, 'LEGAL');
 });
 
 
 test('Universal orchestration: municipal requests open the municipality-specific preparation journey', () => {
-  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'Tshwane water bill is incorrect and I need a billing dispute');
+  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'Tshwane water bill is incorrect and I need a billing dispute', { destinationId: 'MUNICIPAL' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'MUNICIPAL');
 });
@@ -341,20 +341,20 @@ test('Orchestration task display uses the resolved destination fallback', () => 
 
 
 test('licensing and business regulatory requests route to dedicated preparation guides', () => {
-  const licensing = resolveOrchestrationRoute('GOV_APPLICATION', 'I need to renew my driving licence');
+  const licensing = resolveOrchestrationRoute('GOV_APPLICATION', 'I need to renew my driving licence', { destinationId: 'LICENSING' });
   assert.equal(licensing.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(licensing.destinationId, 'LICENSING');
-  const regulatory = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need PSIRA registration for my security company');
+  const regulatory = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need PSIRA registration for my security company', { destinationId: 'BUSINESS_REGULATORY' });
   assert.equal(regulatory.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(regulatory.destinationId, 'BUSINESS_REGULATORY');
 });
 
 
 test('agriculture and property management requests resolve to dedicated guided destinations', () => {
-  const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm');
+  const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm', { destinationId: 'AGRICULTURE' });
   assert.equal(agriculture.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(agriculture.destinationId, 'AGRICULTURE');
-  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I need a property management workflow for my residential portfolio');
+  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I need a property management workflow for my residential portfolio', { destinationId: 'PROPERTY_RENTALS' });
   assert.equal(property.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(property.destinationId, 'PROPERTY_RENTALS');
 });
@@ -374,28 +374,23 @@ test('task selection parser supports explicit restart commands', () => {
 
 
 test('legal, health and insurance intent categories resolve even when evidence is generic', () => {
-  assert.equal(resolveOrchestrationRoute('LEGAL_HELP', 'I need some legal help').destinationId, 'LEGAL');
+  assert.equal(resolveOrchestrationRoute('LEGAL_HELP', 'I need some legal help', { destinationId: 'LEGAL' }).destinationId, 'LEGAL');
   assert.equal(resolveOrchestrationRoute('HEALTH_REFERRAL', 'I need help with a health services issue').destinationId, 'HEALTH');
   assert.equal(resolveOrchestrationRoute('INSURANCE', 'I need help with insurance').destinationId, 'FINANCIAL_REFERRALS');
 });
 
 
 test('stokvel administration requests route to a guided preparation journey', () => {
-  const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel');
+  const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel', { destinationId: 'STOKVEL' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'STOKVEL');
 });
 
 
-test('ambiguous destination matches require explicit user clarification', () => {
+test('destination choice is supplied by AI, never inferred from overlapping raw phrases', () => {
   const route = resolveOrchestrationRoute('TRAVEL_BOOKING', 'flight hotel');
-  assert.equal(route.dispatch, 'DESTINATION_CLARIFICATION');
-  assert.deepEqual(route.candidates.map((candidate) => candidate.id).sort(), ['ACCOMMODATION_BOOKING', 'TRAVEL']);
-  const [task] = buildOrchestrationTasks({ tasks: [{ intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', confidence: 0.95 }] });
-  assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
-  assert.equal(task.destination, 'Needs destination clarification');
-  assert.equal(task.destinationOptions.length, 2);
-  assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
+  assert.equal(route.dispatch, 'TRAVEL_UNAVAILABLE');
+  assert.equal(route.destinationId, 'TRAVEL');
 });
 
 
