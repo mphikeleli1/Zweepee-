@@ -104,7 +104,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
           : {}, missing: []
       };
     }) : []);
-    const stateVersion = (session?.workspaceStateVersion ? Number(session.workspaceStateVersion) || 1 : null) ??
+    const stateVersion = (hasWorkspaceJourney && session?.workspaceStateVersion ? Number(session.workspaceStateVersion) || 1 : null) ??
       (session?.businessStep ? Number(session.businessStepVersion) || 1 : null) ??
       session?.heavyweightJourney?.stateVersion ??
       (session?.pendingDocumentIntake ? Number(session.pendingDocumentIntake.stateVersion) || 1 : null) ??
