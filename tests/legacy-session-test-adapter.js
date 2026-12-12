@@ -36,6 +36,9 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     const submissionAnswer = pendingSubmission && /^(submit|cancel)[.! ]*$/i.test(rawText)
       ? normalised.replace(/[.! ]+$/g, '')
       : '';
+    const sentinelAnswer = session.offer && /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop)[.! ]*$/i.test(rawText)
+      ? (/^(yes|y|yes send|yes please|confirm|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
+      : '';
     const destinationAnswer = session.pendingDestinationClarification &&
       (/^[1-9]$/.test(normalised) || (session.pendingDestinationClarification.candidates || [])
         .some(candidate => String(candidate.label || '').toLowerCase() === normalised))
@@ -50,7 +53,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session.driveWriteDraft || session.driveFolderDraft || session.workspaceDraft ||
       session.universalEmailDraft || session.pendingDocumentIntake) &&
       rawText.trim().length > 0 && !tasks.length;
-    const activeAnswer = universalAnswer || submissionAnswer || destinationAnswer || taskSelectionAnswer ||
+    const activeAnswer = universalAnswer || submissionAnswer || sentinelAnswer || destinationAnswer || taskSelectionAnswer ||
       (activeFlowAnswer ? rawText : '');
     const built = createInterpretationEnvelope({
       interpretationResult: {
