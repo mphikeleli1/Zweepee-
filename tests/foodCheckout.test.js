@@ -57,7 +57,7 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   let request;
   const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return new Response(JSON.stringify({ status: true, quotes: [
@@ -84,7 +84,7 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
 test('courier adapter rejects mixed-provider quotes while allowing one partner to offer multiple services', async () => {
   const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
       { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
       { providerId: 'other-courier', providerName: 'Other Courier', quoteId: 'other-standard', amountCents: 4900, etaMinutes: 30, expiresAt: expiry }
@@ -99,7 +99,7 @@ test('courier adapter rejects mixed-provider quotes while allowing one partner t
   assert.equal(mixed.errorCode, 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED');
 
   const singlePartner = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
       { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
       { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-express', amountCents: 6500, etaMinutes: 25, expiresAt: expiry }
@@ -117,7 +117,7 @@ test('courier adapter rejects mixed-provider quotes while allowing one partner t
 test('courier adapter fails closed without a readable response stream instead of unbounded text buffering', async () => {
   let textRead = false;
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => ({
       ok: true,
       headers: new Headers(),
@@ -137,7 +137,7 @@ test('courier adapter fails closed without a readable response stream instead of
 
 test('configured courier adapter fails closed when route or live quotes are missing', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [] }), { status: 200 })
   });
   const noRoute = await transport.getQuotes({ items: [{ category: 'Food' }] });
@@ -506,7 +506,7 @@ test('Paystack placeholder operations never fabricate payment, refund or settlem
 
 test('courier quote adapter rejects oversized provider responses', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response('{}', {
       status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
     })
