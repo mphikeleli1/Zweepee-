@@ -4423,6 +4423,15 @@ export class WhatsAppSessionEngine {
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
     if (!buttonPayload && session.restaurantMenuStep) {
+      const expectedMenuVersion = Number(session.restaurantMenuStateVersion) || 1;
+      if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== expectedMenuVersion) {
+        return { text: 'I have not used that message to change your restaurant menu because it was not confirmed as an answer to the current menu question. Your saved menu draft is unchanged.' };
+      }
+      const advanceMenuStep = (nextStep) => {
+        session.restaurantMenuStep = nextStep;
+        if (nextStep) session.restaurantMenuStateVersion = expectedMenuVersion + 1;
+        else delete session.restaurantMenuStateVersion;
+      };
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         const approval = session.restaurantMenuDraft?.approval;
