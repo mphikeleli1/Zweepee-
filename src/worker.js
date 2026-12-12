@@ -1180,6 +1180,16 @@ export default {
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pendingSentinelApproval.action, pendingSentinelApproval.ref, pendingSentinelApproval.to, pendingSentinelApproval.payloadHash].filter(Boolean)
           };
+          const pendingOffer = savedWhatsAppSession?.offer;
+          if (pendingOffer?.command && Number(pendingOffer.at) > 0 &&
+              Date.now() - Number(pendingOffer.at) < 15 * 60 * 1000) return {
+            type: 'conversational-offer',
+            step: 'AWAITING_OFFER_CONFIRMATION',
+            stateVersion: 1,
+            currentQuestion: 'mrAI has offered this exact preparation action: ' + String(pendingOffer.command).slice(0, 120) + '. The user may accept only this offer with YES or decline with NO. A different request must be classified as a new task.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [String(pendingOffer.command).slice(0, 120)]
+          };
           const pending = savedWhatsAppSession?.pendingUniversalExecution;
           if (pending) return {
             type: 'google-workspace-action-approval',
