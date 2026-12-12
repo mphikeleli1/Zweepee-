@@ -176,7 +176,7 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
   }), true);
   const atomicApprovalUpdate = statements.find((entry) =>
     entry.sql.includes('UPDATE mrai_executions') && entry.sql.includes('mrai_action_approval_locks'));
-  const consumedLock = statements.find((entry) => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
+  const consumedLock = statements.find((entry) => entry.sql.includes('DELETE FROM mrai_action_approval_locks') && entry.sql.includes('approval_id = ?') && entry.sql.includes('action = ?'));
   assert.match(atomicApprovalUpdate.sql, /expires_at IS NOT NULL AND expires_at > \\?/);
   assert.match(atomicApprovalUpdate.sql, /action = \\?/);
   assert.match(consumedLock.sql, /action = \\?/);
