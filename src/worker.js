@@ -1203,6 +1203,18 @@ export default {
               knownFields: [savedWhatsAppSession.pendingDocumentIntake.fileName].filter(Boolean)
             };
           }
+          if (savedWhatsAppSession?.pendingLeverQuestions?.applicationId) {
+            const pending = savedWhatsAppSession.pendingLeverQuestions;
+            const question = pending.questions?.[pending.index || 0];
+            if (question) return {
+              type: 'employer-application-questions',
+              step: String(pending.index || 0),
+              stateVersion: Number(pending.stateVersion) || 1,
+              currentQuestion: question.label,
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              knownFields: [pending.title, pending.companyName, pending.applicationRef].filter(Boolean)
+            };
+          }
           if (savedWhatsAppSession?.pendingDestinationClarification) {
             const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
             return {
@@ -1250,8 +1262,10 @@ export default {
               'Answer the current question in your saved guided task, or say CANCEL to stop.';
             return {
               type: 'guided-rulebook-flow',
-              step: String(flow.stepIndex ?? 'IN_PROGRESS'),
+              step: String(flow.stepIndex ?? flow.i ?? 'IN_PROGRESS'),
+              stateVersion: Number(flow.stateVersion) || 1,
               currentQuestion: String(currentQuestion),
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
               knownFields: Object.keys(flow.answers || {})
             };
           }
