@@ -199,7 +199,9 @@ test('stokvel guide prepares governance records without handling members money',
   const guide = getHeavyweightGuide('STOKVEL');
   assert.ok(guide.steps.length >= 5);
   assert.match(guide.prompt, /do not hold, transfer, collect or distribute/i);
-  assert.match(guide.nextStep, /never handles or controls stokvel funds/i);
+  assert.match(guide.nextStep, /prepare neutral recordkeeping templates/i);
+  assert.match(guide.nextStep, /does not set financial controls|does not direct withdrawals or payouts/i);
+  assert.doesNotMatch(guide.nextStep, /keep financial records|require clear approval rules/i);
 });
 
 
