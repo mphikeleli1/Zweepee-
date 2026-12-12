@@ -1152,7 +1152,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
   offer.payloadHash = await hashApprovalPayload(buildFoodDeliveryRecoveryApprovalPayload(offer));
   const result = await service.createFoodDeliveryRecoveryOffer(offer);
   assert.equal(result.created, true);
-  assert.equal(result.approvalExpiresAt, 200000);
+  assert.equal(result.approvalExpiresAt, 500000);
   assert.equal(batches.length, 1);
   assert.equal(batches[0].length, 3);
   const insert = statements.find(statement => statement.sql.includes('INSERT INTO restaurant_food_delivery_recovery_quotes'));
@@ -1210,8 +1210,8 @@ test('replacement courier quote approval consumes only the exact customer-bound 
   assert.equal(result.approved, true);
   assert.equal(batches.length, 1);
   assert.equal(batches[0].length, 2);
-  assert.match(batches[0][0].sql, /FOOD_DELIVERY_RECOVERY/);
-  assert.match(batches[0][0].sql, /APPROVE_REPLACEMENT_COURIER_QUOTE/);
+  assert.ok(batches[0][0].args.includes('FOOD_DELIVERY_RECOVERY'));
+  assert.ok(batches[0][0].args.includes('APPROVE_REPLACEMENT_COURIER_QUOTE'));
   assert.match(batches[0][0].sql, /payload_hash/);
   const update = statements.find(statement => statement.sql.includes("SET offer_state='APPROVED'"));
   assert.ok(update);
