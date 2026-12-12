@@ -116,7 +116,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.lpc.org.za/',
     prompt: 'I can help organise the facts and identify an appropriate South African legal-support route. I am not a lawyer and cannot advise on your legal rights or represent you. Tell me the matter type, location and any deadlines. Do not share confidential or identifying details.',
     checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with confidential details redacted', 'Whether you need Legal Aid or a registered legal practitioner'],
-    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, seek qualified legal assistance promptly; this preparation does not file papers or extend deadlines.'
+    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, I can help locate a qualified legal practitioner or Legal Aid South Africa contact channel. This preparation does not file papers or extend deadlines.'
   }
 
   ,
@@ -224,7 +224,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help organise stokvel rules, meeting records and contribution tracking templates. I do not hold, transfer, collect or distribute members’ money. Tell me the group type, your role and what document or process you need. Do not share members’ ID numbers or bank details.',
     checklist: ['Group type, purpose and member roles', 'Written rules for contributions, missed payments, meetings and payouts', 'Member register stored securely by the group', 'Contribution and payout records reconciled by authorised members', 'Meeting minutes and a documented dispute process'],
-    nextStep: 'Keep financial records under the group’s own authorised controls and require clear approval rules for withdrawals and payouts. If the group uses a financial-services provider or investment product, verify the provider and its authorisation through the relevant official regulator. This guide creates administration material only; it never handles or controls stokvel funds.'
+    nextStep: 'This guide can prepare neutral recordkeeping templates and locate the relevant official regulator’s provider-verification channel. It does not set financial controls, direct withdrawals or payouts, recommend an investment product, or handle stokvel funds.'
   },
   ACCOMMODATION_BOOKING: {
     steps: [
