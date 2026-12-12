@@ -104,3 +104,59 @@ test('delivery-only refund submission rejects a mismatched transaction or amount
     transactionReference:'food-payment-not-delivery-payment',amountCents:2400,currency:'ZAR'};
   assert.equal(await service.finishSubmission(request.approvalId,provider),false);
 });
+
+
+test('recovery refund webhook is bound to its exact payment, refund reference, amount and currency', async () => {
+  let capturedSql = '', capturedArgs = [];
+  const db = {
+    prepare(sql) {
+      capturedSql = sql;
+      return { bind(...args) {
+        capturedArgs = args;
+        return { run: async () => ({ meta: { changes: 1 } }) };
+      }};
+    }
+  };
+  const service = new FoodDeliveryRecoveryRefundService(db);
+  const result = await service.applyWebhook({
+    event: 'refund.processed',
+    transactionReference: 'delivery-payment-456',
+    refundReference: 'MFRD_' + 'a'.repeat(56),
+    refundId: 98765,
+    amountCents: 2400,
+    currency: 'ZAR'
+  });
+  assert.equal(result.updated, true);
+  assert.match(capturedSql, /WHERE payment_reference=\? AND amount_cents=\? AND refund_reference=\?/);
+  assert.match(capturedSql, /paystack_refund_id IS NULL OR \? IS NULL OR paystack_refund_id=\?/);
+  assert.equal(capturedArgs[5], 'delivery-payment-456');
+  assert.equal(capturedArgs[6], 2400);
+  assert.equal(capturedArgs[7], 'MFRD_' + 'a'.repeat(56));
+});
+
+test('late recovery refund pending webhook cannot regress a processed refund', async () => {
+  let capturedSql = '';
+  let capturedArgs = [];
+  const db = {
+    prepare(sql) {
+      capturedSql = sql;
+      return { bind(...args) {
+        capturedArgs = args;
+        return { run: async () => ({ meta: { changes: 0 } }) };
+      }};
+    }
+  };
+  const service = new FoodDeliveryRecoveryRefundService(db);
+  const result = await service.applyWebhook({
+    event: 'refund.pending',
+    transactionReference: 'delivery-payment-456',
+    refundReference: 'MFRD_' + 'b'.repeat(56),
+    refundId: 98765,
+    amountCents: 2400,
+    currency: 'ZAR'
+  });
+  assert.equal(result.updated, false);
+  assert.match(capturedSql, /status IN \(\?,\?\)/);
+  assert.deepEqual(capturedArgs.slice(-4, -2), ['UNCERTAIN', 'PENDING']);
+  assert.doesNotMatch(capturedArgs.slice(-4, -2), /PROCESSED/);
+});
