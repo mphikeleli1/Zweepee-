@@ -3,6 +3,53 @@ import assert from 'node:assert/strict';
 import { parseRestaurantMenu, RestaurantMenuService } from '../src/commerce/restaurantMenus.js';
 import { hashApprovalPayload } from '../src/lib/approvalLedger.js';
 
+test('courier status update and customer notification are committed together', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        sql,
+        bind(...args) {
+          const statement = { sql, args };
+          statements.push(statement);
+          if (sql.startsWith('SELECT order_id, customer_phone, delivery_status')) {
+            statement.first = async () => ({
+              order_id: 'food_123', customer_phone: '+27820000000', delivery_status: 'PICKED_UP'
+            });
+          }
+          return statement;
+        }
+      };
+    },
+    async batch(batch) {
+      assert.equal(batch.length, 2);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'picup_123', status: 'IN_TRANSIT'
+  });
+  assert.equal(result.updated, true);
+  assert.equal(result.notificationQueued, true);
+  assert.equal(result.eventId, 'picup_123:IN_TRANSIT');
+  assert.match(statements[1].sql, /INSERT OR IGNORE INTO restaurant_delivery_status_notifications/);
+  assert.match(statements[1].sql, /SELECT \?, order_id, courier_booking_id, \?, customer_phone/);
+});
+
+test('courier status notification claims are one-attempt and terminal', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { statements.push({ sql, args }); return { run: async () => ({ meta: { changes: 1 } }) }; } };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimDeliveryStatusNotification('picup_123:DELIVERED'), true);
+  assert.equal(await service.finishDeliveryStatusNotification('picup_123:DELIVERED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
+  assert.match(statements[0].sql, /notification_state='PENDING'/);
+  assert.match(statements[1].sql, /notification_state='PROCESSING'/);
+});
+
 test('parses realistic South African restaurant menu prices', () => {
   const items = parseRestaurantMenu('Chicken burger - R65\nBeef burger: R79.50\n• Chips — 25\nChicken burger - R65');
   assert.equal(items.length, 3);
