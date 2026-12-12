@@ -205,9 +205,15 @@ test('fails closed when AI interpretation is absent', () => {
 
 test('session engine rejects free text without a bound AI envelope before any route can run', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  let secondClassifierCalled = false;
+  engine.aiInterpreter = async () => {
+    secondClassifierCalled = true;
+    return { ok: true, interpretation: { tasks: [{ intent: 'ACCOUNT_ERASURE', evidence: 'delete my account', confidence: 1 }] } };
+  };
   const result = await engine.handleIncomingMessage('27820000000', 'delete my account');
   assert.match(result.text, /could not reliably understand|cannot safely interpret/i);
   assert.equal(result.handled, undefined);
+  assert.equal(secondClassifierCalled, false);
 });
 
 test('account deletion is not triggered by text when AI did not classify account erasure', async () => {
