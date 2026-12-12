@@ -167,6 +167,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     journeyResponse.is_answer = false;
     journeyResponse.evidence = '';
   }
+  // A model cannot invent an active journey. Only a journey supplied by the
+  // trusted session-state loader can make a message eligible as an answer.
+  if (!context?.activeJourney) {
+    journeyResponse.is_answer = false;
+    journeyResponse.evidence = '';
+  }
   // A message classified as a new task must never also advance the active journey.
   if (kept.length > 0) journeyResponse.is_answer = false;
   const contract = context?.activeJourney?.answerContract;
