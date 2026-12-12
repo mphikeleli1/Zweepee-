@@ -32,6 +32,14 @@ test('worker binds a pending conversational offer into the active-journey contra
   assert.match(source, /answerContract: \{ type: 'choice', values: \['yes', 'no'\] \}/);
 });
 
+test('worker binds pending restaurant stock approval into an exact YES/NO journey', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(source, /const stockApproval = savedWhatsAppSession\?\.restaurantStockApproval/);
+  assert.match(source, /type: 'restaurant-stock-approval'/);
+  assert.match(source, /stateVersion: Number\(stockApproval\.stateVersion\) \|\| 1/);
+  assert.match(source, /answerContract: \{ type: 'choice', values: \['yes', 'no'\] \}/);
+});
+
 test('worker does not attach a competing raw-text classifier to the session engine', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /sessionEngine\.aiInterpreter\s*=/);
