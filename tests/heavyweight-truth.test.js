@@ -7,6 +7,44 @@ import { hashExecutionPayload } from '../src/lib/executionEngine.js';
 import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { INTENT_WHITELIST } from '../src/intentLayer.js';
 
+test('compound AI tasks are queued before legacy handlers and park an active Rule Book flow', async () => {
+  let stored = JSON.stringify({
+    flow: { rb: 'QUOTE', problem: 'QUOTE', stepIndex: 1, answers: { service: 'plumbing' } },
+    step: 'STATE_IDLE'
+  });
+  const kv = {
+    async get() { return stored; },
+    async put(_key, value) { stored = value; },
+    async delete() { stored = null; }
+  };
+  const engine = new WhatsAppSessionEngine(kv, kv, null, null, {});
+  const messageId = 'compound-work-and-food';
+  const rawText = 'I need work and KFC for supper';
+  const interpreted = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [
+          { intent: 'JOB_SEEKING', evidence: 'I need work', confidence: 0.99 },
+          { intent: 'FOOD_GROCERY_ORDER', evidence: 'KFC for supper', confidence: 0.99 }
+        ],
+        active_journey_response: { is_answer: false }
+      }
+    },
+    messageId, actorId: '27820000000', rawText, allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(interpreted.ok, true);
+  const result = await engine.handleIncomingMessage(
+    '27820000000', rawText, null, null, interpreted.envelope, messageId
+  );
+  assert.equal(result.type, 'UNIVERSAL_TASK_PLAN');
+  const saved = JSON.parse(stored);
+  assert.equal(saved.flow, null);
+  assert.equal(saved.parkedFlow.answers.service, 'plumbing');
+  assert.equal(saved.pendingOrchestration.tasks.length, 2);
+  assert.deepEqual(saved.pendingOrchestration.tasks.map((task) => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+});
+
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord refuses to fix the geyser and wants to keep my deposit', {}, {});
