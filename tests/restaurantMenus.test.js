@@ -51,6 +51,15 @@ test('pickup address mutation fails closed without central approval', async () =
   assert.equal(writes, 0);
 });
 
+test('restaurant pause and resume mutations fail closed without central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.setRestaurantStatus('owner', 'PAUSED'), false);
+  assert.equal(await service.setRestaurantStatus('owner', 'ACTIVE'), false);
+  assert.equal(writes, 0);
+});
+
 test('does not return unrelated items or any item for an empty query', async () => {
   const rows = [{
     restaurant_name: 'Local Grill',
