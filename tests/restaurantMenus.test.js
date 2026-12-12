@@ -873,3 +873,73 @@ test('restaurant decision after quote expiry queues durable notices for both cus
   assert.match(writes[0].sql, /food_expiry_customer_notice_state='PENDING'/);
   assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
 });
+
+
+test('publishes a restaurant menu and consumes its exact approval in one atomic D1 batch', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind: (...args) => {
+        const statement = { sql, args };
+        statements.push(statement);
+        return statement;
+      }};
+    },
+    async batch(batchStatements) {
+      assert.equal(batchStatements.length, 2);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const result = await service.saveConfirmedMenuWithApproval({
+    ownerPhone: '27820000000@s.whatsapp.net',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'menu-approval-1',
+    payloadHash: 'a'.repeat(64),
+    expiresAt: Date.now() + 60000
+  });
+  assert.equal(result.restaurantId, 'rest_27820000000');
+  assert.match(statements[0].sql, /INSERT INTO restaurant_menus[\\s\\S]*WHERE EXISTS[\\s\\S]*mrai_action_approval_locks/);
+  assert.match(statements[0].sql, /action = 'PUBLISH_RESTAURANT_MENU'/);
+  assert.match(statements[1].sql, /DELETE FROM mrai_action_approval_locks/);
+  assert.match(statements[1].sql, /items_json = \\?/);
+  assert.equal(statements[0].args[7], '27820000000');
+  assert.equal(statements[0].args[8], 'menu-approval-1');
+});
+
+test('does not report restaurant menu publication when the exact approval is absent', async () => {
+  let batches = 0;
+  const db = {
+    prepare: () => ({ bind: (...args) => ({ sql: 'prepared', args }) }),
+    async batch() {
+      batches += 1;
+      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  await assert.rejects(() => service.saveConfirmedMenuWithApproval({
+    ownerPhone: '27820000000',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'wrong-or-expired',
+    payloadHash: 'b'.repeat(64),
+    expiresAt: Date.now() + 60000
+  }), /MENU_APPROVAL_OR_ATOMIC_PUBLICATION_NOT_CONFIRMED/);
+  assert.equal(batches, 1);
+});
+
+test('refuses malformed restaurant approval actor identifiers', async () => {
+  const service = new RestaurantMenuService({
+    prepare: () => ({ bind: () => ({}) }),
+    batch: async () => { throw new Error('Must not execute'); }
+  });
+  await assert.rejects(() => service.saveConfirmedMenuWithApproval({
+    ownerPhone: 'not-a-phone-27820000000',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'menu-approval-1',
+    payloadHash: 'c'.repeat(64),
+    expiresAt: Date.now() + 60000
+  }), /reviewed menu or its approval is invalid/);
+});
