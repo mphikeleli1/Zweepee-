@@ -604,3 +604,18 @@ test('Paystack verification rejects transaction IDs outside the provider uint64 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('courier fulfilment receives the exact quantity saved in the customer order', async () => {
+  const { getFoodOrderItems } = await import('../src/worker.js');
+  const items = getFoodOrderItems({
+    items_json: JSON.stringify([
+      { id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 3 },
+      { id: 'menu_2', name: 'Chips', priceCents: 2500, quantity: 2 }
+    ])
+  });
+  assert.deepEqual(items.map(item => ({ name: item.name, quantity: item.quantity })), [
+    { name: 'Chicken burger', quantity: 3 },
+    { name: 'Chips', quantity: 2 }
+  ]);
+});
