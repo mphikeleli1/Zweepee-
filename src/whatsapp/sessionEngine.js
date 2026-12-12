@@ -2600,7 +2600,7 @@ export class WhatsAppSessionEngine {
         session.pendingAgentExecution || session.pendingUniversalExecution ||
         session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
         session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
-        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft ||
+        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
         session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
         session.employerRegistrationDraft || session.restaurantMenuDraft ||
         session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
