@@ -47,8 +47,9 @@ async function readPaystackJsonLimited(response, maxBytes = 16 * 1024) {
 }
 
 export class PaystackPaymentGateway {
-  constructor(secretKey) {
+  constructor(secretKey, fetchImpl = globalThis.fetch) {
     this.secretKey = secretKey || 'sk_test_mock_paystack_key';
+    this.fetchImpl = fetchImpl;
   }
 
   async verifyWebhookSignature(rawBody, signature) {
@@ -232,7 +233,8 @@ export class PaystackPaymentGateway {
       }
     };
 
-    const response = await fetch('https://api.paystack.co/transaction/initialize', {
+    if (typeof this.fetchImpl !== 'function') throw new Error('Paystack network client is unavailable.');
+    const response = await this.fetchImpl('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
