@@ -51,7 +51,7 @@ export function createInterpretationEnvelope({
     if (task.entities && typeof task.entities === 'object' && !Array.isArray(task.entities)) {
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
-        const entity = clean(value, 120);
+        const entity = clean(value, name === 'answer' ? 2000 : 120);
         const allowedDestination = name === 'destinationId' && Boolean(getDestinationForIntent(intent, entity));
         const selectedDestinationId = getDestinationForIntent(intent, task.entities?.destinationId)?.id || ({ NSFAS: 'NSFAS', TRADES_HIRE: 'TRADES' })[intent] || null;
         const selectedRuleBook = selectedDestinationId ? getRuleBookFlow(selectedDestinationId) : null;
