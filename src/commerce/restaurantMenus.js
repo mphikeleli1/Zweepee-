@@ -2015,7 +2015,7 @@ export class RestaurantMenuService {
             WHERE r.order_id=restaurant_orders.order_id AND (
               r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
               r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED',
-                'BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+                'BOOKING_PROCESSING','BOOKED','UNCERTAIN')
             )
           )`).bind(now, now, String(orderId), String(customerPhone)),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_cancellation_notifications
