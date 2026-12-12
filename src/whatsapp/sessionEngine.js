@@ -2674,6 +2674,7 @@ export class WhatsAppSessionEngine {
       const profile = seekerState.data || {};
       if (!profile.experienceAndSkills) {
         session.cvAwaiting = true;
+        session.cvAwaitingVersion = 1;
         await this.saveSession(waId, session);
         return { text: 'Tell me your work history and practical skills in your own words. If you have never worked, say so. I will not invent experience.' };
       }
@@ -3146,19 +3147,24 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
-    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
-      return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
-    }
-    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer) {
+    if (session.cvAwaiting && !buttonPayload) {
+      const expectedCvVersion = Number(session.cvAwaitingVersion) || 1;
+      const suppliedCvVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedCvVersion !== expectedCvVersion) {
+        return { text: 'I have not used that message to change your CV because it was not confirmed as an answer to the current CV question. Your saved CV is unchanged. Please send your work history and skills, or say SKIP.' };
+      }
+      const cvAnswerValue = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      if (['yes', 'y', 'yeah', 'yep', 'ok', 'okay', 'sure', 'alright'].includes(cvAnswerValue)) {
+        return { text: 'Please send your work history and practical skills in your own words, or say SKIP. I will only add facts you provide.' };
+      }
       session.cvAwaiting = false;
+      delete session.cvAwaitingVersion;
       await this.saveSession(waId, session);
-      if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
-        return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
+      if (['skip', 'no', 'none', 'later', 'cancel', 'stop'].includes(cvAnswerValue)) {
+        return { text: 'No problem. Your CV stays as it is. Say *make my CV* whenever you want to update it.' };
       }
-      if (!isGreeting && !looksLikeNewRequest(text)) {
-        const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
-        return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
-      }
+      const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
+      return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\\n\\n✅ Added. This CV only contains what you told me.` };
     }
     if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
@@ -3964,6 +3970,8 @@ export class WhatsAppSessionEngine {
       }
       const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
       session.cvAwaiting = needsExtras;
+      if (needsExtras) session.cvAwaitingVersion = 1;
+      else delete session.cvAwaitingVersion;
       await this.saveSession(waId, session);
       const cv = buildCv({ name: userProfile.name, phone: waId, address: userProfile.address, jobProfile: userProfile.jobProfile, seekerType: userProfile.seekerType, extras: userProfile.cvExtras });
       return { text: needsExtras
