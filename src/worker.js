@@ -3195,7 +3195,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, foodRefunds] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.payment_status,
           o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3291,7 +3291,13 @@ export default {
           FROM restaurant_delivery_status_notifications
           WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
             OR (notification_state='PROCESSING' AND updated_at<?)
-          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all()
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT order_id, payment_reference, refund_reference, amount_cents,
+          currency, status, approved_by, reviewed_by, approval_reason,
+          split_recovery_reference, paystack_refund_id, error_code, created_at, updated_at
+          FROM food_refunds
+          WHERE status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
+          ORDER BY updated_at ASC LIMIT 100`).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
@@ -3302,6 +3308,7 @@ export default {
         inboundEvents: inbound.results || [],
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
+        foodRefunds: foodRefunds.results || [],
         recoveryDeliveryRefundWorkflow: {
           requestEndpoint: '/api/v25/food/recovery-refunds/request',
           independentReviewEndpoint: '/api/v25/food/recovery-refunds/execute',
