@@ -24,3 +24,10 @@ test('button events carrying text still require AI classification and fail close
   assert.match(source, /if \(!locationObj && incomingForIntent\.length > 0\) \{\s*if \(env\?\.AI\)/);
   assert.match(source, /if \(frontDoorAiFailure && !locationObj && incomingForIntent\.length > 0\)/);
 });
+
+test('worker binds a pending conversational offer into the active-journey contract', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(source, /type: 'conversational-offer'/);
+  assert.match(source, /pendingOffer\?\.command/);
+  assert.match(source, /answerContract: \{ type: 'choice', values: \['yes', 'no'\] \}/);
+});
