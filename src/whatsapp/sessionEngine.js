@@ -556,7 +556,7 @@ export class WhatsAppSessionEngine {
       const suppliedPlanVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
       const exactHeavyweightAnswer = Boolean(session.heavyweightJourney && aiConfirmedJourneyAnswer &&
         suppliedPlanVersion === Number(session.heavyweightJourney.stateVersion) &&
-        interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\\s+/g, ' ').trim().toLowerCase() === rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase());
+        interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\s+/g, ' ').trim().toLowerCase() === rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase());
       if (aiConfirmedJourneyAnswer && !exactHeavyweightAnswer && suppliedPlanVersion !== expectedPlanVersion) {
         return { text: 'Your task list changed after that question was shown. Nothing was started or changed. Please send *my tasks* and choose from the current list.' };
       }
@@ -861,7 +861,7 @@ export class WhatsAppSessionEngine {
       if (!Number.isInteger(expectedVersion) || expectedVersion < 1 || suppliedVersion !== expectedVersion) {
         return { text: 'Your saved preparation question has changed, so I have not attached this message to it. Nothing was saved. Please send *my tasks* and resume the task to continue safely.' };
       }
-      if (!aiConfirmedJourneyAnswer || interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase()) {
+      if (!aiConfirmedJourneyAnswer || interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase()) {
         return { text: 'I still need an answer to the current preparation question. I have not saved this message as an answer. You can send a new request separately, or pause this task first.' };
       }
       const guide = getHeavyweightGuide(journey.destinationId);
@@ -2030,7 +2030,7 @@ export class WhatsAppSessionEngine {
       const expectedQuestionVersion = Number(pending.stateVersion) || 1;
       const suppliedQuestionVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
       const exactQuestionAnswer = aiConfirmedJourneyAnswer && suppliedQuestionVersion === expectedQuestionVersion &&
-        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\\s+/g, ' ').trim().toLowerCase() === reply.replace(/\\s+/g, ' ').trim().toLowerCase();
+        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() === reply.replace(/\s+/g, ' ').trim().toLowerCase();
       if (!exactQuestionAnswer) {
         const current = pending.questions?.[pending.index || 0];
         return { text: `I have not attached that message to the employer's application form because it was not confirmed as an answer to the current question.\\n\\n${current?.label || 'Please resume the saved application question.'}\\n\\nNothing was submitted.` };
@@ -2974,7 +2974,7 @@ export class WhatsAppSessionEngine {
         const expectedFlowVersion = Number(session.flow.stateVersion) || 1;
         const suppliedFlowVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
         if (!aiConfirmedJourneyAnswer || suppliedFlowVersion !== expectedFlowVersion ||
-            String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase()) {
+            String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase()) {
           return { text: 'I have not advanced this Rule Book journey because the AI could not confirm that your entire message answers its current question. Your saved progress is unchanged. Please answer the question shown, or tell me what new task you want.' };
         }
         const fres = stepFlow(frb, session.flow, text, interpretationEnvelope?.activeJourneyResponse?.answerValue);
