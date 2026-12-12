@@ -956,3 +956,36 @@ test('delivery recovery Paystack payment charges only the replacement courier co
     courierSubaccount: 'NOT_A_SUBACCOUNT'
   }), /verified courier Paystack subaccount/);
 });
+
+
+test('recovery payment reconciliation is provider-evidence based and never submits a refund or booking', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const paystackSource = readFileSync(new URL('../src/payments/paystack.js', import.meta.url), 'utf8');
+  const routeStart = workerSource.indexOf("path === '/api/v25/food/recovery-payments/reconcile'");
+  const routeEnd = workerSource.indexOf("path === '/api/v25/food/recovery-refunds/request'", routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.match(route, /verifyFoodPayment/);
+  assert.match(route, /getFoodDeliveryRecoveryPaymentEvidence/);
+  assert.match(route, /markFoodDeliveryRecoveryPaymentVerified/);
+  assert.match(route, /bookingSubmitted: false/);
+  assert.match(route, /refundSubmitted: false/);
+  assert.doesNotMatch(route, /processRefund|bookLiveDelivery/);
+  assert.match(paystackSource, /metadata: data\.metadata/);
+  assert.match(workerSource, /recoveryPaymentReview: recoveryPaymentReview\.results/);
+});
+
+test('recovery quote retries are bounded and cannot take payment after the original courier attempt cap', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const menuSource = readFileSync(new URL('../src/commerce/restaurantMenus.js', import.meta.url), 'utf8');
+  const candidateStart = workerSource.indexOf('const recoveryCandidates =');
+  const candidateEnd = workerSource.indexOf('.bind(now).all()', candidateStart);
+  const candidate = workerSource.slice(candidateStart, candidateEnd);
+  assert.match(candidate, /recovery_quote_state IN \('NOT_STARTED','OFFERED'\)/);
+  assert.match(candidate, /courier_booking_attempt_count<3/);
+  assert.match(candidate, /COUNT\(\*\).*<2/s);
+  const paymentClaimStart = menuSource.indexOf('async claimFoodDeliveryRecoveryPaymentInitialization');
+  const paymentClaimEnd = menuSource.indexOf('async saveFoodDeliveryRecoveryPaymentInitialization', paymentClaimStart);
+  const paymentClaim = menuSource.slice(paymentClaimStart, paymentClaimEnd);
+  assert.match(paymentClaim, /o\.courier_booking_attempt_count<3/);
+});
