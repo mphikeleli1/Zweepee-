@@ -184,12 +184,25 @@ test('refund submission stores provider ID and only accepts the reserved referen
     status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: 'wrong-reference'
   }), false);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'wrong-payment-reference', amountCents: 12500,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12501,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500,
+    currency: 'USD', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   }), true);
   assert.equal(getRefund().status, 'PENDING');
   assert.equal(getRefund().paystack_refund_id, 98765);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   }), false);
 });
 
@@ -206,7 +219,7 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   assert.equal(getRefund().status, 'PROCESSED');
   assert.equal(getRefund().paystack_refund_id, 98765);
   const acknowledged = await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
   assert.equal(acknowledged, false); // Webhook already stored the provider ID.
   assert.equal(getRefund().status, 'PROCESSED');
@@ -218,7 +231,7 @@ test('out-of-order refund webhooks cannot move the refund status backwards', asy
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
 
   const processing = await service.applyWebhook({
@@ -263,7 +276,7 @@ test('refund webhooks and reconciliation cannot replace a different provider ref
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
 
   const conflictingWebhook = await service.applyWebhook({
@@ -289,7 +302,7 @@ test('refund webhooks require the exact unique refund reference after pending', 
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
   const wrong = await service.applyWebhook({
     event: 'refund.processed', transactionReference: 'food-payment-123',
