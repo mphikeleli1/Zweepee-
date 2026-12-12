@@ -47,6 +47,23 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
       currentQuestion: questions[draft.step] || 'Please provide the requested detail.',
       answerContract: { type: 'free_text' } };
   }
+  if (session?.googleDocDraft?.step) {
+    return { type: 'google_docs_draft', step: session.googleDocDraft.step,
+      currentQuestion: session.googleDocDraft.step === 'title' ? 'What should the document be called?' : 'What should the document contain?',
+      answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step) {
+    const d = session.driveManagementDraft;
+    const questions = {select:'Which Drive file should I select?',replacement:'What is the complete replacement content?',folderQuery:'Which destination folder should I use?',folderSelect:'Which destination folder should I select?',recipient:'Which email address should receive access?',newName:'What should the new file name be?'};
+    return { type: 'google_drive_management', mode: d.mode || null, step: d.step,
+      currentQuestion: questions[d.step] || 'Please provide the requested Google Drive detail.',
+      answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveBrowseDraft?.step) {
+    return { type: 'google_drive_browse', step: session.driveBrowseDraft.step,
+      currentQuestion: 'Which folder should I browse, or which result should I select?',
+      answerContract: { type: 'free_text' } };
+  }
   if (Array.isArray(session?.driveFileResults?.files) && session.driveFileResults.files.length) {
     return { type: 'google_drive_file_selection', currentQuestion: 'Which numbered Drive file do you want to open?',
       answerContract: { type: 'free_text' } };
@@ -67,6 +84,15 @@ export function buildJourneyStateSnapshot(session = {}, employment = null) {
     pendingUniversalExecution: session?.pendingUniversalExecution
       ? { id: session.pendingUniversalExecution.id || null, previewVersion: session.pendingUniversalExecution.previewVersion || null }
       : null,
+    googleWorkspaceDrafts: {
+      universalEmailDraft: session?.universalEmailDraft ? { step: session.universalEmailDraft.step || null, accountEmail: session.universalEmailDraft.accountEmail || null } : null,
+      workspaceDraft: session?.workspaceDraft ? { kind: session.workspaceDraft.kind || null, step: session.workspaceDraft.step || null, accountEmail: session.workspaceDraft.accountEmail || null } : null,
+      googleDocDraft: session?.googleDocDraft ? { step: session.googleDocDraft.step || null, accountEmail: session.googleDocDraft.accountEmail || null } : null,
+      driveManagementDraft: session?.driveManagementDraft ? { mode: session.driveManagementDraft.mode || null, step: session.driveManagementDraft.step || null, accountEmail: session.driveManagementDraft.accountEmail || null } : null,
+      driveBrowseDraft: session?.driveBrowseDraft ? { step: session.driveBrowseDraft.step || null, accountEmail: session.driveBrowseDraft.accountEmail || null } : null,
+      driveFileResults: session?.driveFileResults ? { fileIds: (session.driveFileResults.files || []).map(file => file.id).slice(0, 20) } : null,
+      gmailInboxResults: session?.gmailInboxResults ? { messageIds: (session.gmailInboxResults.messages || []).map(message => message.id).slice(0, 20) } : null
+    },
     employment: activeEmployment
   };
 }
