@@ -11,6 +11,29 @@ WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: tru
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
+test('business ledger operations require a validated action and exact invoice reference', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'BUSINESS_HELP',
+          evidence: 'INV-0007 paid',
+          confidence: 0.95,
+          entities: { action: 'MARK_INVOICE_PAID', invoiceRef: 'INV-0007' }
+        }]
+      }
+    },
+    messageId: 'ledger-action-1',
+    actorId: '27820000000',
+    rawText: 'INV-0007 paid',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'MARK_INVOICE_PAID');
+  assert.equal(result.envelope.tasks[0].entities.invoiceRef, 'INV-0007');
+});
+
 test('photo evidence requests use a validated WORK_ASSISTANT action enum', () => {
   const result = createInterpretationEnvelope({
     interpretationResult: {
