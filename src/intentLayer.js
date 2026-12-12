@@ -198,24 +198,26 @@ export async function interpretMessage(env, userText, context = null) {
       const parsed = extractJson(pickText(out));
       const interpretation = normalizeInterpretation(parsed, userText, context);
       if (interpretation) {
-        // A model can confuse a new request with an answer to an open question.
-        // Independently classify the same message without journey context before
-        // allowing any active journey to advance.
+        // A message may advance an active journey only when a second model,
+        // given the same exact pending question and state, independently agrees
+        // that the WHOLE message is an answer and returns the same canonical value.
+        // "No new task detected" is not proof that this is an answer.
         if (context?.activeJourney) {
           let verified = false;
-          const combinedTasks = [...(interpretation.tasks || []).filter(task =>
+          const primaryActionable = (interpretation.tasks || []).filter(task =>
             task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
-          )];
+          );
+          const combinedTasks = [...primaryActionable];
           for (const verifierModel of models.filter(candidate => candidate !== model)) {
             try {
               const verifierOut = await env.AI.run(verifierModel, {
-                messages: buildMessages(userText, null),
+                messages: buildMessages(userText, context),
                 max_tokens: 600,
                 temperature: 0.1
               });
               const verifierParsed = extractJson(pickText(verifierOut));
               if (!verifierParsed || !Array.isArray(verifierParsed.tasks)) continue;
-              const verifier = normalizeInterpretation(verifierParsed, userText, null);
+              const verifier = normalizeInterpretation(verifierParsed, userText, context);
               const actionable = (verifier?.tasks || []).filter(task =>
                 task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
               );
@@ -225,15 +227,31 @@ export async function interpretMessage(env, userText, context = null) {
                 );
                 if (!duplicate) combinedTasks.push(task);
               }
-              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
-              verified = true;
-              break;
+              const primaryAnswer = interpretation.active_journey_response;
+              const verifierAnswer = verifier?.active_journey_response;
+              const bothAgreeOnAnswer = !primaryActionable.length && !actionable.length &&
+                primaryAnswer?.is_answer === true && verifierAnswer?.is_answer === true &&
+                compact(primaryAnswer.evidence) === compact(verifierAnswer.evidence) &&
+                primaryAnswer.answer_value === verifierAnswer.answer_value &&
+                !!primaryAnswer.answer_value;
+              if (bothAgreeOnAnswer) {
+                verified = true;
+                interpretation.active_journey_response = primaryAnswer;
+                interpretation.verification = { model: verifierModel, outcome: 'independent-answer-agreement' };
+              } else if (actionable.length || primaryActionable.length) {
+                verified = true;
+                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
+                interpretation.verification = { model: verifierModel, outcome: 'new-request-detected' };
+              } else {
+                errors.push(`${verifierModel} verification: no independent agreement on active answer`);
+              }
+              if (verified) break;
             } catch (verifyError) {
               errors.push(`${verifierModel} verification: ${String(verifyError?.message || verifyError).slice(0, 80)}`);
             }
           }
           if (!verified) {
-            errors.push('active journey message could not be independently classified');
+            errors.push('active journey answer lacks independent agreement; refusing to advance');
             continue;
           }
           interpretation.tasks = combinedTasks.slice(0, 6);
