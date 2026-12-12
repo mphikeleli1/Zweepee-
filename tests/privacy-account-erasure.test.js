@@ -141,6 +141,8 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_menus') && x.sql.includes('PAUSED')));
+  assert.equal(db.calls.some(x => x.sql.includes('DELETE FROM mrai_action_approval_locks')), false,
+    'account erasure must not bulk-delete a different approval reserved after the erasure approval was consumed');
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employers')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employer_registration_requests')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE employment_employer_access_tokens')));
