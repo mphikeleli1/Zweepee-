@@ -1215,7 +1215,26 @@ export default {
           answerContract: { type: 'text' },
           knownFields: Object.keys(activeGoogleDraft.draft || {})
         } : null;
-        const activeDocumentJourney = savedWhatsAppSession?.pendingDocumentIntake
+        const pendingTaskPlan = savedWhatsAppSession?.pendingOrchestration;
+        const activeTaskSelectionJourney = pendingTaskPlan?.tasks?.length &&
+          (pendingTaskPlan.status === 'AWAITING_TASK_SELECTION' || pendingTaskPlan.activeTaskId == null)
+          ? {
+              type: 'orchestration-task-selection',
+              step: String(pendingTaskPlan.status || 'AWAITING_TASK_SELECTION'),
+              currentQuestion: 'Choose which saved mrAI task to start or resume. The numbered list is the current task list.',
+              answerContract: { type: 'text' },
+              knownFields: pendingTaskPlan.tasks.map(task => task.summary).filter(Boolean).slice(0, 8)
+            }
+          : savedWhatsAppSession?.pendingDestinationClarification
+            ? {
+                type: 'destination-clarification',
+                step: String(savedWhatsAppSession.pendingDestinationClarification.taskId || 'pending'),
+                currentQuestion: 'Choose the exact destination from the destination options shown in the previous message.',
+                answerContract: { type: 'text' },
+                knownFields: (savedWhatsAppSession.pendingDestinationClarification.candidates || []).map(item => item.label).filter(Boolean)
+              }
+            : null;
+                const activeDocumentJourney = savedWhatsAppSession?.pendingDocumentIntake
           ? {
               type: 'document-classification',
               step: savedWhatsAppSession.pendingCvProfileDraft ? 'CV_PROFILE_CONFIRMATION' : 'DOCUMENT_TYPE',
@@ -1286,7 +1305,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney || activeDocumentJourney ||
+        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney || activeDocumentJourney || activeTaskSelectionJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
