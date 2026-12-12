@@ -15,7 +15,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/',
     prompt: 'I can help prepare a rental dispute pack. Tell me the province and municipality, whether you are the tenant or landlord, the issue and the outcome you want. Keep ID and bank details out of this chat.',
     checklist: ['Province and municipality where the property is located', 'Your role and the lease or rental arrangement', 'A dated timeline of events and notices', 'Lease, messages, payment proof, inspection reports and dated photos, with private numbers removed', 'The specific resolution you are requesting'],
-    nextStep: 'The Rental Housing Tribunal process is provincial. Use the official government portal to locate the relevant provincial housing department and verify its current complaint form, evidence requirements and submission route before filing.'
+    nextStep: 'Official route: the Rental Housing Tribunal process is provincial. The relevant provincial housing department publishes its current complaint form, evidence requirements and submission route. This guide prepares information only; it does not assess the dispute or file a complaint.'
   },
   HOME_AFFAIRS: {
     steps: [
@@ -26,7 +26,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://myhomeaffairsonline.dha.gov.za/',
     prompt: 'Is this for a visa or permit, passport, smart ID, birth certificate, paternity/record amendment, marriage or death registration, or another DHA service? Tell me your town or province and whether this is a first application, renewal or correction. Do not send ID, passport or certificate numbers here.',
     checklist: ['Service required and whether first application, renewal or correction', 'Town/province and preferred service location', 'Relevant original supporting documents to take to the official channel'],
-    nextStep: 'Use My Home Affairs Online for the services it currently lists and for branch appointments. Eligible Smart ID and passport applications are handled through eHomeAffairs. A branch visit may still be required for biometrics; mrAI must not claim an application is lodged until the DHA confirms it.'
+    nextStep: 'Official channels: My Home Affairs Online lists its available services and branch appointments; eligible Smart ID and passport applications are handled through eHomeAffairs. A branch visit may be required for biometrics. An application is recorded as lodged only after DHA confirmation.'
   },
   SASSA: {
     steps: [
@@ -38,7 +38,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://services.sassa.gov.za/portal/r/sassa/sassa/home',
     prompt: 'Which grant do you need help with: SRD, older persons, disability, child support or another grant? Is this a new application, status check, review or appeal? Do not send your ID number, OTP, bank details or documents in this chat.',
     checklist: ['Grant type and whether application, status, review or appeal', 'Any notice or message received (remove personal numbers)', 'Relevant supporting documents for the grant type; official SASSA may request identity and financial evidence'],
-    nextStep: 'Use the official SASSA Services Portal. For identity verification, continue only on SASSA’s official channel.'
+    nextStep: 'Official channel: the SASSA Services Portal. Identity verification is handled by SASSA through its official channel; this guide does not verify identity or determine grant eligibility.'
   },
   SARS: {
     steps: [
@@ -50,7 +50,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.sars.gov.za/',
     prompt: 'Is this personal tax, company tax, VAT/PAYE, tax compliance, eFiling access or customs/imports? Tell me the tax period or transaction type and what notice/error you received. Never share your password, OTP, tax reference or banking details here.',
     checklist: ['Tax type and relevant tax year/period', 'Plain-language description of the issue and any deadline', 'Redacted SARS notice or error wording', 'Whether you can access your own SARS eFiling account'],
-    nextStep: 'Use SARS eFiling or the official SARS website for account-specific actions and submissions.'
+    nextStep: 'Official channels: SARS eFiling and the SARS website provide account-specific services and submission routes. This guide does not interpret tax notices or determine tax positions.'
   },
   CIPC: {
     steps: [
@@ -62,7 +62,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.cipc.co.za/',
     prompt: 'Is this company registration, annual returns, beneficial ownership, director changes, company status or deregistration/reinstatement? Tell me the company type and the task. Do not send director ID numbers, customer codes, passwords or payment details.',
     checklist: ['Company type and requested CIPC task', 'Whether the company is active, in deregistration or deregistered (if known)', 'Relevant filing period and any CIPC notice', 'Existing documents available, with personal identifiers removed'],
-    nextStep: 'Use CIPC BizPortal or eServices for current filings. CIPC APIVerse currently documents a read-only Companies API; its Filing API is marked Coming Soon. mrAI must use an authorised filing channel and must not claim a filing is lodged until CIPC confirms it.'
+    nextStep: 'Official filing channels: CIPC BizPortal and eServices. CIPC APIVerse documents a read-only Companies API; its Filing API is marked Coming Soon. A filing is recorded as lodged only after CIPC confirmation.'
   },
   TENDERS: {
     steps: [
@@ -74,7 +74,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.etenders.gov.za/',
     prompt: 'Are you looking for tenders, checking eligibility, preparing a bid or registering as a supplier? Tell me your province, goods/services category and business size/type. Do not send tax passwords, bank details or director ID numbers.',
     checklist: ['Goods/services category and delivery province', 'Business registration and CSD status (yes/no only)', 'Relevant capability, experience and certifications', 'Tender reference and closing date, if you already have one'],
-    nextStep: 'Use the National Treasury eTenders portal to verify the live notice, closing date, documents and amendments before preparing a bid.'
+    nextStep: 'Official source: the National Treasury eTenders portal publishes tender notices, closing dates, documents and amendments. This guide does not assess bid eligibility or recommend whether to tender.'
   }
   ,
   CCMA: {
@@ -89,7 +89,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.ccma.org.za/',
     prompt: 'I can help organise your workplace dispute information and prepare a referral checklist. Tell me your province, role, dispute type and key dates. Do not share ID numbers, passwords or banking details.',
     checklist: ['Workplace location and your role', 'Type of dispute and a dated timeline', 'Employment contract and relevant policies', 'Dismissal, disciplinary or retrenchment notices, if applicable', 'Payslips, messages and other relevant evidence with personal details redacted', 'The outcome you are seeking'],
-    nextStep: 'Check the CCMA website for the current referral form, jurisdiction rules and time limits. Many disputes have strict referral deadlines; verify the applicable deadline promptly. This preparation is not a legal finding or a filed referral. No referral is filed here; your explicit approval is required before lodging anything through an authorised channel.'
+    nextStep: 'Official source: the CCMA publishes referral forms, jurisdiction information and time limits. The applicable deadline depends on the matter and is not determined by this guide. This preparation is not a legal finding or a filed referral; any authorised submission requires your explicit approval.'
   },
   HEALTH: {
     steps: [
@@ -102,7 +102,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.hpcsa.co.za/',
     prompt: 'I can help identify the relevant South African health regulator and organise a complaint or verification pack. Tell me whether this concerns a practitioner, medical scheme or PMB issue. Do not share medical record numbers, ID numbers or sensitive clinical details.',
     checklist: ['Name and type of practitioner, scheme or organisation', 'Plain-language issue and dates', 'Copies of relevant correspondence with personal details removed', 'Any deadline stated in a notice', 'The specific action or response you are requesting'],
-    nextStep: 'Practitioner registration and professional complaints may fall under different statutory bodies. Verify the correct regulator and current process on its official website. This guide does not provide a diagnosis or medical/legal advice.'
+    nextStep: 'Practitioner registration and professional complaints may fall under different statutory bodies. This guide can identify the relevant official regulator and its published process; it does not assess clinical care, diagnose, or provide legal or medical advice.'
   },
   LEGAL: {
     steps: [
@@ -116,7 +116,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.lpc.org.za/',
     prompt: 'I can help organise the facts and identify an appropriate South African legal-support route. I am not a lawyer and cannot advise on your legal rights or represent you. Tell me the matter type, location and any deadlines. Do not share confidential or identifying details.',
     checklist: ['Matter type and location', 'Short dated chronology of events', 'Current stage and any court or response deadlines', 'Relevant documents with confidential details redacted', 'Whether you need Legal Aid or a registered legal practitioner'],
-    nextStep: 'Verify practitioner status through the Legal Practice Council and check Legal Aid South Africa eligibility where relevant. If court papers or a deadline are involved, I can help locate a qualified legal practitioner or Legal Aid South Africa contact channel. This preparation does not file papers or extend deadlines.'
+    nextStep: 'Official legal-support channels include the Legal Practice Council practitioner directory and Legal Aid South Africa. I can locate the relevant contact channel and prepare a document pack; I do not assess legal rights, interpret court papers or extend deadlines.'
   }
 
   ,
@@ -132,7 +132,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/about-government/government-system/local-government',
     prompt: 'I can organise a municipal complaint or objection pack. Tell me the municipality, service, what happened and the outcome you want. Do not send account numbers, ID numbers, meter credentials or banking details.',
     checklist: ['Municipality and service category', 'Dated timeline and a clear description of the problem', 'Relevant bill or notice with account and personal numbers removed', 'Previous complaint dates and responses', 'Amounts in dispute and the outcome requested'],
-    nextStep: 'Municipal processes and escalation channels differ by municipality. Verify the current portal, objection period and complaint route with the relevant municipality before filing. No complaint, payment or account change is made by this preparation guide.'
+    nextStep: 'Municipal processes and escalation channels differ by municipality. The relevant municipality publishes its current portal, objection periods and complaint routes. This guide prepares information only; no complaint, payment or account change is made.'
   }
 
   ,
@@ -148,7 +148,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/services',
     prompt: 'I can identify the likely South African licensing route and prepare a checklist. Tell me the licence type, province, applicant type and whether this is a new application or renewal. Do not send ID numbers, licence numbers, passwords or payment details.',
     checklist: ['Exact licence or approval type', 'Province and responsible authority, if known', 'Applicant type and application stage', 'Relevant notice and any deadline, with identifiers removed', 'List of supporting documents already available'],
-    nextStep: 'Licensing authorities and requirements differ by licence type and province. Verify the responsible authority, current forms, fees and appointment process on its official channel before applying. This guide does not issue, renew or amend a licence.'
+    nextStep: 'Licensing authorities and requirements differ by licence type and province. The responsible authority publishes current forms, fees and appointment information. This guide can locate that authority and prepare documents; it does not issue, renew or amend a licence.'
   },
   BUSINESS_REGULATORY: {
     steps: [
@@ -162,7 +162,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/services',
     prompt: 'I can organise the requirements for a South African business registration or regulatory approval. Tell me the approval type, entity type, province and application stage. Do not share director ID numbers, tax passwords, bank details or confidential records.',
     checklist: ['Exact regulator, licence or accreditation required', 'Entity type and province of operation', 'Company and tax compliance status (yes/no only)', 'Relevant premises, qualifications, insurance or financial documents', 'Renewal, tender or regulator deadlines'],
-    nextStep: 'Requirements differ significantly between regulators such as CIDB, PSIRA, liquor authorities, SETAs and QCTO. Verify the current checklist, fees and submission route with the responsible regulator. This guide prepares information only and does not grant accreditation or registration.'
+    nextStep: 'Requirements differ between regulators such as CIDB, PSIRA, liquor authorities, SETAs and QCTO. The responsible regulator publishes its current checklist, fees and submission route. This guide prepares information only and does not grant accreditation or registration.'
   }
 
   ,
@@ -178,7 +178,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.dalrrd.gov.za/',
     prompt: 'I can organise a South African agriculture support or approval checklist. Tell me your farming activity, province, applicant type and the approval or support you need. Do not send ID numbers, bank details, passwords or title-deed references.',
     checklist: ['Farming activity and province', 'Applicant type and land-use arrangement', 'Exact grant, permit, water-use or export requirement', 'Relevant production, business or land-use documents by type only', 'Any regulator notice or application deadline'],
-    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and eligibility rules. Verify the current programme, forms, dates and responsible office with DALRRD or the relevant authority. This guide does not approve funding or issue permits.'
+    nextStep: 'Agricultural grants, water-use authorisations, export controls and provincial support have different responsible authorities and eligibility rules. DALRRD and the relevant authority publish programme details, forms, dates and contact channels. This guide does not determine eligibility, approve funding or issue permits.'
   },
   PROPERTY_RENTALS: {
     steps: [
@@ -192,7 +192,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://theppra.org.za/',
     prompt: 'I can help organise property-management information and documents. Tell me your role, property location and the task. Do not send tenant identity documents, bank details, credit reports or private screening information.',
     checklist: ['Your role and property location', 'Residential or commercial property and tenancy stage', 'Lease, inspection and maintenance records by document type', 'A rent ledger with personal and banking details removed', 'The specific workflow or regulator question to resolve'],
-    nextStep: 'Property-practitioner registration and rental-dispute processes are separate matters. Verify the applicable requirements with the Property Practitioners Regulatory Authority or the relevant provincial Rental Housing Tribunal. This guide does not collect rent, screen tenants or make legal determinations.'
+    nextStep: 'Property-practitioner registration and rental-dispute processes are separate matters. The Property Practitioners Regulatory Authority and provincial Rental Housing Tribunals publish their respective requirements and contact channels. This guide does not collect rent, screen tenants or make legal determinations.'
   }
 
   ,
@@ -208,7 +208,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.fsca.co.za/',
     prompt: 'I can help you verify a South African financial-services provider and organise questions or a complaint pack. I do not recommend loans, insurance or investments. Share only public provider details; never send account numbers, policy numbers, ID numbers, passwords or banking details.',
     checklist: ['Provider and product public names', 'Public FSP or registration details, if available', 'Relevant disclosure, quote or policy wording with personal data removed', 'Dated summary of the issue and provider response', 'Questions or complaint outcome you want to raise'],
-    nextStep: 'Check the provider and the scope of its authorisation using the FSCA official channels. The correct ombud depends on the product and complaint type. Verify the current route before submitting anything. This guide does not assess suitability, recommend a product, arrange credit or handle money.'
+    nextStep: 'The FSCA publishes provider-authorisation information. The relevant ombud depends on the product and complaint type. This guide can locate official channels and prepare a complaint pack; it does not assess suitability, recommend a product, arrange credit or handle money.'
   }
 
   ,
@@ -238,7 +238,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.southafrica.net/',
     prompt: 'I can organise your accommodation requirements and help compare verified options when a live provider source is available. Tell me the area, dates, guests and total budget. Never send card details, passwords or one-time PINs in chat.',
     checklist: ['Destination and preferred area', 'Check-in and check-out dates', 'Number of guests and room requirements', 'Total budget including taxes and fees', 'Cancellation/refund terms, exact address and recent independent reviews to verify before paying'],
-    nextStep: 'Live property availability and booking are not connected. No accommodation provider is connected for live availability or booking in this journey. Confirm the property, exact dates, total price, taxes, cancellation terms and payment destination directly on the provider’s official platform before paying. No room has been reserved and no payment has been made.'
+    nextStep: 'Live property availability and booking are not connected. No accommodation provider is connected for live availability or booking in this journey. The provider’s official platform displays property details, dates, total price, taxes, cancellation terms and payment destination. No room has been reserved and no payment has been made.'
   },
   SUBSCRIPTIONS: {
     steps: [
@@ -252,7 +252,7 @@ export const HEAVYWEIGHT_GUIDES = Object.freeze({
     officialUrl: 'https://www.gov.za/',
     prompt: 'I can prepare a clear cancellation request and checklist for your service provider. Tell me the provider, service, contract type and reason. Do not send account numbers, ID numbers, passwords, OTPs or banking details.',
     checklist: ['Provider and exact service/package name', 'Contract type and relevant start/end dates', 'Cancellation reason and requested effective date', 'Notice already given and provider response', 'Request for written cancellation confirmation and final-bill breakdown'],
-    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. Send the prepared request through the provider’s verified official cancellation channel and keep its acknowledgement. Check any final bill and ask the provider to confirm in writing that recurring billing has stopped. This guide does not access your account, cancel the service or stop a debit order.'
+    nextStep: 'Cancellation terms and notice periods depend on the contract and applicable consumer law. The provider’s official cancellation channel publishes its process and acknowledgement method. This guide can prepare a request and track a response; it does not access your account, cancel the service or stop a debit order.'
   }
 
 });
