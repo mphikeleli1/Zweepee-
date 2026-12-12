@@ -189,6 +189,36 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
   assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
 });
 
+test('Lever adapter refuses a CV whose stored bytes changed after candidate approval', async () => {
+  let stored = btoa('%PDF-1.7\\napproved CV');
+  let uploadCalls = 0;
+  const store = { get: async () => stored };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (_url, options) => {
+    if (options.method === 'POST') uploadCalls++;
+    return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'documents',
+          fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+        }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const candidateWithCv = {
+    ...candidate,
+    profile: { ...candidate.profile, resumeObjectKey: 'private/approved-cv.pdf' }
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithCv });
+  assert.equal(approved.success, true);
+  stored = btoa('%PDF-1.7\\nreplacement CV');
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'CANDIDATE_DOCUMENT_CHANGED_AFTER_APPROVAL');
+  assert.equal(uploadCalls, 0);
+});
+
 test('Lever adapter blocks required file upload when candidate has no saved CV', async () => {
   let posts = 0;
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
