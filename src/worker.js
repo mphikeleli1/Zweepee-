@@ -46,6 +46,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from './lib/professionalAdvicePolicy.js';
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 
@@ -1476,10 +1477,8 @@ export default {
         // Enforce the foundational no-professional-advice rule before ANY
         // worker-level Google, employment, provider or session side effect.
         // The session engine repeats this gate as defence in depth.
-        if (frontDoorTasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
-          await transportAdapter.sendMessage(sender, {
-            text: 'I cannot provide advice, recommendations or professional judgements. I can help you locate the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. Tell me the relevant service area and your location. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.'
-          });
+        if (isProfessionalAdviceRequest(interpretationEnvelope)) {
+          await transportAdapter.sendMessage(sender, { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'professional-advice-routed', status: 'SAFE_REFERRAL_ONLY' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Google account actions are dispatched only after AI has classified the
