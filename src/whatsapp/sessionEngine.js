@@ -2572,6 +2572,11 @@ export class WhatsAppSessionEngine {
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length) {
+      const expectedPlanVersion = Number(taskPlan.version) || 1;
+      const suppliedPlanVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (aiConfirmedJourneyAnswer && suppliedPlanVersion !== expectedPlanVersion) {
+        return { text: 'Your task list changed after that question was shown. Nothing was started or changed. Please send *my tasks* and choose from the current list.' };
+      }
       if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
@@ -2585,6 +2590,7 @@ export class WhatsAppSessionEngine {
         if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
         active.status = 'PAUSED'; active.updatedAt = Date.now();
         taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+        taskPlan.version = expectedPlanVersion + 1;
         await this.saveSession(waId, session);
         return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
       }
@@ -2593,6 +2599,7 @@ export class WhatsAppSessionEngine {
         const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
         if (!item) return { text: 'That task number is not on your list.' };
         item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
+        taskPlan.version = expectedPlanVersion + 1;
         if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
         taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
         await this.saveSession(waId, session);
@@ -2633,6 +2640,7 @@ export class WhatsAppSessionEngine {
         if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
         item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
         taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        taskPlan.version = expectedPlanVersion + 1;
         if (!item.route || !item.route.dispatch) {
           item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
           await this.saveSession(waId, session);
@@ -2800,6 +2808,7 @@ export class WhatsAppSessionEngine {
           plan.tasks.push({ ...addition, id: nextId++ });
         }
         if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
+        if (taskPlan) plan.version = (Number(plan.version) || 1) + 1;
         plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
         session.pendingOrchestration = plan;
         await this.saveSession(waId, session);
