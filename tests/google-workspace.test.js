@@ -201,8 +201,10 @@ function whatsappEmailHarness() {
   engine.aiInterpreter = async (text, context = null) => {
     const values = context?.activeJourney?.answerContract?.values || [];
     if (values.length) {
-      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
-        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+      const normalized = String(text).trim().toLowerCase();
+      const value = values.includes(normalized) ? normalized
+        : /^(yes|y|approve|send it)$/i.test(normalized) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(normalized) ? (values.includes('no') ? 'no' : values[values.length - 1])
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
@@ -718,5 +720,5 @@ test('a new request does not overwrite an active Gmail draft answer', async () =
   assert.ok(result.text);
   assert.equal(calls.execute,0);
   assert.equal(engine.session.universalEmailDraft.step,draftBefore.step);
-  assert.equal(engine.session.universalEmailDraft.to,undefined);
+  assert.equal(engine.session.universalEmailDraft.to,draftBefore.to);
 });
