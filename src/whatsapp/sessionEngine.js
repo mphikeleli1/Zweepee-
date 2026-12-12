@@ -2423,7 +2423,11 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && !locationObj && rawInboundText &&
         (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
         interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
-      if (frontDoorSession.pendingUniversalExecution) return { text: 'The exact Google Workspace preview is still awaiting approval. I could not confirm this message as approval for that specific preview, so nothing was executed. Review the preview and reply YES or NO.' };
+      if (frontDoorSession.pendingUniversalExecution) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, frontDoorSession, 'universal');
+        if (approvalConflict.blocked) return { text: `🛡️ Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). I have not executed the Google Workspace preview. Resolve the other approval first.` };
+        return { text: 'The exact Google Workspace preview is still awaiting approval. I could not confirm this message as approval for that specific preview, so nothing was executed. Review the preview and reply YES or NO.' };
+      }
       if (frontDoorSession.pendingAgentExecution) return { text: 'The exact official submission is still awaiting approval. I could not confirm this message as approval for that specific submission, so nothing was submitted. Review the pack and reply SUBMIT or CANCEL.' };
       return { text: 'I could not confirm what you want me to do, so I have not started, changed, submitted or cancelled anything. Please explain the outcome you want in your own words.' };
     }
