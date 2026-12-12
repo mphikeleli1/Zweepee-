@@ -4,9 +4,12 @@
  */
 function canonicalActorId(value) {
   const raw = String(value || '').trim();
-  const digits = raw.replace(/\D/g, '');
-  // WhatsApp JIDs and plain international phone numbers resolve to the same actor.
-  return digits.length >= 10 && digits.length <= 15 ? digits : raw;
+  // Accept only documented individual WhatsApp phone JIDs or phone numbers.
+  // Never turn arbitrary text, group JIDs, or malformed identifiers into an actor.
+  const jid = raw.match(/^(\+?\d{10,15})@(c\.us|s\.whatsapp\.net)$/i);
+  const phone = raw.match(/^\+?\d{10,15}$/);
+  if (!jid && !phone) throw new TypeError('INVALID_APPROVAL_ACTOR_ID');
+  return (jid ? jid[1] : phone[0]).replace(/^\+/, '');
 }
 
 export async function hashApprovalPayload(value) {
@@ -44,13 +47,14 @@ export async function releaseActionApproval(db, userId, approvalId, domain = nul
   return Number(result.meta?.changes || 0) === 1;
 }
 
-export async function consumeActionApproval(db, { userId, approvalId, domain, resourceId, payloadHash = null, now = Date.now() }) {
+export async function consumeActionApproval(db, { userId, approvalId, domain, action, resourceId, payloadHash = null, now = Date.now() }) {
   if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  if (typeof action !== 'string' || !action.trim()) throw new TypeError('action is required');
   const result = await db.prepare(`
     DELETE FROM mrai_action_approval_locks
-    WHERE user_id = ? AND approval_id = ? AND domain = ? AND resource_id = ?
+    WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ? AND resource_id = ?
       AND expires_at > ? AND (? IS NULL OR payload_hash = ?)
     RETURNING approval_id, domain, action, resource_id, payload_hash, expires_at
-  `).bind(canonicalActorId(userId), String(approvalId), String(domain), String(resourceId), now, payloadHash, payloadHash).first();
+  `).bind(canonicalActorId(userId), String(approvalId), String(domain), action, String(resourceId), now, payloadHash, payloadHash).first();
   return result || null;
 }
