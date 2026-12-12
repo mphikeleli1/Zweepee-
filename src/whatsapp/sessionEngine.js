@@ -2578,7 +2578,7 @@ export class WhatsAppSessionEngine {
             advanceMenuStep(null);
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
-            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
+            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nTo change your menu or prices, send *update my menu* and submit the full revised menu. Individual sold-out controls and pause/resume controls are not active yet, so please contact support if your availability changes. Customers will only see items in the currently published menu.` };
           } catch (error) {
             return { text: 'I could not confirm the menu publication transaction. I have not reported it as published. Please wait while the saved state is checked; do not send another approval for this menu yet.' };
           }
