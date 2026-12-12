@@ -103,8 +103,8 @@ export class AgentExecutionEngine {
     // never burn an approval while leaving the execution unclaimed.
     if (approval.actionApprovalLock) {
       const lock = approval.actionApprovalLock;
-      const actorId = String(row.actor_id || '').replace(/^\\+/, '').replace(/@(c\\.us|s\\.whatsapp\\.net)$/i, '');
-      if (!/^\\d{10,15}$/.test(actorId) ||
+      const actorId = String(row.actor_id || '').replace(/^\+/, '').replace(/@(c\.us|s\.whatsapp\.net)$/i, '');
+      if (!/^\d{10,15}$/.test(actorId) ||
           lock.domain !== 'OFFICIAL_SUBMISSION' ||
           lock.action !== 'SUBMIT_OR_LODGE' ||
           lock.resourceId !== executionId ||
