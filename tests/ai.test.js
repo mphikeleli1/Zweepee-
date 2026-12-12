@@ -433,7 +433,9 @@ test('AI active journey: only a grounded explicit answer may continue the curren
   ], active_journey_response: { is_answer: false, evidence: '' } }, message);
   assert.equal(mixed.active_journey_response.is_answer, false);
   assert.equal(mixed.tasks.length, 2);
-  const answer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes');
+  const unboundAnswer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes');
+  assert.equal(unboundAnswer, null);
+  const answer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes', { activeJourney: { type: 'test-journey' } });
   assert.equal(answer.active_journey_response.is_answer, true);
   const invented = normalizeInterpretation({ language: 'en', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'KFC please', entities: {}, missing: [], confidence: 0.9 }], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'KFC please');
   assert.equal(invented.active_journey_response.is_answer, false);
