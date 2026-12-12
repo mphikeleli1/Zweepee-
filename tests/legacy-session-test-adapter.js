@@ -59,6 +59,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session?.pendingDocumentIntake || session?.employerRegistrationDraft || session?.pendingPortalHandoff ||
       session?.pendingOrchestration?.tasks?.length);
     const testIntents = [];
+    if (/\b(which medicine|what medicine|medical advice|diagnos|treatment|should i take|what should i do about my health|is this symptom|is this legal|can they legally|should i sue|what are my legal rights|should i invest|should i buy or sell|which investment|tax advice|is this structurally safe|engineering advice)\b/i.test(rawText)) testIntents.push('PROFESSIONAL_ADVICE');
     // Explicit test fixtures simulate AI classification; these are not production
     // phrase routes and are used only by this legacy integration-test adapter.
     if (/which medicine|what medicine|fever|medical advice|doctor/i.test(rawText)) testIntents.push('HEALTH_REFERRAL');
