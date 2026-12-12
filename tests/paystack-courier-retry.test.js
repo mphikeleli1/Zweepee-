@@ -43,7 +43,7 @@ test('same payment event remains recognised after courier booking is recorded', 
 
 test('courier adapter treats unproven 4xx rejection as uncertain, not refundable failure', async () => {
   const adapter = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token', COURIER_EXPECTED_PROVIDER_ID: 'courier-a' },
     fetchImpl: async () => new Response(JSON.stringify({ error: 'conflict' }), {
       status: 409, headers: { 'Content-Type': 'application/json' }
     })
@@ -59,7 +59,7 @@ test('courier adapter treats unproven 4xx rejection as uncertain, not refundable
 
 test('courier adapter marks terminal rejection only with explicit no-booking proof', async () => {
   const adapter = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token', COURIER_EXPECTED_PROVIDER_ID: 'courier-a' },
     fetchImpl: async () => new Response(JSON.stringify({
       bookingCreated: false, retryable: false, error: 'quote invalid'
     }), { status: 422, headers: { 'Content-Type': 'application/json' } })
