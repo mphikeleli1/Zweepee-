@@ -933,6 +933,15 @@ test('courier failure notice completion only advances a claimed notice', async (
   assert.equal(await service.finishCourierFailureNotice('paid-order-1', 'owner', 'PENDING'), false);
 });
 
+test('courier booking persistence refuses a booking ID already assigned to another order', async () => {
+  let captured = null;
+  const db = { prepare(sql) { return { bind(...args) { captured = { sql, args }; return { run: async () => ({ meta: { changes: 0 } }) }; } }; } };
+  const result = await new RestaurantMenuService(db).recordCourierBooking({ orderId: 'order-new', bookingId: 'picup-booking-shared', trackingUrl: null, etaMinutes: 25 });
+  assert.equal(result.updated, false);
+  assert.match(captured.sql, /NOT EXISTS \\(SELECT 1 FROM restaurant_orders other/);
+  assert.deepEqual(captured.args.slice(-2), ['picup-booking-shared', 'order-new']);
+});
+
 test('a courier booking ID shared by multiple orders is rejected without changing either order', async () => {
   let batchCalls = 0;
   const db = {
