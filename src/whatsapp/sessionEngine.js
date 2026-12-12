@@ -77,10 +77,20 @@ import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '..
  */
 async function findApprovalConflicts(db, waId, session, except = null, exceptApplicationRef = null) {
   const conflicts = [];
-  if (except !== 'universal' && session?.pendingUniversalExecution) conflicts.push('Google Workspace');
-  if (except !== 'submission' && session?.pendingAgentExecution) conflicts.push('official submission');
+  if (except !== 'submission' && session?.pendingAgentExecution) {
+    const submissionExpiry = Date.parse(session.pendingAgentExecution.expiresAt || '');
+    if (!Number.isFinite(submissionExpiry) || submissionExpiry > Date.now()) {
+      conflicts.push('official submission');
+    }
+  }
   if (db?.prepare) {
     try {
+      if (except !== 'universal' && session?.pendingUniversalExecution) {
+        const universal = await db.prepare(
+          "SELECT 1 AS pending FROM mrai_executions WHERE id = ? AND user_id = ? AND state = 'PREPARED' AND expires_at > ? LIMIT 1"
+        ).bind(String(session.pendingUniversalExecution.id), String(waId), new Date().toISOString()).first();
+        if (universal) conflicts.push('Google Workspace');
+      }
       if (except !== 'sentinel') {
         const sentinel = await db.prepare(
           'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? AND expires_at > ? LIMIT 1'
