@@ -3167,9 +3167,16 @@ export default {
         status: 'read_only_review',
         generatedAt: Date.now(),
         automaticReplay: false,
+        configuredCourierProviderId: String(env?.COURIER_EXPECTED_PROVIDER_ID || '') || null,
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
-        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds.'
+        courierReconciliation: {
+          endpoint: '/api/v25/food/courier-bookings/reconcile',
+          requiredEvidence: ['provider booking ID', 'provider-confirmed ETA', 'independent provider record reference'],
+          requiresConfiguredProviderMatch: true,
+          performsBookingOrRetry: false
+        },
+        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds. Courier reconciliation requires independent provider evidence and an authenticated operator POST.'
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
