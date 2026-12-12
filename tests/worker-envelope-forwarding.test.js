@@ -91,3 +91,28 @@ test('operations review includes stale courier-failure customer and owner notice
   assert.ok(review.includes("courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?"));
   assert.ok(review.includes("courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?"));
 });
+
+test('restaurant preparation notices use independent five-minute claim timestamps', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const migration = await readFile(
+    new URL('../migrations/0062_restaurant_prep_notice_attempt_timestamps.sql', import.meta.url),
+    'utf8'
+  );
+  const noticeColumns = [
+    'prep_start_owner',
+    'prep_delay_customer',
+    'prep_customer_20',
+    'prep_owner_20',
+    'prep_customer_30',
+    'prep_owner_30',
+    'prep_owner_40',
+    'prep_customer_45',
+    'prep_owner_45'
+  ];
+  for (const prefix of noticeColumns) {
+    assert.match(migration, new RegExp(prefix + '_notice_attempted_at INTEGER'));
+    assert.match(source, new RegExp(prefix + "_notice_state='PROCESSING' AND o\\\\." + prefix + '_notice_attempted_at<?'));
+  }
+  assert.match(source, /SET \\?\\{column\\}='PROCESSING', \\?\\{attemptedAtColumn\\}=\\?, updated_at=\\?/);
+  assert.match(migration, /WHERE prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at IS NULL/);
+});
