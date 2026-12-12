@@ -445,14 +445,17 @@ export class RestaurantMenuService {
       Number(offer.expected_courier_share_cents) === courier &&
       Number(offer.expected_platform_share_cents) === integration + paystack &&
       amount === courier + integration + paystack;
+    const pendingInitialization = offer.payment_state === 'PENDING' && offer.offer_state === 'PAYMENT_PENDING';
+    const quarantinedMismatch = offer.payment_state === 'UNCERTAIN' && offer.offer_state === 'UNCERTAIN' &&
+      offer.payment_initialization_error === 'RECOVERY_PAYMENT_EVIDENCE_MISMATCH';
     const payableState = ['READY','UNCERTAIN'].includes(offer.payment_initialization_state) &&
-      offer.payment_state === 'PENDING' && offer.offer_state === 'PAYMENT_PENDING';
+      (pendingInitialization || quarantinedMismatch);
 
     if (!validEvidence || !payableState) {
       // A signed charge-success event tied to this exact durable reference
       // must not leave the offer looking payable when its evidence conflicts.
       // Quarantine both records atomically; do not mark the charge verified.
-      if (payableState) {
+      if (pendingInitialization && ['READY','UNCERTAIN'].includes(offer.payment_initialization_state)) {
         const quarantined = await this.db.batch([
           this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
             SET payment_state='UNCERTAIN', offer_state='UNCERTAIN',
@@ -482,28 +485,57 @@ export class RestaurantMenuService {
 
     const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > Number(now)
       ? 'PAYMENT_VERIFIED' : 'UNCERTAIN';
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET payment_initialization_state='READY', payment_initialization_error=NULL,
+    const updateOffer = this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_initialization_state='READY',
+          payment_initialization_error=CASE WHEN ?='UNCERTAIN'
+            THEN 'RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED' ELSE NULL END,
           payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
           paid_at=?, actual_courier_share_cents=?, actual_integration_share_cents=?,
           actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
       WHERE approval_id=? AND payment_reference=? AND payment_initialization_state IN ('READY','UNCERTAIN')
-        AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
-        AND expected_courier_share_cents=? AND expected_platform_share_cents=?`)
-      .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
-        String(offer.approval_id), reference, courier, integration + paystack).run();
-    if (Number(result?.meta?.changes || 0) === 1) {
-      if (nextOfferState === 'UNCERTAIN') {
-        await this.db.prepare(`UPDATE restaurant_orders
+        AND ((payment_state='PENDING' AND offer_state='PAYMENT_PENDING')
+          OR (payment_state='UNCERTAIN' AND offer_state='UNCERTAIN'
+            AND payment_initialization_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))
+        AND expected_courier_share_cents=? AND expected_platform_share_cents=?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL
+            AND (o.courier_booking_state='REJECTED'
+              OR (o.courier_booking_state='UNCERTAIN'
+                AND o.courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))
+        )`).bind(nextOfferState, nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
+          String(offer.approval_id), reference, courier, integration + paystack);
+    const updateOrder = nextOfferState === 'PAYMENT_VERIFIED'
+      ? this.db.prepare(`UPDATE restaurant_orders
+          SET courier_booking_state='REJECTED', courier_booking_error=NULL,
+              courier_failure_customer_notice_state=CASE WHEN courier_failure_customer_notice_state='PENDING' THEN 'REJECTED' ELSE courier_failure_customer_notice_state END,
+              courier_failure_owner_notice_state=CASE WHEN courier_failure_owner_notice_state='PENDING' THEN 'REJECTED' ELSE courier_failure_owner_notice_state END,
+              updated_at=?
+          WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+            AND payment_split_state='VERIFIED' AND prep_status='READY'
+            AND courier_booking_id IS NULL
+            AND (courier_booking_state='REJECTED'
+              OR (courier_booking_state='UNCERTAIN'
+                AND courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))`)
+          .bind(now, String(offer.order_id))
+      : this.db.prepare(`UPDATE restaurant_orders
           SET courier_booking_state='UNCERTAIN',
               courier_booking_error='RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY',
               courier_failure_customer_notice_state='PENDING',
               courier_failure_owner_notice_state='PENDING', updated_at=?
           WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-            AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
-            AND courier_booking_state IN ('REJECTED','NOT_STARTED')`)
-          .bind(now, String(offer.order_id)).run();
-      }
+            AND payment_split_state='VERIFIED' AND prep_status='READY'
+            AND courier_booking_id IS NULL
+            AND (courier_booking_state='REJECTED'
+              OR (courier_booking_state='UNCERTAIN'
+                AND courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH'))`)
+          .bind(now, String(offer.order_id));
+    const results = await this.db.batch([updateOffer, updateOrder]);
+    if (Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1) {
       return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
     }
     const latest = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
