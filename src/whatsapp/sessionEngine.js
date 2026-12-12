@@ -2452,8 +2452,9 @@ export class WhatsAppSessionEngine {
     // A different WORK_ASSISTANT request must not be consumed as an answer to
     // an already-open Google draft. Only a verified answer to that exact
     // question (or a typed UI control) may enter the draft handler.
-    if ((hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) &&
-        (!hasActiveGoogleDraft || aiConfirmedJourneyAnswer || buttonPayload)) {
+    if ((hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer ||
+         buttonPayload || earlyDriveSession.pendingUniversalExecution) &&
+        (!hasActiveGoogleDraft || aiConfirmedJourneyAnswer || buttonPayload || earlyDriveSession.pendingUniversalExecution)) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
