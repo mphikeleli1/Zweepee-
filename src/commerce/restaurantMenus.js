@@ -375,6 +375,16 @@ export class RestaurantMenuService {
       .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
         String(offer.approval_id), reference, courier, integration + paystack).run();
     if (Number(result?.meta?.changes || 0) === 1) {
+      if (nextOfferState === 'UNCERTAIN') {
+        await this.db.prepare(`UPDATE restaurant_orders
+          SET courier_booking_state='UNCERTAIN',
+              courier_booking_error='RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY',
+              courier_failure_customer_notice_state='PENDING',
+              courier_failure_owner_notice_state='PENDING', updated_at=?
+          WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+            AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'`)
+          .bind(now, String(offer.order_id)).run();
+      }
       return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
     }
     const latest = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
@@ -499,10 +509,12 @@ export class RestaurantMenuService {
         WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'`)
         .bind(now, id),
       this.db.prepare(`UPDATE restaurant_orders
-        SET courier_booking_state='UNCERTAIN', courier_booking_error=?, updated_at=?
+        SET courier_booking_state='UNCERTAIN', courier_booking_error=?,
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
           AND order_id=(SELECT order_id FROM restaurant_food_delivery_recovery_quotes WHERE approval_id=?)`)
-        .bind(String(reason).slice(0, 120), now, id)
+        .bind('RECOVERY_BOOKING_UNCERTAIN:' + String(reason).slice(0, 90), now, id)
     ]);
     return true;
   }
@@ -517,10 +529,12 @@ export class RestaurantMenuService {
         WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'`)
         .bind(now, id),
       this.db.prepare(`UPDATE restaurant_orders
-        SET courier_booking_state='REJECTED', courier_booking_error=?, updated_at=?
+        SET courier_booking_state='REJECTED', courier_booking_error=?,
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
           AND order_id=(SELECT order_id FROM restaurant_food_delivery_recovery_quotes WHERE approval_id=?)`)
-        .bind(String(reason).slice(0, 120), now, id)
+        .bind('RECOVERY_BOOKING_REJECTED:' + String(reason).slice(0, 90), now, id)
     ]);
     return true;
   }
