@@ -1734,32 +1734,64 @@ export class RestaurantMenuService {
   }
 
   async cancelPendingOrder(customerPhone, orderId) {
-    if (!this.db || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
+    if (!this.db?.batch || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
       return { updated: false, reason: 'INVALID_REQUEST' };
     }
     const row = await this.db.prepare(
-      "SELECT * FROM restaurant_orders WHERE order_id=? AND status='PENDING_RESTAURANT' LIMIT 1"
+      `SELECT o.*, m.owner_phone, m.restaurant_name AS current_restaurant_name
+       FROM restaurant_orders o
+       LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+       WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
     ).bind(String(orderId)).first();
     if (!row) return { updated: false, reason: 'NOT_PENDING' };
     if (String(row.customer_phone) !== String(customerPhone)) {
       return { updated: false, reason: 'NOT_AUTHORISED' };
     }
-    const result = await this.db.prepare(
-      "UPDATE restaurant_orders SET status='CANCELLED', updated_at=? WHERE order_id=? AND customer_phone=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
-    ).bind(Date.now(), String(orderId), String(customerPhone), Date.now()).run();
-    if (Number(result?.meta?.changes || 0) !== 1) {
-      return { updated: false, reason: Number(row.quote_expires_at) <= Date.now() ? 'QUOTE_EXPIRED' : 'ALREADY_DECIDED' };
+    const now = Date.now();
+    const eventId = `${String(orderId)}:CUSTOMER_CANCELLED`;
+    const message = `❌ *Customer cancelled order request*\\n\\nOrder: *${String(orderId)}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`;
+    const results = await this.db.batch([
+      this.db.prepare(
+        `UPDATE restaurant_orders SET status='CANCELLED', updated_at=?
+         WHERE order_id=? AND customer_phone=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?`
+      ).bind(now, String(orderId), String(customerPhone), now),
+      this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_cancellation_notifications
+        (event_id, order_id, recipient_phone, message_text, notification_state, created_at, updated_at)
+        SELECT ?, o.order_id, m.owner_phone, ?, 'PENDING', ?, ?
+        FROM restaurant_orders o
+        JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.order_id=? AND o.status='CANCELLED' AND m.owner_phone IS NOT NULL AND TRIM(m.owner_phone)<>''`)
+        .bind(eventId, message, now, now, String(orderId))
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: Number(row.quote_expires_at) <= now ? 'QUOTE_EXPIRED' : 'ALREADY_DECIDED' };
     }
-    const restaurant = await this.db.prepare(
-      'SELECT owner_phone, restaurant_name FROM restaurant_menus WHERE restaurant_id=? LIMIT 1'
-    ).bind(row.restaurant_id).first();
     return {
       updated: true,
       order: row,
-      ownerPhone: restaurant?.owner_phone || null,
-      restaurantName: restaurant?.restaurant_name || row.restaurant_name,
-      customerPhone: row.customer_phone
+      ownerPhone: row.owner_phone || null,
+      restaurantName: row.current_restaurant_name || row.restaurant_name,
+      customerPhone: row.customer_phone,
+      notificationQueued: Number(results?.[1]?.meta?.changes || 0) === 1
     };
+  }
+
+  async claimRestaurantOrderCancellationNotification(eventId) {
+    if (!this.db || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_order_cancellation_notifications
+      SET notification_state='PROCESSING', notification_error=NULL, updated_at=?
+      WHERE event_id=? AND notification_state='PENDING'`)
+      .bind(Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async finishRestaurantOrderCancellationNotification(eventId, state, reason = null) {
+    if (!this.db || !['SENT','UNCERTAIN','REJECTED'].includes(state) || !String(eventId || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_order_cancellation_notifications
+      SET notification_state=?, notification_error=?, updated_at=?
+      WHERE event_id=? AND notification_state='PROCESSING'`)
+      .bind(state, reason ? String(reason).slice(0, 120) : null, Date.now(), String(eventId)).run();
+    return Number(result?.meta?.changes || 0) === 1;
   }
 
   async search(query) {
