@@ -927,6 +927,32 @@ export class RestaurantMenuService {
     return { updated: true, order };
   }
 
+  async reportPreparationDelay(ownerPhone, orderId, additionalMinutes) {
+    const minutes = Number(additionalMinutes);
+    if (!this.db || !String(ownerPhone || '').trim() ||
+        !/^[A-Za-z0-9_-]{6,100}$/.test(String(orderId || '')) ||
+        !Number.isInteger(minutes) || minutes < 5 || minutes > 120) {
+      return { updated: false, reason: 'INVALID_DELAY' };
+    }
+    const revisedEta = Date.now() + minutes * 60 * 1000;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET prep_status='DELAYED', prep_revised_deadline_at=?,
+          prep_delay_customer_notice_state='PENDING',
+          prep_delay_customer_notice_error=NULL, updated_at=?
+      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED'
+        AND prep_status IN ('PREPARING','DELAYED','OVERDUE')
+        AND courier_booking_id IS NULL
+        AND EXISTS (
+          SELECT 1 FROM restaurant_menus m
+          WHERE m.restaurant_id=restaurant_orders.restaurant_id
+            AND m.owner_phone=? AND m.status='ACTIVE'
+        )`).bind(revisedEta, Date.now(), String(orderId), String(ownerPhone)).run();
+    return Number(result?.meta?.changes || 0) === 1
+      ? { updated: true, revisedEta }
+      : { updated: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_DELAY' };
+  }
+
   async cancelPendingOrder(customerPhone, orderId) {
     if (!this.db || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
       return { updated: false, reason: 'INVALID_REQUEST' };
