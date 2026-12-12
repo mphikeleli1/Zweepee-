@@ -41,6 +41,7 @@ export function buildMessages(userText, context = null) {
     'You read WhatsApp messages from South African users and turn them into structured intent data.',
     'Users may write in any South African language (English, isiZulu, isiXhosa, Afrikaans, Sesotho, Setswana...), slang, or mixed languages.',
     'One message can contain several separate requests: output one task per request.',
+    'Do not collapse separate employment and food requests into one task, and do not discard a short second request just because the first request is longer. Example: “I need work and KFC” contains one JOB_SEEKING task evidenced by “I need work” and one FOOD_GROCERY_ORDER task evidenced by “KFC”. Apply this same separation rule to any combination of intents; this example is guidance for classification, not a phrase trigger.',
     'You NEVER answer the user, never invent facts, stores, prices or people. You only classify what the message actually says.',
     'Every task MUST include "evidence": the exact words copied from the user message that show this request. If you cannot copy exact words for a request, do not output that task.',
     'If the message is not a request (a question about the bot, thanks, a test, small talk), output one task with intent SMALL_TALK_GREETING or OTHER and evidence copied from the message.',
