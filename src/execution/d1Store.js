@@ -114,9 +114,14 @@ export class D1ExecutionStore {
     if (expectedState === 'PREPARED' && patch.state === 'APPROVED') {
       const item = await this.get(id);
       if (!item) return false;
+      const currentPayloadHash = await hashApprovalPayload({
+        id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
+        action: item.action, accountId: item.accountId, previewVersion: item.previewVersion,
+        preview: item.preview, operation: item.operation
+      });
       const consumed = await consumeActionApproval(this.db, {
         userId: item.userId, approvalId: id, domain: 'UNIVERSAL_EXECUTION',
-        resourceId: id, now: Date.parse(patch.approvedAt || '')
+        resourceId: id, payloadHash: currentPayloadHash, now: Date.parse(patch.approvedAt || '')
       });
       if (!consumed) return false;
     } else if (expectedState === 'PREPARED' && patch.state === 'FAILED') {
