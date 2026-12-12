@@ -384,7 +384,11 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   const aiDestination = getDestinationForIntent(intent, entities?.destinationId);
   const intentDestinationId = ({
     SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC',
-    LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS'
+    LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS',
+    TRAVEL_BOOKING: 'TRAVEL', MOVING_TRANSPORT: 'TRANSPORT',
+    FOOD_GROCERY_ORDER: 'GROCERY', RETAIL_SHOPPING: 'RETAIL',
+    SELL_ITEM: 'RETAIL', BUY_USED_ITEM: 'RETAIL',
+    MONEY_PAYMENTS: 'PAYMENTS', TRADES_HIRE: 'TRADES', JOB_SEEKING: 'EMPLOYMENT'
   })[intent] || null;
   const matchedDestination = aiDestination || (intentDestinationId ? getDestination(intentDestinationId) : null);
   if (matchedDestination?.ambiguous) {
@@ -413,12 +417,12 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   if (binding.availability === 'RULEBOOK_REQUIRED') {
     // A declared destination is not executable until its actual Rule Book exists.
     // Never turn an unavailable service into a generic session dispatch.
-    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined, destinationId: matchedDestination?.id || null };
   }
   if (binding.handler === 'RULEBOOK_FLOW' && !getRuleBookFlow(binding.ruleBookId)) {
-    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined };
+    return { ...binding, availability: 'RULEBOOK_REQUIRED', dispatch: 'GUIDED_PREPARATION', ruleBookId: undefined, destinationId: matchedDestination?.id || null };
   }
-  return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH' };
+  return { ...binding, dispatch: binding.dispatch || 'SESSION_DISPATCH', destinationId: matchedDestination?.id || null };
 }
 
 /**
