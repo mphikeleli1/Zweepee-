@@ -2928,8 +2928,6 @@ export class WhatsAppSessionEngine {
       return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
     }
 
-    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
-    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
     const isGreeting = hasIntent('SMALL_TALK_GREETING') && looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
@@ -3159,9 +3157,13 @@ export class WhatsAppSessionEngine {
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
-      const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text);
+      const activeAnswerValue = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      const exactJobAnswer = aiConfirmedJourneyAnswer &&
+        Number(interpretationEnvelope?.stateVersion) === (Number(jstate.stateVersion) || 1) &&
+        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() ===
+          rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase();
+      const exitWords = exactJobAnswer && ['cancel', 'stop', 'exit', 'menu', 'quit'].includes(activeAnswerValue);
+      const unrelatedNewTask = !exactJobAnswer && interpretationEnvelope?.tasks?.length > 0;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
@@ -3175,6 +3177,9 @@ export class WhatsAppSessionEngine {
         return otherTask && typeof otherTask.text === 'string'
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
           : otherTask;
+      }
+      if (!exactJobAnswer && !unrelatedNewTask && !isGreeting) {
+        return { text: 'I have not used that message to change your job profile because it was not confirmed as an answer to the current question. Your saved answers are unchanged. You can answer the question shown or make a separate request.' };
       }
       if (exitWords || (isGreeting && !jstate.isPaused)) {
         session.jobOnboardingActive = false;
@@ -3238,12 +3243,11 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING') && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
+    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
-      const rest = text.replace(JOB_TRIGGER, '').replace(/[^a-z0-9 ]/gi, ' ').trim();
-      if (rest.split(/\s+/).filter(Boolean).length < 2) {
+      if (String(interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING')?.entities?.role || '').trim().length < 2) {
         return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
       }
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
