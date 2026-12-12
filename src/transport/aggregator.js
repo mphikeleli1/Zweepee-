@@ -85,6 +85,10 @@ export class TransportAggregator {
     if (typeof this.fetchImpl !== 'function' || !pickupLocation || !dropoffLocation) {
       return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_ROUTE_REQUIRED' };
     }
+    const expectedProviderId = String(this.env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+    if (!expectedProviderId || expectedProviderId.length > 100) {
+      return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_ID_NOT_CONFIGURED' };
+    }
 
     try {
       const response = await this.fetchImpl(url.toString(), {
@@ -132,6 +136,12 @@ export class TransportAggregator {
         return {
           requiredVehicleClass, cheapestQuote: null, allQuotes: [],
           errorCode: 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED'
+        };
+      }
+      if (quotes.length && !providerIds.has(expectedProviderId)) {
+        return {
+          requiredVehicleClass, cheapestQuote: null, allQuotes: [],
+          errorCode: 'UNEXPECTED_COURIER_PROVIDER'
         };
       }
       quotes.sort((a, b) => a.rawQuoteCents - b.rawQuoteCents);
