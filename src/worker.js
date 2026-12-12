@@ -4161,6 +4161,31 @@ export default {
             AND o.courier_booking_state='PROCESSING'
             AND o.courier_booking_attempted_at<?
         )`).bind(now, now - 5 * 60 * 1000).run();
+      // Repair the legacy crash window before quarantining stale claims:
+      // a live pending customer offer is authoritative and must not be paired
+      // with a contradictory "no quote obtained" failure notice.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='OFFERED', recovery_quote_error=NULL,
+            courier_booking_error=CASE WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+              THEN NULL ELSE courier_booking_error END,
+            courier_failure_customer_notice_state=CASE
+              WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+                AND courier_failure_customer_notice_state='PENDING' THEN 'REJECTED'
+              ELSE courier_failure_customer_notice_state END,
+            courier_failure_owner_notice_state=CASE
+              WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+                AND courier_failure_owner_notice_state='PENDING' THEN 'REJECTED'
+              ELSE courier_failure_owner_notice_state END,
+            updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND recovery_quote_attempted_at<?
+          AND EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state='PENDING_APPROVAL'
+              AND r.quote_expires_at>? AND r.approval_expires_at>?
+          )`)
+        .bind(now, now - 5 * 60 * 1000, now, now).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET recovery_quote_state='UNCERTAIN',
             recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM',
@@ -4168,8 +4193,14 @@ export default {
             courier_failure_customer_notice_state='PENDING',
             courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE recovery_quote_state='PROCESSING'
-          AND recovery_quote_attempted_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
+          AND recovery_quote_attempted_at<?
+          AND NOT EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state='PENDING_APPROVAL'
+              AND r.quote_expires_at>? AND r.approval_expires_at>?
+          )`)
+        .bind(now, now - 5 * 60 * 1000, now, now).run();
       await menuService.quarantineStaleCourierBookingClaims(now, 5 * 60 * 1000);
       await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
