@@ -138,3 +138,48 @@ test('unmatched legacy flight concierge payments enter reconciliation, never a r
   assert.match(source, /Verified Paystack payment received but no matching internal order was found/);
   assert.match(source, /paymentRecorded: false,\s*reconciliationRequired: true/);
 });
+
+
+test('delivery recovery payment split requires the exact single Picup subaccount and platform remainder', async () => {
+  const { getFoodDeliveryRecoveryPaymentEvidence } = await import('../src/worker.js');
+  const offer = {
+    paystack_courier_subaccount_code: 'ACCT_PICUP123456',
+    expected_courier_share_cents: 5000,
+    expected_platform_share_cents: 1000
+  };
+  const payment = {
+    amount: 6000,
+    fees: 120,
+    split: {
+      formula: {
+        type: 'flat', bearer_type: 'account',
+        subaccounts: [{ subaccount_code: 'ACCT_PICUP123456', share: 5000 }]
+      },
+      shares: {
+        subaccounts: [{ subaccount_code: 'ACCT_PICUP123456', amount: 5000 }],
+        integration: 700, paystack: 300
+      }
+    }
+  };
+  const valid = getFoodDeliveryRecoveryPaymentEvidence(offer, payment);
+  assert.equal(valid.splitVerified, true);
+  assert.equal(valid.actualCourierShareCents, 5000);
+  assert.equal(valid.actualIntegrationShareCents + valid.actualPaystackShareCents, 1000);
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, {
+    ...payment, split: { ...payment.split,
+      shares: { ...payment.split.shares, subaccounts: [{ subaccount_code: 'ACCT_OTHER123456', amount: 5000 }] }
+    }
+  }).splitVerified, false);
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, {
+    ...payment, split: { ...payment.split,
+      formula: { ...payment.split.formula, subaccounts: [
+        ...payment.split.formula.subaccounts, { subaccount_code: 'ACCT_OTHER123456', share: 0 }
+      ] }
+    }
+  }).splitVerified, false);
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, {
+    ...payment, split: { ...payment.split,
+      shares: { ...payment.split.shares, integration: 701 }
+    }
+  }).splitVerified, false);
+});
