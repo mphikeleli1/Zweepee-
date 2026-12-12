@@ -233,7 +233,12 @@ function whatsappEmailHarness() {
       [/^(delete|trash|remove).*file.*drive/i,'DRIVE_DELETE_FILE']
     ];
     const match = operations.find(([pattern]) => pattern.test(message));
-    if (match) return { ok:true, interpretation:{ tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:text,confidence:0.99,entities:{operation:match[1]}}], active_journey_response:{is_answer:false,evidence:'',answer_value:''} } };
+    if (match) {
+      const entities = { operation:match[1] };
+      if (match[1] === 'DRIVE_SEARCH') entities.query = message.replace(/^(?:search drive|find file|find document)\\s*/i,'').trim();
+      if (match[1] === 'GMAIL_SEARCH') entities.query = message.replace(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\\s*/i,'').trim();
+      return { ok:true, interpretation:{ tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:text,confidence:0.99,entities}], active_journey_response:{is_answer:false,evidence:'',answer_value:''} } };
+    }
     const isNewRequest = /\\bjoke\\b/i.test(String(text));
     return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
