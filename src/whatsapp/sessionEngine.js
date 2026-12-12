@@ -797,9 +797,37 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
+        const internalDispatchId = 'internal-dispatch:' + crypto.randomUUID();
+        const internalDispatchEnvelope = createInterpretationEnvelope({
+          interpretationResult: {
+            ok: true,
+            interpretation: {
+              tasks: [{
+                intent: item.intent,
+                evidence: item.evidence,
+                confidence: 1,
+                entities: item.entities || {}
+              }]
+            }
+          },
+          messageId: internalDispatchId,
+          actorId: waId,
+          rawText: item.evidence,
+          allowedIntents: INTENT_WHITELIST
+        });
+        if (!internalDispatchEnvelope.ok || !internalDispatchEnvelope.envelope.tasks.length) {
+          item.status = 'PAUSED';
+          taskPlan.activeTaskId = null;
+          taskPlan.status = 'AWAITING_TASK_SELECTION';
+          await this.saveSession(waId, session);
+          return { text: 'I could not safely revalidate that saved task. It remains paused and no action was started.' };
+        }
         session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, problemId: item.route.problemId || item.problemId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
         await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        const result = await this.handleIncomingMessage(
+          waId, item.evidence, null, null,
+          internalDispatchEnvelope.envelope, internalDispatchId
+        );
         return result && typeof result.text === 'string'
           ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
