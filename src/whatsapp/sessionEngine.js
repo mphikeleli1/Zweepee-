@@ -2449,12 +2449,81 @@ export class WhatsAppSessionEngine {
       const changed = await menuService.setRestaurantStatus(waId, pause ? 'PAUSED' : 'ACTIVE');
       return { text: changed ? (pause ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
     }
+    if (!buttonPayload && session.restaurantStockApproval) {
+      const pending = session.restaurantStockApproval;
+      const answer = String(text || '').trim();
+      if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== Number(pending.stateVersion)) {
+        return { text: 'I have not changed stock. Please confirm the exact item and action shown in the pending request.' };
+      }
+      if (/^no[.! ]*$/i.test(answer)) {
+        await releaseActionApproval(this.db, {
+          userId: waId, approvalId: pending.approvalId, domain: 'RESTAURANT_MENU',
+          action: 'UPDATE_ITEM_AVAILABILITY', resourceId: pending.approvalId,
+          payloadHash: pending.payloadHash
+        });
+        delete session.restaurantStockApproval;
+        await this.saveSession(waId, session);
+        return { text: 'Cancelled. The menu stock was not changed.' };
+      }
+      if (!/^yes[.! ]*$/i.test(answer)) return { text: 'Reply *YES* to confirm this exact stock change, or *NO* to cancel.' };
+      if (Number(pending.expiresAt) <= Date.now()) {
+        await releaseActionApproval(this.db, {
+          userId: waId, approvalId: pending.approvalId, domain: 'RESTAURANT_MENU',
+          action: 'UPDATE_ITEM_AVAILABILITY', resourceId: pending.approvalId,
+          payloadHash: pending.payloadHash
+        });
+        delete session.restaurantStockApproval;
+        await this.saveSession(waId, session);
+        return { text: 'This stock-change approval expired. Nothing was changed. Please request it again.' };
+      }
+      try {
+        await menuService.updateItemAvailabilityWithApproval({
+          ownerPhone: waId, restaurantId: pending.restaurantId,
+          expectedItemsJson: pending.expectedItemsJson, nextItemsJson: pending.nextItemsJson,
+          approvalId: pending.approvalId, payloadHash: pending.payloadHash,
+          expiresAt: pending.expiresAt
+        });
+        delete session.restaurantStockApproval;
+        await this.saveSession(waId, session);
+        return { text: pending.available
+          ? `✅ *${pending.itemName}* is back on your menu and available to customers.`
+          : `✅ *${pending.itemName}* is marked sold out and hidden from customer searches.` };
+      } catch {
+        return { text: '🛡️ I could not verify the stock update and approval as one transaction. Nothing is reported as changed. Please check the menu before trying again.' };
+      }
+    }
     if (!buttonPayload && ['MARK_ITEM_UNAVAILABLE', 'MARK_ITEM_AVAILABLE'].includes(businessAction)) {
       const itemName = String(businessTask?.entities?.itemName || '').trim();
       if (!itemName) return { text: 'I could not identify the exact menu item. Nothing was changed.' };
-      const back = businessAction === 'MARK_ITEM_AVAILABLE';
-      const result = await menuService.updateItemAvailability(waId, itemName, back);
-      return { text: result.updated ? (back ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.')) };
+      const available = businessAction === 'MARK_ITEM_AVAILABLE';
+      const preview = await menuService.prepareItemAvailabilityChange(waId, itemName, available);
+      if (!preview.found) return { text: preview.ambiguous
+        ? 'I found more than one exact matching menu item. Nothing was changed.'
+        : 'I could not find that exact item on your active menu. Nothing was changed.' };
+      if (preview.unchanged) return { text: `* ${preview.itemName}* is already marked ${available ? 'available' : 'sold out'}.` };
+      if (!this.db?.prepare || typeof this.db.batch !== 'function') {
+        return { text: '🛡️ Secure approval storage is unavailable. No stock change was made.' };
+      }
+      const approvalId = `restaurant-stock:${crypto.randomUUID()}`;
+      const payloadHash = await hashApprovalPayload({
+        ownerPhone: String(waId), restaurantId: preview.restaurantId,
+        itemId: preview.itemId, expectedItemsJson: preview.expectedItemsJson,
+        nextItemsJson: preview.nextItemsJson, available
+      });
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      const reserved = await reserveActionApproval(this.db, {
+        userId: waId, approvalId, domain: 'RESTAURANT_MENU',
+        action: 'UPDATE_ITEM_AVAILABILITY', resourceId: approvalId,
+        payloadHash, expiresAt
+      });
+      if (!reserved) return { text: '🛡️ Another action is awaiting your approval. Resolve it first; no stock change was made.' };
+      session.restaurantStockApproval = {
+        approvalId, payloadHash, expiresAt, stateVersion: Number(interpretationEnvelope?.stateVersion) || 1,
+        restaurantId: preview.restaurantId, itemId: preview.itemId, itemName: preview.itemName,
+        available, expectedItemsJson: preview.expectedItemsJson, nextItemsJson: preview.nextItemsJson
+      };
+      await this.saveSession(waId, session);
+      return { text: `Please confirm this exact stock change for *${preview.restaurantName}*:\\n\\nItem: *${preview.itemName}*\\nChange: *${available ? 'MARK AVAILABLE' : 'MARK SOLD OUT'}*\\n\\nReply *YES* to approve this one change, or *NO* to cancel. Approval expires in 5 minutes.` };
     }
     if (!buttonPayload && businessAction === 'UPDATE_MENU_ITEM_PRICE') {
       const itemName = String(businessTask?.entities?.itemName || '').trim();
