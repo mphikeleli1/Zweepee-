@@ -44,6 +44,8 @@ import { saveJobResume } from './employment/resumeStorage.js';
 import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { INTENT_WHITELIST } from './intentLayer.js';
+import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1166,9 +1168,21 @@ export default {
             frontDoorAiFailure = 'AI binding not configured';
           }
         }
-        const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
-          : [];
+        // Convert raw model output into the one bounded contract accepted by routing.
+        // Provider message IDs bind the envelope to the deduplicated inbound event;
+        // a per-delivery nonce is used only for providers that supply no message ID.
+        const interpretationMessageId = inboundMessageId || crypto.randomUUID();
+        const interpretationEnvelopeResult = createInterpretationEnvelope({
+          interpretationResult: frontDoorInterpretation,
+          messageId: interpretationMessageId,
+          actorId: sender,
+          rawText: incomingForIntent,
+          allowedIntents: INTENT_WHITELIST
+        });
+        const interpretationEnvelope = interpretationEnvelopeResult.ok
+          ? interpretationEnvelopeResult.envelope
+          : null;
+        const frontDoorTasks = interpretationEnvelope?.tasks || [];
         const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
@@ -1210,8 +1224,7 @@ export default {
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = isCvDeliveryCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
@@ -1384,7 +1397,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && interpretationEnvelope.activeJourneyResponse.answerValue ? interpretationEnvelope.activeJourneyResponse.answerValue : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
