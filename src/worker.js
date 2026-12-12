@@ -3167,6 +3167,74 @@ export default {
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
+    // Operator records independently verified provider evidence. This is not
+    // a provider lookup and never submits or retries a courier booking.
+    if (path === '/api/v25/food/courier-bookings/reconcile' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+        return new Response(JSON.stringify({ error: 'Courier reconciliation ledger unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-courier-booking-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const orderId = String(body.orderId || '').trim();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidenceReference = String(body.evidenceReference || '').trim();
+      const providerId = String(env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+      if (!providerId || String(body.providerId || '') !== providerId ||
+          !orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidenceReference.length < 8 || evidenceReference.length > 500 ||
+          !/^[A-Za-z0-9._:-]{1,160}$/.test(String(body.bookingId || '').trim()) ||
+          !Number.isSafeInteger(Number(body.etaMinutes)) || Number(body.etaMinutes) <= 0 ||
+          Number(body.etaMinutes) > 10080) {
+        return new Response(JSON.stringify({ error: 'Valid order, configured provider, booking ID, ETA, reviewer and provider evidence reference are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const service = new RestaurantMenuService(env.DB);
+        const result = await service.reconcileCourierBookingEvidence({
+          orderId, bookingId: body.bookingId, providerId,
+          trackingUrl: body.trackingUrl, etaMinutes: Number(body.etaMinutes),
+          reviewer, evidenceReference
+        });
+        return new Response(JSON.stringify({
+          status: result.updated ? 'reconciled' : result.reason,
+          ...result,
+          providerEvidenceMustBeIndependentlyVerified: true,
+          bookingSubmissionPerformed: false
+        }), {
+          status: result.updated ? 200 : 409,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      } catch (error) {
+        console.error('[food-courier-reconcile] evidence recording failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', bookingSubmissionPerformed: false }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+    }
+
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
       const supplied = request.headers.get('x-mrai-courier-token') || '';
       const expected = env?.COURIER_WEBHOOK_TOKEN || '';
