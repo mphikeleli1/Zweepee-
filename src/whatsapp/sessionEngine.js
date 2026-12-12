@@ -2422,7 +2422,7 @@ export class WhatsAppSessionEngine {
     // This front-door stop protects every downstream raw-text parser.
     if (!buttonPayload && !locationObj && rawInboundText &&
         (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
-        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true && !frontDoorSession.pendingUniversalExecution) {
+        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
       return { text: 'I could not confirm what you want me to do, so I have not started, changed, submitted or cancelled anything. Please explain the outcome you want in your own words.' };
     }
 
