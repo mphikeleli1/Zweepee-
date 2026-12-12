@@ -65,7 +65,7 @@ export class D1ExecutionStore {
       submission: await decryptJson(row.submission_json, secret),
       evidence: await decryptJson(row.evidence_json, secret),
       errorCode: row.error_code,
-      createdAt: row.created_at, updatedAt: row.updated_at,
+      createdAt: row.created_at, updatedAt: row.updated_at, expiresAt: row.expires_at,
       approvedAt: row.approved_at, submittedAt: row.submitted_at, verifiedAt: row.verified_at
     };
   }
@@ -75,15 +75,15 @@ export class D1ExecutionStore {
     await this.db.prepare(`
       INSERT INTO mrai_executions
       (id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,
-       operation_json,submission_json,evidence_json,error_code,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).bind(
       item.id,item.userId,item.provider,item.domain,item.action,item.accountId,item.state,
       item.previewVersion || 1,await encryptJson(item.preview,this.encryptionSecret),
       await encryptJson(item.operation,this.encryptionSecret),
       await encryptJson(item.submission,this.encryptionSecret),
       await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
-      item.createdAt,item.updatedAt
+      item.createdAt,item.updatedAt,item.expiresAt || null
     ).run();
   }
 
@@ -109,9 +109,15 @@ export class D1ExecutionStore {
       }
     }
     if (!sets.length) throw new Error('EMPTY_EXECUTION_UPDATE');
+    let where = 'id = ? AND state = ?';
     values.push(id, expectedState);
+    // Enforce expiry in the same atomic UPDATE that claims approval.
+    if (expectedState === 'PREPARED' && patch.state === 'APPROVED') {
+      where += ' AND expires_at IS NOT NULL AND expires_at > ?';
+      values.push(patch.approvedAt);
+    }
     const result = await this.db.prepare(
-      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE id = ? AND state = ?`
+      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`
     ).bind(...values).run();
     return Number(result.meta?.changes || 0) === 1;
   }

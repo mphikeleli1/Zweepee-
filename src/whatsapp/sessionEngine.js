@@ -35,7 +35,8 @@ import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.j
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, parseTaskSelectionCommand } from '../intentLayer.js';
+import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -68,6 +69,52 @@ import { TripManagementEngine } from '../commerce/tripManagement.js';
 import { processRound2RuleBookRequest } from './round2Handlers.js';
 import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
+
+
+/**
+ * Prevent an approval from being interpreted by one execution system while
+ * another system has a live approval for the same WhatsApp actor.
+ */
+async function findApprovalConflicts(db, waId, session, except = null, exceptApplicationRef = null) {
+  const conflicts = [];
+  if (except !== 'submission' && session?.pendingAgentExecution) {
+    const submissionExpiry = Date.parse(session.pendingAgentExecution.expiresAt || '');
+    if (!Number.isFinite(submissionExpiry) || submissionExpiry > Date.now()) {
+      conflicts.push('official submission');
+    }
+  }
+  if (except !== 'universal' && session?.pendingUniversalExecution && !db?.prepare) {
+    conflicts.push('Google Workspace');
+  }
+  if (db?.prepare) {
+    try {
+      if (except !== 'universal' && session?.pendingUniversalExecution) {
+        const universal = await db.prepare(
+          "SELECT 1 AS pending FROM mrai_executions WHERE id = ? AND user_id = ? AND state = 'PREPARED' AND expires_at > ? LIMIT 1"
+        ).bind(String(session.pendingUniversalExecution.id), String(waId), new Date().toISOString()).first();
+        if (universal) conflicts.push('Google Workspace');
+      }
+      if (except !== 'sentinel') {
+        const sentinel = await db.prepare(
+          'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? AND expires_at > ? LIMIT 1'
+        ).bind(String(waId), Date.now()).first();
+        if (sentinel) conflicts.push('message/call');
+      }
+      {
+        const phone = String(waId || '').replace(/[^0-9]/g, '');
+        const employment = await db.prepare(
+          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? AND (? IS NULL OR a.application_ref != ?) LIMIT 1"
+        ).bind(phone, Date.now(), exceptApplicationRef, exceptApplicationRef).first();
+        if (employment) conflicts.push('employment application');
+      }
+    } catch {
+      return { blocked: true, reason: 'I could not verify all pending approvals safely.' };
+    }
+  }
+  // In isolated tests or non-D1 development, only session-local conflicts can
+  // be inspected here. Production Sentinel approvals are disabled without D1.
+  return { blocked: conflicts.length > 0, conflicts };
+}
 
 export class WhatsAppSessionEngine {
   constructor(kvSessions, kvUsers, kvCatalog, db, env = {}) {
@@ -2253,16 +2300,51 @@ export class WhatsAppSessionEngine {
     return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
   }
 
-  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
+  async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
-    if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
+    // Every free-text message must arrive with the canonical front-door AI contract.
+    // Buttons and location payloads are typed protocol events, not free text.
+    if (!buttonPayload && !locationObj && rawInboundText) {
+      // Internal redispatches (for example, resuming a saved task) are new
+      // interpretation events. They must go through AI too; they do not inherit
+      // the original user's envelope or bypass the same contract.
+      if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
+        try {
+          const internalInterpretation = await this.aiInterpreter(rawInboundText);
+          const internalId = `internal:${crypto.randomUUID()}`;
+          const internalResult = createInterpretationEnvelope({
+            interpretationResult: internalInterpretation,
+            messageId: internalId,
+            actorId: waId,
+            rawText: rawInboundText,
+            allowedIntents: INTENT_WHITELIST
+          });
+          interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
+          expectedMessageId = internalId;
+        } catch (error) {
+          console.error('[intent-gate] internal redispatch interpretation failed:', error?.message || error);
+        }
+      }
+      const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
+        actorId: waId,
+        messageId: expectedMessageId,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!envelopeCheck.ok) {
+        console.error('[intent-gate] session engine rejected unbound or invalid AI envelope:', envelopeCheck.code);
+        return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
+      }
+    }
+    const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
+    const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
       await this.saveSession(waId, erasureSession);
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
-    if (!buttonPayload && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (!erasureSession.pendingAccountErasure) {
         return { text: 'There is no pending account deletion request. Nothing was deleted.' };
@@ -2284,7 +2366,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
         delete erasureSession.pendingAccountErasure;
@@ -2906,6 +2988,8 @@ export class WhatsAppSessionEngine {
     if (intakeSession.pendingUniversalExecution) {
       const pending = intakeSession.pendingUniversalExecution;
       if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, intakeSession, 'universal');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not executed anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then review this exact preview again.` };
         try {
           const result = await this.universalExecution.service.approveAndExecute({
             executionId: pending.id,
@@ -3307,6 +3391,8 @@ export class WhatsAppSessionEngine {
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
       if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
           approvedAt: new Date().toISOString()
@@ -3989,6 +4075,8 @@ export class WhatsAppSessionEngine {
     const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
     const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
+      const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment', approveMatch[1]);
+      if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
       const result = await this.employmentJourney.approveApplication(waId, approveMatch[1]);
       if (result.status === 'APPROVED') {
         const dispatch = await this.employmentJourney.dispatchQueuedWork({ limit: 1, applicationId: result.applicationId });
@@ -4252,11 +4340,8 @@ export class WhatsAppSessionEngine {
     // Self-collection and face-to-face escrow PIN release are retired.
     // mrAI supports courier-fulfilled Pay & Collect only; six-digit messages are ordinary user text.
 
-    if (text.toLowerCase().includes('release escrow') || text.toLowerCase().includes('release funds') || text.toLowerCase().includes('approve goods')) {
-      const txId = session.transactionId || 'tx_p2p_recent';
-      const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-      return { text: releaseResult.message };
-    }
+    // Retired escrow-release shortcut intentionally removed. Any future payment
+    // release must use the verified order state and the centralized approval ledger.
 
     // 3b. Multilingual Preference Detection
     const detectedLang = detectLanguage(text);
@@ -4430,19 +4515,21 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text };
     }
-    // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
-    if (session.offer && !buttonPayload && !this._offering) {
-      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
-      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
-      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
-        this._offering = true;
-        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
-      }
-    }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
+      const isApprovalDecision = /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
+      if (isApprovalDecision) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'sentinel');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not sent or called anyone. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then reply YES or NO to this exact preview.` };
+      }
       const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
       if (dec) {
+        // This inbound message has been consumed by an explicit approval
+        // decision; do not leave an older conversational offer armed.
+        if (session.offer) {
+          session.offer = null;
+          await this.saveSession(waId, session);
+        }
         if (dec.approved) {
           if (dec.payload.action === 'PLACE_PHONE_CALL') {
             return {
@@ -4490,6 +4577,16 @@ export class WhatsAppSessionEngine {
         const to = normaliseZaNumber(sp.to);
         if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
         return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+      }
+    }
+    // Explicit pending approvals take precedence over conversational offers.
+    // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
+    if (session.offer && !buttonPayload && !this._offering) {
+      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
+      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
+      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
+        this._offering = true;
+        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
@@ -4831,11 +4928,8 @@ export class WhatsAppSessionEngine {
         };
       }
 
-      if (buttonPayload.startsWith('release_escrow_')) {
-        const txId = buttonPayload.replace('release_escrow_', '');
-        const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-        return { text: releaseResult.message };
-      }
+      // Retired escrow-release buttons are deliberately ignored. Old WhatsApp
+      // messages cannot authorize a funds release through a stale button payload.
 
       if (buttonPayload.startsWith('accept_counter_')) {
         return { text: 'Your counter-offer acceptance has been recorded in this chat only. No provider has confirmed payment, courier collection or delivery, so no order or dispatch is marked active. The next step is to confirm both parties’ approval and obtain a real courier booking.' };
@@ -5328,26 +5422,24 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
-      try {
-        const ai = await this.aiInterpreter(text);
-        this._lastAiInterpretation = { text, result: ai };
-        if (ai?.ok) {
-          const plan = buildOrchestrationPlan(ai.interpretation);
-          if (plan) {
-            if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
-            session.pendingOrchestration = { ...plan, createdAt: Date.now() };
-            await this.saveSession(waId, session);
-            return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
-          }
+    // The front-door envelope is the sole source of new-task routing. Never
+    // reclassify the same free text later or let a second model call override it.
+    if (!buttonPayload && !taskPlan?.activeTaskId && interpretationEnvelope?.tasks?.length) {
+      const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
+      if (plan) {
+        if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
+          return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
         }
-      } catch (_) { this._lastAiInterpretation = { text, result: null }; }
+        session.pendingOrchestration = { ...plan, createdAt: Date.now() };
+        await this.saveSession(waId, session);
+        return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
+      }
     }
 
-    // 5d. Heavyweight Request & Rule Book Render Dispatcher Intercept
-    const heavyweightMatch = this.processHeavyweightRuleBookRequest(waId, text, session, userProfile);
+    // Legacy phrase-scenario packs are retired from runtime routing. Their
+    // examples belong in tests; new requests must use the AI envelope and
+    // verified deterministic destination registry.
+    const heavyweightMatch = null;
     if (heavyweightMatch) {
       // Completed packs enter the shared execution ledger. SUBMIT is a separate
       // approval step; provider completion still requires verifiable provider proof.

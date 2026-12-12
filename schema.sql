@@ -334,6 +334,7 @@ CREATE TABLE IF NOT EXISTS employment_applications (
   application_ref TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'AWAITING_APPROVAL',
   approval_status TEXT NOT NULL DEFAULT 'PENDING',
+  approval_expires_at INTEGER,
   approved_at INTEGER,
   submission_channel TEXT,
   provider_reference TEXT,

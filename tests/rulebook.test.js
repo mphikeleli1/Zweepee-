@@ -1,3 +1,4 @@
+import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startFlow, stepFlow, classifyProblem } from '../src/lib/ruleBookEngine.js';
@@ -275,4 +276,23 @@ test('phone-call approval: preview names the destination and purpose; typed YES 
   assert.equal(approved.approved, true);
   assert.equal(approved.payload.action, 'PLACE_PHONE_CALL');
   assert.equal(await decide(null, 'call-user', 'YES'), null);
+});
+
+
+test('sentinel gate fails closed when a deployed KV binding exists without atomic D1 approval storage', async () => {
+  const writes = [];
+  const kv = {
+    get: async () => null,
+    put: async (...args) => writes.push(['put', ...args]),
+    delete: async (...args) => writes.push(['delete', ...args])
+  };
+  const request = await requestApproval(kv, '27820000000', {
+    action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'Invoice'
+  });
+  assert.match(request, /secure single-use approval storage is not connected/i);
+  assert.equal(writes.length, 0);
+
+  const decision = await decide(kv, '27820000000', 'YES');
+  assert.match(decision.text, /secure single-use approval storage is unavailable/i);
+  assert.equal(writes.length, 0);
 });

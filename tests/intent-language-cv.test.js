@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMessages, INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
+import { buildMessages, INTENT_WHITELIST, normalizeInterpretation, buildOrchestrationTasks } from '../src/intentLayer.js';
 
 test('AI interpretation receives active journey context without changing the user message', () => {
   const messages = buildMessages('I need something else now', {
@@ -29,4 +29,56 @@ test('CV intent output retains grounded operation and missing information for de
   assert.equal(result.tasks[0].intent, 'CV_REQUEST');
   assert.equal(result.tasks[0].entities.change, 'new job at Shoprite');
   assert.deepEqual(result.tasks[0].missing, ['job title', 'dates', 'main duties']);
+});
+
+
+test('Google account actions receive dedicated AI intents, not phrase-based command parsing', () => {
+  const prompt = buildMessages('Please check which Google accounts are connected')[0].content;
+  assert.match(prompt, /GOOGLE_STATUS/);
+  assert.match(prompt, /GOOGLE_CONNECT/);
+  assert.ok(INTENT_WHITELIST.includes('GOOGLE_STATUS'));
+  assert.ok(INTENT_WHITELIST.includes('GOOGLE_CONNECT'));
+  const connected = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'GOOGLE_STATUS', summary: 'check connected accounts', evidence: 'check which Google accounts are connected', confidence: 0.96 }]
+  }, 'Please check which Google accounts are connected');
+  assert.equal(connected.tasks[0].intent, 'GOOGLE_STATUS');
+  const connect = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'GOOGLE_CONNECT', summary: 'connect Google', evidence: 'link my Google account', confidence: 0.96 }]
+  }, 'Could you link my Google account?');
+  assert.equal(connect.tasks[0].intent, 'GOOGLE_CONNECT');
+});
+
+
+test('AI-generated summaries cannot invent or select a destination', () => {
+  const plan = buildOrchestrationTasks({ tasks: [{
+    intent: 'TRAVEL_BOOKING',
+    evidence: 'I need help with a trip',
+    summary: 'Book a hotel in Cape Town',
+    confidence: 0.95,
+    missing: []
+  }] });
+  assert.equal(plan.length, 1);
+  assert.notEqual(plan[0].destinationId, 'ACCOMMODATION');
+  assert.notEqual(plan[0].destination, 'Hotels and short-stay accommodation');
+});
+
+
+test('AI distinguishes CV delivery and job-search controls from other employment requests', () => {
+  const prompt = buildMessages('Please send my CV and pause my job search')[0].content;
+  assert.match(prompt, /CV_DELIVERY/);
+  assert.match(prompt, /JOB_SEARCH_CONTROL/);
+  assert.ok(INTENT_WHITELIST.includes('CV_DELIVERY'));
+  assert.ok(INTENT_WHITELIST.includes('JOB_SEARCH_CONTROL'));
+  const delivery = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'CV_DELIVERY', summary: 'send existing CV', evidence: 'send my CV', confidence: 0.97 }]
+  }, 'Please send my CV');
+  assert.equal(delivery.tasks[0].intent, 'CV_DELIVERY');
+  const control = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'JOB_SEARCH_CONTROL', summary: 'pause job search', evidence: 'pause my job search', entities: { action: 'PAUSE' }, confidence: 0.97 }]
+  }, 'Please pause my job search');
+  assert.equal(control.tasks[0].entities.action, 'PAUSE');
 });

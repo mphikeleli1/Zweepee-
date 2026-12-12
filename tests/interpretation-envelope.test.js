@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+
+const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
+
+test('creates a bounded envelope from a successful AI interpretation', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEEKING', evidence: 'I need work', confidence: 0.91, summary: 'invented destination', entities: { role: 'work' } }
+    ] } },
+    messageId: 'wamid.123', actorId: '27820000000', rawText: 'I need work and KFC for supper',
+    allowedIntents
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks.length, 1);
+  assert.equal('summary' in result.envelope.tasks[0], false);
+  assert.equal(Object.isFrozen(result.envelope), true);
+});
+
+test('rejects unsupported intents, ungrounded evidence and weak confidence', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEEKING', evidence: 'find me a yacht', confidence: 0.99 },
+      { intent: 'FOOD_GROCERY_ORDER', evidence: 'KFC', confidence: 0.4 },
+      { intent: 'UNREGISTERED', evidence: 'I need work', confidence: 0.99 }
+    ] } },
+    messageId: 'm1', actorId: 'user1', rawText: 'I need work and KFC',
+    allowedIntents
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks.length, 0);
+  assert.equal(result.envelope.requiresClarification, true);
+});
+
+test('does not allow a message to be both a new task and an active journey answer', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [{ intent: 'JOB_SEEKING', evidence: 'find work', confidence: 0.9 }],
+      active_journey_response: { is_answer: true, evidence: 'find work', answer_value: 'yes' }
+    } },
+    messageId: 'm2', actorId: 'user1', rawText: 'find work', allowedIntents
+  });
+  assert.equal(result.envelope.activeJourneyResponse.isAnswer, false);
+});
+
+test('binds envelope to the actor and inbound message and rejects stale envelopes', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEEKING', evidence: 'find work', confidence: 0.9 }
+    ] } },
+    messageId: 'm3', actorId: 'user1', rawText: 'find work', allowedIntents
+  });
+  assert.deepEqual(validateInterpretationEnvelope(result.envelope, {
+    actorId: 'user1', messageId: 'm3', allowedIntents, now: result.envelope.createdAt + 1000
+  }), { ok: true });
+  assert.equal(validateInterpretationEnvelope(result.envelope, {
+    actorId: 'user2', messageId: 'm3', allowedIntents
+  }).code, 'INTERPRETATION_ENVELOPE_ACTOR_OR_MESSAGE_MISMATCH');
+  assert.equal(validateInterpretationEnvelope(result.envelope, {
+    actorId: 'user1', messageId: 'm3', allowedIntents, now: result.envelope.createdAt + 180001
+  }).code, 'STALE_INTERPRETATION_ENVELOPE');
+});
+
+test('fails closed when AI interpretation is absent', () => {
+  assert.deepEqual(createInterpretationEnvelope({
+    interpretationResult: { ok: false }, messageId: 'm4', actorId: 'user1',
+    rawText: 'hello', allowedIntents
+  }), { ok: false, code: 'AI_INTERPRETATION_REQUIRED' });
+});
+
+test('session engine rejects free text without a bound AI envelope before any route can run', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'delete my account');
+  assert.match(result.text, /could not reliably understand/i);
+  assert.equal(result.handled, undefined);
+});
+
+test('account deletion is not triggered by text when AI did not classify account erasure', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'wamid.non-erasure';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEEKING', evidence: 'delete my account', confidence: 0.95 }
+    ] } },
+    messageId,
+    actorId: '27820000000',
+    rawText: 'delete my account',
+    allowedIntents: [...allowedIntents, 'ACCOUNT_ERASURE']
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'delete my account', null, null, built.envelope, messageId
+  );
+  assert.doesNotMatch(result.text, /account deletion request/i);
+});
+
+
+test('interpretation envelope preserves only allowlisted job-search control action enums', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEARCH_CONTROL', evidence: 'pause my job search', confidence: 0.95, entities: { action: 'PAUSE', invented: 'delete my profile' } }
+    ] } },
+    messageId: 'm5', actorId: 'user1', rawText: 'pause my job search',
+    allowedIntents: [...allowedIntents, 'JOB_SEARCH_CONTROL']
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'PAUSE');
+  assert.equal(result.envelope.tasks[0].entities.invented, undefined);
+});

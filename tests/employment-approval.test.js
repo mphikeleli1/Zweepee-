@@ -163,6 +163,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
               vacancy_status: 'ACTIVE',
               source_verified: 1,
               expires_at: null,
+              approval_expires_at: Date.now() + 86400000,
               title: 'Driver',
               company_name: 'Example',
               application_url: 'https://example.com/apply'
@@ -189,7 +190,8 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 5);
+  assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
+  assert.equal(approvalUpdateArgs.length, 6);
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
@@ -208,6 +210,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
               application_id: 'app_once', status: 'AWAITING_APPROVAL',
               application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
               vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
+              approval_expires_at: Date.now() + 86400000,
               title: 'Store Assistant', company_name: 'Example Stores',
               application_url: 'https://example.com/apply'
             }),
@@ -881,4 +884,44 @@ test('stale onboarding consent cannot restore a revoked application mandate, but
   assert.equal(fresh.authorised, true);
   assert.equal(inserts[1][7], 1, 'a newly timestamped explicit YES may restore the mandate');
   assert.equal(inserts[1][10], null, 'fresh explicit consent clears the prior revocation marker');
+});
+
+
+test('job application approval expires after 24 hours and cannot enter the submission queue', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('v.status AS vacancy_status')
+              ? {
+                  application_id: 'app_expired', status: 'AWAITING_APPROVAL',
+                  application_ref: 'MR-EXPIRED', candidate_id: 'candidate_expired',
+                  vacancy_status: 'ACTIVE', source_verified: 1,
+                  expires_at: Date.now() + 86400000,
+                  approval_expires_at: Date.now() - 1,
+                  title: 'Cashier', company_name: 'Example Retail',
+                  application_url: 'https://example.com/apply'
+                }
+              : sql.includes('SELECT application_id FROM employment_applications')
+                ? { application_id: 'app_expired' } : null,
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000022', 'MR-EXPIRED');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'APPROVAL_EXPIRED');
+  assert.ok(statements.some(({sql}) =>
+    sql.includes("status='EXPIRED'") && sql.includes('approval_expires_at <= ?')
+  ));
+  assert.ok(statements.some(({sql,args}) =>
+    sql.includes('INSERT INTO employment_application_events') &&
+    args.some(value => String(value).includes('Candidate approval window expired'))
+  ));
 });

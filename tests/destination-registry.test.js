@@ -1,3 +1,4 @@
+import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDestination, listDestinations, resolveDestination } from '../src/lib/destinationRegistry.js';

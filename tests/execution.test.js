@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
+import { D1ExecutionStore } from '../src/execution/d1Store.js';
 
-function setup(overrides = {}) {
+function setup(overrides = {}, clock = () => new Date().toISOString()) {
   const calls = { execute: 0, verify: 0 };
   const adapter = {
     async prepare(input) { return { preview: { summary: 'Review before submission' }, operation: { payload: input } }; },
@@ -23,7 +24,7 @@ function setup(overrides = {}) {
   return {
     calls,
     service: new ExecutionService({
-      registry, store: new MemoryExecutionStore(), idFactory: () => 'exec-' + (++id)
+      registry, store: new MemoryExecutionStore(), idFactory: () => 'exec-' + (++id), clock
     })
   };
 }
@@ -103,4 +104,68 @@ test('verification exceptions retain submission and a safe provider error code',
     verificationFailed: true
   });
   assert.equal(JSON.stringify(result).includes('sensitive provider response'), false);
+});
+
+
+test('prepared external action approval expires and cannot execute later', async () => {
+  let now = '2026-12-12T00:00:00.000Z';
+  const { service, calls } = setup({}, () => now);
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'applications',
+    action: 'submit', input: { vacancyId: 'job-expiring' }
+  });
+  assert.equal(item.expiresAt, '2026-12-12T00:10:00.000Z');
+  now = '2026-12-12T00:10:00.000Z';
+  const result = await service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion
+  });
+  assert.equal(result.state, EXECUTION_STATES.FAILED);
+  assert.equal(result.errorCode, 'APPROVAL_EXPIRED');
+  assert.equal(calls.execute, 0);
+});
+
+
+test('D1 execution store persists expiry and enforces it in the atomic approval claim', async () => {
+  const statements = [];
+  const row = {
+    id: 'exec-d1', user_id: 'u1', provider: 'test-provider', domain: 'email',
+    action: 'send', account_id: null, state: 'PREPARED', preview_version: 1,
+    preview_json: null, operation_json: null, submission_json: null, evidence_json: null,
+    error_code: null, created_at: '2026-12-12T00:00:00.000Z',
+    updated_at: '2026-12-12T00:00:00.000Z',
+    expires_at: '2026-12-12T00:10:00.000Z'
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            async run() { return { meta: { changes: 1 } }; },
+            async first() { return row; }
+          };
+        }
+      };
+    }
+  };
+  const store = new D1ExecutionStore(db, 'x'.repeat(32));
+  await store.create({
+    id: 'exec-d1', userId: 'u1', provider: 'test-provider', domain: 'email',
+    action: 'send', accountId: null, state: 'PREPARED', previewVersion: 1,
+    preview: null, operation: null, submission: null, evidence: null,
+    errorCode: null, createdAt: row.created_at, updatedAt: row.updated_at,
+    expiresAt: row.expires_at
+  });
+  assert.match(statements[0].sql, /created_at,updated_at,expires_at/);
+  assert.equal(statements[0].args[15], row.expires_at);
+
+  const loaded = await store.get('exec-d1');
+  assert.equal(loaded.expiresAt, row.expires_at);
+
+  await store.compareAndSet('exec-d1', 'PREPARED', {
+    state: 'APPROVED', approvedAt: '2026-12-12T00:09:59.999Z',
+    updatedAt: '2026-12-12T00:09:59.999Z'
+  });
+  assert.match(statements[2].sql, /expires_at IS NOT NULL AND expires_at > \?/);
+  assert.equal(statements[2].args.at(-1), '2026-12-12T00:09:59.999Z');
 });
