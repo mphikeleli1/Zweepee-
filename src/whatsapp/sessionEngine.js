@@ -3931,75 +3931,24 @@ export class WhatsAppSessionEngine {
       if (rendered) return { ...heavyweightMatch, text: rendered };
     }
 
-    // 6. Text Message NLU Intent & Advice Prohibition Intercept
+    // Downstream execution mode comes only from the validated AI task.
+    // No second phrase classifier may override the front-door interpretation.
     const maskedText = this.scamEngine.maskOffPlatformContacts(text);
-    const intentMode = classifyIntent(maskedText);
-
-    // MULTI-VERTICAL COMPOSITE INTENT HANDLING (Food + Flowers + Alcohol + Airtime + Car Hire + Hotel)
-    const hasTravel = maskedText.toLowerCase().includes('hotel') || maskedText.toLowerCase().includes('car rental') || maskedText.toLowerCase().includes('car hire');
-    const hasRetail = maskedText.toLowerCase().includes('kfc') || maskedText.toLowerCase().includes('flowers') || maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('airtime');
-
-    if (hasTravel && hasRetail) {
-      // 1. Age Gate Verification Check for Alcohol
-      if (maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('liquor') || maskedText.toLowerCase().includes('wine')) {
-        if (!userProfile.rsaIdVerified) {
-          if (/^\d{13}$/.test(text.trim())) {
-            const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-            if (!ageCheck.isAdult) {
-              return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-            }
-            userProfile.rsaIdVerified = true;
-            await this.onboardingEngine.saveUserProfile(waId, userProfile);
-          } else {
-            session.pendingCompositeText = text;
-            await this.saveSession(waId, session);
-
-            return {
-              text: `🔞 *Age Gate Verification Required*\n` +
-                `───────────────\n\n` +
-                `Your request includes alcohol (*Beer*). Under South African law, you must be 18+ to purchase liquor.\n\n` +
-                `Please reply with your 13-digit RSA ID number (e.g. *9505125800088*) to verify your age and unlock checkout.`
-            };
-          }
-        }
-      }
-
-      // Do not construct a composite checkout from guessed catalogue prices or dates.
-      // The age gate is real; pricing, inventory, travel and courier availability must
-      // each come from live providers before a payable total can ever be shown.
-      return {
-        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
-      };
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
-    // Travel is only offered when a verified provider adapter returns live data.
-    if (hasTravel) {
-      const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
-      if (!travelRes.executed) {
-        return {
-          text: "✈️ I can help organise flights, accommodation and car hire, but live travel-provider search is not connected yet. I will not invent prices, hotels or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
-        };
-      }
-    }
-
-    // Municipal bill payments require a live bill lookup; never invent account details or balances.
-    if (/\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\b/i.test(maskedText)) {
-      const billRes = await this.saStack.queryPayAtMunicipalBills({});
-      if (!billRes.executed) {
-        return {
-          text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
-        };
-      }
-    }
+    const primaryIntent = interpretationEnvelope?.tasks?.[0]?.intent || null;
+    const INTENT_MODE_BY_AI_INTENT = {
+      FOOD_GROCERY_ORDER: INTENT_MODES.BUY_PLUS_DELIVER,
+      RETAIL_SHOPPING: INTENT_MODES.BUY_PLUS_DELIVER,
+      JOB_SEEKING: INTENT_MODES.JOB_MATCHING,
+      CV_REQUEST: INTENT_MODES.EMPLOYMENT_PACK,
+      SELL_ITEM: INTENT_MODES.A2A_SELL,
+      BUY_USED_ITEM: INTENT_MODES.A2A_BUY,
+      MOVING_TRANSPORT: INTENT_MODES.TRANSPORT_ONLY,
+      HEALTH_REFERRAL: INTENT_MODES.SERVICE_REFERRAL,
+      LEGAL_HELP: INTENT_MODES.SERVICE_REFERRAL,
+      INSURANCE: INTENT_MODES.SERVICE_REFERRAL,
+      BUSINESS_REGISTRATION: INTENT_MODES.BUSINESS_AGENCY_REQUEST
+    };
+    const intentMode = INTENT_MODE_BY_AI_INTENT[primaryIntent] || null;
 
     // Professional career tools: deterministic outputs grounded in the saved candidate profile.
     const careerCommand = String(text || '').trim();
