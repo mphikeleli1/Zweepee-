@@ -4417,6 +4417,7 @@ export class WhatsAppSessionEngine {
 
     if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION', 'BUSINESS_HELP') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
+      session.restaurantMenuStateVersion = 1;
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
@@ -4426,7 +4427,7 @@ export class WhatsAppSessionEngine {
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         const approval = session.restaurantMenuDraft?.approval;
         if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
-        session.restaurantMenuStep = null;
+        advanceMenuStep(null);
         session.restaurantMenuDraft = null;
         await this.saveSession(waId, session);
         return { text: 'No problem. Your restaurant menu setup has been cancelled.' };
@@ -4434,33 +4435,33 @@ export class WhatsAppSessionEngine {
       if (step === 'NAME') {
         if (menuText.length < 2 || menuText.length > 100) return { text: 'Please send the restaurant name (2–100 characters).' };
         session.restaurantMenuDraft = { restaurantName: menuText };
-        session.restaurantMenuStep = 'AUTH';
+        advanceMenuStep('AUTH');
         await this.saveSession(waId, session);
         return { text: `Thanks. Before we continue, are you the owner or authorised manager of *${menuText}*? Reply *YES* to confirm, or *NO* to cancel.` };
       }
       if (step === 'AUTH') {
         if (/^no\b/i.test(menuText)) {
-          session.restaurantMenuStep = null;
+          advanceMenuStep(null);
           session.restaurantMenuDraft = null;
           await this.saveSession(waId, session);
           return { text: 'Understood. Only the restaurant owner or an authorised manager should publish its menu.' };
         }
         if (!/^yes\b/i.test(menuText)) return { text: 'Please reply *YES* if you are authorised to manage this restaurant, or *NO* to cancel.' };
-        session.restaurantMenuStep = 'ADDRESS';
+        advanceMenuStep('ADDRESS');
         await this.saveSession(waId, session);
         return { text: 'Great. What is the restaurant\'s full street address, including suburb and city? Couriers need this exact pickup location.' };
       }
       if (step === 'ADDRESS_ONLY') {
         if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
         const updated = await menuService.updatePickupAddress(waId, menuText);
-        session.restaurantMenuStep = null;
+        advanceMenuStep(null);
         await this.saveSession(waId, session);
         return { text: updated ? '✅ Your restaurant pickup address has been updated. New courier quotes will use this address.' : 'I could not update the address. Please check that your restaurant menu is published.' };
       }
       if (step === 'ADDRESS') {
         if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
         session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), pickupAddress: menuText };
-        session.restaurantMenuStep = 'ITEMS';
+        advanceMenuStep('ITEMS');
         await this.saveSession(waId, session);
         return { text: 'Thanks. Now send the menu as text (one item and price per line), or send a clear JPG, PNG or WEBP menu photo. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nI will show you the extracted items and prices for checking before anything is published.' };
       }
@@ -4485,7 +4486,7 @@ export class WhatsAppSessionEngine {
         if (!reserved) return { text: '🛡️ Another action is already awaiting your approval. Your menu has not been published. Resolve that approval first.' };
         draft.approval = { id: approvalId, payloadHash, expiresAt };
         session.restaurantMenuDraft = draft;
-        session.restaurantMenuStep = 'REVIEW';
+        advanceMenuStep('REVIEW');
         await this.saveSession(waId, session);
         return { text: renderMenuReview(draft.restaurantName, items) + '\n\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
       }
@@ -4510,7 +4511,7 @@ export class WhatsAppSessionEngine {
               items: draft.items || [], pickupAddress: draft.pickupAddress || null,
               approvalId: approval.id, payloadHash, expiresAt: Number(approval.expiresAt)
             });
-            session.restaurantMenuStep = null;
+            advanceMenuStep(null);
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
             return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
@@ -4521,7 +4522,7 @@ export class WhatsAppSessionEngine {
         if (/^no[.! ]*$/i.test(menuText)) {
           const approval = session.restaurantMenuDraft?.approval;
           if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
-          session.restaurantMenuStep = null;
+          advanceMenuStep(null);
           session.restaurantMenuDraft = null;
           await this.saveSession(waId, session);
           return { text: 'Cancelled. Your restaurant menu was not published.' };
@@ -4530,7 +4531,7 @@ export class WhatsAppSessionEngine {
           const approval = session.restaurantMenuDraft?.approval;
           if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
           delete session.restaurantMenuDraft?.approval;
-          session.restaurantMenuStep = 'ITEMS';
+          advanceMenuStep('ITEMS');
           await this.saveSession(waId, session);
           return { text: 'Send the corrected full menu, one item and price per line.' };
         }
@@ -4541,6 +4542,7 @@ export class WhatsAppSessionEngine {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
+      session.restaurantMenuStateVersion = 1;
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
@@ -4548,6 +4550,7 @@ export class WhatsAppSessionEngine {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
+      session.restaurantMenuStateVersion = 1;
       session.restaurantMenuDraft = { restaurantName: existing.restaurantName, pickupAddress: existing.pickupAddress || null };
       await this.saveSession(waId, session);
       return { text: `Send your updated full menu for *${existing.restaurantName}*, one item and price per line. I will show it back to you for confirmation before replacing the live menu.` };
