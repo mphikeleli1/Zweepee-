@@ -2851,7 +2851,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
+    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'WORKSPACE_ACTION') || aiConfirmedJourneyAnswer || buttonPayload) {
     if (hasIntent('GOOGLE_CONNECT', 'GOOGLE_STATUS', 'WORKSPACE_ACTION') || aiConfirmedJourneyAnswer || buttonPayload) {
     const workspaceTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'WORKSPACE_ACTION') || null;
     const workspaceAction = String(workspaceTask?.entities?.action || '').toUpperCase();
