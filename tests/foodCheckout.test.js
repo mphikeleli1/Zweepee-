@@ -80,6 +80,39 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   assert.equal(result.allQuotes.length, 1);
 });
 
+test('courier adapter rejects mixed-provider quotes while allowing one partner to offer multiple services', async () => {
+  const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
+      { providerId: 'other-courier', providerName: 'Other Courier', quoteId: 'other-standard', amountCents: 4900, etaMinutes: 30, expiresAt: expiry }
+    ] }), { status: 200 })
+  });
+  const mixed = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(mixed.cheapestQuote, null);
+  assert.deepEqual(mixed.allQuotes, []);
+  assert.equal(mixed.errorCode, 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED');
+
+  const singlePartner = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-express', amountCents: 6500, etaMinutes: 25, expiresAt: expiry }
+    ] }), { status: 200 })
+  });
+  const valid = await singlePartner.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(valid.cheapestQuote.providerId, 'picup');
+  assert.equal(valid.cheapestQuote.providerQuoteId, 'picup-standard');
+  assert.equal(valid.allQuotes.length, 2);
+});
+
 test('courier adapter fails closed without a readable response stream instead of unbounded text buffering', async () => {
   let textRead = false;
   const transport = new TransportAggregator({
