@@ -584,3 +584,28 @@ test('professional advice prohibition catches advice mixed with an otherwise exe
   assert.match(PROFESSIONAL_ADVICE_BLOCK_MESSAGE, /qualified professional|responsible authority/i);
   assert.equal(isProfessionalAdviceRequest({ tasks: [{ intent: 'WORKSPACE_ACTION' }] }), false);
 });
+
+
+test('external-action phone numbers and document numbers must match complete source tokens', () => {
+  const document = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'BUSINESS_HELP', evidence: 'send invoice 7 to 0821234567', confidence: 0.95,
+      entities: { action: 'SEND_DOCUMENT', documentKind: 'INVOICE', documentNumber: '8', recipientPhone: '0821234567' }
+    }] } },
+    messageId: 'send-document-spoof-1', actorId: '27820000000',
+    rawText: 'send invoice 7 to 0821234567', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(document.envelope.tasks[0].entities.documentNumber, undefined);
+  assert.equal(document.envelope.tasks[0].entities.recipientPhone, '0821234567');
+
+  const call = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'WORK_ASSISTANT', evidence: 'call 0821234567 about confirming my appointment', confidence: 0.95,
+      entities: { action: 'PLACE_PHONE_CALL', phoneNumber: '821234567', purpose: 'confirming my appointment' }
+    }] } },
+    messageId: 'phone-call-spoof-1', actorId: '27820000000',
+    rawText: 'call 0821234567 about confirming my appointment', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(call.envelope.tasks[0].entities.phoneNumber, undefined);
+  assert.equal(call.envelope.tasks[0].entities.purpose, 'confirming my appointment');
+});
