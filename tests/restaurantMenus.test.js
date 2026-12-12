@@ -839,8 +839,11 @@ test('publishes a restaurant menu and consumes its exact approval in one atomic 
       }};
     },
     async batch(batchStatements) {
-      assert.equal(batchStatements.length, 2);
-      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      assert.equal(batchStatements.length, 3);
+      assert.match(batchStatements[1].sql, /INSERT INTO mrai_action_approval_tombstones/);
+      assert.match(batchStatements[1].sql, /'CONSUMED'/);
+      assert.match(batchStatements[2].sql, /mrai_action_approval_tombstones/);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const service = new RestaurantMenuService(db);
@@ -857,8 +860,10 @@ test('publishes a restaurant menu and consumes its exact approval in one atomic 
   assert.ok(statements[0].sql.includes('WHERE EXISTS'));
   assert.ok(statements[0].sql.includes('mrai_action_approval_locks'));
   assert.match(statements[0].sql, /action = 'PUBLISH_RESTAURANT_MENU'/);
-  assert.match(statements[1].sql, /DELETE FROM mrai_action_approval_locks/);
-  assert.ok(statements[1].sql.includes('items_json = ?'));
+  assert.match(statements[1].sql, /INSERT INTO mrai_action_approval_tombstones/);
+  assert.match(statements[1].sql, /'CONSUMED'/);
+  assert.match(statements[2].sql, /DELETE FROM mrai_action_approval_locks/);
+  assert.ok(statements[2].sql.includes('mrai_action_approval_tombstones'));
   assert.equal(statements[0].args[7], '27820000000');
   assert.equal(statements[0].args[8], 'menu-approval-1');
 });
@@ -869,7 +874,7 @@ test('does not report restaurant menu publication when the exact approval is abs
     prepare: () => ({ bind: (...args) => ({ sql: 'prepared', args }) }),
     async batch() {
       batches += 1;
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }];
     }
   };
   const service = new RestaurantMenuService(db);
