@@ -51,26 +51,17 @@ export class P2PCommerceEngine {
   /**
    * Calculate 24-Hour Inspection Window Escrow Hold & 6-Digit Escrow Unlock PIN
    */
-  createP2PEscrowHold({ transactionId, buyerId, sellerId, amountCents }) {
-    const holdHours = 24;
-    const releaseTimestamp = Date.now() + (holdHours * 60 * 60 * 1000);
-    const hold = {
-      transactionId,
-      buyerId,
-      sellerId,
-      amountCents,
-      status: 'ESCROW_HELD',
-      releaseTimestamp,
-      inspectionWindowHours: holdHours,
-      noticeText: `🛡️ *Paystack Pure Escrow Active:* Your payment of R${(amountCents / 100).toFixed(2)} is held safely in escrow.\n\n` +
-        `📍 *Safe Meeting Location:* Meet at a safe public spot (Police Station or Shopping Mall).\n` +
-        `🚚 *Delivery:* This transaction must use an approved courier. Self-collection and face-to-face cash/PIN handover are not supported.\n\n` +
-        `🔐 Escrow release follows the recorded transaction workflow and verified delivery evidence.`
+  // mrAI does not hold, custody, or release customer funds. Until a licensed
+  // payment partner supplies a real, verified escrow lifecycle, fail closed.
+  createP2PEscrowHold() {
+    return {
+      success: false,
+      status: 'ESCROW_NOT_CONNECTED',
+      fundsHeld: false,
+      message: 'No escrow provider is connected. No money has been received, held, or transferred.'
     };
-
-    this.escrowHolds.set(transactionId, hold);
-    return hold;
   }
+
 
   /**
    * Validates 6-Digit Escrow Release PIN entered by Seller face-to-face
@@ -86,31 +77,12 @@ export class P2PCommerceEngine {
   /**
    * Allows buyer to override the 24-hour inspection hold immediately if satisfied with goods.
    */
-  buyerReleaseEscrowEarly(transactionId, buyerId) {
-    const hold = this.escrowHolds.get(transactionId);
-    if (!hold) {
-      return {
-        success: false,
-        message: 'Escrow transaction record not found.'
-      };
-    }
-
-    if (hold.buyerId !== buyerId) {
-      return {
-        success: false,
-        message: 'Unauthorized: Only the buyer can release escrow funds early.'
-      };
-    }
-
-    hold.status = 'ESCROW_RELEASED_EARLY_BY_BUYER';
-    hold.releasedAt = Date.now();
-    this.recordCompletedDeal(hold.sellerId);
-
+  buyerReleaseEscrowEarly() {
     return {
-      success: true,
-      transactionId,
-      status: hold.status,
-      message: `🎉 *Escrow Funds Released!* You have approved early release of R${(hold.amountCents / 100).toFixed(2)} to seller (${hold.sellerId}). Thank you for confirming!`
+      success: false,
+      status: 'ESCROW_NOT_CONNECTED',
+      fundsReleased: false,
+      message: 'No escrow provider is connected. mrAI cannot release funds and has not transferred any money.'
     };
   }
 }
