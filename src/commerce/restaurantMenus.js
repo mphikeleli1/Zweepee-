@@ -384,6 +384,141 @@ export class RestaurantMenuService {
     return { updated: false, reason: 'RECOVERY_PAYMENT_STATE_RACE' };
   }
 
+  async listFoodDeliveryRecoveryBookings(limit = 20, now = Date.now()) {
+    if (!this.db || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return [];
+    const result = await this.db.prepare(`SELECT r.*, o.item_name, o.items_json,
+        o.pickup_address, o.delivery_address, o.courier_booking_state
+      FROM restaurant_food_delivery_recovery_quotes r
+      JOIN restaurant_orders o ON o.order_id=r.order_id
+      WHERE r.offer_state='PAYMENT_VERIFIED' AND r.payment_state='VERIFIED'
+        AND r.quote_expires_at>? AND o.status='PAID' AND o.payment_status='PAID'
+        AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+        AND o.courier_booking_id IS NULL AND o.courier_booking_state='REJECTED'
+      ORDER BY r.paid_at ASC LIMIT ?`).bind(Number(now), limit).all();
+    return Array.isArray(result?.results) ? result.results : [];
+  }
+
+  async claimFoodDeliveryRecoveryBooking(approvalId, now = Date.now()) {
+    const id = String(approvalId || '').trim();
+    if (!this.db || !/^[A-Za-z0-9_-]{16,128}$/.test(id) ||
+        !Number.isSafeInteger(Number(now)) || Number(now) <= 0) return { claimed: false };
+    const offerClaim = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET offer_state='BOOKING_PROCESSING', updated_at=?
+      WHERE approval_id=? AND offer_state='PAYMENT_VERIFIED' AND payment_state='VERIFIED'
+        AND quote_expires_at>? AND courier_booking_id IS NULL
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL AND o.courier_booking_state='REJECTED'
+        )`).bind(Number(now), id, Number(now)).run();
+    if (Number(offerClaim?.meta?.changes || 0) !== 1) return { claimed: false };
+    const orderClaim = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='PROCESSING', courier_booking_attempted_at=?,
+          courier_booking_attempt_count=courier_booking_attempt_count+1,
+          courier_booking_error='RECOVERY_PAYMENT_VERIFIED', updated_at=?
+      WHERE courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+        AND courier_booking_attempt_count<3 AND status='PAID' AND payment_status='PAID'
+        AND payment_split_state='VERIFIED' AND prep_status='READY'
+        AND EXISTS (
+          SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+          WHERE r.order_id=restaurant_orders.order_id AND r.approval_id=?
+            AND r.offer_state='BOOKING_PROCESSING' AND r.payment_state='VERIFIED'
+            AND r.quote_expires_at>?
+        )`).bind(Number(now), Number(now), id, Number(now)).run();
+    if (Number(orderClaim?.meta?.changes || 0) !== 1) {
+      await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN', updated_at=?
+        WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'`)
+        .bind(Number(now), id).run();
+      return { claimed: false, reason: 'RECOVERY_ORDER_CLAIM_FAILED' };
+    }
+    const offer = await this.db.prepare(`SELECT r.*, o.item_name, o.items_json,
+        o.pickup_address, o.delivery_address
+      FROM restaurant_food_delivery_recovery_quotes r
+      JOIN restaurant_orders o ON o.order_id=r.order_id
+      WHERE r.approval_id=? AND r.offer_state='BOOKING_PROCESSING'
+        AND o.courier_booking_state='PROCESSING'`).bind(id).first();
+    if (!offer) {
+      await this.markFoodDeliveryRecoveryBookingUncertain(id, 'RECOVERY_BOOKING_CLAIM_READBACK_FAILED');
+      return { claimed: false, reason: 'RECOVERY_BOOKING_CLAIM_READBACK_FAILED' };
+    }
+    return { claimed: true, offer };
+  }
+
+  async recordFoodDeliveryRecoveryBooking({ approvalId, bookingId, trackingUrl, etaMinutes, bookedAt = Date.now() }) {
+    const id = String(approvalId || '').trim();
+    const booking = String(bookingId || '').trim();
+    const eta = Number(etaMinutes);
+    const safeTracking = /^https:\/\//i.test(String(trackingUrl || '')) ? String(trackingUrl) : null;
+    if (!this.db || !/^[A-Za-z0-9_-]{16,128}$/.test(id) || !booking ||
+        booking.length > 160 || !Number.isSafeInteger(eta) || eta <= 0 ||
+        !Number.isSafeInteger(Number(bookedAt)) || Number(bookedAt) <= 0) {
+      return { updated: false, reason: 'INVALID_RECOVERY_BOOKING_EVIDENCE' };
+    }
+    const offer = await this.db.prepare(`SELECT order_id FROM restaurant_food_delivery_recovery_quotes
+      WHERE approval_id=? AND offer_state='BOOKING_PROCESSING' AND payment_state='VERIFIED'
+        AND courier_booking_id IS NULL LIMIT 1`).bind(id).first();
+    if (!offer) return { updated: false, reason: 'RECOVERY_BOOKING_NOT_CLAIMED' };
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
+            delivery_status='BOOKED', courier_booking_state='BOOKED',
+            courier_booking_error=NULL, status='COURIER_BOOKED', updated_at=?
+        WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND prep_status='READY'
+          AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
+        .bind(booking, safeTracking, eta, Number(bookedAt), String(offer.order_id)),
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
+            courier_booked_at=?, offer_state='BOOKED', updated_at=?
+        WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'
+          AND payment_state='VERIFIED' AND courier_booking_id IS NULL`)
+        .bind(booking, safeTracking, eta, Number(bookedAt), Number(bookedAt), id)
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1) return { updated: true, orderId: offer.order_id };
+    await this.markFoodDeliveryRecoveryBookingUncertain(id, 'RECOVERY_BOOKING_PERSISTENCE_MISMATCH');
+    return { updated: false, reason: 'RECOVERY_BOOKING_PERSISTENCE_MISMATCH' };
+  }
+
+  async markFoodDeliveryRecoveryBookingUncertain(approvalId, reason = 'PROVIDER_OUTCOME_UNKNOWN') {
+    const id = String(approvalId || '').trim();
+    if (!this.db || !id) return false;
+    const now = Date.now();
+    await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN', updated_at=?
+        WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'`)
+        .bind(now, id),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='UNCERTAIN', courier_booking_error=?, updated_at=?
+        WHERE courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
+          AND order_id=(SELECT order_id FROM restaurant_food_delivery_recovery_quotes WHERE approval_id=?)`)
+        .bind(String(reason).slice(0, 120), now, id)
+    ]);
+    return true;
+  }
+
+  async markFoodDeliveryRecoveryBookingRejected(approvalId, reason = 'PROVIDER_REJECTED') {
+    const id = String(approvalId || '').trim();
+    if (!this.db || !id) return false;
+    const now = Date.now();
+    await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='REJECTED', updated_at=?
+        WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'`)
+        .bind(now, id),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='REJECTED', courier_booking_error=?, updated_at=?
+        WHERE courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
+          AND order_id=(SELECT order_id FROM restaurant_food_delivery_recovery_quotes WHERE approval_id=?)`)
+        .bind(String(reason).slice(0, 120), now, id)
+    ]);
+    return true;
+  }
+
   async listPendingFoodDeliveryRecoveryNotices(limit = 20) {
     if (!this.db || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return [];
     const result = await this.db.prepare(`SELECT r.*, o.owner_phone
