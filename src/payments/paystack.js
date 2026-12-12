@@ -69,8 +69,12 @@ export class PaystackPaymentGateway {
         ['verify', 'sign']
       );
 
+      // Paystack signs the exact raw request body with an SHA-512 HMAC.
+      // Require the canonical 128-character hexadecimal digest before decoding;
+      // permissive parseInt chunking can otherwise accept malformed encodings.
+      if (typeof signature !== 'string' || !/^[a-fA-F0-9]{128}$/.test(signature)) return false;
       const signatureBytes = new Uint8Array(
-        signature.match(/.{1,2}/g).map(byte => parseInt(byte, 16))
+        signature.match(/.{2}/g).map(byte => Number.parseInt(byte, 16))
       );
 
       return await crypto.subtle.verify(
