@@ -41,7 +41,7 @@ export class RecruitmentContractEngine {
       candidateId: record.candidateId,
       acceptedAt: record.acceptedAt,
       isoDate: record.isoDate,
-      storedStatus: record.status,
+      status: 'LEGACY_RECORD_REQUIRES_LEGAL_REVIEW',
       legacyRecord: true,
       sha256DigitalSignature: record.sha256DigitalSignature || null
     };
@@ -85,9 +85,9 @@ export class RecruitmentContractEngine {
       `───────────────────────────────\n` +
       `• Contract ID: *${publicRecord.contractId}*\n` +
       `• Employer: *${publicRecord.companyName}*\n` +
-      `• Stored status: *${publicRecord.storedStatus}*\n` +
+      `• Stored status: *${publicRecord.status}*\n` +
       `• Recorded date: *${publicRecord.isoDate || 'not available'}*\n` +
-      `• SHA-256 fingerprint: ${publicRecord.sha256DigitalSignature ? `\\n\\`${publicRecord.sha256DigitalSignature}\\`` : 'not available'}\n\n` +
+      `• SHA-256 fingerprint: ${publicRecord.sha256DigitalSignature ? `\n\\`${publicRecord.sha256DigitalSignature}\\`` : 'not available'}\n\n` +
       `This is a metadata record only. A hash and timestamp do not establish legal validity, enforceability, statutory compliance, or court admissibility. mrAI does not assess those matters. Please refer the document and its terms to a qualified legal practitioner. The legacy contract text is not reproduced here.`;
 
     return { success: true, contractId, record: publicRecord, evidenceText };
