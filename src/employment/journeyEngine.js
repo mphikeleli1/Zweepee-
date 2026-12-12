@@ -51,6 +51,7 @@ export class EmploymentJourneyEngine {
       'heavyweightJourney',
       'pendingOrchestration',
       'pendingDestinationClarification',
+      'workspaceStateVersion',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'pendingAccountErasure',
