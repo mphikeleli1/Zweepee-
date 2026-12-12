@@ -710,6 +710,32 @@ test('standalone journey advice is blocked before evidence filtering can discard
   assert.match(result.text, /cannot provide advice/i);
 });
 
+
+test('button events carrying unclassified text fail closed instead of executing the button action', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'what should I do about this contract',
+    'existing_button_payload', null
+  );
+  assert.match(result.text, /cannot safely interpret this message/i);
+});
+
+test('button events with a valid but empty task envelope cannot consume unrelated text', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'button-empty-envelope-1';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [] } },
+    messageId, actorId: '27820000000',
+    rawText: 'what should I do about this contract',
+    allowedIntents: INTENT_WHITELIST
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'what should I do about this contract',
+    'existing_button_payload', null, built.envelope, messageId
+  );
+  assert.match(result.text, /could not confirm what you want/i);
+});
+
 test('professional advice is blocked when a button event also carries free text', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const messageId = 'button-advice-1';
