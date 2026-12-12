@@ -137,23 +137,45 @@ export class AgentExecutionEngine {
         row.destination, row.action, row.payload_hash, row.payload_json, approvedAt,
         actorId, executionId, lock.domain, lock.action, lock.resourceId,
         lock.payloadHash, approvalNowMs);
-      const consume = this.db.prepare(`
-        DELETE FROM mrai_action_approval_locks
-        WHERE user_id=? AND approval_id=? AND domain=? AND action=?
-          AND resource_id=? AND payload_hash=? AND expires_at > ?
+      // A consumed approval must leave the permanent ledger tombstone.
+      // Keep the tombstone write, execution claim and lock deletion in the same
+      // D1 batch so a crash cannot consume without recording the terminal ID.
+      const tombstone = this.db.prepare(`
+        INSERT INTO mrai_action_approval_tombstones
+          (approval_id, user_id, domain, action, resource_id, payload_hash,
+           expires_at, terminal_state, terminal_at)
+        SELECT l.approval_id, l.user_id, l.domain, l.action, l.resource_id,
+          l.payload_hash, l.expires_at, 'CONSUMED', ?
+        FROM mrai_action_approval_locks l
+        WHERE l.user_id=? AND l.approval_id=? AND l.domain=? AND l.action=?
+          AND l.resource_id=? AND l.payload_hash=? AND l.expires_at > ?
           AND EXISTS (
             SELECT 1 FROM agent_executions
             WHERE execution_id=? AND actor_id=? AND status=? AND approved_at=?
               AND payload_hash=? AND payload_json=?
           )
+        ON CONFLICT(approval_id) DO NOTHING
+      `).bind(approvalNowMs, actorId, executionId, lock.domain, lock.action,
+        lock.resourceId, lock.payloadHash, approvalNowMs, executionId,
+        row.actor_id, nextState, approvedAt, row.payload_hash, row.payload_json);
+      const consume = this.db.prepare(`
+        DELETE FROM mrai_action_approval_locks
+        WHERE user_id=? AND approval_id=? AND domain=? AND action=?
+          AND resource_id=? AND payload_hash=? AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=? AND t.user_id=? AND t.domain=? AND t.action=?
+              AND t.resource_id=? AND t.payload_hash=?
+              AND t.terminal_state='CONSUMED' AND t.terminal_at=?
+          )
       `).bind(actorId, executionId, lock.domain, lock.action, lock.resourceId,
-        lock.payloadHash, approvalNowMs, executionId, row.actor_id,
-        nextState, approvedAt, row.payload_hash, row.payload_json);
+        lock.payloadHash, approvalNowMs, executionId, actorId, lock.domain,
+        lock.action, lock.resourceId, lock.payloadHash, approvalNowMs);
       let batch;
-      try { batch = await this.db.batch([update, consume]); }
+      try { batch = await this.db.batch([update, tombstone, consume]); }
       catch (_) { return { success: false, status: 'APPROVAL_CLAIM_UNCERTAIN', executed: 'UNKNOWN', retryAllowed: false, executionId }; }
       if (Number(batch?.[0]?.meta?.changes || 0) !== 1 ||
-          Number(batch?.[1]?.meta?.changes || 0) !== 1) {
+          Number(batch?.[2]?.meta?.changes || 0) !== 1) {
         return { success: false, status: 'EXACT_APPROVAL_NOT_CLAIMED', executed: false, executionId };
       }
       if (!canExecute) {
