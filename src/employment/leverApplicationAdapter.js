@@ -429,8 +429,15 @@ export class LeverApplicationAdapter {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_INVALID' };
     }
-    if (!isObject(currentForm?.data) ||
-        await sha256Hex(stableJson(currentForm.data)) !== approvedFormHash.toLowerCase()) {
+    if (!isObject(currentForm?.data)) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_INVALID' };
+    }
+    const currentFormData = currentForm.data;
+    currentFormData.personalInformation = Array.isArray(currentFormData.personalInformation) ? currentFormData.personalInformation : [];
+    currentFormData.customQuestions = Array.isArray(currentFormData.customQuestions) ? currentFormData.customQuestions : [];
+    currentFormData.urls = Array.isArray(currentFormData.urls) ? currentFormData.urls : [];
+    if (await sha256Hex(stableJson(currentFormData)) !== approvedFormHash.toLowerCase()) {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_CHANGED_AFTER_APPROVAL' };
     }
