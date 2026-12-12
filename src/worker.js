@@ -3606,6 +3606,38 @@ export default {
           console.error('[food-order-notification] scheduled send uncertain:', error?.message || 'unknown');
         }
       }
+      // Recover abandoned recovery claims conservatively. A stale external
+      // request may have reached its provider, so never reset it for blind retry.
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET payment_initialization_state='UNCERTAIN',
+            payment_initialization_error='STALE_RECOVERY_PAYMENT_INITIALIZATION',
+            updated_at=?
+        WHERE payment_initialization_state='PROCESSING' AND payment_state='PENDING'
+          AND updated_at<?`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET customer_notice_state='UNCERTAIN', customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE customer_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET owner_notice_state='UNCERTAIN', owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE owner_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN', updated_at=?
+        WHERE offer_state='BOOKING_PROCESSING' AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.courier_booking_state='PROCESSING'
+            AND o.courier_booking_attempted_at<?
+        )`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='UNCERTAIN',
+            recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND recovery_quote_attempted_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
         WHERE status='PAID' AND courier_booking_state='PROCESSING'
