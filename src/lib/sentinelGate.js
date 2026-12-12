@@ -39,7 +39,6 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
   if (!db?.prepare && kv) {
     return '🛡️ Approval is temporarily unavailable because secure single-use approval storage is not connected. Nothing has been sent or called. Please try again later.';
   }
-  if (!db?.prepare && kv) return '🛡️ Secure approval storage is unavailable. Nothing has been sent or called. Please try again later.';
   const approvalId = crypto.randomUUID();
   const payload = { action, ref, to, text, approvalId, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
