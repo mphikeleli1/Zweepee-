@@ -14,6 +14,28 @@ const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
 
 
+
+test('professional-advice classification cannot be truncated after six other intents', () => {
+  const tasks = Array.from({ length: 6 }, (_, index) => ({
+    intent: 'FOOD_GROCERY_ORDER',
+    evidence: 'KFC',
+    confidence: 0.95
+  }));
+  tasks.push({
+    intent: 'PROFESSIONAL_ADVICE',
+    evidence: 'unmatched advice paraphrase',
+    confidence: 0.98
+  });
+  const interpretation = normalizeInterpretation(
+    { tasks },
+    'Order KFC and tell me what I should do legally',
+    null
+  );
+  assert.equal(interpretation.tasks.length, 6);
+  assert.ok(interpretation.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE'));
+  assert.equal(isProfessionalAdviceRequest(interpretation), true);
+});
+
 test('professional-advice intent matching is case- and whitespace-insensitive', () => {
   const interpretation = normalizeInterpretation({
     tasks: [{
