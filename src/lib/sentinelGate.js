@@ -51,7 +51,7 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
     try {
       await db.prepare('INSERT INTO sentinel_approvals (user_id, payload_json, payload_hash, expires_at) VALUES (?, ?, ?, ?)').bind(String(waId), JSON.stringify(payload), rec.hash, rec.expires).run();
     } catch (error) {
-      await releaseActionApproval(db, String(waId), approvalId, 'SENTINEL');
+      await releaseActionApproval(db, { userId: String(waId), approvalId, domain: 'SENTINEL', action, resourceId: String(ref), payloadHash: rec.hash });
       throw error;
     }
   } else {
@@ -103,7 +103,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   if (!rec) return null;
   if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
   if ((await hashPayload(rec.payload)) !== rec.hash) {
-    if (db?.prepare && rec.payload?.approvalId) await releaseActionApproval(db, String(waId), rec.payload.approvalId, 'SENTINEL');
+    if (db?.prepare && rec.payload?.approvalId) await releaseActionApproval(db, { userId: String(waId), approvalId: rec.payload.approvalId, domain: 'SENTINEL', action: rec.payload.action, resourceId: String(rec.payload.ref), payloadHash: rec.hash });
     await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref });
     return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' };
   }
