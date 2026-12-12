@@ -3348,7 +3348,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft) {
+    if (employerRegistrationSession.employerRegistrationDraft && (aiConfirmedJourneyAnswer || buttonPayload)) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       if (/^cancel$/i.test(text)) {
         delete employerRegistrationSession.employerRegistrationDraft;
@@ -4521,7 +4521,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')) {
+    if (buttonPayload || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
       const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
@@ -4535,7 +4535,7 @@ export class WhatsAppSessionEngine {
 
     // Evidence capture is not available through this text-only handler.
     // Never fabricate a photo, GPS coordinate, hash, timestamp or storage receipt.
-    if (session.step === 'AWAITING_CAMERA_CAPTURE' || /\b(read photo|process camera|photo proof)\b/i.test(text)) {
+    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || (hasIntent('WORK_ASSISTANT') && /\b(read photo|process camera|photo proof)\b/i.test(text))) {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       return {
@@ -4676,7 +4676,7 @@ export class WhatsAppSessionEngine {
     const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
     const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
     const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
+    if (session.pendingCompositeText && aiConfirmedJourneyAnswer && /^\d{13}$/.test(text.trim())) {
       const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
       if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
       userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
@@ -4702,7 +4702,7 @@ export class WhatsAppSessionEngine {
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    if (session.parkedFlow && !buttonPayload && aiConfirmedJourneyAnswer && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
@@ -4713,11 +4713,11 @@ export class WhatsAppSessionEngine {
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
-      const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const fexit = aiConfirmedJourneyAnswer && /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
-      const otherIntent = (JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
+      const otherIntent = Boolean(interpretationEnvelope?.tasks?.length);
       if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
@@ -5001,7 +5001,7 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChange = !buttonPayload && hasIntent('WORK_ASSISTANT') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
     if (nameChange) {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
