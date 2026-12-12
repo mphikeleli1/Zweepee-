@@ -539,12 +539,27 @@ export class RestaurantMenuService {
     return true;
   }
 
+  async expireFoodDeliveryRecoveryOffers(now = Date.now(), limit = 100) {
+    if (!this.db || !Number.isSafeInteger(Number(now)) ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return 0;
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET offer_state='EXPIRED', updated_at=?
+      WHERE approval_id IN (
+        SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+        WHERE offer_state='PENDING_APPROVAL'
+          AND (quote_expires_at<=? OR approval_expires_at<=?)
+        ORDER BY quote_expires_at ASC LIMIT ?
+      ) AND offer_state='PENDING_APPROVAL'`)
+      .bind(Number(now), Number(now), Number(now), limit).run();
+    return Number(result?.meta?.changes || 0);
+  }
+
   async listPendingFoodDeliveryRecoveryNotices(limit = 20) {
     if (!this.db || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return [];
     const result = await this.db.prepare(`SELECT r.*, o.owner_phone
       FROM restaurant_food_delivery_recovery_quotes r
       JOIN restaurant_orders o ON o.order_id=r.order_id
-      WHERE r.offer_state='PENDING_APPROVAL'
+      WHERE r.offer_state IN ('PENDING_APPROVAL','EXPIRED')
         AND (r.customer_notice_state='PENDING' OR r.owner_notice_state='PENDING')
       ORDER BY r.created_at ASC LIMIT ?`).bind(limit).all();
     return Array.isArray(result?.results) ? result.results : [];
@@ -556,7 +571,7 @@ export class RestaurantMenuService {
     if (!this.db || !column || !String(approvalId || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
       SET ${column}='PROCESSING', updated_at=?
-      WHERE approval_id=? AND offer_state='PENDING_APPROVAL' AND ${column}='PENDING'`)
+      WHERE approval_id=? AND offer_state IN ('PENDING_APPROVAL','EXPIRED') AND ${column}='PENDING'`)
       .bind(Date.now(), String(approvalId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
