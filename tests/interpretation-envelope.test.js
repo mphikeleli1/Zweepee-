@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { normalizeInterpretation } from '../src/intentLayer.js';
+import { normalizeInterpretation, interpretMessage } from '../src/intentLayer.js';
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
@@ -225,4 +225,52 @@ test('AI normaliser rejects unknown control entities and ungrounded application 
   assert.equal(normalised.tasks[0].entities.decision, 'APPROVE');
   assert.equal(normalised.tasks[0].entities.applicationRef, undefined);
   assert.equal(normalised.tasks[0].entities.destination, undefined);
+});
+
+
+test('active journey does not advance when independent AI verification fails to identify an answer', async () => {
+  const answer = {
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: true, evidence: 'yes', answer_value: 'yes' }
+  };
+  const noAnswer = {
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+  };
+  const env = {
+    AI_MODEL: 'model-a',
+    AI: { run: async (model) => ({ response: JSON.stringify(model === 'model-a' ? answer : noAnswer) }) }
+  };
+  const result = await interpretMessage(env, 'yes', {
+    activeJourney: {
+      id: 'journey-1',
+      stateVersion: 'v1',
+      question: 'Would you like to continue?',
+      answerContract: { type: 'choice', values: ['yes', 'no'] }
+    }
+  });
+  assert.equal(result.ok, false);
+});
+
+test('active journey advances only when independent AI models agree on the exact answer and value', async () => {
+  const answer = {
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: true, evidence: 'yes', answer_value: 'yes' }
+  };
+  const env = {
+    AI_MODEL: 'model-a',
+    AI: { run: async () => ({ response: JSON.stringify(answer) }) }
+  };
+  const result = await interpretMessage(env, 'yes', {
+    activeJourney: {
+      id: 'journey-2',
+      stateVersion: 'v1',
+      question: 'Would you like to continue?',
+      answerContract: { type: 'choice', values: ['yes', 'no'] }
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.answer_value, 'yes');
+  assert.equal(result.interpretation.verification.outcome, 'independent-answer-agreement');
 });
