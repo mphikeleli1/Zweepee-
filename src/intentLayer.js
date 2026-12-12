@@ -25,7 +25,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL', 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'GOOGLE_WORKSPACE_ACTION', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL', 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -48,12 +48,13 @@ export function buildMessages(userText, context = null) {
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
     '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":"","answer_value":""},"clarifying_question":null}',
-    'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
+    'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the answer contract type is free_text_or_cancel and the user clearly cancels the current journey, set answer_value to exactly \'cancel\'; otherwise, if the whole message answers the current question, set answer_value to exactly \'answer\'. If the answer contract type is free_text, set answer_value to exactly \'answer\'. Copy the entire message verbatim as evidence; do not interpret it as a new operation. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to pause, stop, exit, cancel or resume a job search must be classified as JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases. Requests to approve or reject a generated CV after review must be CV_APPROVAL with entities.decision exactly APPROVE or REJECT. Requests to enable or revoke job-application preparation permission must be EMPLOYMENT_MANDATE_CONTROL with entities.action exactly ENABLE or REVOKE. Decisions about one specific job application must be JOB_APPLICATION_DECISION with entities.decision exactly APPROVE or DECLINE and entities.applicationRef copied exactly from the message. Requests to list or check application progress must be JOB_APPLICATION_STATUS with entities.action exactly LIST. Do not infer a missing application reference; ask the user to identify the exact application.',
     'Requests to connect or link a Google account must be classified as GOOGLE_CONNECT. Requests to inspect, list, check or ask which Google accounts are connected must be classified as GOOGLE_STATUS. Understand all natural-language paraphrases and South African languages; do not require fixed command wording. These are distinct from other WORK_ASSISTANT tasks.',
+    'Google Workspace requests must be classified as GOOGLE_WORKSPACE_ACTION with entities.operation exactly one of DRIVE_SEARCH, DRIVE_GET_FILE, GMAIL_SEARCH, GMAIL_GET_MESSAGE, CALENDAR_LIST, EMAIL_SEND, CALENDAR_CREATE, DOC_CREATE, DRIVE_CREATE_FILE, DRIVE_EDIT_FILE, DRIVE_RENAME_FILE, DRIVE_LIST_FOLDER, DRIVE_CREATE_FOLDER, DRIVE_SHARE_FILE, DRIVE_MOVE_FILE, DRIVE_DELETE_FILE. Choose the operation from the user\'s actual request, not keywords mentioned incidentally. For DRIVE_SEARCH and GMAIL_SEARCH, include entities.query as exact search terms the user supplied, excluding command wording. For EMAIL_SEND, include entities.recipient only when an email address was explicitly supplied. For DOC_CREATE, include entities.title only when a title was explicitly supplied. All extracted fields must be grounded in the user message. A reply to an active Google Workspace question is an active journey answer, not a new operation. Never infer a write action from a read request.',
     'Requests to erase or delete the user\'s mrAI account or personal data must be classified as ACCOUNT_ERASURE. Do not classify a confirmation reply as a new account-erasure request; use active_journey_response only when the entire reply answers the pending deletion confirmation.\n',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
@@ -117,7 +118,8 @@ const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
   EMPLOYMENT_MANDATE_CONTROL: Object.freeze({ action: ['ENABLE', 'REVOKE'] }),
   JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'], applicationRef: null }),
-  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
+  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] }),
+  GOOGLE_WORKSPACE_ACTION: Object.freeze({ operation: ['DRIVE_SEARCH','DRIVE_GET_FILE','GMAIL_SEARCH','GMAIL_GET_MESSAGE','CALENDAR_LIST','EMAIL_SEND','CALENDAR_CREATE','DOC_CREATE','DRIVE_CREATE_FILE','DRIVE_EDIT_FILE','DRIVE_RENAME_FILE','DRIVE_LIST_FOLDER','DRIVE_CREATE_FOLDER','DRIVE_SHARE_FILE','DRIVE_MOVE_FILE','DRIVE_DELETE_FILE'], query: null, recipient: null, title: null })
 });
 
 /** Validate and clamp whatever the model produced. Anything off-whitelist becomes OTHER. */
@@ -176,6 +178,14 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     const value = str(parsed.active_journey_response.answer_value, 40).toLowerCase();
     if (!Array.isArray(contract.values) || !contract.values.includes(value)) journeyResponse.is_answer = false;
     else journeyResponse.answer_value = value;
+  }
+  if (journeyResponse.is_answer && contract?.type === 'free_text') {
+    journeyResponse.answer_value = 'answer';
+  }
+  if (journeyResponse.is_answer && contract?.type === 'free_text_or_cancel') {
+    const value = str(parsed.active_journey_response.answer_value, 40).toLowerCase();
+    if (value === 'cancel' || value === 'answer') journeyResponse.answer_value = value;
+    else journeyResponse.is_answer = false;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   if (!kept.length && !journeyResponse.is_answer) return null;

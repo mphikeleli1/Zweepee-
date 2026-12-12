@@ -5,6 +5,8 @@ import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLim
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { normalizeInterpretation } from '../src/intentLayer.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope, getGoogleWorkspaceJourneyContext, buildJourneyStateSnapshot } from '../src/lib/interpretationEnvelope.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -199,14 +201,49 @@ function whatsappEmailHarness() {
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.aiInterpreter = async (text, context = null) => {
-    const values = context?.activeJourney?.answerContract?.values || [];
-    if (values.length) {
-      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
-        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+    const message = String(text).trim();
+    const contract = context?.activeJourney?.answerContract;
+    if (contract?.type === 'choice') {
+      const values = contract.values || [];
+      const value = /^(yes|y|approve|send it)$/i.test(message) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(message) ? (values.includes('no') ? 'no' : values[values.length - 1])
+        : /view/i.test(message) && values.includes('view') ? 'view'
+        : /comment/i.test(message) && values.includes('comment') ? 'comment'
+        : /edit/i.test(message) && values.includes('edit') ? 'edit'
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
-    const isNewRequest = /\bjoke\b/i.test(String(text));
+    if (contract?.type === 'free_text' || contract?.type === 'free_text_or_cancel') {
+      const answerValue = contract.type === 'free_text_or_cancel' && /^(cancel|stop|no)$/i.test(message) ? 'cancel' : 'answer';
+      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:answerValue } } };
+    }
+    const operations = [
+      [/^(show|list|open).*files.*folder/i,'DRIVE_LIST_FOLDER'],
+      [/^(show|list|check|search|find).*drive|drive.*(search|file)/i,'DRIVE_SEARCH'],
+      [/^(open|get|read).*drive file/i,'DRIVE_GET_FILE'],
+      [/^(check|show|read|search).*inbox|gmail/i,'GMAIL_SEARCH'],
+      [/^(open|read).*message/i,'GMAIL_GET_MESSAGE'],
+      [/^(create|add|schedule).*calendar.*(event|appointment)|^(create|add|schedule).*event/i,'CALENDAR_CREATE'],
+      [/calendar|upcoming events/i,'CALENDAR_LIST'],
+      [/^(send|write|compose).*email/i,'EMAIL_SEND'],
+      [/^(create|make).*document|google doc/i,'DOC_CREATE'],
+      [/^(create|make|save).*file.*drive/i,'DRIVE_CREATE_FILE'],
+      [/^(edit|update|replace).*file.*drive/i,'DRIVE_EDIT_FILE'],
+      [/^(rename|change name).*file.*drive/i,'DRIVE_RENAME_FILE'],
+      [/^(show|list|open).*files.*folder/i,'DRIVE_LIST_FOLDER'],
+      [/^(create|make).*folder.*drive/i,'DRIVE_CREATE_FOLDER'],
+      [/^(share|give access).*file.*drive/i,'DRIVE_SHARE_FILE'],
+      [/^move.*file.*drive/i,'DRIVE_MOVE_FILE'],
+      [/^(delete|trash|remove).*file.*drive/i,'DRIVE_DELETE_FILE']
+    ];
+    const match = operations.find(([pattern]) => pattern.test(message));
+    if (match) {
+      const entities = { operation:match[1] };
+      if (match[1] === 'DRIVE_SEARCH') entities.query = message.replace(/^(?:search drive|find file|find document)\\s*/i,'').trim();
+      if (match[1] === 'GMAIL_SEARCH' && /^search /i.test(message)) entities.query = message.replace(/^search (?:my )?(?:gmail|email|inbox)\\s*(?:for)?\\s*/i,'').trim();
+      return { ok:true, interpretation:{ tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:text,confidence:0.99,entities}], active_journey_response:{is_answer:false,evidence:'',answer_value:''} } };
+    }
+    const isNewRequest = /\\bjoke\\b/i.test(String(text));
     return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
@@ -256,6 +293,101 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+
+test('Google Workspace operations survive AI normalisation only as closed typed enums', () => {
+  const good = normalizeInterpretation({
+    language:'en',
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DRIVE_SEARCH',query:'my drive'}}]
+  },'please search my drive');
+  assert.equal(good.tasks[0].entities.operation,'DRIVE_SEARCH');
+  assert.equal(good.tasks[0].entities.query,'my drive');
+  const freeTextAnswer = normalizeInterpretation({
+    language:'en',tasks:[],
+    active_journey_response:{is_answer:true,evidence:'Supplier meeting',answer_value:'answer'}
+  },'Supplier meeting',{activeJourney:{type:'google_workspace_draft',answerContract:{type:'free_text'}}});
+  assert.equal(freeTextAnswer.active_journey_response.is_answer,true);
+  assert.equal(freeTextAnswer.active_journey_response.answer_value,'answer');
+  const cancelAnswer = normalizeInterpretation({
+    language:'en',tasks:[],
+    active_journey_response:{is_answer:true,evidence:'stop this',answer_value:'cancel'}
+  },'stop this',{activeJourney:{type:'google_workspace_draft',answerContract:{type:'free_text_or_cancel'}}});
+  assert.equal(cancelAnswer.active_journey_response.answer_value,'cancel');
+  const bad = normalizeInterpretation({
+    language:'en',
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DELETE_ALL_FILES'}}]
+  },'please search my drive');
+  assert.equal(bad.tasks[0].entities.operation,undefined);
+});
+
+test('Google Workspace continuation requires a whole-message AI answer and a versioned current draft', async () => {
+  const session = { workspaceDraft:{kind:'calendar',step:'title',accountEmail:'b@example.com'} };
+  const context = getGoogleWorkspaceJourneyContext(session);
+  assert.equal(context.type,'google_workspace_draft');
+  assert.equal(context.step,'title');
+  const roleContext = getGoogleWorkspaceJourneyContext({driveManagementDraft:{mode:'share',step:'role'}});
+  assert.deepEqual(roleContext.answerContract.values,['view','comment','edit','cancel']);
+  assert.equal(getGoogleWorkspaceJourneyContext({driveFileResults:{files:[{id:'d1'}]},gmailInboxResults:{messages:[{id:'m1'}]}}),null);
+  const snapshotA = buildJourneyStateSnapshot(session);
+  const snapshotB = buildJourneyStateSnapshot({...session,workspaceDraft:{...session.workspaceDraft,step:'start'}});
+  assert.notDeepEqual(snapshotA,snapshotB);
+  const stateVersion = 'test-version';
+  const result = createInterpretationEnvelope({
+    interpretationResult:{ok:true,interpretation:{tasks:[],active_journey_response:{is_answer:true,evidence:'Supplier meeting',answer_value:'answer'}}},
+    messageId:'message-1',actorId:'27820000000',rawText:'Supplier meeting',
+    stateVersion,activeJourneyType:'google_workspace_draft',allowedIntents:['GOOGLE_WORKSPACE_ACTION']
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.envelope.activeJourneyResponse.isAnswer,true);
+  assert.equal(result.envelope.activeJourneyResponse.answerValue,'answer');
+  assert.equal(result.envelope.activeJourneyType,'google_workspace_draft');
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion
+  }).ok,true);
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion:'stale-version'
+  }).ok,false);
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion,activeJourneyType:'google_drive_management'
+  }).ok,false);
+});
+
+ 
+
+test('A Google Workspace draft can continue while an older execution preview stays parked', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.pendingUniversalExecution = {id:'parked-execution',previewVersion:7,service:'Google Docs',action:'create document'};
+  engine.session.workspaceDraft = {kind:'calendar',step:'title',accountEmail:'b@example.com'};
+  const result = await engine.handleIncomingMessage('27820000000','Supplier meeting');
+  assert.match(result.text,/When does it start/);
+  assert.equal(engine.session.workspaceDraft.title,'Supplier meeting');
+  assert.equal(engine.session.pendingUniversalExecution.id,'parked-execution');
+  assert.equal(calls.execute,0);
+});
+
+
+test('A Google Docs answer cannot be consumed as a stale Drive file selection', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.workspaceDraft = {kind:'calendar',step:'title',accountEmail:'b@example.com'};
+  engine.session.driveFileResults = {email:'b@example.com',files:[{id:'drive-1',name:'Old result.txt'}]};
+  const result = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(result.text,/When does it start/);
+  assert.equal(engine.session.workspaceDraft.title,'1');
+  assert.equal(calls.driveReadArgs,undefined);
+});
+
+
+test('Google Workspace incidental mentions do not create an operation contract', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.aiInterpreter = async text => ({ok:true,interpretation:{
+    tasks:[{intent:'SMALL_TALK_GREETING',evidence:text,confidence:0.99,entities:{}}],
+    active_journey_response:{is_answer:false,evidence:'',answer_value:''}
+  }});
+  const result = await engine.handleIncomingMessage('27820000000','Tell me a joke about Google Drive');
+  assert.equal(calls.driveSearchArgs,undefined);
+  assert.equal(calls.execute,0);
+  assert.ok(result.text);
+});
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
