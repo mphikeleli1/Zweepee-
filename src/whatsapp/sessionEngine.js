@@ -2311,6 +2311,7 @@ export class WhatsAppSessionEngine {
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
     const googleWorkspaceJourneyAnswer = aiConfirmedJourneyAnswer && String(interpretationEnvelope?.activeJourneyType || '').startsWith('google_');
+    const activeGoogleJourneyType = googleWorkspaceJourneyAnswer ? String(interpretationEnvelope?.activeJourneyType || '') : '';
     const googleWorkspaceOperation = interpretationEnvelope?.tasks?.find(task => task.intent === 'GOOGLE_WORKSPACE_ACTION')?.entities?.operation || null;
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureSession = await this.getSession(waId);
@@ -2354,7 +2355,7 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (googleWorkspaceJourneyAnswer && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (activeGoogleJourneyType === 'google_drive_browse' && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2373,7 +2374,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (googleWorkspaceJourneyAnswer && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if ((activeGoogleJourneyType === 'google_drive_file_selection' || activeGoogleJourneyType === 'google_drive_management') && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
@@ -2494,7 +2495,7 @@ export class WhatsAppSessionEngine {
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
-    if (googleWorkspaceJourneyAnswer && intakeSession.googleDocDraft) {
+    if (activeGoogleJourneyType === 'google_docs_draft' && intakeSession.googleDocDraft) {
       const draft = intakeSession.googleDocDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.googleDocDraft;
@@ -2561,7 +2562,7 @@ export class WhatsAppSessionEngine {
       return { text: `What should the Google Doc be called? It will be created under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (googleWorkspaceJourneyAnswer && intakeSession.driveBrowseDraft?.step === 'query') {
+    if (activeGoogleJourneyType === 'google_drive_browse' && intakeSession.driveBrowseDraft?.step === 'query') {
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveBrowseDraft;
         await this.saveSession(waId, intakeSession);
@@ -2581,7 +2582,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (googleWorkspaceJourneyAnswer && intakeSession.driveFolderDraft) {
+    if (activeGoogleJourneyType === 'google_drive_folder_draft' && intakeSession.driveFolderDraft) {
       const draft = intakeSession.driveFolderDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveFolderDraft;
@@ -2612,7 +2613,7 @@ export class WhatsAppSessionEngine {
 
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
-    if (googleWorkspaceJourneyAnswer && intakeSession.driveManagementDraft) {
+    if (activeGoogleJourneyType === 'google_drive_management' && intakeSession.driveManagementDraft) {
       const draft = intakeSession.driveManagementDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveManagementDraft;
@@ -2727,7 +2728,7 @@ export class WhatsAppSessionEngine {
 
     // Google Drive file creation: gather content first, then prepare an immutable
     // execution preview. The only write path is the shared explicit YES approval.
-    if (googleWorkspaceJourneyAnswer && intakeSession.driveWriteDraft) {
+    if (activeGoogleJourneyType === 'google_drive_file_draft' && intakeSession.driveWriteDraft) {
       const draft = intakeSession.driveWriteDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveWriteDraft;
@@ -3071,7 +3072,7 @@ export class WhatsAppSessionEngine {
 
     // Shared Google Workspace action flow: Calendar and Docs use the same
     // prepare -> preview -> explicit approval -> provider verification lifecycle.
-    if (googleWorkspaceJourneyAnswer && intakeSession.workspaceDraft) {
+    if (activeGoogleJourneyType === 'google_workspace_draft' && intakeSession.workspaceDraft) {
       const draft = intakeSession.workspaceDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.workspaceDraft;
