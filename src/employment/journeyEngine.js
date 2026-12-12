@@ -850,7 +850,8 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, a.approval_expires_at, c.candidate_id,
+      SELECT a.application_id, a.status, a.application_ref, a.approval_expires_at,
+             a.approval_preview_json, a.approval_preview_hash, c.candidate_id,
              c.full_name, c.phone_number, c.profile_json,
              v.vacancy_id, v.employer_id, v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.location, v.description, v.salary_min_cents, v.salary_max_cents,
@@ -877,55 +878,20 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
-    let approvedCandidate = {
-      fullName: row.full_name,
-      phone: row.phone_number || phoneNumber,
-      profile: parseJson(row.profile_json, {})
-    };
-    if (this.applicationAdapter?.prepareApprovalSnapshot) {
-      let prepared;
-      try {
-        prepared = await this.applicationAdapter.prepareApprovalSnapshot({
-          candidate: approvedCandidate,
-          vacancy: row
-        });
-      } catch (_) {
-        return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
-      }
-      if (prepared?.success !== true || !prepared.candidate) {
-        return { success: false, status: prepared?.status || 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
-      }
-      approvedCandidate = prepared.candidate;
+    const previewSnapshot = parseJson(row.approval_preview_json, null);
+    const previewHash = String(row.approval_preview_hash || '');
+    if (!previewSnapshot || !/^[a-f0-9]{64}$/i.test(previewHash) ||
+        await hashApprovalPayload(previewSnapshot) !== previewHash) {
+      return { success: false, status: 'APPROVAL_PREVIEW_REQUIRED' };
     }
-    const approvedSubmission = {
-      candidate: approvedCandidate,
-      vacancy: {
-        vacancy_id: row.vacancy_id,
-        employer_id: row.employer_id,
-        title: row.title,
-        company_name: row.company_name,
-        location: row.location,
-        description: row.description,
-        salary_min_cents: row.salary_min_cents,
-        salary_max_cents: row.salary_max_cents,
-        application_url: row.application_url,
-        application_method: row.application_method,
-        source_name: row.source_name,
-        source_reference: row.source_reference,
-        source_verified: row.source_verified,
-        posted_at: row.posted_at,
-        expires_at: row.expires_at,
-        status: row.vacancy_status,
-        raw_json: row.raw_json || '{}'
-      }
-    };
-    if (!approvedSubmission.candidate.fullName || !approvedSubmission.candidate.profile ||
-        typeof approvedSubmission.candidate.profile !== 'object' || Array.isArray(approvedSubmission.candidate.profile)) {
-      return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+    const currentSnapshot = await buildApprovedSubmissionSnapshot(row, phoneNumber, this.applicationAdapter);
+    if (!currentSnapshot.success ||
+        await hashApprovalPayload(currentSnapshot.snapshot) !== previewHash) {
+      return { success: false, status: 'APPROVAL_PREVIEW_STALE' };
     }
+    const approvedSubmission = previewSnapshot;
     const approvedSubmissionJson = JSON.stringify(approvedSubmission);
-    const approvedSubmissionHash = await hashApprovalPayload(approvedSubmission);
-    const approvalId = `employment:${row.application_id}:${approvalExpiresAt}`;
+    const approvedSubmissionHash = previewHash;
     const approvalPayloadHash = await hashApprovalPayload({
       applicationId: row.application_id, applicationRef: ref, candidateId: row.candidate_id,
       approvedSubmissionHash
