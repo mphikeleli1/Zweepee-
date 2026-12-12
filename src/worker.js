@@ -1037,55 +1037,6 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-        inboundPhase = 'SIDE_EFFECT';
-        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT') && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
-          try {
-            const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
-            } else {
-              const accounts = await oauth.listAccounts(sender);
-              await transportAdapter.sendMessage(sender, {
-                text: accounts.length
-                  ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
-                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
-              });
-            }
-          } catch (error) {
-            console.error('[google-oauth] status failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
-          }
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-
-        // A user can link their own Google account directly from WhatsApp.
-        // OAuth consent happens at Google; no password or token is requested in chat.
-        inboundPhase = 'SIDE_EFFECT';
-        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'WORK_ASSISTANT') && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
-          try {
-            const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
-            } else {
-              console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
-                userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
-                  Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')),
-                providerType, dbBindingPresent: !!env?.DB?.prepare,
-                runtimeOAuthPresent: !!oauth,
-                timestamp: Math.floor(Date.now() / 1000)
-              }));
-              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
-              await transportAdapter.sendMessage(sender, {
-                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
-              });
-            }
-          } catch (error) {
-            console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
-          }
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
@@ -1218,7 +1169,55 @@ export default {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
-          employmentStage = 'read-job-onboarding-state';
+          employmentStage = 'read-job-onboardi
+        // Google account actions are dispatched only after AI has classified the
+        // user's message into a dedicated capability intent. Natural-language
+        // wording is interpreted by AI; these branches do not parse user phrases.
+        inboundPhase = 'SIDE_EFFECT';
+        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'GOOGLE_STATUS')) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google account status is not available because the connection is not configured yet.' });
+            } else {
+              const accounts = await oauth.listAccounts(sender);
+              await transportAdapter.sendMessage(sender, {
+                text: accounts.length
+                  ? '🔗 *Your connected Google account(s)*\\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\\n') + '\\n\\nYou control access and can revoke it from your Google Account security settings.'
+                  : 'No Google account is connected yet. Ask me to connect your Google account when you are ready.'
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] status failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
+          }
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'GOOGLE_CONNECT')) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. No account access has been requested.' });
+            } else {
+              console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
+                userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
+                  Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')),
+                providerType, dbBindingPresent: !!env?.DB?.prepare,
+                runtimeOAuthPresent: !!oauth,
+                timestamp: Math.floor(Date.now() / 1000)
+              }));
+              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
+              await transportAdapter.sendMessage(sender, {
+                text: `🔐 *Connect your Google account*\\n\\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\\n${authorizationUrl}\\n\\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. Nothing has been connected.' });
+          }
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+ng-state';
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
