@@ -117,3 +117,29 @@ test('restaurant preparation notices use independent five-minute claim timestamp
   assert.ok(source.includes("SET ${column}='PROCESSING', ${attemptedAtColumn}=?, updated_at=?"));
     assert.match(migration, /WHERE prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at IS NULL/);
 });
+
+test('customer restaurant cancellation queues an owner notice and never sends inline', async () => {
+  const worker = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const engine = await readFile(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
+  const migration = await readFile(
+    new URL('../migrations/0063_restaurant_order_cancellation_notifications.sql', import.meta.url),
+    'utf8'
+  );
+  assert.match(migration, /event_id TEXT PRIMARY KEY/);
+  assert.match(worker, /restaurant_order_cancellation_notifications/);
+  assert.match(worker, /claimRestaurantOrderCancellationNotification/);
+  assert.match(worker, /finishRestaurantOrderCancellationNotification/);
+  assert.match(worker, /restaurantOrderCancellationNotifications: restaurantOrderCancellationNotifications\.results/);
+  const cancelStart = engine.indexOf("if (!buttonPayload && foodAction === 'CANCEL_ORDER')");
+  const cancelEnd = engine.indexOf("if (!buttonPayload && ['PAUSE_RESTAURANT'", cancelStart);
+  assert.ok(cancelStart >= 0 && cancelEnd > cancelStart);
+  const cancelPath = engine.slice(cancelStart, cancelEnd);
+  assert.match(cancelPath, /notificationQueued/);
+  assert.doesNotMatch(cancelPath, /outbound:/);
+  const buttonStart = engine.indexOf("if (buttonPayload.startsWith('tap_cancel_'))");
+  const buttonEnd = engine.indexOf("if (buttonPayload.startsWith('remove_item_')", buttonStart);
+  assert.ok(buttonStart >= 0 && buttonEnd > buttonStart);
+  const buttonCancelPath = engine.slice(buttonStart, buttonEnd);
+  assert.match(buttonCancelPath, /notificationQueued/);
+  assert.doesNotMatch(buttonCancelPath, /outbound:/);
+});
