@@ -1426,6 +1426,7 @@ export default {
               savedWhatsAppSession?.workspaceDraft) return {
             type: 'google-workspace-journey',
             step: 'IN_PROGRESS',
+            stateVersion: String(savedWhatsAppSession.workspaceStateVersion || 1),
             currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
             knownFields: ['Google Workspace draft or selection']
           };
