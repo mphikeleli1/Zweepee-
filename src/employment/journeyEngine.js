@@ -1,4 +1,4 @@
-import { hashApprovalPayload, reserveActionApproval } from '../lib/approvalLedger.js';
+import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 /**
  * Deterministic employment execution pipeline.
  *
@@ -767,6 +767,11 @@ export class EmploymentJourneyEngine {
     });
     if (!reserved) return { success: false, status: 'ANOTHER_ACTION_APPROVAL_PENDING' };
     if (typeof this.db.batch !== 'function') {
+      await releaseActionApproval(this.db, {
+        userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
+        action: 'SUBMIT_JOB_APPLICATION', resourceId: row.application_id,
+        payloadHash: approvalPayloadHash
+      });
       return { success: false, status: 'ATOMIC_APPROVAL_STORAGE_UNAVAILABLE' };
     }
     const action = 'SUBMIT_JOB_APPLICATION';
