@@ -36,7 +36,13 @@ async function approvalPreviewFor(row) {
 async function approvedSnapshot(fullName, phone, profile = {}, title = 'Cashier', companyName = 'Example') {
   const value = {
     candidate: { fullName, phone, profile },
-    vacancy: { title, company_name: companyName, status: 'ACTIVE', source_verified: 1, raw_json: '{}' }
+    vacancy: {
+      vacancy_id: 'vacancy_test', employer_id: null, title, company_name: companyName,
+      location: 'Soweto', description: null, salary_min_cents: null, salary_max_cents: null,
+      application_url: null, application_method: null, source_name: 'TEST',
+      source_reference: null, source_verified: 1, posted_at: null, expires_at: null,
+      status: 'ACTIVE', raw_json: '{}'
+    }
   };
   return { approved_submission_json: JSON.stringify(value), approved_submission_hash: await hashApprovalPayload(value) };
 }
@@ -458,7 +464,12 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_race', candidate_id: 'candidate_1',
                   full_name: 'Candidate', phone_number: '27820000006',
-                  profile_json: '{"email":"changed-after-approval@example.com"}', title: 'Changed live title', company_name: 'Changed live employer',
+                  profile_json: '{"email":"changed-after-approval@example.com"}',
+                  vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+                  title: 'Cashier', company_name: 'Example', location: 'Soweto', description: null,
+                  salary_min_cents: null, salary_max_cents: null, application_url: null,
+                  application_method: null, source_name: 'TEST', source_reference: null,
+                  posted_at: null, expires_at: null, raw_json: '{}',
                   ...snapshot, application_mandate: 1
                 }] : [] };
               }
@@ -523,7 +534,11 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_unknown', candidate_id: 'candidate_2',
                   full_name: 'Candidate', phone_number: '27820000007',
-                  profile_json: '{}', title: 'Driver', company_name: 'Example', ...snapshot
+                  profile_json: '{}', vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+                  title: 'Driver', company_name: 'Example', location: 'Soweto', description: null,
+                  salary_min_cents: null, salary_max_cents: null, application_url: null,
+                  application_method: null, source_name: 'TEST', source_reference: null,
+                  posted_at: null, expires_at: null, raw_json: '{}', ...snapshot
                 }] : [] };
               }
               return { results: [] };
@@ -605,7 +620,11 @@ test('Lever missing answers pause an approved application outside the dispatch q
         bind() {
         return {
           all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
-            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd', ...snapshot }] }
+            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+              title: 'Administrator', company_name: 'Example Ltd', location: 'Soweto', description: null,
+              salary_min_cents: null, salary_max_cents: null, application_url: null,
+              application_method: null, source_name: 'TEST', source_reference: null,
+              posted_at: null, expires_at: null, raw_json: '{}', ...snapshot }] }
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
@@ -902,6 +921,7 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
 });
 
 test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
+  const snapshot = await approvedSnapshot('Candidate', '27820000011', {}, 'Cashier', 'Example');
   let adapterCalls = 0;
   let claimSql = '';
   let claimArgs = [];
@@ -915,8 +935,12 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
           return {
             all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
               application_id: 'app_stale_race', candidate_id: 'candidate_stale',
-              full_name: 'Candidate', phone_number: '27820000011',
-              profile_json: '{}', title: 'Cashier', company_name: 'Example'
+              full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
+              vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+              title: 'Cashier', company_name: 'Example', location: 'Soweto', description: null,
+              salary_min_cents: null, salary_max_cents: null, application_url: null,
+              application_method: null, source_name: 'TEST', source_reference: null,
+              posted_at: null, expires_at: null, raw_json: '{}', ...snapshot
             }] } : { results: [] },
             first: async () => ({ application_id: 'app_stale_race' }),
             run: async () => {
@@ -949,7 +973,7 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.ok(claimSql.includes("v.status='ACTIVE'"));
   assert.ok(claimSql.includes('v.source_verified=1'));
   assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.equal(claimArgs.length, 17, 'the atomic claim must bind expiry and every approved vacancy field');
   assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
