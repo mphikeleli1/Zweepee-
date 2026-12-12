@@ -2227,19 +2227,6 @@ export default {
 
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
-      if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-          reference: txId,
-          amountCents,
-          gateway: 'PAYSTACK',
-          isSuccess: true
-        });
-
-        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
-        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-      }
-
       // A genuine successful charge with no matching internal order is not
       // silently discarded. Persist a minimal reconciliation record before
       // acknowledging Paystack; never call it an internally recorded payment.
