@@ -2654,8 +2654,49 @@ export class WhatsAppSessionEngine {
       }
       const action = String(journeyControlTasks[0].entities?.action || '').toUpperCase();
       const journey = session.heavyweightJourney;
-      if (!journey || !['PAUSE', 'CANCEL', 'RESUME'].includes(action)) {
-        return { text: 'I could not verify an active preparation journey and a valid control action. Nothing has been changed.' };
+      if (!['PAUSE', 'CANCEL', 'RESUME'].includes(action)) {
+        return { text: 'I could not verify a valid pause, resume or cancel action. Nothing has been changed.' };
+      }
+      if (!journey) {
+        const expectedStepVersion = Number(session.stepVersion) || 1;
+        const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+        const pausedStep = session.pausedStep || null;
+        if (action === 'RESUME' && pausedStep) {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That paused step has changed. Nothing has been resumed. Please review your current task list.' };
+          session.step = pausedStep.step;
+          delete session.pausedStep;
+          await this.saveSession(waId, session);
+          const prompts = {
+            AWAITING_NEW_ADDRESS: 'Please send the full delivery address, including street or building, suburb and city.',
+            AWAITING_P2P_LISTING_DETAILS: 'Please send the item name, exact asking price in rand, and category, separated by commas.',
+            AWAITING_PROACTIVE_CLARIFICATION: `Please provide the missing details for: ${session.vagueQuery || 'the product search'}.`,
+            STATE_CART_REVIEW: 'Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.'
+          };
+          return { text: `Your saved step is resumed.\\n\\n${prompts[session.step] || 'Continue with the question shown in this chat.'}` };
+        }
+        if (action === 'PAUSE' && session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That step has changed. Nothing has been paused.' };
+          session.pausedStep = { step: session.step, pausedAt: Date.now() };
+          session.step = 'STATE_IDLE';
+          await this.saveSession(waId, session);
+          return { text: 'Your current step is paused. Its saved details are preserved. Reply RESUME when you want to continue.' };
+        }
+        if (action === 'CANCEL' && ((session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') || pausedStep)) {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That step has changed. Nothing has been cancelled.' };
+          const cancelledStep = session.step !== 'STATE_IDLE' ? session.step : pausedStep?.step;
+          session.step = 'STATE_IDLE';
+          delete session.pausedStep;
+          if (['AWAITING_NEW_ADDRESS', 'STATE_CART_REVIEW', 'STATE_AWAITING_APPROVAL'].includes(cancelledStep)) {
+            session.cart = [];
+            session.deliveryQuote = null;
+            session.pricing = null;
+            session.transactionId = null;
+          }
+          if (cancelledStep === 'AWAITING_PROACTIVE_CLARIFICATION') delete session.vagueQuery;
+          await this.saveSession(waId, session);
+          return { text: 'That step is cancelled. No order, listing or external action was completed.' };
+        }
+        return { text: 'I could not verify an active journey or paused step to control. Nothing has been changed.' };
       }
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find(item => item.id === journey.orchestrationTaskId);
