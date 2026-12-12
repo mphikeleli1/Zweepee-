@@ -1724,3 +1724,41 @@ test('replacement courier booking claim fails closed when either atomic claim ch
   assert.deepEqual(result, { claimed: false, reason: 'RECOVERY_BOOKING_CLAIM_NOT_ATOMIC' });
   assert.equal(batchItems.length, 2);
 });
+
+test('courier booking is not collection: only a provider PICKED_UP event advances delivery from BOOKED', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          const statement = { sql, args };
+          statement.first = async () => ({
+            order_id: 'paid-order-1', customer_phone: '+27820000000',
+            delivery_status: 'BOOKED'
+          });
+          statement.run = async () => ({ meta: { changes: 1 } });
+          writes.push(statement);
+          return statement;
+        }
+      };
+    },
+    batch: async statements => statements.map(() => ({ meta: { changes: 1 } }))
+  };
+  const service = new RestaurantMenuService(db);
+  const bookingLabel = await service.updateCourierStatus({
+    bookingId: 'picup-booking-123', status: 'BOOKED'
+  });
+  assert.equal(bookingLabel.updated, false);
+  assert.equal(bookingLabel.reason, 'INVALID_STATUS');
+  assert.equal(writes.length, 0);
+
+  const pickup = await service.updateCourierStatus({
+    bookingId: 'picup-booking-123', status: 'PICKED_UP'
+  });
+  assert.equal(pickup.updated, true);
+  const update = writes.find(statement => statement.sql.includes('UPDATE restaurant_orders'));
+  assert.ok(update);
+  assert.equal(update.args[0], 'PICKED_UP');
+  assert.equal(update.args[1], 'PICKED_UP');
+  assert.match(update.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
+});
