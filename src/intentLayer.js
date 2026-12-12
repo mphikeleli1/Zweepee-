@@ -129,7 +129,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
   const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
   const tasks = tasksIn.map((t) => {
-    const intent = INTENT_WHITELIST.includes(t?.intent) ? t.intent : 'OTHER';
+    const normalizedIntent = str(t?.intent, 64).toUpperCase();
+    const intent = INTENT_WHITELIST.includes(normalizedIntent) ? normalizedIntent : 'OTHER';
     const entities = {};
     if (t?.entities && typeof t.entities === 'object') {
       for (const [k, v] of Object.entries(t.entities).slice(0, 8)) {
