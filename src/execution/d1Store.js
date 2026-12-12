@@ -111,19 +111,25 @@ export class D1ExecutionStore {
     if (!VALID_STATES.has(expectedState) || !VALID_STATES.has(patch.state)) {
       throw new Error('INVALID_EXECUTION_STATE');
     }
+    let approvalClaim = null;
     if (expectedState === 'PREPARED' && patch.state === 'APPROVED') {
       const item = await this.get(id);
       if (!item) return false;
+      const approvedAtMs = Date.parse(patch.approvedAt || '');
+      if (!Number.isFinite(approvedAtMs)) return false;
       const currentPayloadHash = await hashApprovalPayload({
         id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
         action: item.action, accountId: item.accountId, previewVersion: item.previewVersion,
         preview: item.preview, operation: item.operation
       });
-      const consumed = await consumeActionApproval(this.db, {
-        userId: item.userId, approvalId: id, domain: 'UNIVERSAL_EXECUTION',
-        action: item.action, resourceId: id, payloadHash: currentPayloadHash, now: Date.parse(patch.approvedAt || '')
-      });
-      if (!consumed) return false;
+      approvalClaim = {
+        item, approvedAtMs, payloadHash: currentPayloadHash
+      };
+      if (typeof this.db.batch !== 'function') {
+        // Never fall back to consuming an approval separately from the state
+        // transition: that would reintroduce a crash window.
+        return false;
+      }
     } else if (expectedState === 'PREPARED' && patch.state === 'FAILED') {
       const item = await this.get(id);
       if (item) await releaseActionApproval(this.db, item.userId, id, 'UNIVERSAL_EXECUTION');
@@ -153,9 +159,38 @@ export class D1ExecutionStore {
       where += ' AND expires_at IS NOT NULL AND expires_at > ?';
       values.push(patch.approvedAt);
     }
-    const result = await this.db.prepare(
-      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`
-    ).bind(...values).run();
+    const updateSql = `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`;
+    if (approvalClaim) {
+      const { item, approvedAtMs, payloadHash } = approvalClaim;
+      const guardedUpdate = this.db.prepare(`
+        UPDATE mrai_executions SET ${sets.join(', ')}
+        WHERE ${where}
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_locks
+            WHERE user_id = ? AND approval_id = ? AND domain = 'UNIVERSAL_EXECUTION'
+              AND action = ? AND resource_id = ? AND payload_hash = ? AND expires_at > ?
+          )
+      `).bind(
+        ...values,
+        item.userId, id, item.action, id, payloadHash, approvedAtMs
+      );
+      const consumeExactLock = this.db.prepare(`
+        DELETE FROM mrai_action_approval_locks
+        WHERE user_id = ? AND approval_id = ? AND domain = 'UNIVERSAL_EXECUTION'
+          AND action = ? AND resource_id = ? AND payload_hash = ? AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_executions
+            WHERE id = ? AND user_id = ? AND state = 'APPROVED' AND approved_at = ?
+          )
+      `).bind(
+        item.userId, id, item.action, id, payloadHash, approvedAtMs,
+        id, item.userId, patch.approvedAt
+      );
+      const results = await this.db.batch([guardedUpdate, consumeExactLock]);
+      return Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1;
+    }
+    const result = await this.db.prepare(updateSql).bind(...values).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 }
