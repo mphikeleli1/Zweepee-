@@ -2161,3 +2161,45 @@ test('courier status callback rejects malformed or oversized booking identifiers
   }
   assert.equal(calls, 0);
 });
+
+test('unresolved paid-order cancellation is not reported as queued when restaurant contact is unavailable', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return { sql, bind(...args) { return { sql, args }; } };
+    },
+    async batch(statements) {
+      writes.push(...statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db)
+    .requestUnresolvedPaidOrderCancellation('+27821111111', 'food-unresolved-no-owner');
+  assert.equal(result.updated, true);
+  assert.equal(result.notificationQueued, false);
+  assert.match(writes[1].sql, /m\.owner_phone IS NOT NULL/);
+  assert.match(writes[1].sql, /TRIM\(m\.owner_phone\)<>''/);
+});
+
+test('restaurant cancellation notification is a one-attempt outbox with terminal uncertain state', async () => {
+  const statements = [];
+  let writeCount = 0;
+  const db = {
+    prepare(sql) {
+      return { sql, bind(...args) { const statement = { sql, args }; statements.push(statement); return statement; },
+        run: async () => ({ meta: { changes: ++writeCount < 3 ? 1 : 0 } }) };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimRestaurantOrderCancellationNotification('food-1:CUSTOMER_CANCELLED'), true);
+  assert.match(statements[0].sql, /notification_state='PENDING'/);
+  assert.match(statements[0].sql, /SET notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-1:CUSTOMER_CANCELLED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
+  ), true);
+  assert.match(statements[1].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-1:CUSTOMER_CANCELLED', 'SENT'
+  ), false);
+  assert.match(statements[2].sql, /WHERE event_id=\\? AND notification_state='PROCESSING'/);
+});
