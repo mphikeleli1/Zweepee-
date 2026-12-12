@@ -774,7 +774,8 @@ export class EmploymentJourneyEngine {
     const updated = await this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
-      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
+      WHERE application_id=? AND application_ref=? AND candidate_id=?
+        AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
@@ -785,8 +786,10 @@ export class EmploymentJourneyEngine {
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
+            AND v.title=? AND v.company_name=?
+            AND COALESCE(v.application_url, '') = COALESCE(?, '')
         )
-    `).bind(approvedAt, approvedAt, row.application_id, approvedAt, phoneNumber, approvedAt).run();
+    `).bind(approvedAt, approvedAt, row.application_id, ref, row.candidate_id, approvedAt, phoneNumber, approvedAt, row.title, row.company_name, row.application_url || null).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
