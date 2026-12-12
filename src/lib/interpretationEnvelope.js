@@ -50,7 +50,12 @@ export function createInterpretationEnvelope({
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
         const entity = clean(value, 120);
-        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && name === 'action' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase());
+        const allowedControlAction = name === 'action' && (
+          (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
+          (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase()))
+        );
         if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction)) entities[name] = allowedControlAction ? entity.toUpperCase() : entity;
       }
     }
