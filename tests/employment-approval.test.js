@@ -731,7 +731,8 @@ test('universal destination journey state survives a fresh engine and explicit c
     flow: { rb: 'NSFAS', i: 2, answers: { institution: 'Example University' } },
     parkedFlow: { rb: 'QUOTE', i: 1, answers: { customer: 'Client' } },
     jobOnboardingActive: true,
-    parkedJobOnboarding: false
+    parkedJobOnboarding: false,
+    pendingAccountErasure: { action: 'ERASE_PERSONAL_ACCOUNT', scopeVersion: 1, requestedAt: 1000, expiresAt: 601000 }
   });
 
   const freshEngine = new EmploymentJourneyEngine(db);
@@ -743,16 +744,19 @@ test('universal destination journey state survives a fresh engine and explicit c
   assert.equal(restored.state.flow.answers.institution, 'Example University');
   assert.equal(restored.state.parkedFlow.rb, 'QUOTE');
   assert.equal(restored.state.jobOnboardingActive, true);
+  assert.equal(restored.state.pendingAccountErasure.action, 'ERASE_PERSONAL_ACCOUNT');
 
   await freshEngine.saveUniversalJourneyState('27820000001', {
     heavyweightJourney: null,
     pendingOrchestration: null,
-    activeOrchestrationTaskId: null
+    activeOrchestrationTaskId: null,
+    pendingAccountErasure: null
   });
   const cleared = await firstEngine.getUniversalJourneyState('27820000001');
   assert.equal(cleared.state.heavyweightJourney, null);
   assert.equal(cleared.state.pendingOrchestration, null);
   assert.equal(cleared.state.activeOrchestrationTaskId, null);
+  assert.equal(cleared.state.pendingAccountErasure, null);
 });
 
 test('stale SUBMITTING applications become visible uncertainty and are never queued for automatic replay', async () => {
