@@ -5,6 +5,7 @@ import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
 import { INTENT_WHITELIST } from '../src/intentLayer.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../src/lib/professionalAdvicePolicy.js';
 
 // Neutral test-only standalone classifier for active-journey fixtures.
 WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
@@ -563,4 +564,23 @@ test('unstructured legacy send and call wording cannot create external-action en
   assert.equal(result.ok, true);
   assert.equal(result.envelope.tasks[0].entities.action, undefined);
   assert.equal(result.envelope.tasks[1].entities.action, undefined);
+});
+
+
+test('professional advice prohibition catches advice mixed with an otherwise executable task', () => {
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'WORKSPACE_ACTION', evidence: 'create a folder in Drive', confidence: 0.95,
+        entities: { action: 'CREATE_DRIVE_FOLDER', title: 'Invoices' } },
+      { intent: 'PROFESSIONAL_ADVICE', evidence: 'tell me whether this contract is legally safe', confidence: 0.99 }
+    ] } },
+    messageId: 'mixed-advice-1', actorId: '27820000000',
+    rawText: 'create a folder in Drive and tell me whether this contract is legally safe',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.envelope.tasks.length, 2);
+  assert.equal(isProfessionalAdviceRequest(built.envelope), true);
+  assert.match(PROFESSIONAL_ADVICE_BLOCK_MESSAGE, /qualified professional|responsible authority/i);
+  assert.equal(isProfessionalAdviceRequest({ tasks: [{ intent: 'WORKSPACE_ACTION' }] }), false);
 });
