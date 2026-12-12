@@ -1117,7 +1117,9 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.approved_submission_json, a.approved_submission_hash,
+             c.candidate_id, c.full_name, c.phone_number, c.profile_json,
+             v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -1176,12 +1178,31 @@ export class EmploymentJourneyEngine {
         continue;
       }
 
+      const approvedSubmission = parseJson(row.approved_submission_json, null);
+      const verifiedSnapshot = approvedSubmission &&
+        approvedSubmission.candidate && approvedSubmission.vacancy &&
+        typeof approvedSubmission.candidate.profile === 'object' &&
+        await hashApprovalPayload(approvedSubmission) === row.approved_submission_hash;
+      if (!verifiedSnapshot) {
+        await this.db.prepare("UPDATE employment_applications SET status='SUBMISSION_FAILED', updated_at=? WHERE application_id=? AND status='SUBMITTING'")
+          .bind(now(), row.application_id).run();
+        await this.recordApplicationEvent(
+          row.application_id,
+          'APPROVED_SNAPSHOT_INVALID',
+          'The exact candidate and vacancy data approved by the candidate is missing or failed integrity verification. No external application was sent; fresh approval is required.',
+          null
+        );
+        result.applicationsFailed = (result.applicationsFailed || 0) + 1;
+        result.lastApplicationStatus = 'APPROVED_SNAPSHOT_INVALID';
+        continue;
+      }
+
       let submitted = null;
       let thrownError = false;
       try {
         submitted = await this.applicationAdapter.submitApplication({
-          vacancy: row,
-          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+          vacancy: approvedSubmission.vacancy,
+          candidate: approvedSubmission.candidate
         });
       } catch (_) {
         // A thrown network/runtime error may occur after the provider accepted
