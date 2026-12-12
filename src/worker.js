@@ -1255,12 +1255,13 @@ export default {
               knownFields: Object.keys(journey.answers || {})
             };
           }
-          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
+          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.some(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status))) {
             const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
             const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
             return {
               type: 'universal-task-plan',
               step: 'AWAITING_TASK_SELECTION',
+              stateVersion: Number(savedWhatsAppSession.pendingOrchestration.version) || 1,
               currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task, next task, restart task plus its number, or mark a task done. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
               answerContract: { type: 'choice', values: [...waiting.flatMap((item) => [String(item.id), 'restart task ' + item.id, 'mark task ' + item.id + ' done']), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
