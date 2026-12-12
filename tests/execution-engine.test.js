@@ -31,7 +31,7 @@ test('universal execution requires explicit actor-bound approval and provider pr
   assert.ok(db.calls[0].sql.includes('INSERT INTO agent_executions'));
 });
 
-test('execution refuses approval for a different payload or actor', async () => {
+test('caller-supplied actor and payload claims cannot bypass the central approval ledger', async () => {
   const payload = { form: 'BI-9' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const hash = await hashExecutionPayload(payload);
@@ -44,11 +44,11 @@ test('execution refuses approval for a different payload or actor', async () => 
   const wrongActor = await engine.executeApproved('exec_1', {
     approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z'
   });
-  assert.equal(wrongActor.status, 'EXPLICIT_APPROVAL_REQUIRED');
+  assert.equal(wrongActor.status, 'EXACT_APPROVAL_REQUIRED');
   const wrongHash = await engine.executeApproved('exec_1', {
     approved: true, actorId: 'user_1', payloadHash: 'wrong', approvedAt: '2026-12-08T12:00:00.000Z'
   });
-  assert.equal(wrongHash.status, 'APPROVAL_PAYLOAD_MISMATCH');
+  assert.equal(wrongHash.status, 'EXACT_APPROVAL_REQUIRED');
 });
 
 test('missing adapter and unverified provider response never become completed', async () => {
