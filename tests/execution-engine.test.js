@@ -72,19 +72,38 @@ test('missing adapter and unverified provider response never become completed', 
 });
 
 
-test('official portal handoff is actor-bound and creates a long-lived portal state', async () => {
-  const row = {
+test('official portal handoff requires prior approval and cannot renew or retarget an existing handoff', async () => {
+  const unapprovedDb = fakeDb({
     actor_id: 'user_3', status: 'AWAITING_APPROVAL',
-    expires_at: '2026-12-08T12:10:00.000Z'
-  };
-  const db = fakeDb(row);
-  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:00.000Z' });
-  const denied = await engine.beginPortalHandoff('exec_3', 'other_user', 'https://www.sars.gov.za/');
-  assert.equal(denied.status, 'EXECUTION_NOT_FOUND');
-  const allowed = await engine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+    expires_at: '2026-12-08T12:10:00.000Z', portal_url: null
+  });
+  const engine = new AgentExecutionEngine(unapprovedDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const wrongActor = await engine.beginPortalHandoff('exec_3', 'other_user', 'https://www.sars.gov.za/');
+  assert.equal(wrongActor.status, 'EXECUTION_NOT_FOUND');
+  const unapproved = await engine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+  assert.equal(unapproved.status, 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF');
+  assert.equal(unapprovedDb.calls.length, 0);
+
+  const approvedDb = fakeDb({
+    actor_id: 'user_3', status: 'APPROVED',
+    expires_at: '2026-12-08T12:10:00.000Z', portal_url: null
+  });
+  const approvedEngine = new AgentExecutionEngine(approvedDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const allowed = await approvedEngine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
   assert.equal(allowed.status, 'AWAITING_USER_PORTAL');
-  assert.ok(db.calls[0].sql.includes("status='AWAITING_USER_PORTAL'"));
-  assert.match(db.calls[0].args[1], /^2027-01-07/);
+  assert.ok(approvedDb.calls[0].sql.includes("status='APPROVED'"));
+  assert.match(approvedDb.calls[0].args[1], /^2027-01-07/);
+
+  const existingDb = fakeDb({
+    actor_id: 'user_3', status: 'AWAITING_USER_PORTAL',
+    expires_at: '2027-01-07T12:00:00.000Z', portal_url: 'https://www.sars.gov.za/'
+  });
+  const existingEngine = new AgentExecutionEngine(existingDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const reused = await existingEngine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+  assert.equal(reused.reused, true);
+  assert.equal(existingDb.calls.length, 0);
+  const retargeted = await existingEngine.beginPortalHandoff('exec_3', 'user_3', 'https://evil.example/');
+  assert.equal(retargeted.status, 'PORTAL_HANDOFF_ALREADY_BOUND');
 });
 
 test('user-reported reference is never marked as provider-confirmed completion', async () => {
