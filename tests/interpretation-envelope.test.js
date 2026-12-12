@@ -515,3 +515,52 @@ test('interpretation envelope retains only a registered AI-selected Rule Book pr
   });
   assert.equal(invalid.envelope.tasks[0].entities.problemId, undefined);
 });
+
+
+test('document sending requires an explicit action and grounded document and recipient fields', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'BUSINESS_HELP', evidence: 'send invoice 7 to 0821234567', confidence: 0.95,
+      entities: { action: 'SEND_DOCUMENT', documentKind: 'INVOICE', documentNumber: '7', recipientPhone: '0821234567' }
+    }] } },
+    messageId: 'send-document-1', actorId: '27820000000',
+    rawText: 'send invoice 7 to 0821234567', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'SEND_DOCUMENT');
+  assert.equal(result.envelope.tasks[0].entities.documentKind, 'INVOICE');
+  assert.equal(result.envelope.tasks[0].entities.documentNumber, '7');
+  assert.equal(result.envelope.tasks[0].entities.recipientPhone, '0821234567');
+});
+
+test('phone calls require an explicit action and grounded number and purpose', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'WORK_ASSISTANT', evidence: 'call 0821234567 about confirming my appointment', confidence: 0.95,
+      entities: { action: 'PLACE_PHONE_CALL', phoneNumber: '0821234567', purpose: 'confirming my appointment' }
+    }] } },
+    messageId: 'phone-call-1', actorId: '27820000000',
+    rawText: 'call 0821234567 about confirming my appointment', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'PLACE_PHONE_CALL');
+  assert.equal(result.envelope.tasks[0].entities.phoneNumber, '0821234567');
+  assert.equal(result.envelope.tasks[0].entities.purpose, 'confirming my appointment');
+});
+
+test('unstructured legacy send and call wording cannot create external-action enums by itself', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'BUSINESS_HELP', evidence: 'send invoice 7 to 0821234567', confidence: 0.95,
+        entities: { documentKind: 'INVOICE', documentNumber: '7', recipientPhone: '0821234567' } },
+      { intent: 'WORK_ASSISTANT', evidence: 'call 0821234567 about confirming my appointment', confidence: 0.95,
+        entities: { phoneNumber: '0821234567', purpose: 'confirming my appointment' } }
+    ] } },
+    messageId: 'legacy-no-action-1', actorId: '27820000000',
+    rawText: 'send invoice 7 to 0821234567; call 0821234567 about confirming my appointment',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, undefined);
+  assert.equal(result.envelope.tasks[1].entities.action, undefined);
+});
