@@ -2284,11 +2284,23 @@ export default {
         });
         if (!recorded.updated && !recorded.duplicate) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status,
+             received_at, resolution_note, recovery_approval_id, provider_transaction_id,
+             exception_type, resolution_evidence_json)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO UPDATE SET
+              status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note,
+              recovery_approval_id=excluded.recovery_approval_id,
+              provider_transaction_id=excluded.provider_transaction_id,
+              exception_type=excluded.exception_type,
+              resolution_evidence_json=excluded.resolution_evidence_json`)
             .bind(String(eventId), String(txId), amountCents, Date.now(),
-              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`)
+              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`,
+              String(recoveryOffer.approval_id), String(providerTransactionId),
+              recorded.quarantined ? 'RECOVERY_PAYMENT_EVIDENCE_MISMATCH' : 'RECOVERY_PAYMENT_STATE_CONFLICT',
+              JSON.stringify({ source: 'PAYSTACK_SIGNED_WEBHOOK', splitVerified: recoveryEvidence.splitVerified,
+                currency: String(payload.data.currency || '').toUpperCase(), paidAt: Number.isFinite(paidAt) ? paidAt : null,
+                amountCents }))
             .run();
           await idempotency.complete(`paystack_${eventId}`, {
             processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
@@ -2301,11 +2313,22 @@ export default {
         }
         if (recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN') {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status,
+             received_at, resolution_note, recovery_approval_id, provider_transaction_id,
+             exception_type, resolution_evidence_json)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO UPDATE SET
+              status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note,
+              recovery_approval_id=excluded.recovery_approval_id,
+              provider_transaction_id=excluded.provider_transaction_id,
+              exception_type=excluded.exception_type,
+              resolution_evidence_json=excluded.resolution_evidence_json`)
             .bind(String(eventId), String(txId), amountCents, Date.now(),
-              'Delivery-only recovery payment was verified after the Picup quote expired; no courier booking was attempted.')
+              'Delivery-only recovery payment was verified but the approved Picup quote was no longer live; no courier booking was attempted.',
+              String(recoveryOffer.approval_id), String(providerTransactionId),
+              'RECOVERY_PAYMENT_QUOTE_EXPIRED',
+              JSON.stringify({ source: 'PAYSTACK_SIGNED_WEBHOOK', splitVerified: true,
+                currency: String(payload.data.currency || '').toUpperCase(), paidAt, amountCents }))
             .run();
         }
         await idempotency.complete(`paystack_${eventId}`, {
@@ -3381,13 +3404,15 @@ export default {
           r.payment_initialization_state, r.payment_initialization_error, r.payment_reference,
           r.expected_courier_share_cents, r.expected_platform_share_cents, r.customer_total_cents,
           r.paid_at, r.updated_at, o.courier_booking_state, o.courier_booking_error,
-          e.provider_event_id, e.amount_cents AS event_amount_cents,
-          e.currency AS event_currency, e.status AS event_status,
-          e.received_at AS event_received_at, e.resolution_note AS event_resolution_note
+          e.provider_event_id, e.provider_transaction_id, e.exception_type,
+          e.resolution_evidence_json, e.reviewed_by,
+          e.amount_cents AS event_amount_cents, e.currency AS event_currency,
+          e.status AS event_status, e.received_at AS event_received_at,
+          e.resolution_note AS event_resolution_note
           FROM restaurant_food_delivery_recovery_quotes r
           JOIN restaurant_orders o ON o.order_id=r.order_id
           LEFT JOIN payment_reconciliation_events e
-            ON e.payment_reference=r.payment_reference
+            ON (e.payment_reference=r.payment_reference OR e.recovery_approval_id=r.approval_id)
             AND e.status='NEEDS_RECONCILIATION'
           WHERE r.payment_initialization_state='UNCERTAIN'
             OR r.payment_state='UNCERTAIN' OR r.offer_state='UNCERTAIN'
