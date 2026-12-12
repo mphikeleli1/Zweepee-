@@ -2872,12 +2872,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
-        : driveCommand.startsWith('find file ')
-          ? normalisedMessage.slice('find file '.length).trim()
-          : driveCommand.startsWith('find document ')
-            ? normalisedMessage.slice('find document '.length).trim() : '';
+      const query = String(googleWorkspaceEntities.query || '').trim();
       try {
         const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
@@ -3033,7 +3028,8 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      const recipientCandidate = String(googleWorkspaceEntities.recipient || '').trim();
+      const inlineRecipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientCandidate) ? recipientCandidate : null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
