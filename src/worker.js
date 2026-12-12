@@ -3290,7 +3290,8 @@ export default {
           prep_start_owner_notice_state='PROCESSING' OR prep_customer_20_notice_state='PROCESSING'
           OR prep_owner_20_notice_state='PROCESSING' OR prep_customer_30_notice_state='PROCESSING'
           OR prep_owner_30_notice_state='PROCESSING' OR prep_owner_40_notice_state='PROCESSING'
-          OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING')`)
+          OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING'
+          OR prep_delay_customer_notice_state='PROCESSING')`)
         .bind(now, now - 5 * 60 * 1000).run();
       const delayedPrepOrders = await env.DB.prepare(`SELECT order_id, customer_phone, prep_revised_deadline_at
         FROM restaurant_orders
@@ -3396,11 +3397,16 @@ export default {
         o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
         o.prep_owner_45_notice_state, o.prep_status, m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
-        WHERE o.status='PAID' AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED' AND (
-          o.prep_customer_20_notice_state='PENDING' OR o.prep_owner_20_notice_state='PENDING'
-          OR o.prep_customer_30_notice_state='PENDING' OR o.prep_owner_30_notice_state='PENDING'
-          OR o.prep_owner_40_notice_state='PENDING'
-          OR o.prep_customer_45_notice_state='PENDING' OR o.prep_owner_45_notice_state='PENDING')
+        WHERE o.status='PAID' AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+          AND (
+            (o.prep_status IN ('DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
+              AND (o.prep_customer_20_notice_state='PENDING' OR o.prep_owner_20_notice_state='PENDING'))
+            OR (o.prep_status IN ('OVERDUE','ESCALATED','UNRESOLVED')
+              AND (o.prep_customer_30_notice_state='PENDING' OR o.prep_owner_30_notice_state='PENDING'))
+            OR (o.prep_status IN ('ESCALATED','UNRESOLVED') AND o.prep_owner_40_notice_state='PENDING')
+            OR (o.prep_status='UNRESOLVED'
+              AND (o.prep_customer_45_notice_state='PENDING' OR o.prep_owner_45_notice_state='PENDING'))
+          )
         ORDER BY o.restaurant_accepted_at ASC LIMIT 20`).all();
       const prepStages = [
         ['prep_customer_20_notice_state','customer','20-minute preparation check-in'],
