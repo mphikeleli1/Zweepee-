@@ -34,10 +34,10 @@ function lockDb() {
             },
             async first() {
               if (sql.includes('DELETE FROM mrai_action_approval_locks')) {
-                const [userId, approvalId, domain, resourceId, now, hash] = args;
+                const [userId, approvalId, domain, action, resourceId, now, hash] = args;
                 const row = rows.get(userId);
                 if (!row || row.approvalId !== approvalId || row.domain !== domain ||
-                    row.resourceId !== resourceId || row.expiresAt <= now ||
+                    row.action !== action || row.resourceId !== resourceId || row.expiresAt <= now ||
                     (hash != null && row.payloadHash !== hash)) return null;
                 rows.delete(userId);
                 return { ...row };
@@ -77,19 +77,23 @@ test('approval consumption requires exact actor, capability, resource, hash and 
     expiresAt: 5000, now: 1000
   });
   assert.equal(await consumeActionApproval(db, {
-    userId: '27820000001', approvalId: 'execution-2', domain: 'SENTINEL',
+    userId: '27820000001', approvalId: 'execution-2', domain: 'SENTINEL', action: 'gmail.send',
     resourceId: 'execution-2', payloadHash: 'expected', now: 2000
   }), null);
   assert.equal(await consumeActionApproval(db, {
-    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION',
+    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
     resourceId: 'another-execution', payloadHash: 'expected', now: 2000
   }), null);
   assert.equal(await consumeActionApproval(db, {
-    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION',
+    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
     resourceId: 'execution-2', payloadHash: 'wrong', now: 2000
   }), null);
+  assert.equal(await consumeActionApproval(db, {
+    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.delete',
+    resourceId: 'execution-2', payloadHash: 'expected', now: 2000
+  }), null);
   assert.ok(await consumeActionApproval(db, {
-    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION',
+    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
     resourceId: 'execution-2', payloadHash: 'expected', now: 4999
   }));
   assert.equal(db.rows.size, 0);
@@ -117,4 +121,25 @@ test('release is scoped to the exact actor and approval id', async () => {
   assert.equal(await releaseActionApproval(db, '27820000003', 'wrong-id', 'SENTINEL'), false);
   assert.equal(await releaseActionApproval(db, '27820000003', 'a1', 'SENTINEL'), true);
   assert.equal(db.rows.size, 0);
+});
+
+test('actor canonicalisation accepts individual WhatsApp JIDs and E.164 numbers but rejects malformed or group IDs', async () => {
+  const db = lockDb();
+  const hash = await hashApprovalPayload({ action: 'send' });
+  assert.equal(await reserveActionApproval(db, {
+    userId: '27820000004@s.whatsapp.net', approvalId: 'jid', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: hash, expiresAt: 5000, now: 1000
+  }), true);
+  assert.equal(await consumeActionApproval(db, {
+    userId: '+27820000004', approvalId: 'jid', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: hash, now: 2000
+  }) !== null, true);
+  await assert.rejects(reserveActionApproval(db, {
+    userId: 'not-a-phone-27820000004', approvalId: 'bad', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'r2', payloadHash: hash, expiresAt: 5000, now: 1000
+  }), /INVALID_APPROVAL_ACTOR_ID/);
+  await assert.rejects(reserveActionApproval(db, {
+    userId: '27820000004@g.us', approvalId: 'group', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'r3', payloadHash: hash, expiresAt: 5000, now: 1000
+  }), /INVALID_APPROVAL_ACTOR_ID/);
 });
