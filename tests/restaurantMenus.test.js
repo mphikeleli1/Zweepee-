@@ -117,6 +117,39 @@ test('does not show items from paused restaurants', async () => {
 });
 
 
+test('prepares stock approval only for one exact owner menu item and freezes the full menu snapshot', async () => {
+  const original = [
+    { id: 'menu_1', name: 'Chicken burger', priceCents: 6500 },
+    { id: 'menu_2', name: 'Chips', priceCents: 2500 }
+  ];
+  const db = { prepare: () => ({ bind: () => ({ first: async () => ({
+    restaurant_id: 'rest_27820000000', restaurant_name: 'Local Grill',
+    items_json: JSON.stringify(original)
+  }) }) }) };
+  const service = new RestaurantMenuService(db);
+  const preview = await service.prepareItemAvailabilityChange('+27820000000', 'Chicken burger', false);
+  assert.equal(preview.found, true);
+  assert.equal(preview.itemId, 'menu_1');
+  assert.deepEqual(JSON.parse(preview.expectedItemsJson), original);
+  assert.equal(JSON.parse(preview.nextItemsJson)[0].available, false);
+  assert.equal(JSON.parse(preview.nextItemsJson)[1].available, undefined);
+  assert.equal((await service.prepareItemAvailabilityChange('+27820000000', 'chicken', false)).found, false);
+});
+
+test('stock approval rejects a snapshot that changes price or other menu data', async () => {
+  let batches = 0;
+  const db = { batch: async () => { batches++; return []; }, prepare: () => ({ bind: () => ({}) }) };
+  const service = new RestaurantMenuService(db);
+  await assert.rejects(() => service.updateItemAvailabilityWithApproval({
+    ownerPhone: '+27820000000', restaurantId: 'rest_27820000000',
+    expectedItemsJson: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]),
+    nextItemsJson: JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 7500, available: false }]),
+    approvalId: 'restaurant-stock:test', payloadHash: 'a'.repeat(64),
+    expiresAt: Date.now() + 60000
+  }), /INVALID_STOCK_CHANGE/);
+  assert.equal(batches, 0);
+});
+
 test('stock mutation fails closed until exact central approval is implemented', async () => {
   let writes = 0;
   const db = { prepare: () => { writes++; throw new Error('must not write'); } };
