@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ConnectorRegistry, ExecutionService, MemoryExecutionStore, EXECUTION_STATES } from '../src/execution/index.js';
 
-function setup(overrides = {}) {
+function setup(overrides = {}, clock = () => new Date().toISOString()) {
   const calls = { execute: 0, verify: 0 };
   const adapter = {
     async prepare(input) { return { preview: { summary: 'Review before submission' }, operation: { payload: input } }; },
@@ -23,7 +23,7 @@ function setup(overrides = {}) {
   return {
     calls,
     service: new ExecutionService({
-      registry, store: new MemoryExecutionStore(), idFactory: () => 'exec-' + (++id)
+      registry, store: new MemoryExecutionStore(), idFactory: () => 'exec-' + (++id), clock
     })
   };
 }
@@ -103,4 +103,22 @@ test('verification exceptions retain submission and a safe provider error code',
     verificationFailed: true
   });
   assert.equal(JSON.stringify(result).includes('sensitive provider response'), false);
+});
+
+
+test('prepared external action approval expires and cannot execute later', async () => {
+  let now = '2026-12-12T00:00:00.000Z';
+  const { service, calls } = setup({}, () => now);
+  const item = await service.prepare({
+    userId: 'u1', provider: 'test-provider', domain: 'applications',
+    action: 'submit', input: { vacancyId: 'job-expiring' }
+  });
+  assert.equal(item.expiresAt, '2026-12-12T00:10:00.000Z');
+  now = '2026-12-12T00:10:01.000Z';
+  const result = await service.approveAndExecute({
+    executionId: item.id, userId: 'u1', approval: true, previewVersion: item.previewVersion
+  });
+  assert.equal(result.state, EXECUTION_STATES.FAILED);
+  assert.equal(result.errorCode, 'APPROVAL_EXPIRED');
+  assert.equal(calls.execute, 0);
 });
