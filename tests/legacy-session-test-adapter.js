@@ -73,7 +73,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     if (/\b(at work|at home|switch location|change location|work address|home address)\b/i.test(rawText)) testIntents.push('WORK_ASSISTANT');
     const startsNewRequest = /^(?:please|can you|could you|i need|i want|i'm|im|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
     const shouldConfirmAnswer = Boolean(answerValue || ((hasWorkspaceJourney || activeStep || activeFlow) &&
-      !(testIntents.length && startsNewRequest)));
+      testIntents.length === 0));
     const tasks = workspaceAction ? [{
       intent: 'WORKSPACE_ACTION', summary: 'Google Workspace action', evidence: rawText,
       confidence: 0.99, entities: {
