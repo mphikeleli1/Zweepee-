@@ -123,6 +123,17 @@ export class TransportAggregator {
         isLive: true,
         quoteSource: 'AUTHENTICATED_COURIER_ADAPTER'
       }));
+      // mrAI launches with one contracted courier partner. A trusted adapter
+      // must not silently introduce a second courier into checkout or payout
+      // routing; multiple service/vehicle quotes from the same partner remain
+      // valid. Reject mixed-provider payloads rather than selecting one.
+      const providerIds = new Set(quotes.map(quote => quote.providerId));
+      if (providerIds.size > 1) {
+        return {
+          requiredVehicleClass, cheapestQuote: null, allQuotes: [],
+          errorCode: 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED'
+        };
+      }
       quotes.sort((a, b) => a.rawQuoteCents - b.rawQuoteCents);
       return { requiredVehicleClass, cheapestQuote: quotes[0] || null, allQuotes: quotes, errorCode: quotes.length ? null : 'NO_VALID_LIVE_QUOTES' };
     } catch {
