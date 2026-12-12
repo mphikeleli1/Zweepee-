@@ -31,6 +31,55 @@ const containsTerm = (text, term) => {
   return false;
 };
 
+async function buildApprovedSubmissionSnapshot(row, fallbackPhone, applicationAdapter) {
+  let candidate = {
+    fullName: row.full_name,
+    phone: row.phone_number || fallbackPhone,
+    profile: parseJson(row.profile_json, {})
+  };
+  if (applicationAdapter?.prepareApprovalSnapshot) {
+    let prepared;
+    try {
+      prepared = await applicationAdapter.prepareApprovalSnapshot({ candidate, vacancy: row });
+    } catch (_) {
+      return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+    }
+    if (prepared?.success !== true || !prepared.candidate) {
+      return { success: false, status: prepared?.status || 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+    }
+    candidate = prepared.candidate;
+  }
+  if (!candidate.fullName || !candidate.profile ||
+      typeof candidate.profile !== 'object' || Array.isArray(candidate.profile)) {
+    return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+  }
+  return {
+    success: true,
+    snapshot: {
+      candidate,
+      vacancy: {
+        vacancy_id: row.vacancy_id,
+        employer_id: row.employer_id,
+        title: row.title,
+        company_name: row.company_name,
+        location: row.location,
+        description: row.description,
+        salary_min_cents: row.salary_min_cents,
+        salary_max_cents: row.salary_max_cents,
+        application_url: row.application_url,
+        application_method: row.application_method,
+        source_name: row.source_name,
+        source_reference: row.source_reference,
+        source_verified: row.source_verified,
+        posted_at: row.posted_at,
+        expires_at: row.expires_at,
+        status: row.vacancy_status || row.status,
+        raw_json: row.raw_json || '{}'
+      }
+    }
+  };
+}
+
 export class EmploymentJourneyEngine {
   constructor(db, adapters = {}) {
     this.db = db;
