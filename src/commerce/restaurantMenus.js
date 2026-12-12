@@ -598,6 +598,14 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0) === 1;
   }
 
+  async getLatestFoodDeliveryRecoveryForOrder(orderId, customerPhone) {
+    if (!this.db || !String(orderId || '').trim() || !String(customerPhone || '').trim()) return null;
+    return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
+      WHERE order_id=? AND customer_phone=?
+      ORDER BY created_at DESC LIMIT 1`)
+      .bind(String(orderId), String(customerPhone)).first();
+  }
+
   async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
     if (!this.db || !String(approvalId || '').trim() || !String(customerPhone || '').trim()) return null;
     return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
