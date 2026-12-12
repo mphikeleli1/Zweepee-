@@ -395,6 +395,7 @@ export class EmploymentJourneyEngine {
       SET status='AWAITING_APPROVAL', approval_status='PENDING',
           approval_expires_at=?, approved_at=NULL,
           approved_submission_json=NULL, approved_submission_hash=NULL,
+          approval_preview_json=NULL, approval_preview_hash=NULL,
           updated_at=?
       WHERE application_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
         AND approval_status='APPROVED'
@@ -761,6 +762,8 @@ export class EmploymentJourneyEngine {
           application_ref=excluded.application_ref,
           status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
           approval_expires_at=excluded.approval_expires_at,
+          approved_submission_json=NULL, approved_submission_hash=NULL,
+          approval_preview_json=NULL, approval_preview_hash=NULL,
           updated_at=excluded.updated_at
         WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
       `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now() + 24 * 60 * 60 * 1000, now(), now(), candidateId).run();
