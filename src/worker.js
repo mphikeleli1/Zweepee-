@@ -3204,7 +3204,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
           o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
