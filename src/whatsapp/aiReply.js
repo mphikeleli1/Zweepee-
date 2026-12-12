@@ -1,3 +1,4 @@
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../lib/professionalAdvicePolicy.js';
 /**
  * Builds a reply from an AI interpretation, but ONLY from deterministic facts:
  * - store/item entities are looked up in the real catalog (nothing invented),
@@ -15,6 +16,9 @@ const LABELS = {
 };
 
 export async function composeReply({ interpretation, name = 'there', searchCatalog, profile = {} }) {
+  if (isProfessionalAdviceRequest(interpretation)) {
+    return { kind: 'TEXT', text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
+  }
   const tasks = interpretation?.tasks || [];
   const real = tasks.filter((t) => t.intent !== 'OTHER' && t.intent !== 'SMALL_TALK_GREETING' && t.confidence >= 0.5);
 
