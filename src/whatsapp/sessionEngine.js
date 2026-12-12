@@ -2374,30 +2374,30 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if ((activeGoogleJourneyType === 'google_drive_file_selection' || activeGoogleJourneyType === 'google_drive_management') && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (activeGoogleJourneyType === 'google_drive_management' && earlyDriveSession.driveManagementDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+      const draft = earlyDriveSession.driveManagementDraft;
+      const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
+      if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId: waId, provider: 'google-workspace', domain: 'documents',
+          action: 'drive.move', accountId: draft.accountEmail,
+          input: { email: draft.accountEmail, fileId: draft.file.id, folderId: folder.id }
+        });
+        earlyDriveSession.pendingUniversalExecution = {
+          id: prepared.id, previewVersion: prepared.previewVersion,
+          service: 'Google Drive', action: 'move file'
+        };
+        delete earlyDriveSession.driveManagementDraft;
+        await this.saveSession(waId, earlyDriveSession);
+        return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
+      } catch (_) {
+        return { text: 'I could not prepare the move. The file has not been moved.' };
+      }
+    }
+    if ((activeGoogleJourneyType === 'google_drive_file_selection' || (activeGoogleJourneyType === 'google_drive_management' && earlyDriveSession.driveManagementDraft?.step === 'select')) && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
-      if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
-        const draft = earlyDriveSession.driveManagementDraft;
-        const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
-        if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
-        try {
-          const prepared = await this.universalExecution.service.prepare({
-            userId: waId, provider: 'google-workspace', domain: 'documents',
-            action: 'drive.move', accountId: draft.accountEmail,
-            input: { email: draft.accountEmail, fileId: draft.file.id, folderId: folder.id }
-          });
-          earlyDriveSession.pendingUniversalExecution = {
-            id: prepared.id, previewVersion: prepared.previewVersion,
-            service: 'Google Drive', action: 'move file'
-          };
-          delete earlyDriveSession.driveManagementDraft;
-          await this.saveSession(waId, earlyDriveSession);
-          return { text: `📁 *Google Drive move preview — not moved*\\n\\nFile: ${draft.file.name}\\nDestination folder: ${folder.name}\\nAccount: ${draft.accountEmail}\\n\\nReply YES to move this file, or NO to cancel.` };
-        } catch (_) {
-          return { text: 'I could not prepare the move. The file has not been moved.' };
-        }
-      }
       if (earlyDriveSession.driveManagementDraft?.step === 'select') {
         const draft = earlyDriveSession.driveManagementDraft;
         draft.file = selected;
