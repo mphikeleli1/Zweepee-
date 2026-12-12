@@ -4,6 +4,9 @@ ALTER TABLE restaurant_menus ADD COLUMN prep_time_minutes INTEGER NOT NULL DEFAU
   CHECK (prep_time_minutes BETWEEN 10 AND 180);
 
 ALTER TABLE restaurant_orders ADD COLUMN restaurant_accepted_at INTEGER;
+ALTER TABLE restaurant_orders ADD COLUMN prep_target_minutes INTEGER NOT NULL DEFAULT 30
+  CHECK (prep_target_minutes BETWEEN 10 AND 180);
+ALTER TABLE restaurant_orders ADD COLUMN prep_started_at INTEGER;
 ALTER TABLE restaurant_orders ADD COLUMN prep_deadline_at INTEGER;
 ALTER TABLE restaurant_orders ADD COLUMN prep_status TEXT NOT NULL DEFAULT 'NOT_STARTED'
   CHECK (prep_status IN ('NOT_STARTED','PREPARING','READY','DELAYED','OVERDUE','ESCALATED','UNRESOLVED'));
