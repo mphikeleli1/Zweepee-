@@ -361,12 +361,12 @@ export class WhatsAppSessionEngine {
     const session = await this.getSession(waId);
     // Free text must arrive with the worker's canonical, message-bound AI envelope.
     // Never create a second classification authority inside the session engine.
-    if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
+    if (!interpretationEnvelope && rawInboundText) {
       return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
     }
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons are typed protocol events; any accompanying free text is still classified.
-    if (!buttonPayload && rawInboundText) {
+    if (rawInboundText) {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
@@ -411,7 +411,7 @@ export class WhatsAppSessionEngine {
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
     // This front-door stop protects every downstream raw-text parser.
-    if (!buttonPayload && rawInboundText &&
+    if (rawInboundText &&
         (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
         interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
       if (frontDoorSession.pendingUniversalExecution) {
