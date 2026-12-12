@@ -1989,6 +1989,55 @@ export class RestaurantMenuService {
       : { updated: false, reason: 'ORDER_NOT_ELIGIBLE_FOR_DELAY' };
   }
 
+  async requestUnresolvedPaidOrderCancellation(customerPhone, orderId) {
+    if (!this.db?.batch || !String(customerPhone || '').trim() ||
+        !String(orderId || '').trim()) {
+      return { updated: false, reason: 'INVALID_REQUEST' };
+    }
+    const now = Date.now();
+    const eventId = `${String(orderId)}:PAID_PREP_UNRESOLVED_CANCEL_REQUESTED`;
+    const message = `⚠️ *Customer requested cancellation of an unresolved paid order*\\n\\nOrder: *${String(orderId)}*\\nThe customer has requested cancellation after the 45-minute preparation escalation. Do not dispatch or hand over food. A full original-payment refund is subject to the independent two-person review process; no refund has been submitted yet.`;
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_orders
+        SET customer_cancel_requested_at=?, updated_at=?
+        WHERE order_id=? AND customer_phone=?
+          AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED'
+          AND prep_status='UNRESOLVED'
+          AND courier_booking_state='NOT_STARTED'
+          AND courier_booking_id IS NULL
+          AND customer_cancel_requested_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id AND (
+              r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
+              r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED',
+                'BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+            )
+          )`).bind(now, now, String(orderId), String(customerPhone)),
+      this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_cancellation_notifications
+        (event_id, order_id, recipient_phone, message_text, notification_state, created_at, updated_at)
+        SELECT ?, o.order_id, m.owner_phone, ?, 'PENDING', ?, ?
+        FROM restaurant_orders o
+        JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.order_id=? AND o.customer_phone=?
+          AND o.customer_cancel_requested_at=? AND m.owner_phone IS NOT NULL
+          AND TRIM(m.owner_phone)<>''`)
+        .bind(eventId, message, now, now, String(orderId), String(customerPhone), now)
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      const row = await this.db.prepare(`SELECT customer_phone, status, payment_status,
+        payment_split_state, prep_status, courier_booking_state, courier_booking_id,
+        customer_cancel_requested_at
+        FROM restaurant_orders WHERE order_id=? LIMIT 1`).bind(String(orderId)).first();
+      if (!row) return { updated: false, reason: 'NOT_FOUND' };
+      if (String(row.customer_phone) !== String(customerPhone)) return { updated: false, reason: 'NOT_AUTHORISED' };
+      if (row.customer_cancel_requested_at) return { updated: false, reason: 'ALREADY_REQUESTED' };
+      return { updated: false, reason: 'NOT_ELIGIBLE' };
+    }
+    return { updated: true, notificationQueued: Number(results?.[1]?.meta?.changes || 0) === 1 };
+  }
+
   async cancelPendingOrder(customerPhone, orderId) {
     if (!this.db?.batch || !String(customerPhone || '').trim() || !String(orderId || '').trim()) {
       return { updated: false, reason: 'INVALID_REQUEST' };
