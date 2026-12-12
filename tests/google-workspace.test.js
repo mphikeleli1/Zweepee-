@@ -206,7 +206,7 @@ function whatsappEmailHarness() {
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
-    const isJob = /\\b(work|job)\\b/i.test(String(text));
+    const isJob = /\b(work|job)\b/i.test(String(text));
     return { ok:true, interpretation:{ tasks:[{ intent:isJob?'JOB_SEEKING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
@@ -688,4 +688,20 @@ test('Google Drive response reader caps streamed text when Content-Length is abs
 test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
+});
+
+
+test('a new AI-interpreted request does not approve or erase a pending Google preview', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const pendingBefore = { ...engine.session.pendingUniversalExecution };
+  const result = await engine.handleIncomingMessage('27820000000','I need work');
+  assert.ok(result.text);
+  assert.equal(calls.execute,0);
+  assert.equal(engine.session.pendingUniversalExecution.id,pendingBefore.id);
+  assert.equal(engine.session.pendingUniversalExecution.previewVersion,pendingBefore.previewVersion);
+  assert.doesNotMatch(result.text,/awaiting approval/i);
 });
