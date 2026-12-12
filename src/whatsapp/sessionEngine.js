@@ -3940,11 +3940,11 @@ export class WhatsAppSessionEngine {
       const backMatch = menuText.match(/^we have\s+(.+?)\s+again[.! ]*$/i) || menuText.match(/^(.+?) is back[.! ]*$/i);
       if (pauseMatch || resumeMatch) {
         const changed = await menuService.setRestaurantStatus(waId, pauseMatch ? 'PAUSED' : 'ACTIVE');
-        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : 'I could not find a restaurant menu linked to this WhatsApp number. Send *add my restaurant* to get started.' };
+        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
       }
       if (outMatch || backMatch) {
         const result = await menuService.updateItemAvailability(waId, (outMatch || backMatch)[1], !!backMatch);
-        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.') };
+        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.')) };
       }
     }
 
@@ -3962,7 +3962,7 @@ export class WhatsAppSessionEngine {
         }
         return { text: result.ambiguous
           ? 'I found more than one matching item. Please use the exact full menu item name.'
-          : 'I could not find that item on your restaurant menu. Please use its exact menu name.' };
+          : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
       }
     }
 
