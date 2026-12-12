@@ -29,9 +29,10 @@ function lockDb() {
                 return { meta: { changes: 1 } };
               }
               if (sql.includes('DELETE FROM mrai_action_approval_locks')) {
-                const [userId, approvalId, domain] = args;
+                const [userId, approvalId, domain, action, resourceId, payloadHash] = args;
                 const row = rows.get(userId);
-                if (row && row.approvalId === approvalId && (!domain || row.domain === domain)) {
+                if (row && row.approvalId === approvalId && row.domain === domain &&
+                    row.action === action && row.resourceId === resourceId && row.payloadHash === payloadHash) {
                   rows.delete(userId);
                   return { meta: { changes: 1 } };
                 }
@@ -118,15 +119,22 @@ test('expired reservation can be replaced but an active reservation cannot be ov
   assert.equal(db.rows.get('27820000002').approvalId, 'new-after-expiry');
 });
 
-test('release is scoped to the exact actor and approval id', async () => {
+test('release requires exact actor, approval, domain, action, resource and payload hash', async () => {
   const db = lockDb();
   await reserveActionApproval(db, {
     userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL',
     action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'h1',
     expiresAt: 5000, now: 1000
   });
-  assert.equal(await releaseActionApproval(db, '27820000003', 'wrong-id', 'SENTINEL'), false);
-  assert.equal(await releaseActionApproval(db, '27820000003', 'a1', 'SENTINEL'), true);
+  const exact = {
+    userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'h1'
+  };
+  assert.equal(await releaseActionApproval(db, { ...exact, approvalId: 'wrong-id' }), false);
+  assert.equal(await releaseActionApproval(db, { ...exact, action: 'DELETE_ACCOUNT' }), false);
+  assert.equal(await releaseActionApproval(db, { ...exact, resourceId: 'other-resource' }), false);
+  assert.equal(await releaseActionApproval(db, { ...exact, payloadHash: 'wrong-hash' }), false);
+  assert.equal(await releaseActionApproval(db, exact), true);
   assert.equal(db.rows.size, 0);
 });
 
