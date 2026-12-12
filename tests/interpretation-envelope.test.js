@@ -13,6 +13,19 @@ WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: tru
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
 
+
+test('professional-advice intent matching is case- and whitespace-insensitive', () => {
+  const interpretation = normalizeInterpretation({
+    tasks: [{
+      intent: ' professional_advice ',
+      evidence: 'unmatched paraphrase',
+      confidence: 0.4
+    }]
+  }, 'What should I do legally?', null);
+  assert.equal(interpretation.tasks[0].intent, 'PROFESSIONAL_ADVICE');
+  assert.equal(isProfessionalAdviceRequest(interpretation), true);
+});
+
 test('professional-advice classification survives evidence-grounding rejection and blocks mixed intents', () => {
   const interpretation = normalizeInterpretation({
     language: 'en',
