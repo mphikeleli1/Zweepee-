@@ -3458,7 +3458,7 @@ export class WhatsAppSessionEngine {
             }
           }
           await this.saveSession(waId, pendingSession);
-          return { text: 'I have your instruction, but no verified provider submission connection is available. Nothing has been submitted or lodged.', execution: result };
+          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
         }
         await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
