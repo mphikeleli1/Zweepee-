@@ -1,10 +1,12 @@
-import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
+
+// Neutral test-only standalone classifier for active-journey fixtures.
+WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
