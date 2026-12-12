@@ -1834,8 +1834,8 @@ test('stale replacement-delivery customer and owner notices are quarantined for 
   assert.match(statements[1].sql, /owner_notice_state='PROCESSING'/);
   assert.match(statements[1].sql, /owner_notice_state='UNCERTAIN'/);
   for (const statement of statements) {
-    assert.match(statement.sql, /offer_state IN \\('PENDING_APPROVAL','EXPIRED'\\)/);
-    assert.match(statement.sql, /updated_at<=\\?/);
+    assert.match(statement.sql, /offer_state IN \('PENDING_APPROVAL','EXPIRED'\)/);
+    assert.match(statement.sql, /updated_at<=\?/);
     assert.deepEqual(statement.args, [600000, 300000]);
   }
   assert.equal(await service.quarantineStaleFoodDeliveryRecoveryNotices(600000, 1000), 0);
