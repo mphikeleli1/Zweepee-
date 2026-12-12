@@ -2,11 +2,12 @@ import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 import { getDestination, resolveDestination } from './lib/destinationRegistry.js';
 /**
- * AI intent layer (SHADOW MODE).
+ * Authoritative AI intent interpretation boundary.
  *
- * The AI only *reads* a message and proposes what the user wants as structured data.
- * It never executes anything, never chooses prices/stores/people, and its output is
- * validated against a fixed whitelist. Deterministic rule books stay in charge.
+ * AI discovers and classifies what the user means, including multi-intent messages
+ * and active-journey answers. Its output is grounded, bounded and validated before
+ * routing. It never executes actions or invents provider facts. Deterministic
+ * handlers validate inputs, enforce approvals and perform all execution.
  */
 // Tried in order. If Cloudflare retires one, the next is used automatically.
 // Set a Worker variable AI_MODEL to force a specific model first.
