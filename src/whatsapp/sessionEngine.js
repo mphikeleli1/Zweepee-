@@ -2295,6 +2295,7 @@ export class WhatsAppSessionEngine {
     }
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    const googleWorkspaceOperation = interpretationEnvelope?.tasks?.find(task => task.intent === 'GOOGLE_WORKSPACE_ACTION')?.entities?.operation || null;
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
@@ -2337,7 +2338,7 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (aiConfirmedJourneyAnswer && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2356,7 +2357,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (aiConfirmedJourneyAnswer && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
@@ -2443,9 +2444,9 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
     }
-    if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
+    if (googleWorkspaceOperation === 'DRIVE_SEARCH' && (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
         explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
-        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
+        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document '))) {
       const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
@@ -2477,7 +2478,7 @@ export class WhatsAppSessionEngine {
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
-    if (intakeSession.googleDocDraft) {
+    if (aiConfirmedJourneyAnswer && intakeSession.googleDocDraft) {
       const draft = intakeSession.googleDocDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.googleDocDraft;
@@ -2544,7 +2545,7 @@ export class WhatsAppSessionEngine {
       return { text: `What should the Google Doc be called? It will be created under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (intakeSession.driveBrowseDraft?.step === 'query') {
+    if (aiConfirmedJourneyAnswer && intakeSession.driveBrowseDraft?.step === 'query') {
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveBrowseDraft;
         await this.saveSession(waId, intakeSession);
@@ -2564,7 +2565,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (intakeSession.driveFolderDraft) {
+    if (aiConfirmedJourneyAnswer && intakeSession.driveFolderDraft) {
       const draft = intakeSession.driveFolderDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveFolderDraft;
@@ -2595,7 +2596,7 @@ export class WhatsAppSessionEngine {
 
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
-    if (intakeSession.driveManagementDraft) {
+    if (aiConfirmedJourneyAnswer && intakeSession.driveManagementDraft) {
       const draft = intakeSession.driveManagementDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveManagementDraft;
@@ -2710,7 +2711,7 @@ export class WhatsAppSessionEngine {
 
     // Google Drive file creation: gather content first, then prepare an immutable
     // execution preview. The only write path is the shared explicit YES approval.
-    if (intakeSession.driveWriteDraft) {
+    if (aiConfirmedJourneyAnswer && intakeSession.driveWriteDraft) {
       const draft = intakeSession.driveWriteDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveWriteDraft;
@@ -2829,7 +2830,7 @@ export class WhatsAppSessionEngine {
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (aiConfirmedJourneyAnswer && gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = gmailInboxSelection.messages?.[selectedIndex];
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
@@ -2847,7 +2848,7 @@ export class WhatsAppSessionEngine {
     }
 
     const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
-    if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (aiConfirmedJourneyAnswer && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
@@ -2867,7 +2868,7 @@ export class WhatsAppSessionEngine {
     const isDriveSearch = driveCommand === 'show my drive' || driveCommand === 'list my drive' ||
       driveCommand === 'check my drive' || driveCommand.startsWith('search drive ') ||
       driveCommand.startsWith('find file ') || driveCommand.startsWith('find document ');
-    if (isDriveSearch) {
+    if (googleWorkspaceOperation === 'DRIVE_SEARCH' && isDriveSearch) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -2894,8 +2895,8 @@ export class WhatsAppSessionEngine {
     }
 
     const calendarCommand = normalisedMessage.toLowerCase();
-    if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
-        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
+    if (googleWorkspaceOperation === 'CALENDAR_LIST' && (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
+        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -2914,11 +2915,11 @@ export class WhatsAppSessionEngine {
     }
 
     const gmailCommand = normalisedMessage.toLowerCase();
-    if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
+    if (googleWorkspaceOperation === 'GMAIL_SEARCH' && (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
         gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
         gmailCommand === 'show gmail' || gmailCommand === 'check my gmail' ||
         gmailCommand.startsWith('search my gmail ') || gmailCommand.startsWith('search gmail ') ||
-        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox ')) {
+        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox '))) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -3030,8 +3031,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
-        /^send an email to\s+/i.test(normalisedMessage)) {
+    if (googleWorkspaceOperation === 'EMAIL_SEND' && (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
+        /^send an email to\s+/i.test(normalisedMessage))) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
         return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
@@ -3055,7 +3056,7 @@ export class WhatsAppSessionEngine {
 
     // Shared Google Workspace action flow: Calendar and Docs use the same
     // prepare -> preview -> explicit approval -> provider verification lifecycle.
-    if (intakeSession.workspaceDraft) {
+    if (aiConfirmedJourneyAnswer && intakeSession.workspaceDraft) {
       const draft = intakeSession.workspaceDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.workspaceDraft;
@@ -3122,10 +3123,10 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
+    if ((googleWorkspaceOperation === 'CALENDAR_CREATE' || googleWorkspaceOperation === 'DOC_CREATE') && (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
         /^create calendar event[.! ]*$/i.test(normalisedMessage) ||
         /^schedule an? (event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage)) {
+        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage))) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
