@@ -3181,12 +3181,18 @@ export class WhatsAppSessionEngine {
       if (!exactJobAnswer && !unrelatedNewTask && !isGreeting) {
         return { text: 'I have not used that message to change your job profile because it was not confirmed as an answer to the current question. Your saved answers are unchanged. You can answer the question shown or make a separate request.' };
       }
-      if (exitWords || (isGreeting && !jstate.isPaused)) {
+      if (exitWords) {
+        jstate.isPaused = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
         session.jobOnboardingActive = false;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        session.parkedJobOnboarding = true;
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
-      } else {
+        return { text: `No problem. Your job profile is safely paused with its saved answers. Tell me *continue my job profile* when you want to resume. 👍` };
+      }
+      if (isGreeting && !jstate.isPaused) {
+        return { text: `Welcome back. Your job profile is still saved. Answer the current question whenever you're ready, or ask me to do something else.` };
+      }
+      {
         const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
         if (jres.completed) {
           session.jobOnboardingActive = false;
