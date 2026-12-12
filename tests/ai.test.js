@@ -528,3 +528,20 @@ test('AI active journey: verifier disagreement on the mapped choice fails closed
   });
   assert.equal(result.ok, false);
 });
+
+
+test('AI employment controls: action enums are accepted only for their dedicated intents', () => {
+  const message = 'Please approve application MR-ABC-123 and approve my CV';
+  const parsed = { language: 'en', tasks: [
+    { intent: 'JOB_APPLICATION_DECISION', summary: 'approve application', evidence: 'approve application MR-ABC-123', entities: { action: 'APPROVE', applicationRef: 'MR-ABC-123' }, missing: [], confidence: 0.98 },
+    { intent: 'CV_REVIEW', summary: 'approve CV', evidence: 'approve my CV', entities: { action: 'APPROVE' }, missing: [], confidence: 0.97 }
+  ] };
+  const result = normalizeInterpretation(parsed, message);
+  assert.equal(result.tasks[0].entities.action, 'APPROVE');
+  assert.equal(result.tasks[0].entities.applicationRef, 'MR-ABC-123');
+  assert.equal(result.tasks[1].entities.action, 'APPROVE');
+  const wrong = normalizeInterpretation({ language: 'en', tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'food', evidence: 'approve my CV', entities: { action: 'APPROVE' }, missing: [], confidence: 0.9 }
+  ] }, 'approve my CV');
+  assert.equal(wrong.tasks[0].entities.action, undefined);
+});
