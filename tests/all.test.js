@@ -484,8 +484,12 @@ test('23. A2A Commerce Autonomous Price Negotiation', () => {
     sellerMinCents: 320000
   });
 
-  assert.equal(result.agreed, true);
-  assert.equal(result.agreedPriceCents, 325000);
+  assert.equal(result.agreed, false);
+  assert.equal(result.status, 'PROPOSAL_ONLY');
+  assert.equal(result.proposedPriceCents, 325000);
+  assert.equal(result.requiresBuyerApproval, true);
+  assert.equal(result.requiresSellerApproval, true);
+  assert.equal(result.executed, false);
 });
 
 test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', async () => {
