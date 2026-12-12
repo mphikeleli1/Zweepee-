@@ -178,6 +178,7 @@ test('application approval atomically rechecks vacancy freshness and exact actio
     async batch(batchStatements) {
       statements.push(...batchStatements);
       if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
       assert.equal(batchStatements.length, 4);
       approvalUpdateSql = batchStatements[0].sql;
       approvalUpdateArgs = batchStatements[0].args;
@@ -234,6 +235,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
     async batch(batchStatements) {
       statements.push(...batchStatements);
       if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
       assert.equal(batchStatements.length, 4);
       const update = batchStatements[0];
       assert.match(update.sql, /l.action=\\?/);
