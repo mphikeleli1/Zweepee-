@@ -1293,15 +1293,18 @@ export default {
             const flow = savedWhatsAppSession.flow;
             const ruleBook = getRuleBookFlow(flow.rb);
             const problem = ruleBook?.problems?.find((item) => item.id === flow.problem);
-            const currentQuestion = problem?.questions?.[Number(flow.stepIndex) || 0]?.prompt ||
-              ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question ||
-              'Answer the current question in your saved guided task, or say CANCEL to stop.';
+            const currentQuestion = !flow.problem
+              ? ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question || 'Describe what is happening in your saved guided task.'
+              : problem?.questions?.[Number(flow.stepIndex ?? flow.i) || 0]?.prompt || flow.currentQuestion || flow.question ||
+                'Answer the current question in your saved guided task, or say CANCEL to stop.';
             return {
               type: 'guided-rulebook-flow',
               step: String(flow.stepIndex ?? flow.i ?? 'IN_PROGRESS'),
               stateVersion: Number(flow.stateVersion) || 1,
               currentQuestion: String(currentQuestion),
-              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              answerContract: !flow.problem
+                ? { type: 'choice', values: (ruleBook?.problems || []).map(item => item.id.toLowerCase()) }
+                : { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
               knownFields: Object.keys(flow.answers || {})
             };
           }
