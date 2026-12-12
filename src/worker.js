@@ -3252,7 +3252,19 @@ export default {
           WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
               AND o.courier_booking_state='REJECTED')
             OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
-              AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED')
+              AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+              AND (
+                NOT EXISTS (SELECT 1 FROM food_refunds fr
+                  WHERE fr.order_id=o.order_id AND fr.status='PROCESSED')
+                OR EXISTS (
+                  SELECT 1 FROM restaurant_food_delivery_recovery_quotes failed_recovery
+                  WHERE failed_recovery.order_id=o.order_id
+                    AND failed_recovery.offer_state='BOOKED'
+                    AND failed_recovery.payment_state='VERIFIED'
+                    AND NOT EXISTS (SELECT 1 FROM food_delivery_recovery_refunds rr
+                      WHERE rr.approval_id=failed_recovery.approval_id AND rr.status='PROCESSED')
+                )
+              ))
             OR o.restaurant_notification_state='UNCERTAIN'
             OR o.courier_booking_state='UNCERTAIN'
             OR o.courier_booking_customer_notice_state='UNCERTAIN'
@@ -3327,7 +3339,7 @@ export default {
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
         failedDeliveryReviewWorkflow: {
-          failedPaidOrdersRemainVisibleUntilResolved: true,
+          failedPaidOrdersRemainVisibleWhileAnyPaymentLegNeedsReview: true,
           originalFoodPaymentRequestEndpoint: '/api/v25/food/refunds/request',
           replacementDeliveryPaymentRequestEndpoint: '/api/v25/food/recovery-refunds/request',
           automaticRefunds: false,
