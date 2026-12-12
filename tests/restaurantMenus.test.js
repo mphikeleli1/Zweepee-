@@ -871,26 +871,33 @@ test('a reported preparation delay moves the active SLA deadline, not just its d
 });
 
 test('only the registered restaurant owner can confirm a verified paid order ready', async () => {
-  let write;
+  let writes = [];
   const db = {
     prepare: sql => ({
       bind: (...args) => ({
         sql, args,
-        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; },
+        run: async () => ({ meta: { changes: 1 } }),
         first: async () => ({ order_id: 'paid-order-1', customer_phone: '+27821111111', restaurant_name: 'Local Grill' })
       })
     }),
     batch: async statements => {
-      write = statements[0];
+      writes = statements;
       return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const result = await new RestaurantMenuService(db).confirmOrderReady('+27820000000', 'paid-order-1');
   assert.equal(result.updated, true);
-  assert.match(write.sql, /status='PAID'/);
-  assert.match(write.sql, /payment_split_state='VERIFIED'/);
-  assert.match(write.sql, /m\.owner_phone=\?/);
-  assert.match(write.sql, /prep_status='READY'/);
+  assert.equal(writes.length, 2);
+  assert.match(writes[0].sql, /status='PAID'/);
+  assert.match(writes[0].sql, /payment_status='PAID'/);
+  assert.match(writes[0].sql, /payment_split_state='VERIFIED'/);
+  assert.match(writes[0].sql, /m\\.owner_phone=\\?/);
+  assert.match(writes[0].sql, /prep_status='READY'/);
+  assert.match(writes[0].sql, /prep_ready_at=\\?/);
+  assert.match(writes[1].sql, /prep_ready_at=\\?/);
+  assert.match(writes[1].sql, /payment_status='PAID'/);
+  assert.ok(writes[1].args.includes('paid-order-1:FOOD_READY'));
+  assert.equal(writes[1].args.at(-1), writes[0].args[0]);
 });
 
 test('releases a courier booking claim only from an in-flight or uncertain paid order with no booking', async () => {
