@@ -557,6 +557,39 @@ test('26. Foundational advice prohibition blocks medical, legal, financial, tax 
   }
 });
 
+test('26D. A stale Google Workspace answer cannot advance a newer draft version', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const waId = '27888888888';
+  const session = {
+    driveWriteDraft: { step: 'content', accountEmail: 'owner@example.com', name: 'Report.txt' },
+    workspaceStateVersion: 5
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
+  const message = 'The report body';
+  const envelope = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: message, answer_value: message }
+      }
+    },
+    messageId: 'workspace-stale-answer-1',
+    actorId: waId,
+    rawText: message,
+    stateVersion: '4',
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
+  });
+  assert.equal(envelope.ok, true);
+  const result = await engine.handleIncomingMessage(
+    waId, message, null, null, envelope.envelope, 'workspace-stale-answer-1'
+  );
+  assert.match(result.text, /draft or result list is unchanged/i);
+  assert.equal(session.driveWriteDraft.step, 'content');
+});
+
 test('26C. An unrelated request cannot be consumed as Google Workspace draft content', async () => {
   const engine = new WhatsAppSessionEngine();
   const waId = '27888888888';
