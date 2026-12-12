@@ -186,6 +186,16 @@ test('candidate-reported external application is tracked without claiming provid
 
 
 test('application approval atomically rechecks vacancy freshness and exact action reservation', async () => {
+  const approvalRow = {
+    application_id: 'app_approval_race', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-RACE', candidate_id: 'candidate_race',
+    full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
+    vacancy_id: 'vacancy_race', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, approval_expires_at: Date.now() + 86400000,
+    title: 'Driver', company_name: 'Example', application_url: 'https://example.com/apply',
+    source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(approvalRow);
   const statements = [];
   let approvalUpdateSql = '';
   let approvalUpdateArgs = [];
@@ -194,19 +204,7 @@ test('application approval atomically rechecks vacancy freshness and exact actio
       return { bind(...args) {
         const statement = {
           sql, args,
-          first: async () => ({
-            application_id: 'app_approval_race',
-            status: 'AWAITING_APPROVAL',
-            application_ref: 'MR-RACE',
-            candidate_id: 'candidate_race', full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
-            vacancy_status: 'ACTIVE',
-            source_verified: 1,
-            expires_at: null,
-            approval_expires_at: Date.now() + 86400000,
-            title: 'Driver',
-            company_name: 'Example',
-            application_url: 'https://example.com/apply'
-          }),
+          first: async () => ({ ...approvalRow, ...preview }),
           run: async () => ({ meta: { changes: 1 } })
         };
         statements.push(statement);
@@ -257,6 +255,17 @@ test('application approval atomically rechecks vacancy freshness and exact actio
 });
 
 test('application approval is atomic and cannot be approved twice', async () => {
+  const approvalRow = {
+    application_id: 'app_once', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
+    full_name: 'Candidate', phone_number: '27820000004', profile_json: '{}',
+    vacancy_id: 'vacancy_once', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: Date.now() + 86400000,
+    approval_expires_at: Date.now() + 86400000,
+    title: 'Store Assistant', company_name: 'Example Stores',
+    application_url: 'https://example.com/apply', source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(approvalRow);
   let updateCount = 0;
   let eventCount = 0;
   const statements = [];
@@ -265,14 +274,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
       return { bind(...args) {
         const statement = {
           sql, args,
-          first: async () => ({
-            application_id: 'app_once', status: 'AWAITING_APPROVAL',
-            application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004', full_name: 'Candidate', phone_number: '27820000004', profile_json: '{}',
-            vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
-            approval_expires_at: Date.now() + 86400000,
-            title: 'Store Assistant', company_name: 'Example Stores',
-            application_url: 'https://example.com/apply'
-          }),
+          first: async () => ({ ...approvalRow, ...preview }),
           run: async () => {
             if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
             return { meta: { changes: 1 } };
