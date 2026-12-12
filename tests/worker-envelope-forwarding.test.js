@@ -37,6 +37,12 @@ test('worker does not attach a competing raw-text classifier to the session engi
   assert.doesNotMatch(source, /sessionEngine\.aiInterpreter\s*=/);
 });
 
+test('worker requires a stable provider message ID before processing any sender event', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(sender\) \{[\s\S]{0,500}claimWhatsAppInboundEvent\(env\?\.DB, providerType, inboundMessageId/);
+  assert.doesNotMatch(source, /if \(sender && inboundMessageId\)\s*\{[\s\S]{0,300}claimWhatsAppInboundEvent/);
+});
+
 test('worker applies the professional-advice block before session execution', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   const gate = source.indexOf('isProfessionalAdviceRequest(frontDoorInterpretation)');
