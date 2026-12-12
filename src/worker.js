@@ -1167,7 +1167,7 @@ export default {
             return {
               type: hasProfileDraft ? 'document-profile-confirmation' : 'document-classification',
               step: hasProfileDraft ? 'AWAITING_CV_PROFILE_DECISION' : 'AWAITING_DOCUMENT_TYPE',
-              stateVersion: Number(savedWhatsAppSession.pendingDocumentIntake.stateVersion) || null,
+              stateVersion: Number(savedWhatsAppSession.pendingDocumentIntake.stateVersion) || 1,
               currentQuestion: hasProfileDraft
                 ? 'The extracted CV details are shown for review. Choose whether to add those exact extracted details to the private career profile, or attach the original CV only without importing details.'
                 : 'A document has been received and stored privately. Identify its type so it can be filed correctly.',
