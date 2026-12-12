@@ -175,11 +175,15 @@ test('owner price update refuses ambiguous matches and invalid prices', async ()
   await assert.rejects(() => service.updateItemPrice('owner', 'Chicken burger', 0), /valid positive price/i);
 });
 
-test('requires a non-empty valid menu before publishing', async () => {
-  const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
+test('legacy menu publication entry point is disabled and cannot bypass central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes += 1; return { bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }; } };
   const service = new RestaurantMenuService(db);
-  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [] }), /at least one valid/i);
-  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [{ name: 'Tea', priceCents: 0 }] }), /at least one valid/i);
+  await assert.rejects(() => service.saveConfirmedMenu({
+    ownerPhone: '27820000000', restaurantName: 'Cafe',
+    items: [{ name: 'Tea', priceCents: 2500 }]
+  }), /CENTRAL_ACTION_APPROVAL_REQUIRED/);
+  assert.equal(writes, 0);
 });
 
 
