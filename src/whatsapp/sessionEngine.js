@@ -2797,7 +2797,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Flight search retry command
-    if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
+    if (buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
       session.pendingFlight = flight;
@@ -3165,7 +3165,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         this._parkingJobOnboarding = true;
         let otherTask;
-        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); }
+        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, interpretationEnvelope, expectedMessageId); }
         finally { this._parkingJobOnboarding = false; }
         return otherTask && typeof otherTask.text === 'string'
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
@@ -4265,7 +4265,7 @@ export class WhatsAppSessionEngine {
                 expiresAt: Date.now() + (2 * 60 * 1000)
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              return await this.handleIncomingMessage(waId, text, null, null, interpretationEnvelope, expectedMessageId);
             }
           }
 
