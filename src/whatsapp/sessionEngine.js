@@ -3068,7 +3068,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && ledgerAction && (!session.flow || readOnlyLedgerCmd || ledgerAction === 'MARK_INVOICE_PAID') && !session.jobOnboardingActive) {
+    if (!buttonPayload && ledgerAction && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const ledger = await loadLedger(this.kvUsers, waId);
       const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
       if (ledgerAction === 'SHOW_OUTSTANDING_INVOICES') return { text: owedText(ledger) + openNote };
