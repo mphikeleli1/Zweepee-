@@ -39,7 +39,7 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
   if (session?.universalEmailDraft?.step) {
     return { type: 'google_workspace_email_draft', step: session.universalEmailDraft.step,
       currentQuestion: ({to:'Who should receive this email?',subject:'What is the email subject?',body:'What should the email say?'})[session.universalEmailDraft.step] || 'Please provide the requested email detail.',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (session?.workspaceDraft?.step) {
     const draft = session.workspaceDraft;
@@ -48,22 +48,22 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
       : {title:'What should the document be called?',content:'What content should the document contain?'};
     return { type: 'google_workspace_draft', kind: draft.kind, step: draft.step,
       currentQuestion: questions[draft.step] || 'Please provide the requested detail.',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (session?.driveFolderDraft?.step) {
     return { type: 'google_drive_folder_draft', step: session.driveFolderDraft.step,
       currentQuestion: 'What should the new Google Drive folder be called?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (session?.driveWriteDraft?.step) {
     return { type: 'google_drive_file_draft', step: session.driveWriteDraft.step,
       currentQuestion: session.driveWriteDraft.step === 'name' ? 'What should the new Drive file be called?' : 'What exact text should be saved in the file?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (session?.googleDocDraft?.step) {
     return { type: 'google_docs_draft', step: session.googleDocDraft.step,
       currentQuestion: session.googleDocDraft.step === 'title' ? 'What should the document be called?' : 'What should the document contain?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (session?.driveManagementDraft?.step) {
     const d = session.driveManagementDraft;
@@ -77,15 +77,15 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
   if (session?.driveBrowseDraft?.step) {
     return { type: 'google_drive_browse', step: session.driveBrowseDraft.step,
       currentQuestion: 'Which folder should I browse, or which result should I select?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (Array.isArray(session?.driveFileResults?.files) && session.driveFileResults.files.length) {
     return { type: 'google_drive_file_selection', currentQuestion: 'Which numbered Drive file do you want to open?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   if (Array.isArray(session?.gmailInboxResults?.messages) && session.gmailInboxResults.messages.length) {
     return { type: 'google_gmail_message_selection', currentQuestion: 'Which numbered Gmail message do you want to open?',
-      answerContract: { type: 'free_text' } };
+      answerContract: { type: 'free_text_or_cancel' } };
   }
   return null;
 }
