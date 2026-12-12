@@ -3046,7 +3046,6 @@ export class WhatsAppSessionEngine {
       }
     }
     if (hasWorkspaceAction('LIST_DRIVE', 'SEARCH_DRIVE')) {
-      const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
