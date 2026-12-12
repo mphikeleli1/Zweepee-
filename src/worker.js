@@ -1099,8 +1099,8 @@ export default {
         const incomingForIntent = String(messageText || '').trim();
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        const savedEmploymentState = sender
+          ? await new JobSeekerOnboardingEngine(env?.USERS_KV).getOnboardingState(sender)
           : null;
         const savedSessionState = !buttonPayload && !locationObj && incomingForIntent.length > 0
           ? await sessionEngine.getSession(sender)
