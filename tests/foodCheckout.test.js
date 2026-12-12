@@ -1051,3 +1051,9 @@ test('scheduled recovery pass reconciles legacy approval tombstones before quote
   const candidatesAt = workerSource.indexOf('const recoveryCandidates =', staleAt);
   assert.ok(reconcileAt >= 0 && staleAt > reconcileAt && candidatesAt > staleAt);
 });
+
+test('customer cancellation notice distinguishes queued restaurant notification from confirmed delivery', () => {
+  const sessionSource = readFileSync(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
+  assert.match(sessionSource, /A notification has been queued for the restaurant instructing them not to dispatch or hand over the food; delivery of that notice is not yet confirmed\./);
+  assert.doesNotMatch(sessionSource, /The restaurant has been notified not to dispatch or hand over the food\./);
+});
