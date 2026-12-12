@@ -3274,6 +3274,99 @@ export default {
         }
       }
 
+      // Restaurant preparation SLA: reminders and escalation are notifications only.
+      // No stage cancels a paid order, issues a refund, or dispatches a courier.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status=CASE WHEN prep_status='PREPARING' THEN 'OVERDUE' ELSE prep_status END,
+            prep_customer_20_notice_state='PENDING',
+            prep_owner_20_notice_state='PENDING',
+            updated_at=?
+        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+          AND prep_status IN ('PREPARING','DELAYED')
+          AND restaurant_accepted_at<=?
+          AND (prep_customer_20_notice_state='PENDING' OR prep_owner_20_notice_state='PENDING')`)
+        .bind(now, now - 20 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status=CASE WHEN prep_status IN ('PREPARING','DELAYED','OVERDUE') THEN 'OVERDUE' ELSE prep_status END,
+            prep_customer_30_notice_state='PENDING',
+            prep_owner_30_notice_state='PENDING',
+            updated_at=?
+        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+          AND prep_status IN ('PREPARING','DELAYED','OVERDUE')
+          AND restaurant_accepted_at<=?
+          AND (prep_customer_30_notice_state='PENDING' OR prep_owner_30_notice_state='PENDING')`)
+        .bind(now, now - 30 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status='ESCALATED', prep_owner_40_notice_state='PENDING', updated_at=?
+        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+          AND prep_status IN ('PREPARING','DELAYED','OVERDUE')
+          AND restaurant_accepted_at<=? AND prep_owner_40_notice_state='PENDING'`)
+        .bind(now, now - 40 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status='UNRESOLVED',
+            prep_customer_45_notice_state='PENDING',
+            prep_owner_45_notice_state='PENDING',
+            updated_at=?
+        WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
+          AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED')
+          AND restaurant_accepted_at<=?
+          AND (prep_customer_45_notice_state='PENDING' OR prep_owner_45_notice_state='PENDING')`)
+        .bind(now, now - 45 * 60 * 1000).run();
+
+      const prepNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
+        o.prep_customer_30_notice_state, o.prep_owner_30_notice_state,
+        o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
+        o.prep_owner_45_notice_state, o.prep_status, m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.status='ACCEPTED_BY_RESTAURANT' AND (
+          o.prep_customer_20_notice_state='PENDING' OR o.prep_owner_20_notice_state='PENDING'
+          OR o.prep_customer_30_notice_state='PENDING' OR o.prep_owner_30_notice_state='PENDING'
+          OR o.prep_owner_40_notice_state='PENDING'
+          OR o.prep_customer_45_notice_state='PENDING' OR o.prep_owner_45_notice_state='PENDING')
+        ORDER BY o.restaurant_accepted_at ASC LIMIT 20`).all();
+      const prepStages = [
+        ['prep_customer_20_notice_state','customer','20-minute preparation check-in'],
+        ['prep_owner_20_notice_state','owner','20-minute preparation reminder'],
+        ['prep_customer_30_notice_state','customer','Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.'],
+        ['prep_owner_30_notice_state','owner','The 30-minute preparation target has passed. Please update the customer with a realistic ETA.'],
+        ['prep_owner_40_notice_state','owner','The order is 40 minutes old and has been escalated for human support intervention.'],
+        ['prep_customer_45_notice_state','customer','Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.'],
+        ['prep_owner_45_notice_state','owner','The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
+      ];
+      const prepText = {
+        prep_customer_20_notice_state: 'A quick update: your restaurant is preparing your order. We will keep you informed.',
+        prep_owner_20_notice_state: 'Please confirm preparation progress and update the customer if delayed.',
+        prep_customer_30_notice_state: 'Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.',
+        prep_owner_30_notice_state: 'The 30-minute preparation target has passed. Please update the customer with a realistic ETA.',
+        prep_owner_40_notice_state: 'The order is 40 minutes old and has been escalated for human support intervention.',
+        prep_customer_45_notice_state: 'Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.',
+        prep_owner_45_notice_state: 'The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.'
+      };
+      for (const notice of prepNotices.results || []) {
+        for (const [column, recipient] of prepStages) {
+          if (notice[column] !== 'PENDING') continue;
+          const phone = recipient === 'customer' ? notice.customer_phone : notice.owner_phone;
+          const claimed = await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='PROCESSING', updated_at=?
+            WHERE order_id=? AND ${column}='PENDING'`).bind(now, notice.order_id).run();
+          if (Number(claimed?.meta?.changes || 0) !== 1) continue;
+          if (!phone) {
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='REJECTED' WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(notice.order_id).run();
+            continue;
+          }
+          try {
+            await whatsapp.sendMessage(phone, { text: `🍽️ *Order ${notice.order_id}*\n\n${prepText[column]}` });
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='SENT', updated_at=? WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(Date.now(), notice.order_id).run();
+          } catch (error) {
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='UNCERTAIN' WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(notice.order_id).run();
+            console.error('[food-preparation-notice] send outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+      }
+
       const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
         m.owner_phone
