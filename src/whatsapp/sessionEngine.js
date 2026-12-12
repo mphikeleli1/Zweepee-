@@ -288,7 +288,7 @@ export class WhatsAppSessionEngine {
       type: 'HEAVYWEIGHT_GUIDE',
       ruleBooksLoaded: [destinationId],
       destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
-      text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\\n\\n*Preparation checklist*\\n• ${guide.checklist.join('\\n• ')}\\n\\n*Official starting point:* ${guide.officialUrl}\\n\\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Nothing will be submitted, paid or changed with the official provider.`
+      text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Nothing will be submitted, paid or changed with the official provider.`
     };
   }
 
