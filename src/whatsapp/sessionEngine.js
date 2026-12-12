@@ -2654,7 +2654,8 @@ export class WhatsAppSessionEngine {
     const applicationStatusTask = !buttonPayload
       ? interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_APPLICATIONS_STATUS')
       : null;
-    if (applicationStatusTask && applicationStatusTask.entities?.action !== 'REPORT_SUBMITTED') {
+    if (applicationStatusTask && applicationStatusTask.entities?.action !== 'REPORT_SUBMITTED' &&
+        (!session.pendingAgentExecution || applicationStatusTask.entities?.applicationRef)) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -2665,7 +2666,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && (hasIntent('CV_REQUEST') || orchestrationDispatch?.dispatch === 'CV_BUILDER') && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && (interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'BUILD_CV') || orchestrationDispatch?.dispatch === 'CV_BUILDER')) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -2678,7 +2679,7 @@ export class WhatsAppSessionEngine {
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'JOB_SEEKING' && String(task.entities?.action || '').toUpperCase() === 'FIND_JOBS')) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
@@ -2695,7 +2696,8 @@ export class WhatsAppSessionEngine {
       );
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow &&
+        interpretationEnvelope?.tasks?.some(task => task.intent === 'JOURNEY_CONTROL' && String(task.entities?.action || '').toUpperCase() === 'RESUME')) {
       session.parkedJobOnboarding = false;
       session.jobOnboardingActive = true;
       await this.saveSession(waId, session);
