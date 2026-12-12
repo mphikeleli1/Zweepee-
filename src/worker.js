@@ -1701,23 +1701,20 @@ export default {
                       (profile.leverResumeUri ? 'Previously uploaded CV' : 'No CV attached');
                     const otherDocuments = [...new Set(documents
                       .filter((doc) => String(doc.classification || '').toUpperCase() !== 'CV')
-                      .map((doc) => String(doc.fileName || doc.name || '').trim()).filter(Boolean))].slice(0, 3);
-                    const answerMaps = [
-                      profile.leverPersonalInformation, profile.applicationPersonalInformation,
-                      profile.leverAnswers, profile.applicationAnswers, profile.leverUrls, profile.applicationUrls
-                    ];
-                    const answers = Object.assign({}, ...answerMaps.filter((map) =>
-                      map && typeof map === 'object' && !Array.isArray(map)));
-                    const answerSummary = Object.entries(answers).filter(([, value]) =>
-                      typeof value === 'string' && value.trim()).slice(0, 5)
-                      .map(([label, value]) => label + ': ' + value.slice(0, 100));
+                      .map((doc) => String(doc.fileName || doc.name || '').trim()).filter(Boolean))];
+                    const leverPreview = Array.isArray(profile.approvedLeverPreview)
+                      ? profile.approvedLeverPreview.map((field) =>
+                        field.section + ' — ' + field.label + ': ' + field.value +
+                        (field.required ? ' (required)' : ''))
+                      : [];
                     return (index + 1) + '. *' + item.title + '* — ' + item.company_name + ', ' + item.location +
                       '\nCandidate: ' + item.full_name +
                       '\nEmail: ' + (profile.email || 'not supplied') +
                       '\nPhone: ' + item.phone_number +
                       '\nCV: ' + cv +
                       '\nOther documents: ' + (otherDocuments.join(', ') || 'none') +
-                      '\nSaved employer answers: ' + (answerSummary.join(' | ') || 'none; further questions may require a new approval') +
+                      '\nEmployer application fields (full preview):\n' +
+                      (leverPreview.join('\n') || 'No additional employer form fields') +
                       '\nReference: *' + item.application_ref + '*' +
                       '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
                   }).join('\n\n')
