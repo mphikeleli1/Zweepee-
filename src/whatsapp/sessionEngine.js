@@ -2609,7 +2609,7 @@ export class WhatsAppSessionEngine {
         if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
         if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
           const candidates = item.route.candidates || item.destinationOptions || [];
-          session.pendingDestinationClarification = { taskId: item.id, candidates };
+          session.pendingDestinationClarification = { taskId: item.id, candidates, stateVersion: 1 };
           await this.saveSession(waId, session);
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
           return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
@@ -2814,10 +2814,12 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.pendingDestinationClarification) {
-      if (!aiConfirmedJourneyAnswer) {
-        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
-      }
       const pending = session.pendingDestinationClarification;
+      const expectedVersion = Number(pending.stateVersion) || 1;
+      const suppliedVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedVersion !== expectedVersion) {
+        return { text: 'I still need an AI-confirmed choice for the current destination question. Nothing has been assigned or started. Please choose one of the listed numbers or exact service names.' };
+      }
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find((item) => item.id === pending.taskId);
       const answer = String(text || '').trim().toLowerCase();
