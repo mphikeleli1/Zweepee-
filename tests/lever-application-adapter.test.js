@@ -175,13 +175,13 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-cv' } }), { status: 201 });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
-  const result = await adapter.submitApplication({
-    vacancy,
-    candidate: {
-      ...candidate,
-      profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
-    }
-  });
+  const candidateWithCv = {
+    ...candidate,
+    profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithCv });
+  assert.equal(approved.success, true);
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-cv');
   assert.equal(calls.length, 3);
@@ -343,21 +343,21 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
     return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-qualification' } }), { status: 201 });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
-  const result = await adapter.submitApplication({
-    vacancy,
-    candidate: {
-      ...candidate,
-      profile: {
-        ...candidate.profile,
-        pendingDocuments: [{
-          objectKey: 'job-documents/private-owner/degree.pdf',
-          fileName: 'degree.pdf',
-          contentType: 'application/pdf',
-          classification: 'QUALIFICATION'
-        }]
-      }
+  const candidateWithQualification = {
+    ...candidate,
+    profile: {
+      ...candidate.profile,
+      pendingDocuments: [{
+        objectKey: 'job-documents/private-owner/degree.pdf',
+        fileName: 'degree.pdf',
+        contentType: 'application/pdf',
+        classification: 'QUALIFICATION'
+      }]
     }
-  });
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithQualification });
+  assert.equal(approved.success, true);
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-qualification');
   assert.equal(calls.length, 3);
