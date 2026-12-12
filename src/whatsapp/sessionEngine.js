@@ -43,7 +43,7 @@ import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
@@ -2909,8 +2909,9 @@ export class WhatsAppSessionEngine {
     const isGreeting = hasIntent('SMALL_TALK_GREETING') && looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
-    const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    const ledgerTask = taskForIntent('BUSINESS_HELP');
+    const ledgerAction = String(ledgerTask?.entities?.action || '').toUpperCase();
+    const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING_INVOICES', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(ledgerAction);
     // Resume a paused flow ("continue")
     if (session.parkedFlow && !buttonPayload && aiConfirmedJourneyAnswer && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
@@ -3067,19 +3068,20 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
-      const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
-      const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
-      if (wantsOwed || wantsPaid || wantsList || wantsCust) {
-        const ledger = await loadLedger(this.kvUsers, waId);
-        const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
-        if (wantsOwed) return { text: owedText(ledger) + openNote };
-        if (wantsList) return { text: listText(ledger, wantsList) + openNote };
-        if (wantsCust) return { text: customersText(ledger) + openNote };
-        if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
-          const r = markPaid(ledger, ptext);
-          if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
+    if (!buttonPayload && ledgerAction && (!session.flow || readOnlyLedgerCmd || ledgerAction === 'MARK_INVOICE_PAID') && !session.jobOnboardingActive) {
+      const ledger = await loadLedger(this.kvUsers, waId);
+      const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
+      if (ledgerAction === 'SHOW_OUTSTANDING_INVOICES') return { text: owedText(ledger) + openNote };
+      if (ledgerAction === 'LIST_QUOTES') return { text: listText(ledger, 'QUOTE') + openNote };
+      if (ledgerAction === 'LIST_INVOICES') return { text: listText(ledger, 'INVOICE') + openNote };
+      if (ledgerAction === 'LIST_CUSTOMERS') return { text: customersText(ledger) + openNote };
+      if (ledgerAction === 'MARK_INVOICE_PAID') {
+        const paymentReference = String(ledgerTask?.entities?.invoiceRef || ledgerTask?.entities?.customerName || '').trim();
+        if (!paymentReference) return { text: 'Please provide the exact invoice reference or customer name to mark as paid. No ledger record has been changed.' };
+        const result = markPaid(ledger, paymentReference);
+        if (!result.nomatch) {
+          if (result.changed) await saveLedger(this.kvUsers, waId, ledger);
+          return { text: result.text };
         }
       }
     }
