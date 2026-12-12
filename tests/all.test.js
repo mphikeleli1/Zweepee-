@@ -821,8 +821,20 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
   });
 
   const negObj = JSON.parse(negCall.result.content[0].text);
-  assert.equal(negObj.agreed, true);
-  assert.equal(negObj.agreedPriceCents, 325000);
+  assert.equal(negObj.agreed, false);
+  assert.equal(negObj.status, 'PROPOSAL_ONLY');
+  assert.equal(negObj.proposedPriceCents, 325000);
+  assert.equal(negObj.requiresBuyerApproval, true);
+  assert.equal(negObj.requiresSellerApproval, true);
+  assert.equal(negObj.executed, false);
+  const proposalScreen = a2a.renderCounterOfferScreen({
+    transactionId: 'proposal-1', currentPriceCents: 350000,
+    counterPriceCents: negObj.proposedPriceCents, itemName: 'Test item'
+  });
+  assert.equal(proposalScreen.requiresBuyerApproval, true);
+  assert.equal(proposalScreen.requiresSellerApproval, true);
+  assert.equal(proposalScreen.transactionAuthorized, false);
+  assert.match(proposalScreen.text, /both buyer and seller must explicitly approve/i);
 });
 
 test('30. Business-agent setup stays isolated from retail ordering', async () => {
