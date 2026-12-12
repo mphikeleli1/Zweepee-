@@ -218,14 +218,17 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
   const db = {
     prepare(sql) {
       return {
-        bind() {
+        sql,
+        bind(...args) {
           return {
+            sql, args,
             first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') || String(sql).includes('mrai_executions') ? null : row),
             run: async () => ({ meta: { changes: 1 } })
           };
         }
       };
-    }
+    },
+    batch: async () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]
   };
   let saved = null;
   const kvSessions = {
