@@ -3649,17 +3649,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (hasIntent('CV_DELIVERY', 'CV_REQUEST') && (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae'))) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
-
     // 5c. Proactive Clarification Intercept for Vague Product Queries
     const isVagueProductQuery = (txt) => {
       const lower = txt.toLowerCase().trim();
