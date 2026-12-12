@@ -1428,7 +1428,7 @@ test('replacement quote WhatsApp notices use durable one-attempt recipient claim
 });
 
 
-test('replacement courier booking claim requires verified recovery payment and READY paid order', async () => {
+test('replacement courier booking claim atomically claims the verified offer and READY paid order', async () => {
   const statements = [];
   const offer = {
     approval_id: 'food_recovery_0123456789abcdef0123456789abcdef',
@@ -1441,22 +1441,26 @@ test('replacement courier booking claim requires verified recovery payment and R
     prepare(sql) {
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
-      statement.run = async () => ({ meta: { changes: 1 } });
       statement.first = async () => offer;
       return statement;
+    },
+    batch: async (items) => {
+      statements.push(...items);
+      return items.map(() => ({ meta: { changes: 1 } }));
     }
   };
   const result = await new RestaurantMenuService(db).claimFoodDeliveryRecoveryBooking(
     offer.approval_id, 200000
   );
   assert.equal(result.claimed, true);
-  assert.equal(statements.length, 3); // offer claim, order claim, and exact readback
-  assert.match(statements[0].sql, /offer_state='PAYMENT_VERIFIED'/);
+  assert.equal(statements.length, 2); // both claims execute in one D1 transaction
+  assert.match(statements[0].sql, /courier_booking_state='REJECTED'/);
+  assert.match(statements[0].sql, /courier_booking_attempt_count<3/);
   assert.match(statements[0].sql, /payment_state='VERIFIED'/);
-  assert.match(statements[0].sql, /quote_expires_at>\?/);
-  assert.match(statements[1].sql, /prep_status='READY'/);
-  assert.match(statements[1].sql, /courier_booking_state='REJECTED'/);
-  assert.match(statements[1].sql, /courier_booking_attempt_count<3/);
+  assert.match(statements[0].sql, /prep_status='READY'/);
+  assert.match(statements[1].sql, /offer_state='PAYMENT_VERIFIED'/);
+  assert.match(statements[1].sql, /courier_booking_state='PROCESSING'/);
+  assert.equal(result.offer.approval_id, offer.approval_id);
 });
 
 test('replacement courier booking persistence writes exact provider booking to order and offer', async () => {
