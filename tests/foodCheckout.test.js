@@ -454,6 +454,23 @@ test('courier booking adapter confirms only a matching provider booking', async 
   assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
 });
 
+test('courier booking rejects a persisted quote from any provider other than configured Picup', async () => {
+  let calls = 0;
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async () => { calls += 1; return new Response('{}', { status: 200 }); }
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-other-provider', providerId: 'other-courier',
+    providerQuoteId: 'other-quote', pickupLocation: 'Restaurant', dropoffLocation: 'Customer',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'UNEXPECTED_COURIER_PROVIDER');
+  assert.equal(calls, 0);
+});
+
 test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
