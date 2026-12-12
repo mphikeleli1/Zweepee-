@@ -371,10 +371,9 @@ export class RestaurantMenuService {
           actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
       WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='READY'
         AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
-        AND expected_courier_share_cents=? AND expected_platform_share_cents=?
-        AND quote_expires_at>?`)
+        AND expected_courier_share_cents=? AND expected_platform_share_cents=?)
       .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
-        String(offer.approval_id), reference, courier, integration + paystack, paid).run();
+        String(offer.approval_id), reference, courier, integration + paystack).run();
     if (Number(result?.meta?.changes || 0) === 1) {
       return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
     }
@@ -465,7 +464,11 @@ export class RestaurantMenuService {
       this.db.prepare(`UPDATE restaurant_orders
         SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
             delivery_status='BOOKED', courier_booking_state='BOOKED',
-            courier_booking_error=NULL, status='COURIER_BOOKED', updated_at=?
+            courier_booking_error=NULL, status='COURIER_BOOKED',
+            courier_booking_customer_notice_state='PENDING',
+            courier_booking_owner_notice_state='PENDING',
+            courier_booking_customer_notice_error=NULL,
+            courier_booking_owner_notice_error=NULL, updated_at=?
         WHERE order_id=? AND status='PAID' AND payment_status='PAID'
           AND payment_split_state='VERIFIED' AND prep_status='READY'
           AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
@@ -474,8 +477,11 @@ export class RestaurantMenuService {
         SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
             courier_booked_at=?, offer_state='BOOKED', updated_at=?
         WHERE approval_id=? AND offer_state='BOOKING_PROCESSING'
-          AND payment_state='VERIFIED' AND courier_booking_id IS NULL`)
-        .bind(booking, safeTracking, eta, Number(bookedAt), Number(bookedAt), id)
+          AND payment_state='VERIFIED' AND courier_booking_id IS NULL
+          AND EXISTS (SELECT 1 FROM restaurant_orders o
+            WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND o.courier_booking_id=? AND o.courier_booking_state='BOOKED')`)
+        .bind(booking, safeTracking, eta, Number(bookedAt), Number(bookedAt), id, booking)
     ]);
     if (Number(results?.[0]?.meta?.changes || 0) === 1 &&
         Number(results?.[1]?.meta?.changes || 0) === 1) return { updated: true, orderId: offer.order_id };
