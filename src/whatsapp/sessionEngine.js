@@ -4856,7 +4856,7 @@ export class WhatsAppSessionEngine {
 
     const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
     const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
-    const isGreeting = looksLikeGreeting(text);
+    const isGreeting = hasIntent('SMALL_TALK_GREETING') && looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -5181,9 +5181,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (isGreeting) {
-      session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null;
-      await this.saveSession(waId, session);
-      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
+      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Your saved progress is still here.` };
     }
     if (aiConfirmedJourneyAnswer && /^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
       session.step = 'STATE_IDLE'; session.cart = [];
