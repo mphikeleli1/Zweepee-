@@ -93,36 +93,41 @@ test('destination metadata never implies an unconnected provider is live', () =>
   assert.equal(resolveDestination('   '), null);
 });
 
-test('central gate blocks legacy municipal and unsupported employment mock outputs', () => {
+test('raw phrases cannot invoke retired municipal, employment or heavyweight mock routers', () => {
   const engine = new WhatsAppSessionEngine();
-  for (const request of ['Tshwane rates and valuation objection', 'Code 14 driver permanent job with CV and Z83', 'Import phone cases from China', 'My medical aid rejected a PMB claim', 'Used iPhone with escrow', 'Manage our stokvel payouts', 'Post to Slack']) {
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.fetcherOutputOrGap, /not connected/i);
-    assert.match(result.finalRenderText, /not live yet/i);
-    assert.doesNotMatch(result.finalRenderText, /TSH_998821|0 outstanding|active Code 14|4 active|R370 Grant active|matched with accredited/i);
-  }
-});
-
-test('central heavyweight gate prevents legacy mock execution claims', () => {
-  const engine = new WhatsAppSessionEngine();
-  for (const request of [
+  const requests = [
+    'Tshwane rates and valuation objection',
+    'Code 14 driver permanent job with CV and Z83',
+    'Import phone cases from China',
+    'My medical aid rejected a PMB claim',
+    'Used iPhone with escrow',
+    'Manage our stokvel payouts',
+    'Post to Slack',
     'I need a Home Affairs passport renewal',
     'My landlord is withholding my rental deposit',
     'Help me apply for a SASSA child support grant',
     'I need a SARS tax clearance certificate',
     'Find me a government tender'
-  ]) {
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.finalRenderText, /not live yet/);
-    assert.match(result.fetcherOutputOrGap, /not connected/);
-    assert.doesNotMatch(result.finalRenderText, /pre-filled|submitted|booked|approved|issued|ready for payment/i);
+  ];
+  for (const request of requests) {
+    const session = {};
+    assert.equal(engine.processHeavyweightRuleBookRequest('27820000000', request, session, { name: 'Test' }), null, request);
+    assert.equal(session.heavyweightJourney, undefined, request);
   }
 });
 
+test('validated AI destination routes start only registered preparation guides', () => {
+  const engine = new WhatsAppSessionEngine();
+  const session = {};
+  const result = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'HOME_AFFAIRS'
+  }, session);
+  assert.equal(result.type, 'HEAVYWEIGHT_GUIDE');
+  assert.match(result.text, /Which Home Affairs service/i);
+  assert.match(result.text, /Official starting point/i);
+  assert.match(result.text, /Nothing will be submitted/i);
+  assert.equal(session.heavyweightJourney.destinationId, 'HOME_AFFAIRS');
+});
 
 test('CCMA, health and legal guides prepare evidence without claiming professional action', async () => {
   const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
