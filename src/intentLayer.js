@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { getDestination } from './lib/destinationRegistry.js';
+import { getDestination, getDestinationForIntent, listDestinations } from './lib/destinationRegistry.js';
 /**
  * AI intent layer (SHADOW MODE).
  *
@@ -52,6 +52,7 @@ export function buildMessages(userText, context = null) {
     '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":"","answer_value":""},"clarifying_question":null}',
     'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
+    'Destination discovery is also intent classification: when a task needs a specific destination, set entities.destinationId to the exact registered ID from this catalogue, and only when that destination matches the task intent. Never leave destination selection to downstream phrase matching. Registered destinations: ' + listDestinations().map(item => item.id + ' (' + item.category + ')').join(', ') + '.', 
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to approve or reject a presented CV must be CV_REVIEW with entities.action exactly APPROVE or REJECT. Requests to approve or decline one specific job application must be JOB_APPLICATION_DECISION with entities.action exactly APPROVE or DECLINE and entities.applicationRef copied exactly from the message. Requests to list application status must be JOB_APPLICATIONS_STATUS. Requests to enable or revoke standing job-application preparation permission must be JOB_APPLICATION_MANDATE with entities.action exactly ENABLE or REVOKE. Requests to pause, stop, exit, cancel or resume a job search must be JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases.',
@@ -132,6 +133,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // This bounded action enum is AI classification, not a user-supplied entity.
       // All other entity values must be grounded in the original message.
       for (const [k, v] of Object.entries(entities)) {
+        const allowedDestination = k === 'destinationId' && Boolean(getDestinationForIntent(intent, val));
         const allowedControlAction = k === 'action' && (
           (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
           (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(String(v).toUpperCase())) ||
@@ -140,8 +142,9 @@ export function normalizeInterpretation(parsed, userText, context = null) {
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(String(v).toUpperCase()))
         );
-        if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
+        if (!allowedControlAction && !allowedDestination && !inMessage(userText, v)) delete entities[k];
         else if (allowedControlAction) entities[k] = String(v).toUpperCase();
+        else if (allowedDestination) entities[k] = getDestinationForIntent(intent, val).id;
       }
     }
     const missing = Array.isArray(t?.missing) ? t.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 5) : [];
@@ -363,16 +366,17 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
 });
 
-export function resolveOrchestrationRoute(intent, evidence = '') {
+export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   // Destination selection is an AI intent-classification responsibility.
   // Deterministic code may map a classified intent to its registered default,
   // but must never infer a destination by phrase-matching raw user evidence.
+  const aiDestination = getDestinationForIntent(intent, entities?.destinationId);
   const intentDestinationId = ({
     SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC',
     LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS'
   })[intent] || null;
-  const matchedDestination = intentDestinationId ? getDestination(intentDestinationId) : null;
+  const matchedDestination = aiDestination || (intentDestinationId ? getDestination(intentDestinationId) : null);
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
@@ -429,7 +433,7 @@ export function buildOrchestrationTasks(interpretation) {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
       // AI-generated summaries are display-only and must never select a destination.
-      const route = resolveOrchestrationRoute(task.intent, evidence);
+      const route = resolveOrchestrationRoute(task.intent, evidence, task.entities);
       const destinationId = route?.destinationId || null;
       const destination = getDestination(destinationId);
       return {
