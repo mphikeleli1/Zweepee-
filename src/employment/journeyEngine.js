@@ -857,6 +857,11 @@ export class EmploymentJourneyEngine {
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
             AND v.title=? AND v.company_name=?
+            AND COALESCE(v.employer_id, '') = COALESCE(?, '')
+            AND COALESCE(v.salary_min_cents, 0) = COALESCE(?, 0)
+            AND COALESCE(v.salary_max_cents, 0) = COALESCE(?, 0)
+            AND v.source_name=?
+            AND COALESCE(v.expires_at, 0) = COALESCE(?, 0)
             AND COALESCE(v.application_url, '') = COALESCE(?, '')
             AND COALESCE(v.raw_json, '{}') = COALESCE(?, '{}')
             AND COALESCE(v.description, '') = COALESCE(?, '')
@@ -874,7 +879,9 @@ export class EmploymentJourneyEngine {
       approvedAt, approvedSubmissionJson, approvedSubmissionHash, approvedAt,
       row.application_id, ref, row.candidate_id,
       approvedAt, phoneNumber, row.full_name, row.profile_json, approvedAt,
-      row.title, row.company_name, row.application_url || null, row.raw_json || '{}',
+      row.title, row.company_name, row.employer_id || null, row.salary_min_cents || 0,
+      row.salary_max_cents || 0, row.source_name, row.expires_at || 0,
+      row.application_url || null, row.raw_json || '{}',
       row.description || '', row.location || '', row.application_method || '',
       row.source_reference || '', row.posted_at || 0,
       phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt
