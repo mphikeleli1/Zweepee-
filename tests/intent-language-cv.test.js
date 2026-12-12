@@ -82,3 +82,44 @@ test('AI distinguishes CV delivery and job-search controls from other employment
   }, 'Please pause my job search');
   assert.equal(control.tasks[0].entities.action, 'PAUSE');
 });
+
+
+test('message wording cannot override the AI-selected intent or inject a destination', () => {
+  const jobTask = buildOrchestrationTasks({ tasks: [{
+    intent: 'JOB_SEEKING',
+    evidence: 'I need work and help with a SASSA application',
+    summary: 'find work and apply for SASSA',
+    confidence: 0.97,
+    missing: []
+  }] });
+  assert.equal(jobTask.length, 1);
+  assert.equal(jobTask[0].intent, 'JOB_SEEKING');
+  assert.notEqual(jobTask[0].destinationId, 'SASSA');
+  assert.notEqual(jobTask[0].destination, 'SASSA');
+
+  const foodTask = buildOrchestrationTasks({ tasks: [{
+    intent: 'FOOD_GROCERY_ORDER',
+    evidence: 'I want food delivered to the SASSA office',
+    summary: 'SASSA support request',
+    confidence: 0.97,
+    missing: []
+  }] });
+  assert.equal(foodTask.length, 1);
+  assert.equal(foodTask[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(foodTask[0].destination, 'Commerce');
+  assert.notEqual(foodTask[0].destinationId, 'SASSA');
+});
+
+test('unregistered AI intents fail closed instead of falling back to phrase-matched destinations', () => {
+  const plan = buildOrchestrationTasks({ tasks: [{
+    intent: 'GOV_APPLICATION',
+    evidence: 'I need help with my SASSA application',
+    summary: 'SASSA application',
+    confidence: 0.97,
+    missing: []
+  }] });
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].route, null);
+  assert.equal(plan[0].destinationId, null);
+  assert.equal(plan[0].providerStatus, 'NO_VERIFIED_ROUTE');
+});
