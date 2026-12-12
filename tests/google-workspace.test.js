@@ -505,8 +505,8 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
           return {
             async run() {
               if (sql.includes('INSERT INTO mrai_executions')) {
-                const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at] = args;
-                rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at});
+                const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at] = args;
+                rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at});
                 return {meta:{changes:1}};
               }
               if (sql.includes('UPDATE mrai_executions')) {
@@ -534,7 +534,8 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
     action:'gmail.send',accountId:'b@example.com',state:'PREPARED',previewVersion:1,
     preview:{to:'private@example.com',body:'private message body'},
     operation:{raw:'very-secret-encoded-email-payload'},
-    submission:null,evidence:null,errorCode:null,createdAt:'2026-12-09T00:00:00Z',updatedAt:'2026-12-09T00:00:00Z'
+    submission:null,evidence:null,errorCode:null,createdAt:'2026-12-09T00:00:00Z',updatedAt:'2026-12-09T00:00:00Z',
+    expiresAt:new Date(Date.now() + 10 * 60 * 1000).toISOString()
   };
   await store.create(item);
   const row = rows.get(item.id);
