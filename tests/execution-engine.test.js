@@ -167,7 +167,7 @@ test('only a signed, fresh provider callback upgrades a user report to verified 
 });
 
 
-test('ambiguous provider exception is marked uncertain and cannot be auto-retried', async () => {
+test('legacy caller approval cannot reach a provider adapter', async () => {
   const payload = { request: 'submit appeal' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const hash = await hashExecutionPayload(payload);
@@ -192,7 +192,7 @@ test('ambiguous provider exception is marked uncertain and cannot be auto-retrie
 });
 
 
-test('universal destinations feed verified, definite-failure and uncertain outcomes into self-awareness', async () => {
+test('universal destinations fail closed until their exact central approval integration exists', async () => {
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const payload = { form: 'application' };
   const hash = await hashExecutionPayload(payload);
@@ -303,6 +303,18 @@ test('official submission refuses a missing or mismatched central approval witho
     async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
   };
   const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T08:00:00.000Z' });
+  const wrongAction = await engine.executeApproved(row.execution_id, {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: '2026-12-12T08:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'DELETE_ACCOUNT',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(wrongAction.status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(batchCalls, 0);
+
   const result = await engine.executeApproved(row.execution_id, {
     approved: true, actorId: row.actor_id, payloadHash,
     approvedAt: '2026-12-12T08:00:00.000Z',
