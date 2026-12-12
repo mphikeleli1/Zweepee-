@@ -2996,7 +2996,8 @@ export default {
       const staleBefore = Date.now() - 5 * 60 * 1000;
       const [orders, inbound, actions] = await Promise.all([
         env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
-          courier_booking_state, restaurant_notification_state, restaurant_notification_error,
+          courier_booking_state, courier_booking_error, courier_booking_id, prep_status,
+          restaurant_notification_state, restaurant_notification_error,
           courier_booking_customer_notice_state, courier_booking_customer_notice_error,
           courier_booking_owner_notice_state, courier_booking_owner_notice_error,
           courier_failure_customer_notice_state, courier_failure_customer_notice_error,
@@ -3004,7 +3005,9 @@ export default {
           food_expiry_customer_notice_state, food_expiry_customer_notice_error,
           food_expiry_owner_notice_state, food_expiry_owner_notice_error, updated_at
           FROM restaurant_orders
-          WHERE restaurant_notification_state='UNCERTAIN'
+          WHERE (status='PAID' AND payment_status='PAID' AND courier_booking_id IS NULL
+              AND courier_booking_state='REJECTED')
+            OR restaurant_notification_state='UNCERTAIN'
             OR courier_booking_state='UNCERTAIN'
             OR courier_booking_customer_notice_state='UNCERTAIN'
             OR courier_booking_owner_notice_state='UNCERTAIN'
