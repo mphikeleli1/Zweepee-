@@ -77,6 +77,11 @@ test('replacement delivery refund uses its own verified payment and exact delive
   assert.match(insert.sql,/r\.paid_at>=\? AND r\.paid_at<=\?/);
   assert.equal((insert.sql.match(/\?/g) || []).length, insert.args.length);
   assert.equal(insert.args.at(-2) <= Date.now(), true);
+  const claimResult = await service.claimApprovedRefund({ approvalId: request.approvalId, reviewedBy: 'finance-admin-b' });
+  assert.equal(claimResult.claimed, true);
+  const claim = getBindings().find(item => item.sql.includes("SET status='PROCESSING'"));
+  assert.match(claim.sql,/r\.paid_at>=\? AND r\.paid_at<=\?/);
+  assert.equal((claim.sql.match(/\?/g) || []).length, claim.args.length);
 });
 
 test('replacement delivery refund is blocked outside Paystack one-year window', async () => {
