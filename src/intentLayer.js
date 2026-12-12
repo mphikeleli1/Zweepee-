@@ -111,6 +111,16 @@ const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : 
 const compact = (v) => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const inMessage = (message, quote) => { const q = compact(quote); return q.length >= 2 && compact(message).includes(q); };
 
+// AI may map natural language to these closed enums even when the enum word itself
+// was not spoken. All free-form entities remain grounded in the user's message.
+const CONTROL_ENTITY_SCHEMAS = Object.freeze({
+  JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
+  CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
+  EMPLOYMENT_MANDATE_CONTROL: Object.freeze({ action: ['ENABLE', 'REVOKE'] }),
+  JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'], applicationRef: null }),
+  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
+});
+
 /** Validate and clamp whatever the model produced. Anything off-whitelist becomes OTHER. */
 export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
@@ -128,10 +138,16 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // This bounded action enum is AI classification, not a user-supplied entity.
       // All other entity values must be grounded in the original message.
       for (const [k, v] of Object.entries(entities)) {
-        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && k === 'action' &&
-          ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase());
-        if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
-        else if (allowedControlAction) entities[k] = String(v).toUpperCase();
+        const schema = CONTROL_ENTITY_SCHEMAS[intent];
+        if (schema && !Object.prototype.hasOwnProperty.call(schema, k)) {
+          delete entities[k];
+          continue;
+        }
+        const enumAllowed = !!schema && Array.isArray(schema[k]) && schema[k].includes(String(v).toUpperCase());
+        const applicationRefAllowed = intent === 'JOB_APPLICATION_DECISION' && k === 'applicationRef' && /^MR-[A-Z0-9-]{4,64}$/i.test(v) && inMessage(userText, v);
+        if (enumAllowed) entities[k] = String(v).toUpperCase();
+        else if (applicationRefAllowed) entities[k] = String(v).toUpperCase();
+        else if (!inMessage(userText, v)) delete entities[k];
       }
     }
     const missing = Array.isArray(t?.missing) ? t.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 5) : [];
