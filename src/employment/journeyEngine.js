@@ -386,9 +386,12 @@ export class EmploymentJourneyEngine {
     const pendingByApplication = profile.leverPendingApplications &&
       typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
       ? { ...profile.leverPendingApplications } : {};
+    const previousVersion = Number(pendingByApplication[pending.applicationId]?.stateVersion) || 0;
+    const suppliedVersion = Number(pending.stateVersion) || 0;
     pendingByApplication[pending.applicationId] = {
       ...pending,
       index: Math.max(0, Math.min(Number(pending.index) || 0, pending.questions.length)),
+      stateVersion: Math.max(previousVersion, suppliedVersion) + 1,
       updatedAt: now()
     };
     profile.leverPendingApplications = pendingByApplication;
