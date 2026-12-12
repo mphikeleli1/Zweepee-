@@ -1,13 +1,10 @@
 async function readCourierJsonLimited(response, maxBytes = 64 * 1024) {
   const declared = Number(response?.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
-  if (!response?.body?.getReader) {
-    const body = await response.text();
-    if (new TextEncoder().encode(body).byteLength > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
-    const parsed = JSON.parse(body);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
-    return parsed;
-  }
+  // Never fall back to response.text(): it buffers the entire body before
+  // the size check and defeats the response memory bound. Cloudflare fetch
+  // responses provide a readable stream; unsupported response bodies fail closed.
+  if (!response?.body?.getReader) throw new Error('COURIER_RESPONSE_STREAM_UNAVAILABLE');
   const reader = response.body.getReader();
   const chunks = [];
   let total = 0;
@@ -88,6 +85,10 @@ export class TransportAggregator {
     if (typeof this.fetchImpl !== 'function' || !pickupLocation || !dropoffLocation) {
       return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_ROUTE_REQUIRED' };
     }
+    const expectedProviderId = String(this.env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+    if (!expectedProviderId || expectedProviderId.length > 100) {
+      return { requiredVehicleClass, cheapestQuote: null, allQuotes: [], errorCode: 'COURIER_PROVIDER_ID_NOT_CONFIGURED' };
+    }
 
     try {
       const response = await this.fetchImpl(url.toString(), {
@@ -126,6 +127,23 @@ export class TransportAggregator {
         isLive: true,
         quoteSource: 'AUTHENTICATED_COURIER_ADAPTER'
       }));
+      // mrAI launches with one contracted courier partner. A trusted adapter
+      // must not silently introduce a second courier into checkout or payout
+      // routing; multiple service/vehicle quotes from the same partner remain
+      // valid. Reject mixed-provider payloads rather than selecting one.
+      const providerIds = new Set(quotes.map(quote => quote.providerId));
+      if (providerIds.size > 1) {
+        return {
+          requiredVehicleClass, cheapestQuote: null, allQuotes: [],
+          errorCode: 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED'
+        };
+      }
+      if (quotes.length && !providerIds.has(expectedProviderId)) {
+        return {
+          requiredVehicleClass, cheapestQuote: null, allQuotes: [],
+          errorCode: 'UNEXPECTED_COURIER_PROVIDER'
+        };
+      }
       quotes.sort((a, b) => a.rawQuoteCents - b.rawQuoteCents);
       return { requiredVehicleClass, cheapestQuote: quotes[0] || null, allQuotes: quotes, errorCode: quotes.length ? null : 'NO_VALID_LIVE_QUOTES' };
     } catch {
@@ -137,7 +155,7 @@ export class TransportAggregator {
    * Live booking contract. This is deliberately separate from quoting:
    * a quote is not a reservation. Call only after payment is verified.
    */
-  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items }) {
+  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items, quoteExpiresAt, idempotencyKey }) {
     const endpoint = String(this.env?.COURIER_BOOKINGS_URL || '').trim();
     const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
     if (!endpoint || !token) {
@@ -147,6 +165,21 @@ export class TransportAggregator {
         !String(providerQuoteId || '').trim() || !String(pickupLocation || '').trim() ||
         !String(dropoffLocation || '').trim() || !Array.isArray(items) || items.length === 0) {
       return { success: false, errorCode: 'COURIER_BOOKING_INPUT_INVALID' };
+    }
+    // The quote must still be live at the adapter boundary, immediately before
+    // the provider request. Callers must pass the exact persisted quote expiry.
+    if (quoteExpiresAt !== undefined) {
+      const expiry = typeof quoteExpiresAt === 'string' ? Date.parse(quoteExpiresAt) : Number(quoteExpiresAt);
+      if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+        return { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+      }
+    }
+    const expectedProviderId = String(this.env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+    if (!expectedProviderId || expectedProviderId.length > 100) {
+      return { success: false, errorCode: 'COURIER_PROVIDER_ID_NOT_CONFIGURED' };
+    }
+    if (String(providerId) !== expectedProviderId) {
+      return { success: false, errorCode: 'UNEXPECTED_COURIER_PROVIDER' };
     }
 
     let url;
@@ -168,7 +201,7 @@ export class TransportAggregator {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
-          'Idempotency-Key': String(orderId)
+          'Idempotency-Key': String(idempotencyKey || orderId)
         },
         body: JSON.stringify({
           orderId: String(orderId),

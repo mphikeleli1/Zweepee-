@@ -1,4 +1,3 @@
-import { classifyIntent } from './lib/router.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
@@ -16,10 +15,13 @@ import { PaystackPaymentGateway } from './payments/paystack.js';
 import { PayFastPaymentGateway } from './payments/payfast.js';
 import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
-import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { calculateFoodDeliveryPrice } from './commerce/foodPricing.js';
+import { buildFoodDeliveryRecoveryApprovalPayload } from './commerce/restaurantMenus.js';
+import { hashApprovalPayload } from './lib/approvalLedger.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
+import { FoodDeliveryRecoveryRefundService } from './commerce/foodDeliveryRecoveryRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
@@ -46,7 +48,9 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from './lib/professionalAdvicePolicy.js';
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -166,6 +170,15 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
 
 export function getWhatsAppDuplicateInboundResponse(lock) {
   const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (lock?.reason === 'MISSING_EVENT_ID' || lock?.reason === 'INVALID_EVENT_ID') {
+    return new Response(JSON.stringify({
+      success: false, retry: false, duplicate: false,
+      error: 'INBOUND_EVENT_ID_REQUIRED'
+    }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
   if (status === 'COMPLETED') {
     return new Response(JSON.stringify({ success: true, duplicate: true, completed: true }), {
       status: 200, headers: { 'Content-Type': 'application/json' }
@@ -244,14 +257,20 @@ export function isRetryableCourierBookingFailure(booking) {
 }
 
 export function getFoodOrderItems(order) {
-  try {
-    const parsed = JSON.parse(String(order?.items_json || '[]'));
-    if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
+  const rawItems = String(order?.items_json || '').trim();
+  if (rawItems) {
+    let parsed;
+    try { parsed = JSON.parse(rawItems); } catch { return []; }
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 20 || !parsed.every(item =>
       typeof item?.name === 'string' && item.name.trim() &&
-      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 && item.quantity === 1)) {
-      return parsed.map(item => ({ name: item.name, quantity: 1, category: 'Food' }));
+      Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
+      (item.quantity === undefined || (Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 20)))) {
+      return [];
     }
-  } catch {}
+    return parsed.map(item => ({
+      name: item.name, quantity: item.quantity === undefined ? 1 : item.quantity, category: 'Food'
+    }));
+  }
   if (typeof order?.item_name === 'string' && order.item_name.trim()) {
     return [{ name: order.item_name, quantity: 1, category: 'Food' }];
   }
@@ -308,6 +327,48 @@ export function getPaystackDuplicateWebhookResponse(lock) {
     status: 503,
     headers: { 'Retry-After': '60' }
   });
+}
+
+export function getFoodDeliveryRecoveryPaymentEvidence(offer, paymentData) {
+  const courierCode = String(offer?.paystack_courier_subaccount_code || '');
+  const expectedCourier = Number(offer?.expected_courier_share_cents);
+  const expectedPlatform = Number(offer?.expected_platform_share_cents);
+  const split = paymentData?.split;
+  const metadata = paymentData?.metadata;
+  const formula = split?.formula;
+  const actual = split?.shares;
+  const formulaAccounts = Array.isArray(formula?.subaccounts) ? formula.subaccounts : [];
+  const actualAccounts = Array.isArray(actual?.subaccounts) ? actual.subaccounts : [];
+  const formulaEntry = formulaAccounts.length === 1 ? formulaAccounts[0] : null;
+  const actualEntry = actualAccounts.length === 1 ? actualAccounts[0] : null;
+  const integration = Number(actual?.integration);
+  const paystack = Number(actual?.paystack);
+  const fee = Number.isSafeInteger(paymentData?.fees) && paymentData.fees >= 0
+    ? paymentData.fees : null;
+  const valid = /^ACCT_[A-Za-z0-9]{6,}$/.test(courierCode) &&
+    Number.isSafeInteger(expectedCourier) && expectedCourier > 0 &&
+    Number.isSafeInteger(expectedPlatform) && expectedPlatform >= 0 &&
+    Number(paymentData?.amount) === expectedCourier + expectedPlatform &&
+    metadata?.order_type === 'FOOD_DELIVERY_RECOVERY' &&
+    String(metadata?.order_id || '') === String(offer?.order_id || '') &&
+    String(metadata?.approval_id || '') === String(offer?.approval_id || '') &&
+    String(metadata?.reference || '') === String(offer?.payment_reference || '') &&
+    formula?.type === 'flat' && formula?.bearer_type === 'account' &&
+    actualAccounts.length === 1 && formulaAccounts.length === 1 &&
+    String(formulaEntry?.subaccount_code || '') === courierCode &&
+    Number(formulaEntry?.share) === expectedCourier &&
+    String(actualEntry?.subaccount_code || '') === courierCode &&
+    Number(actualEntry?.amount) === expectedCourier &&
+    Number.isSafeInteger(integration) && integration >= 0 &&
+    Number.isSafeInteger(paystack) && paystack >= 0 &&
+    integration + paystack === expectedPlatform;
+  return {
+    splitVerified: valid,
+    actualCourierShareCents: Number.isSafeInteger(Number(actualEntry?.amount)) ? Number(actualEntry.amount) : null,
+    actualIntegrationShareCents: Number.isSafeInteger(integration) ? integration : null,
+    actualPaystackShareCents: Number.isSafeInteger(paystack) ? paystack : null,
+    paystackFeeCents: fee
+  };
 }
 
 export function isValidFoodSplitPayment(order, paymentData) {
@@ -421,45 +482,31 @@ export async function extractRestaurantMenuFromImage(env, media, fetchImpl = glo
   }
 }
 
-async function fulfillVerifiedFoodOrder({ env, restaurantOrders, order, paymentReference }) {
-  let booking = null;
-  // Payment is recorded before courier dispatch. A durable one-time claim
-  // prevents concurrent webhooks or recovery workers from booking twice.
-  // Ambiguous provider outcomes remain quarantined.
-  if ((order.status === 'PAID' && order.payment_status === 'PAID') &&
-      await restaurantOrders.claimCourierBooking(order.order_id)) {
-    const courier = new TransportAggregator({ env });
-    booking = Number(order.quote_expires_at) > Date.now()
-      ? await courier.bookLiveDelivery({
-        orderId: order.order_id,
-        providerId: order.courier_provider,
-        providerQuoteId: order.courier_quote_id,
-        pickupLocation: order.pickup_address,
-        dropoffLocation: order.delivery_address,
-        items: getFoodOrderItems(order)
-      })
-      : { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
-    if (!booking?.success) {
-      if (booking?.errorCode === 'COURIER_QUOTE_EXPIRED' || booking?.errorCode === 'COURIER_BOOKING_REJECTED') {
-        await restaurantOrders.markCourierBookingRejected(order.order_id, booking.errorCode);
-      } else {
-        await restaurantOrders.markCourierBookingUncertain(order.order_id, booking?.errorCode || 'PROVIDER_OUTCOME_UNKNOWN');
-      }
-    }
-    if (booking?.success) {
-      const recorded = await restaurantOrders.recordCourierBooking({
-        orderId: order.order_id, bookingId: booking.bookingId,
-        trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
-      });
-      if (!recorded.updated) {
-        const latestOrder = await restaurantOrders.getOrderByPaymentReference(paymentReference);
-        if (latestOrder?.courier_booking_id !== booking.bookingId) {
-          booking = { success: false, errorCode: 'COURIER_BOOKING_PERSISTENCE_FAILED' };
-        }
-      }
-    }
+export function isFoodCourierQuoteExpiredWhenReady(order, now = Date.now()) {
+  const expiresAt = Number(order?.quote_expires_at);
+  return order?.prep_status === 'READY' &&
+    Number.isSafeInteger(expiresAt) && expiresAt > 0 &&
+    Number.isFinite(now) && now >= expiresAt;
+}
+
+export function isFoodCourierQuoteValidForBooking(order, now = Date.now()) {
+  const paidAt = Number(order?.paid_at);
+  const quoteExpiresAt = Number(order?.quote_expires_at);
+  return Number.isSafeInteger(paidAt) && paidAt > 0 &&
+    Number.isSafeInteger(quoteExpiresAt) && quoteExpiresAt > 0 &&
+    paidAt < quoteExpiresAt && Number.isFinite(now) && now < quoteExpiresAt;
+}
+
+async function fulfillVerifiedFoodOrder({ order }) {
+  // A payment webhook proves payment only. Restaurant preparation and the
+  // courier handover are separate lifecycle steps. The scheduled dispatcher
+  // is the sole path that may book Picup, after prep_status='READY' is
+  // durably confirmed and the atomic courier claim succeeds.
+  if (order?.status !== 'PAID' || order?.payment_status !== 'PAID' ||
+      order?.payment_split_state !== 'VERIFIED') {
+    return { booking: null, deferred: true, reason: 'PAYMENT_NOT_DURABLY_VERIFIED' };
   }
-  return { booking };
+  return { booking: null, deferred: true, reason: 'AWAITING_RESTAURANT_READY' };
 }
 
 export default {
@@ -719,7 +766,7 @@ export default {
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
         if (contractId) {
-          const bundle = await contractEngine.getContractEvidenceBundle(contractId);
+          const bundle = await contractEngine.getContractEvidenceBundle(contractId, employerId);
           return new Response(JSON.stringify(bundle), {
             headers: { 'Content-Type': 'application/json' }
           });
@@ -994,7 +1041,9 @@ export default {
             try {
         // Claim the provider's stable message ID before transcription, state changes,
         // or outbound sends. This is one atomic D1 insert, not a sender/session lock.
-        if (sender && inboundMessageId) {
+        if (sender) {
+          // Stable provider identity is mandatory for every replyable event.
+          // Missing IDs must never fall through to a fresh random nonce and execution.
           inboundProvider = providerType;
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
@@ -1066,14 +1115,14 @@ export default {
           });
           await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
           const intakeSession = await sessionEngine.getSession(sender);
-          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType, stateVersion: 1 };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
             : null;
           const suggestionText = stored.classification
-            ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+            ? `Automated document classification result: *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm whether this label is correct by replying *${stored.classification}*, or reply *OTHER* if it is not.`
             : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = onboardingReply?.text
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
@@ -1108,6 +1157,46 @@ export default {
         // Google Workspace drafts answerable only when the whole message
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedWhatsAppProfile = sender ? await sessionEngine.onboardingEngine.getUserProfile(sender) : {};
+        if (sender && !savedWhatsAppSession.pendingLeverQuestions?.applicationId && sessionEngine.employmentJourney?.getPendingLeverQuestions) {
+          try {
+            const durableQuestions = await sessionEngine.employmentJourney.getPendingLeverQuestions(sender);
+            if (durableQuestions?.success && durableQuestions.pending) {
+              savedWhatsAppSession.pendingLeverQuestions = {
+                ...durableQuestions.pending,
+                stateVersion: Number(durableQuestions.pending.stateVersion) || 1
+              };
+              await sessionEngine.saveSession(sender, savedWhatsAppSession);
+            }
+          } catch (restoreError) {
+            console.error('[intent-gate] employer question context restore failed:', restoreError?.message || 'unknown');
+          }
+        }
+        let restoredDocumentState = false;
+        if (!savedWhatsAppSession.pendingDocumentIntake && savedWhatsAppProfile?.pendingDocumentIntake?.objectKey) {
+          savedWhatsAppSession.pendingDocumentIntake = { ...savedWhatsAppProfile.pendingDocumentIntake };
+          restoredDocumentState = true;
+        }
+        if (!savedWhatsAppSession.pendingDocumentIntake && Array.isArray(savedWhatsAppProfile?.pendingDocuments)) {
+          const resumableDocument = [...savedWhatsAppProfile.pendingDocuments].reverse().find(doc =>
+            doc?.objectKey && !doc.classification && !doc.classificationConfirmed
+          );
+          if (resumableDocument) {
+            savedWhatsAppSession.pendingDocumentIntake = {
+              objectKey: resumableDocument.objectKey,
+              fileName: resumableDocument.fileName,
+              contentType: resumableDocument.contentType,
+              stateVersion: 1
+            };
+            restoredDocumentState = true;
+          }
+        }
+        if (savedWhatsAppSession.pendingDocumentIntake && !savedWhatsAppSession.pendingCvProfileDraft &&
+            savedWhatsAppProfile?.pendingCvProfileDraft) {
+          savedWhatsAppSession.pendingCvProfileDraft = savedWhatsAppProfile.pendingCvProfileDraft;
+          restoredDocumentState = true;
+        }
+        if (restoredDocumentState) await sessionEngine.saveSession(sender, savedWhatsAppSession);
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1132,24 +1221,50 @@ export default {
           if (pendingSentinelApproval) return {
             type: 'sentinel-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pendingSentinelApproval.stateVersion) || 1,
             currentQuestion: pendingSentinelApproval.action === 'PLACE_PHONE_CALL'
               ? 'A specific phone call is awaiting approval. Reply YES to place only that exact call, or NO to cancel.'
               : 'A specific outbound document/message is awaiting approval. Reply YES to send only that exact item, or NO to cancel.',
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pendingSentinelApproval.action, pendingSentinelApproval.ref, pendingSentinelApproval.to, pendingSentinelApproval.payloadHash].filter(Boolean)
           };
+          const pendingOffer = savedWhatsAppSession?.offer;
+          if (pendingOffer?.command && Number(pendingOffer.at) > 0 &&
+              Date.now() - Number(pendingOffer.at) < 15 * 60 * 1000) return {
+            type: 'conversational-offer',
+            step: 'AWAITING_OFFER_CONFIRMATION',
+            stateVersion: 1,
+            currentQuestion: 'mrAI has offered this exact preparation action: ' + String(pendingOffer.command).slice(0, 120) + '. The user may accept only this offer with YES or decline with NO. A different request must be classified as a new task.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [String(pendingOffer.command).slice(0, 120)]
+          };
           const pending = savedWhatsAppSession?.pendingUniversalExecution;
           if (pending) return {
             type: 'google-workspace-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pending.previewVersion) || 1,
             currentQuestion: `The exact ${pending.service || 'Google Workspace'} action preview is awaiting approval. Reply YES to perform only that exact preview, or NO to cancel it.`,
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
+          };
+          const stockApproval = savedWhatsAppSession?.restaurantStockApproval;
+          if (stockApproval) return {
+            type: 'restaurant-stock-approval',
+            step: 'AWAITING_APPROVAL',
+            stateVersion: Number(stockApproval.stateVersion) || 1,
+            currentQuestion: 'This exact restaurant stock change is awaiting approval: ' +
+              String(stockApproval.available ? 'MARK AVAILABLE' : 'MARK SOLD OUT') +
+              ' for ' + String(stockApproval.itemName || 'the selected menu item') +
+              '. Reply YES to approve only this change, or NO to cancel it.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [stockApproval.restaurantId, stockApproval.itemId, stockApproval.itemName,
+              stockApproval.approvalId, stockApproval.payloadHash].filter(Boolean)
           };
           const submission = savedWhatsAppSession?.pendingAgentExecution;
           if (submission) return {
             type: 'official-submission-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(submission.previewVersion) || 1,
             currentQuestion: 'The prepared official submission pack is awaiting your explicit approval. Reply SUBMIT to approve this exact pack, or CANCEL to cancel it.',
             answerContract: { type: 'choice', values: ['submit', 'cancel'] },
             knownFields: [submission.executionId, submission.destinationId, submission.payloadHash].filter(Boolean)
@@ -1161,38 +1276,125 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.pendingPublicRestaurantBrand) return {
+            type: 'public-restaurant-location',
+            step: 'AWAITING_AREA',
+            stateVersion: Number(savedWhatsAppSession.pendingPublicRestaurantBrandVersion) || 1,
+            currentQuestion: 'Which suburb and city should I check for the nearest branch of the restaurant chain already selected?',
+            answerContract: { type: 'free_text', maxLength: 120 },
+            knownFields: [savedWhatsAppSession.pendingPublicRestaurantBrand]
+          };
+          if (savedWhatsAppSession?.cvAwaiting) return {
+            type: 'cv-experience-and-skills',
+            step: 'AWAITING_WORK_HISTORY',
+            stateVersion: Number(savedWhatsAppSession.cvAwaitingVersion) || 1,
+            currentQuestion: 'The CV is awaiting the user’s own work history and practical skills. They may provide those facts or say SKIP; do not invent experience.',
+            answerContract: { type: 'free_text', maxLength: 1500, sensitiveDataForbidden: true },
+            knownFields: ['CV draft exists']
+          };
+          if (savedWhatsAppSession?.pendingDocumentIntake) {
+            const hasProfileDraft = Boolean(savedWhatsAppSession.pendingCvProfileDraft);
+            return {
+              type: hasProfileDraft ? 'document-profile-confirmation' : 'document-classification',
+              step: hasProfileDraft ? 'AWAITING_CV_PROFILE_DECISION' : 'AWAITING_DOCUMENT_TYPE',
+              stateVersion: Number(savedWhatsAppSession.pendingDocumentIntake.stateVersion) || 1,
+              currentQuestion: hasProfileDraft
+                ? 'The extracted CV details are shown for review. Choose whether to add those exact extracted details to the private career profile, or attach the original CV only without importing details.'
+                : 'A document has been received and stored privately. Identify its type so it can be filed correctly.',
+              answerContract: hasProfileDraft
+                ? { type: 'choice', values: ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS', 'CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS'] }
+                : { type: 'choice', values: ['CV', 'RESUME', 'QUALIFICATION', 'CERTIFICATE', 'REFERENCE', 'OTHER'] },
+              knownFields: [savedWhatsAppSession.pendingDocumentIntake.fileName].filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingLeverQuestions?.applicationId) {
+            const pending = savedWhatsAppSession.pendingLeverQuestions;
+            const question = pending.questions?.[pending.index || 0];
+            if (question) return {
+              type: 'employer-application-questions',
+              step: String(pending.index || 0),
+              stateVersion: Number(pending.stateVersion) || 1,
+              currentQuestion: question.label,
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              knownFields: [pending.title, pending.companyName, pending.applicationRef].filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingLeverQuestions?.applicationId) {
+            const pending = savedWhatsAppSession.pendingLeverQuestions;
+            const question = pending.questions?.[pending.index || 0];
+            if (question) return {
+              type: 'employer-application-questions',
+              step: String(pending.index || 0),
+              stateVersion: Number(pending.stateVersion) || 1,
+              currentQuestion: question.label,
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              knownFields: [pending.title, pending.companyName, pending.applicationRef].filter(Boolean)
+            };
+          }
           if (savedWhatsAppSession?.pendingDestinationClarification) {
             const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
             return {
               type: 'destination-clarification',
               step: 'AWAITING_DESTINATION_CHOICE',
+              stateVersion: Number(savedWhatsAppSession.pendingDestinationClarification.stateVersion) || 1,
               currentQuestion: 'Choose one of these destinations by number or exact service name: ' + candidates.map((item, index) => (index + 1) + '. ' + item.label).join('; '),
               answerContract: { type: 'choice', values: candidates.flatMap((item, index) => [String(index + 1), String(item.label || '').toLowerCase()]).filter(Boolean) },
               knownFields: candidates.map((item) => item.label).filter(Boolean)
             };
           }
-          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
+          if (savedWhatsAppSession?.heavyweightJourney?.destinationId) {
+            const journey = savedWhatsAppSession.heavyweightJourney;
+            const guide = getHeavyweightGuide(journey.destinationId);
+            const currentStep = guide?.steps?.[Number(journey.stepIndex) || 0];
+            if (currentStep) return {
+              type: journey.status === 'PAUSED' ? 'paused-heavyweight-guide' : 'heavyweight-guide',
+              step: String(journey.stepIndex || 0),
+              stateVersion: Number(journey.stateVersion) || null,
+              currentQuestion: journey.status === 'PAUSED'
+                ? 'This preparation journey is paused. The user may resume this exact journey, or choose another saved task. Do not treat a new request as an answer to the paused question.'
+                : currentStep.question,
+              answerContract: journey.status === 'PAUSED'
+                ? { type: 'choice', values: ['resume', 'my tasks', ...(savedWhatsAppSession.pendingOrchestration?.tasks || []).filter(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status)).map(item => String(item.id))] }
+                : { type: 'free_text', maxLength: 600, sensitiveDataForbidden: true },
+              knownFields: Object.keys(journey.answers || {})
+            };
+          }
+          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.some(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status))) {
             const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
             const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
             return {
               type: 'universal-task-plan',
               step: 'AWAITING_TASK_SELECTION',
+              stateVersion: Number(savedWhatsAppSession.pendingOrchestration.version) || 1,
               currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task, next task, restart task plus its number, or mark a task done. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
               answerContract: { type: 'choice', values: [...waiting.flatMap((item) => [String(item.id), 'restart task ' + item.id, 'mark task ' + item.id + ' done']), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
             };
           }
+          if (savedWhatsAppSession?.pausedStep?.step) return {
+            type: 'paused-session-step',
+            step: savedWhatsAppSession.pausedStep.step,
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'A previous WhatsApp task is paused. The user may say RESUME to continue that exact step or CANCEL to abandon it. Do not treat unrelated text as an answer to the paused step.',
+            answerContract: { type: 'choice', values: ['resume', 'cancel'] },
+            knownFields: [savedWhatsAppSession.pausedStep.step]
+          };
           if (savedWhatsAppSession?.flow) {
             const flow = savedWhatsAppSession.flow;
             const ruleBook = getRuleBookFlow(flow.rb);
             const problem = ruleBook?.problems?.find((item) => item.id === flow.problem);
-            const currentQuestion = problem?.questions?.[Number(flow.stepIndex) || 0]?.prompt ||
-              ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question ||
-              'Answer the current question in your saved guided task, or say CANCEL to stop.';
+            const currentQuestion = !flow.problem
+              ? ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question || 'Describe what is happening in your saved guided task.'
+              : problem?.questions?.[Number(flow.stepIndex ?? flow.i) || 0]?.prompt || flow.currentQuestion || flow.question ||
+                'Answer the current question in your saved guided task, or say CANCEL to stop.';
             return {
               type: 'guided-rulebook-flow',
-              step: String(flow.stepIndex ?? 'IN_PROGRESS'),
+              step: String(flow.stepIndex ?? flow.i ?? 'IN_PROGRESS'),
+              stateVersion: Number(flow.stateVersion) || 1,
               currentQuestion: String(currentQuestion),
+              answerContract: !flow.problem
+                ? { type: 'choice', values: (ruleBook?.problems || []).map(item => item.id.toLowerCase()) }
+                : { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
               knownFields: Object.keys(flow.answers || {})
             };
           }
@@ -1210,14 +1412,44 @@ export default {
             return {
               type: 'employer-registration',
               step: String(draft.step || 'IN_PROGRESS'),
-              currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              stateVersion: Number(draft.stateVersion) || 1,
+              currentQuestion: draft.step === 'REVIEW'
+                ? 'The employer registration details have been collected and are shown for review. Reply SUBMIT EMPLOYER REGISTRATION to submit these exact details, or CANCEL to stop.'
+                : prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              answerContract: draft.step === 'REVIEW' ? { type: 'choice', values: ['submit employer registration', 'cancel'] } : { type: 'free_text', maxLength: 1000 },
               knownFields: Object.keys(draft.data || {})
             };
           }
+          if (savedWhatsAppSession?.businessStep) return {
+            type: 'business-agent-draft',
+            step: String(savedWhatsAppSession.businessStep),
+            stateVersion: Number(savedWhatsAppSession.businessStepVersion) || 1,
+            currentQuestion: savedWhatsAppSession.businessStep === 'AWAITING_BIZ_NAME'
+              ? 'What is the official name of your business or shop?'
+              : 'List the products or services your business offers. Include prices only where you have confirmed them.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
+            knownFields: [savedWhatsAppSession.businessName].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.foodRecommendationPending) return {
+            type: 'food-discovery-budget',
+            step: 'AWAITING_BUDGET',
+            currentQuestion: 'What is your food budget?',
+            answerContract: { type: 'free_text', maxLength: 32 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.foodRecommendationAwaitingFoodType) return {
+            type: 'food-discovery-type',
+            step: 'AWAITING_FOOD_TYPE',
+            currentQuestion: 'What kind of food are you in the mood for?',
+            answerContract: { type: 'free_text', maxLength: 80 },
+            knownFields: [savedWhatsAppSession.foodRecommendationBudgetCents].filter(Boolean)
+          };
           if (savedWhatsAppSession?.restaurantMenuStep) return {
             type: 'restaurant-menu-journey',
             step: String(savedWhatsAppSession.restaurantMenuStep),
+            stateVersion: Number(savedWhatsAppSession.restaurantMenuStateVersion) || 1,
             currentQuestion: 'Continue the current restaurant menu setup or correction step. Reply with the requested menu details, or CANCEL to stop.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
             knownFields: Object.keys(savedWhatsAppSession.restaurantMenuDraft || {})
           };
           if (savedWhatsAppSession?.cvAwaiting) return {
@@ -1226,13 +1458,46 @@ export default {
             currentQuestion: 'Describe your actual work history and practical skills. If you have never worked, say so.',
             knownFields: []
           };
+          if (savedWhatsAppSession?.step === 'AWAITING_NEW_ADDRESS') return {
+            type: 'delivery-address-intake',
+            step: 'AWAITING_NEW_ADDRESS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'What is the full delivery address, including street or building, suburb and city?',
+            answerContract: { type: 'free_text', maxLength: 240, sensitiveDataForbidden: true },
+            knownFields: [savedWhatsAppSession.activeAddress].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_P2P_LISTING_DETAILS') return {
+            type: 'p2p-listing-intake',
+            step: 'AWAITING_P2P_LISTING_DETAILS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Describe the item you are selling, its exact asking price in rand, and its category. Do not omit the price.',
+            answerContract: { type: 'free_text', maxLength: 500 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_PROACTIVE_CLARIFICATION') return {
+            type: 'product-clarification',
+            step: 'AWAITING_PROACTIVE_CLARIFICATION',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Provide the missing product details needed to identify the exact item, such as model, brand, size or intended use.',
+            answerContract: { type: 'free_text', maxLength: 300 },
+            knownFields: [savedWhatsAppSession.vagueQuery].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'STATE_CART_REVIEW') return {
+            type: 'cart-review',
+            step: 'STATE_CART_REVIEW',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Your basket is ready for review. Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.',
+            answerContract: { type: 'choice', values: ['checkout basket'] },
+            knownFields: (savedWhatsAppSession.cart || []).map(item => item.name).filter(Boolean)
+          };
           if (savedWhatsAppSession?.driveBrowseDraft || savedWhatsAppSession?.driveFileResults ||
               savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
               savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
               savedWhatsAppSession?.gmailInboxResults || savedWhatsAppSession?.universalEmailDraft ||
-              savedWhatsAppSession?.workspaceDraft || savedWhatsAppSession?.pendingDocumentIntake) return {
+              savedWhatsAppSession?.workspaceDraft) return {
             type: 'google-workspace-journey',
             step: 'IN_PROGRESS',
+            stateVersion: String(savedWhatsAppSession.workspaceStateVersion || 1),
             currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
             knownFields: ['Google Workspace draft or selection']
           };
@@ -1240,9 +1505,9 @@ export default {
         })();
         const activeJourneyContext = whatsappJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-            ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+            ? { type: 'employment', step: savedEmploymentState.step, stateVersion: Number(savedEmploymentState.stateVersion) || 1, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
@@ -1266,6 +1531,7 @@ export default {
           messageId: interpretationMessageId,
           actorId: sender,
           rawText: incomingForIntent,
+          stateVersion: activeJourneyContext?.stateVersion ?? null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
@@ -1273,10 +1539,17 @@ export default {
           : null;
         const frontDoorTasks = interpretationEnvelope?.tasks || [];
         const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (frontDoorAiFailure && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Enforce the foundational no-professional-advice rule before ANY
+        // worker-level Google, employment, provider or session side effect.
+        // The session engine repeats this gate as defence in depth.
+        if (isProfessionalAdviceRequest(frontDoorInterpretation)) {
+          await transportAdapter.sendMessage(sender, { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'professional-advice-routed', status: 'SAFE_REFERRAL_ONLY' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Google account actions are dispatched only after AI has classified the
         // user's message into a dedicated capability intent. Natural-language
@@ -1333,14 +1606,10 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && Number(interpretationEnvelope?.stateVersion) === (Number(consentState.stateVersion) || 1) && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
         if (isJobSearchRequest && !env?.DB?.prepare) {
@@ -1348,7 +1617,9 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
+        const hasOfficialPortalReport = frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED' && task.entities?.reference);
+        const hasOfficialPortalStatus = Boolean(savedWhatsAppSession?.pendingAgentExecution) && frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && !task.entities?.applicationRef && task.entities?.action !== 'REPORT_SUBMITTED');
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !hasOfficialPortalReport && !hasOfficialPortalStatus && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
@@ -1361,7 +1632,8 @@ export default {
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true &&
+            Number(interpretationEnvelope?.stateVersion) === (Number(onboardingState.stateVersion) || 1);
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
@@ -1459,40 +1731,6 @@ export default {
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
-          } else if (
-            hasSavedJobState &&
-            onboardingState.step === 'COMPLETED' &&
-            YES_JOB_CONSENT.test(incoming) &&
-            onboardingState.data?.applicationMandate === true
-          ) {
-            // A repeated YES after consent was saved is an idempotent confirmation,
-            // never a fresh general-assistant intent (which could switch journeys).
-            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-            if (!baseProfile.name) {
-              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
-            } else {
-              const saved = await employment.upsertCandidate({
-                phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
-              });
-              if (!saved.success) {
-                employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
-              } else if (saved.authorised === true) {
-                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
-                const pending = await employment.getPendingApplications(sender, { limit: 5 });
-                employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
-                  : queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
-                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
-              } else {
-                employmentStage = 'find-matching-vacancies';
-                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
-                employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
-                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
-              }
-            }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -1513,10 +1751,45 @@ export default {
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
                 ? '*Current verified job matches — your decision is required for each one:*\n' +
-                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
-                : queued.status === 'NO_MATCHING_VACANCIES'
-                  ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
-                  : 'Your job search is refreshed. No new applications are waiting for your approval.';
+                  pending.applications.map((item, index) => {
+                    let profile = {};
+                    try { profile = JSON.parse(item.profile_json || '{}'); } catch (_) { profile = {}; }
+                    const documents = [
+                      ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+                      ...(Array.isArray(profile.documents) ? profile.documents : [])
+                    ];
+                    const cv = profile.resumeFileName ||
+                      documents.find((doc) => String(doc.classification || '').toUpperCase() === 'CV')?.fileName ||
+                      (profile.leverResumeUri ? 'Previously uploaded CV' : 'No CV attached');
+                    const otherDocuments = [...new Set(documents
+                      .filter((doc) => String(doc.classification || '').toUpperCase() !== 'CV')
+                      .map((doc) => String(doc.fileName || doc.name || '').trim()).filter(Boolean))];
+                    const leverPreview = Array.isArray(profile.approvedLeverPreview)
+                      ? profile.approvedLeverPreview.map((field) =>
+                        field.section + ' — ' + field.label + ': ' + field.value +
+                        (field.required ? ' (required)' : ''))
+                      : [];
+                    return (index + 1) + '. *' + item.title + '* — ' + item.company_name + ', ' + item.location +
+                      '\nCandidate: ' + item.full_name +
+                      '\nEmail: ' + (profile.email || 'not supplied') +
+                      '\nPhone: ' + item.phone_number +
+                      '\nCV: ' + cv +
+                      '\nOther documents: ' + (otherDocuments.join(', ') || 'none') +
+                      '\nEmployer application fields (full preview):\n' +
+                      (leverPreview.join('\n') || 'No additional employer form fields') +
+                      '\nReference: *' + item.application_ref + '*' +
+                      '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
+                  }).join('\n\n')
+                : pending.previewUnavailable > 0
+                  ? (pending.previewUnavailableStatuses?.some((status) =>
+                    String(status).startsWith('LEVER_APPROVAL_FORM') ||
+                    status === 'LEVER_APPROVAL_PREVIEW_TOO_LARGE' ||
+                    status === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL')
+                    ? 'I found a potential job, but its application form cannot be safely completed or displayed for approval in WhatsApp. Nothing was approved or submitted. Please use the employer’s own application portal for this vacancy.'
+                    : 'I found a potential job application, but I could not verify the saved CV or supporting documents for a safe approval preview. Nothing was approved or submitted. Please check or re-upload the documents, then send *find jobs* again.')
+                  : queued.status === 'NO_MATCHING_VACANCIES'
+                    ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
+                    : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
@@ -1613,25 +1886,33 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
-          } else if (/^cv approved$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'APPROVE')) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else if (onboardingState.data?.cvApproval !== 'PENDING_REVIEW' ||
+                !/^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
+              employmentReply = 'There is no current CV draft awaiting your review. Nothing has been approved. Send *send my CV* to generate a fresh draft.';
             } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'APPROVED';
+              onboardingState.data.cvApprovedHash = onboardingState.data.cvDraftHash;
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
+              employmentReply = 'Your exact current CV draft is approved. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
-          } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
-            if (hasSavedJobState) {
+          } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'REJECT')) {
+            if (hasSavedJobState && onboardingState.data?.cvApproval === 'PENDING_REVIEW' &&
+                /^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
+              onboardingState.data.cvApprovedHash = null;
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your current CV draft is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
+            } else {
+              employmentReply = 'There is no current CV draft awaiting review. Nothing has been changed. Send *send my CV* to generate a fresh draft.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
-          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_MANDATE' && String(task.entities?.action || '').toUpperCase() === 'REVOKE')) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
               if (hasSavedJobState) {
@@ -1647,7 +1928,7 @@ export default {
                 ? 'I could not find a registered job profile to revoke.'
                 : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
             }
-          } else if (/^enable job applications$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_MANDATE' && String(task.entities?.action || '').toUpperCase() === 'ENABLE')) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
             } else {
@@ -1657,37 +1938,53 @@ export default {
               employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
             }
           } else {
-            const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
-            const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            if (approveMatch) {
-              const result = await employment.approveApplication(sender, approveMatch[2]);
+            const applicationDecision = frontDoorTasks.find(task => task.intent === 'JOB_APPLICATION_DECISION');
+            const applicationAction = String(applicationDecision?.entities?.action || '').toUpperCase();
+            const applicationRef = String(applicationDecision?.entities?.applicationRef || '').trim();
+            if (applicationAction === 'APPROVE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
+              const result = await employment.approveApplication(sender, applicationRef);
               employmentReply = result.success
                 ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                 : result.status === 'VACANCY_STALE'
                   ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
-                  : result.status === 'APPLICATION_NOT_FOUND'
-                    ? 'I could not find that application reference on your account. Please check the reference and try again.'
-                    : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
-            } else if (declineMatch) {
-              const result = await employment.declineApplication(sender, declineMatch[2]);
+                  : result.status === 'APPROVAL_PREVIEW_STALE'
+                  ? 'Your saved profile, CV, documents or vacancy details changed after the preview. Nothing was submitted. Send *find jobs* to refresh the preview and review it again.'
+                  : result.status === 'APPROVAL_PREVIEW_REQUIRED'
+                    ? 'I cannot verify the approval preview for that application. Nothing was submitted. Send *find jobs* to refresh and review it again.'
+                    : result.status === 'APPLICATION_NOT_FOUND'
+                      ? 'I could not find that application reference on your account. Please check the reference and try again.'
+                      : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+            } else if (applicationAction === 'DECLINE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
+              const result = await employment.declineApplication(sender, applicationRef);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
-            } else if (/^my job applications$/i.test(incoming)) {
+            } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action !== 'REPORT_SUBMITTED' && (!savedWhatsAppSession?.pendingAgentExecution || task.entities?.applicationRef))) {
               const journey = await employment.getCandidateJourney(sender);
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
-            } else {
+            } else if (isActiveJourneyAnswer) {
               const pending = await employment.getPendingLeverQuestions(sender);
-              if (pending.pending) {
+              if (pending.pending && Number(interpretationEnvelope?.stateVersion) === (Number(savedWhatsAppSession?.pendingLeverQuestions?.stateVersion) || 1) &&
+                  pending.pending.applicationId === savedWhatsAppSession?.pendingLeverQuestions?.applicationId &&
+                  Number(pending.pending.index) === Number(savedWhatsAppSession?.pendingLeverQuestions?.index)) {
                 const question = pending.pending.questions[pending.pending.index];
                 const saved = await employment.saveCandidateApplicationAnswer(sender, {
                   ...question, applicationId: pending.pending.applicationId
                 }, incoming);
                 if (saved.status === 'APPLICATION_RESUMED') {
+                  const currentSession = await sessionEngine.getSession(sender);
+                  delete currentSession.pendingLeverQuestions;
+                  await sessionEngine.saveSession(sender, currentSession);
                   employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
                 } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
                   const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
                   await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                  const updatedPending = await employment.getPendingLeverQuestions(sender);
+                  if (updatedPending.pending) {
+                    const currentSession = await sessionEngine.getSession(sender);
+                    currentSession.pendingLeverQuestions = { ...updatedPending.pending, stateVersion: Number(updatedPending.pending.stateVersion) || 1 };
+                    await sessionEngine.saveSession(sender, currentSession);
+                  }
                   const nextQuestion = pending.pending.questions[nextIndex];
                   employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
                 } else if (saved.success) {
@@ -1695,7 +1992,11 @@ export default {
                 } else {
                   employmentReply = 'I could not safely save that answer. Please try again.';
                 }
+              } else {
+                employmentReply = 'I could not find an active employer question to attach that answer to. Nothing was saved.';
               }
+            } else if (applicationDecision || frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_DECISION')) {
+              employmentReply = 'I could not verify the exact application reference and decision. Nothing was approved or declined.';
             }
           }
           if (isJobSearchRequest && !employmentReply) {
@@ -1728,10 +2029,11 @@ export default {
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
         let aiUsedForReply = false;
-        if (env?.AI && env?.USERS_KV) {
-          sessionEngine.aiInterpreter = async (txt) => {
+        // This safety classifier is available whenever the AI binding exists;
+        // it does not depend on the user-profile KV being configured.
+        if (env?.AI) {
+          sessionEngine.aiStandaloneInterpreter = async (txt) => {
             aiUsedForReply = true;
-            if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
             const result = await interpretMessage(env, txt);
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
@@ -1904,20 +2206,27 @@ export default {
       // another refund submission.
       const eventType = payload?.event;
       if (['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType)) {
-        const refundService = new FoodRefundService(env?.DB);
-        const result = await refundService.applyWebhook({
+        const webhookData = {
           event: eventType,
           transactionReference: payload?.data?.transaction_reference || payload?.data?.transaction?.reference,
           refundReference: payload?.data?.refund_reference || payload?.data?.reference,
           refundId: payload?.data?.id,
           amountCents: Number(payload?.data?.amount),
           currency: payload?.data?.currency
-        });
+        };
+        const refundService = new FoodRefundService(env?.DB);
+        const recoveryRefundService = new FoodDeliveryRecoveryRefundService(env?.DB);
+        const [result, recoveryResult] = await Promise.all([
+          refundService.applyWebhook(webhookData),
+          recoveryRefundService.applyWebhook(webhookData)
+        ]);
+        const updated = result.updated || recoveryResult.updated;
         return new Response(JSON.stringify({
-          status: result.updated ? 'refund_status_updated' : 'refund_event_not_matched',
-          updated: result.updated,
-          reason: result.reason
-        }), { status: result.updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
+          status: updated ? 'refund_status_updated' : 'refund_event_not_matched',
+          updated,
+          originalFoodRefundUpdated: result.updated,
+          replacementDeliveryRefundUpdated: recoveryResult.updated
+        }), { status: updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
       }
 
       // Never infer a successful payment from a missing event, reference or amount.
@@ -1954,6 +2263,83 @@ export default {
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
       const restaurantOrders = new RestaurantMenuService(env?.DB);
+      const recoveryOffer = await restaurantOrders.getFoodDeliveryRecoveryByPaymentReference(txId);
+      if (recoveryOffer) {
+        const recoveryEvidence = getFoodDeliveryRecoveryPaymentEvidence(recoveryOffer, {
+          amount: amountCents, split: payload.data.split, fees: payload.data.fees,
+          metadata: payload.data.metadata
+        });
+        const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
+          Number(recoveryOffer.expected_platform_share_cents);
+        const paidAt = typeof payload.data.paid_at === 'string' && payload.data.paid_at.trim()
+          ? Date.parse(payload.data.paid_at) : NaN;
+        if (String(payload.data.currency).toUpperCase() !== 'ZAR' ||
+            amountCents !== recoveryExpectedAmount || !recoveryEvidence.splitVerified ||
+            !Number.isFinite(paidAt) || paidAt <= 0 || paidAt > Date.now()) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents,
+              String(payload.data.currency).toUpperCase(), Date.now(),
+              'Verified recovery charge did not match the exact delivery-only amount or one-courier split.')
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
+            reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
+          });
+          return new Response(JSON.stringify({
+            status: 'accepted', paymentRecorded: false, courierBooked: false,
+            reconciliationRequired: true, reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        const recorded = await restaurantOrders.markFoodDeliveryRecoveryPaymentVerified({
+          paymentReference: txId, transactionId: providerTransactionId, eventId: String(eventId),
+          amountCents, paidAt,
+          actualCourierShareCents: recoveryEvidence.actualCourierShareCents,
+          actualIntegrationShareCents: recoveryEvidence.actualIntegrationShareCents,
+          actualPaystackShareCents: recoveryEvidence.actualPaystackShareCents,
+          paystackFeeCents: recoveryEvidence.paystackFeeCents
+        });
+        if (!recorded.updated && !recorded.duplicate) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`)
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
+            reason: recorded.reason || 'RECOVERY_PAYMENT_RECORD_FAILED'
+          });
+          return new Response(JSON.stringify({
+            status: 'accepted', paymentRecorded: false, courierBooked: false,
+            reconciliationRequired: true, reason: recorded.reason || 'RECOVERY_PAYMENT_RECORD_FAILED'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN') {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              'Delivery-only recovery payment was verified after the Picup quote expired; no courier booking was attempted.')
+            .run();
+        }
+        await idempotency.complete(`paystack_${eventId}`, {
+          processed: true, recoveryPaymentRecorded: true, courierBooked: false,
+          reconciliationRequired: recorded.quoteStillValid === false
+        });
+        return new Response(JSON.stringify({
+          status: recorded.quoteStillValid === false ? 'accepted' : 'payment_verified',
+          orderId: recoveryOffer.order_id, approvalId: recoveryOffer.approval_id,
+          paymentRecorded: true, courierBooked: false,
+          reconciliationRequired: recorded.quoteStillValid === false
+        }), { status: recorded.quoteStillValid === false ? 202 : 200,
+          headers: { 'Content-Type': 'application/json' } });
+      }
+
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
         const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
@@ -2012,13 +2398,15 @@ export default {
           courierError: settlement.courierError || null
         });
         const followUpRequired = !settlement.splitVerified ||
-          settlement.reconciliationRequired || !settlement.courierBooked;
+          settlement.reconciliationRequired ||
+          (!settlement.courierBooked && !settlement.courierBookingDeferred);
         return new Response(JSON.stringify({
           status: followUpRequired ? 'accepted' : 'success',
           orderId: foodOrder.order_id,
           paymentRecorded: settlement.paymentRecorded,
           courierBooked: settlement.courierBooked,
-          reconciliationRequired: followUpRequired,
+          courierBookingDeferred: !!settlement.courierBookingDeferred,
+          reconciliationRequired: !!settlement.reconciliationRequired,
           courierError: settlement.courierError || null
         }), { status: followUpRequired ? 202 : 200,
           headers: { 'Content-Type': 'application/json' } });
@@ -2026,19 +2414,6 @@ export default {
 
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
-      if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-          reference: txId,
-          amountCents,
-          gateway: 'PAYSTACK',
-          isSuccess: true
-        });
-
-        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
-        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-      }
-
       // A genuine successful charge with no matching internal order is not
       // silently discarded. Persist a minimal reconciliation record before
       // acknowledging Paystack; never call it an internally recorded payment.
@@ -2084,6 +2459,76 @@ export default {
         paymentRecorded: false,
         message: 'PayFast order notifications are not enabled for restaurant checkout.'
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/request' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      if (approverId.length < 2) return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), { status: 503 });
+      const authorization = request.headers.get('authorization') || '';
+      const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const result = await service.requestRefund({ approvalId: body.approvalId, approvedBy: approverId, reason: body.reason, evidenceReference: body.evidenceReference });
+      return new Response(JSON.stringify({ status: result.requested ? 'awaiting_independent_review' : result.duplicate ? 'already_requested_no_execution' : 'not_requested', reason: result.reason || null, refundReference: result.refund?.refund_reference || null }), {
+        status: result.requested || result.duplicate ? 202 : 409,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/execute' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      const reviewerId = String(env?.FOOD_REFUNDS_REVIEWER_ID || '').trim();
+      if (approverId.length < 2 || reviewerId.length < 2 || approverId.toLowerCase() === reviewerId.toLowerCase())
+        return new Response(JSON.stringify({ error: 'Distinct refund approver and reviewer identities must be configured' }), { status: 503 });
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, request.headers.get('x-mrai-refund-review-token') || ''))
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({ error: 'Refund execution unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const claim = await service.claimApprovedRefund({ approvalId: body.approvalId, reviewedBy: reviewerId });
+      if (!claim.claimed) return new Response(JSON.stringify({ status: claim.duplicate ? 'already_claimed_no_resubmission' : 'not_submitted', reason: claim.reason || null }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      try {
+        const provider = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).processRefund({
+          transactionReference: claim.transactionReference,
+          refundReference: claim.refund.refund_reference,
+          amountCents: claim.amountCents,
+          customerNote: 'Refund for an unfulfilled replacement delivery.',
+          merchantNote: `Replacement delivery ${body.approvalId}; order ${claim.refund.order_id}; approved by ${claim.refund.approved_by}; reviewed by ${claim.refund.reviewed_by}; evidence ${claim.refund.evidence_reference}`
+        });
+        const saved = await service.finishSubmission(body.approvalId, provider);
+        return new Response(JSON.stringify({ status: saved ? 'refund_submitted' : 'refund_webhook_or_persistence_race', providerStatus: provider.status, refundReference: provider.refundReference, amountCents: provider.amountCents, confirmedRefund: provider.status === 'processed' }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await service.markSubmissionUncertain(body.approvalId);
+        console.error('[food-recovery-refund] submission outcome uncertain:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'refund_submission_uncertain', message: 'Do not resubmit. Reconcile this delivery-only refund first.' }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/reconcile' && method === 'GET') {
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, request.headers.get('x-mrai-refund-review-token') || ''))
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({ error: 'Refund reconciliation unavailable' }), { status: 503 });
+      const approvalId = String(url.searchParams.get('approvalId') || '').trim();
+      if (approvalId.length < 8 || approvalId.length > 128) return new Response(JSON.stringify({ error: 'Valid approvalId required' }), { status: 400 });
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const saved = await service.getByApproval(approvalId);
+      if (!saved) return new Response(JSON.stringify({ status: 'not_found' }), { status: 404 });
+      if (saved.status === 'PROCESSED') return new Response(JSON.stringify({ status: 'already_processed', refundReference: saved.refund_reference }), { status: 200 });
+      try {
+        const provider = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).getRefundByReference(saved.refund_reference);
+        if (!provider.found) return new Response(JSON.stringify({ status: 'not_found_at_provider', message: 'No refund was found. Do not submit another automatically.' }), { status: 202 });
+        const result = await service.reconcileSubmission(approvalId, provider);
+        return new Response(JSON.stringify({ status: result.updated ? 'reconciled' : result.reason, providerStatus: provider.status, refundReference: provider.refundReference, amountCents: provider.amountCents }), { status: result.updated ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-recovery-refund] reconciliation unavailable:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', message: 'No new refund was submitted.' }), { status: 503 });
+      }
     }
 
     if (path === '/api/v25/food/refunds/request' && method === 'POST') {
@@ -2722,28 +3167,96 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions] = await Promise.all([
-        env.DB.prepare(`SELECT order_id, status AS order_status, payment_status,
-          courier_booking_state, restaurant_notification_state, restaurant_notification_error,
-          courier_booking_customer_notice_state, courier_booking_customer_notice_error,
-          courier_booking_owner_notice_state, courier_booking_owner_notice_error,
-          courier_failure_customer_notice_state, courier_failure_customer_notice_error,
-          courier_failure_owner_notice_state, courier_failure_owner_notice_error,
-          food_expiry_customer_notice_state, food_expiry_customer_notice_error,
-          food_expiry_owner_notice_state, food_expiry_owner_notice_error, updated_at
-          FROM restaurant_orders
-          WHERE restaurant_notification_state='UNCERTAIN'
-            OR courier_booking_state='UNCERTAIN'
-            OR courier_booking_customer_notice_state='UNCERTAIN'
-            OR courier_booking_owner_notice_state='UNCERTAIN'
-            OR courier_failure_customer_notice_state='UNCERTAIN'
-            OR courier_failure_owner_notice_state='UNCERTAIN'
-            OR food_expiry_customer_notice_state='UNCERTAIN'
-            OR food_expiry_owner_notice_state='UNCERTAIN'
-            OR (restaurant_notification_state='PROCESSING' AND restaurant_notification_attempted_at<?)
-            OR (courier_booking_customer_notice_state='PROCESSING' AND updated_at<?)
-            OR (courier_booking_owner_notice_state='PROCESSING' AND updated_at<?)
-          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
+        env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
+          o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
+          o.restaurant_id, o.restaurant_name,
+          o.courier_provider, o.courier_quote_id, o.courier_amount_cents,
+          o.customer_total_cents, o.quote_expires_at,
+          o.courier_booking_state, o.courier_booking_error, o.courier_booking_id,
+          o.courier_booking_attempt_count, o.courier_booking_attempted_at,
+          o.recovery_quote_state, o.recovery_quote_attempted_at, o.recovery_quote_error,
+          o.prep_status, o.prep_started_at, o.prep_deadline_at, o.prep_revised_deadline_at,
+          rq.approval_id AS recovery_approval_id,
+          rq.provider_id AS recovery_provider_id,
+          rq.provider_name AS recovery_provider_name,
+          rq.provider_quote_id AS recovery_provider_quote_id,
+          rq.courier_cost_cents AS recovery_courier_cost_cents,
+          rq.customer_total_cents AS recovery_customer_total_cents,
+          rq.eta_minutes AS recovery_quote_eta_minutes,
+          rq.quote_expires_at AS recovery_quote_expires_at,
+          rq.offer_state AS recovery_offer_state,
+          rq.payment_state AS recovery_payment_state,
+          rq.payment_reference AS recovery_payment_reference,
+          rq.paid_at AS recovery_paid_at,
+          rq.courier_booking_id AS recovery_courier_booking_id,
+          o.restaurant_notification_state, o.restaurant_notification_error,
+          o.courier_booking_customer_notice_state, o.courier_booking_customer_notice_error,
+          o.courier_booking_owner_notice_state, o.courier_booking_owner_notice_error,
+          o.courier_failure_customer_notice_state, o.courier_failure_customer_notice_error,
+          o.courier_failure_owner_notice_state, o.courier_failure_owner_notice_error,
+          o.food_expiry_customer_notice_state, o.food_expiry_customer_notice_error,
+          o.food_expiry_owner_notice_state, o.food_expiry_owner_notice_error,
+          o.prep_start_owner_notice_state, o.prep_start_owner_notice_error,
+          o.prep_delay_customer_notice_state, o.prep_delay_customer_notice_error,
+          o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
+          o.prep_customer_30_notice_state, o.prep_owner_30_notice_state,
+          o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
+          o.prep_owner_45_notice_state, o.updated_at
+          FROM restaurant_orders o
+          LEFT JOIN restaurant_food_delivery_recovery_quotes rq
+            ON rq.approval_id=(
+              SELECT latest.approval_id
+              FROM restaurant_food_delivery_recovery_quotes latest
+              WHERE latest.order_id=o.order_id
+                AND latest.offer_state IN ('UNCERTAIN','BOOKED','REJECTED')
+              ORDER BY latest.created_at DESC LIMIT 1
+            )
+          WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
+              AND o.courier_booking_state='REJECTED')
+            OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
+              AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+              AND (
+                NOT EXISTS (SELECT 1 FROM food_refunds fr
+                  WHERE fr.order_id=o.order_id AND fr.status='PROCESSED')
+                OR EXISTS (
+                  SELECT 1 FROM restaurant_food_delivery_recovery_quotes failed_recovery
+                  WHERE failed_recovery.order_id=o.order_id
+                    AND failed_recovery.offer_state IN ('BOOKED','REJECTED')
+                    AND failed_recovery.payment_state='VERIFIED'
+                    AND NOT EXISTS (SELECT 1 FROM food_delivery_recovery_refunds rr
+                      WHERE rr.approval_id=failed_recovery.approval_id AND rr.status='PROCESSED')
+                )
+              ))
+            OR o.restaurant_notification_state='UNCERTAIN'
+            OR o.courier_booking_state='UNCERTAIN'
+            OR o.courier_booking_customer_notice_state='UNCERTAIN'
+            OR o.courier_booking_owner_notice_state='UNCERTAIN'
+            OR o.courier_failure_customer_notice_state='UNCERTAIN'
+            OR o.courier_failure_owner_notice_state='UNCERTAIN'
+            OR o.food_expiry_customer_notice_state='UNCERTAIN'
+            OR o.food_expiry_owner_notice_state='UNCERTAIN'
+            OR (o.restaurant_notification_state='PROCESSING' AND o.restaurant_notification_attempted_at<?)
+            OR (o.courier_booking_customer_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_booking_owner_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?)
+            OR o.prep_start_owner_notice_state='UNCERTAIN'
+            OR o.prep_delay_customer_notice_state='UNCERTAIN'
+            OR o.prep_customer_20_notice_state='UNCERTAIN' OR o.prep_owner_20_notice_state='UNCERTAIN'
+            OR o.prep_customer_30_notice_state='UNCERTAIN' OR o.prep_owner_30_notice_state='UNCERTAIN'
+            OR o.prep_owner_40_notice_state='UNCERTAIN'
+            OR o.prep_customer_45_notice_state='UNCERTAIN' OR o.prep_owner_45_notice_state='UNCERTAIN'
+            OR (o.prep_start_owner_notice_state='PROCESSING' AND o.prep_start_owner_notice_attempted_at<?)
+            OR (o.prep_delay_customer_notice_state='PROCESSING' AND o.prep_delay_customer_notice_attempted_at<?)
+            OR (o.prep_customer_20_notice_state='PROCESSING' AND o.prep_customer_20_notice_attempted_at<?)
+            OR (o.prep_owner_20_notice_state='PROCESSING' AND o.prep_owner_20_notice_attempted_at<?)
+            OR (o.prep_customer_30_notice_state='PROCESSING' AND o.prep_customer_30_notice_attempted_at<?)
+            OR (o.prep_owner_30_notice_state='PROCESSING' AND o.prep_owner_30_notice_attempted_at<?)
+            OR (o.prep_owner_40_notice_state='PROCESSING' AND o.prep_owner_40_notice_attempted_at<?)
+            OR (o.prep_customer_45_notice_state='PROCESSING' AND o.prep_customer_45_notice_attempted_at<?)
+            OR (o.prep_owner_45_notice_state='PROCESSING' AND o.prep_owner_45_notice_attempted_at<?)
+          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
@@ -2757,16 +3270,155 @@ export default {
             OR (a.status='PROCESSING' AND a.updated_at<?)
             OR e.status='UNCERTAIN'
             OR (e.status='PROCESSING' AND e.updated_at<?)
-          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all()
+          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all(),
+        env.DB.prepare(`SELECT f.approval_id, f.order_id, f.payment_reference,
+          f.refund_reference, f.amount_cents, f.currency, f.status,
+          f.approved_by, f.reviewed_by, f.approval_reason, f.evidence_reference,
+          f.paystack_refund_id, f.error_code, f.created_at, f.updated_at,
+          r.offer_state AS recovery_offer_state, r.payment_state AS recovery_payment_state
+          FROM food_delivery_recovery_refunds f
+          JOIN restaurant_food_delivery_recovery_quotes r ON r.approval_id=f.approval_id
+          WHERE f.status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
+          ORDER BY f.updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT event_id, order_id, booking_id, delivery_status,
+          notification_state, notification_error, created_at, updated_at
+          FROM restaurant_delivery_status_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT approval_id, order_id, customer_phone, offer_state,
+          customer_notice_state, customer_notice_error,
+          owner_notice_state, owner_notice_error, created_at, updated_at
+          FROM restaurant_food_delivery_recovery_quotes
+          WHERE customer_notice_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR owner_notice_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (customer_notice_state='PROCESSING' AND updated_at<?)
+            OR (owner_notice_state='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore).all(),
+        env.DB.prepare(`SELECT order_id, payment_reference, refund_reference, amount_cents,
+          currency, status, approved_by, reviewed_by, approval_reason,
+          split_recovery_reference, paystack_refund_id, error_code, created_at, updated_at
+          FROM food_refunds
+          WHERE status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
+          ORDER BY updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT event_id, order_id, recipient_phone, notification_type,
+          notification_state, notification_error, created_at, updated_at
+          FROM restaurant_order_customer_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT event_id, order_id, recipient_phone, notification_state,
+          notification_error, created_at, updated_at
+          FROM restaurant_order_cancellation_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
         generatedAt: Date.now(),
         automaticReplay: false,
+        configuredCourierProviderId: String(env?.COURIER_EXPECTED_PROVIDER_ID || '') || null,
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
-        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds.'
+        recoveryDeliveryRefunds: recoveryRefunds.results || [],
+        deliveryStatusNotifications: deliveryStatusNotifications.results || [],
+        recoveryOfferNotifications: recoveryOfferNotifications.results || [],
+        foodRefunds: foodRefunds.results || [],
+        restaurantOrderCustomerNotifications: restaurantOrderCustomerNotifications.results || [],
+        restaurantOrderCancellationNotifications: restaurantOrderCancellationNotifications.results || [],
+        failedDeliveryReviewWorkflow: {
+          failedPaidOrdersRemainVisibleWhileAnyPaymentLegNeedsReview: true,
+          originalFoodPaymentRequestEndpoint: '/api/v25/food/refunds/request',
+          replacementDeliveryPaymentRequestEndpoint: '/api/v25/food/recovery-refunds/request',
+          automaticRefunds: false,
+          requiresIndependentHumanReview: true
+        },
+        recoveryDeliveryRefundWorkflow: {
+          requestEndpoint: '/api/v25/food/recovery-refunds/request',
+          independentReviewEndpoint: '/api/v25/food/recovery-refunds/execute',
+          reconciliationEndpoint: '/api/v25/food/recovery-refunds/reconcile',
+          separateFromOriginalFoodPayment: true,
+          automaticRefunds: false,
+          requiresDistinctApproverAndReviewer: true,
+          uncertainSubmissionMayNotBeResubmitted: true
+        },
+        courierReconciliation: {
+          endpoint: '/api/v25/food/courier-bookings/reconcile',
+          requiredEvidence: ['provider booking ID', 'provider-confirmed ETA', 'independent provider record reference'],
+          requiresConfiguredProviderMatch: true,
+          performsBookingOrRetry: false
+        },
+        message: 'This endpoint only lists unresolved work, including separately tracked replacement-delivery refunds. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds. Courier reconciliation requires independent provider evidence and an authenticated operator POST. Refund execution requires separate approval and review; uncertain submissions must be reconciled, never blindly resubmitted.'
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    // Operator records independently verified provider evidence. This is not
+    // a provider lookup and never submits or retries a courier booking.
+    if (path === '/api/v25/food/courier-bookings/reconcile' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+        return new Response(JSON.stringify({ error: 'Courier reconciliation ledger unavailable' }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-courier-booking-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: rate.reason === 'DATABASE_UNAVAILABLE' ? 'Rate limiting unavailable' : 'Too many reconciliation requests',
+        retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const body = parsed.value || {};
+      const orderId = String(body.orderId || '').trim();
+      const reviewer = String(body.reviewer || '').trim();
+      const evidenceReference = String(body.evidenceReference || '').trim();
+      const providerId = String(env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+      if (!providerId || String(body.providerId || '') !== providerId ||
+          !orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
+          evidenceReference.length < 8 || evidenceReference.length > 500 ||
+          !/^[A-Za-z0-9._:-]{1,160}$/.test(String(body.bookingId || '').trim()) ||
+          !Number.isSafeInteger(Number(body.etaMinutes)) || Number(body.etaMinutes) <= 0 ||
+          Number(body.etaMinutes) > 10080) {
+        return new Response(JSON.stringify({ error: 'Valid order, configured provider, booking ID, ETA, reviewer and provider evidence reference are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      try {
+        const service = new RestaurantMenuService(env.DB);
+        const result = await service.reconcileCourierBookingEvidence({
+          orderId, bookingId: body.bookingId, providerId,
+          trackingUrl: body.trackingUrl, etaMinutes: Number(body.etaMinutes),
+          reviewer, evidenceReference
+        });
+        return new Response(JSON.stringify({
+          status: result.updated ? 'reconciled' : result.reason,
+          ...result,
+          providerEvidenceMustBeIndependentlyVerified: true,
+          bookingSubmissionPerformed: false
+        }), {
+          status: result.updated ? 200 : 409,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      } catch (error) {
+        console.error('[food-courier-reconcile] evidence recording failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', bookingSubmissionPerformed: false }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
     }
 
     if (path === '/api/v25/webhook/picup' && method === 'POST') {
@@ -2781,20 +3433,23 @@ export default {
         bookingId: body?.bookingId || body?.booking_id || body?.waybill_number,
         status: body?.status
       });
-      if (!result.updated) return new Response(JSON.stringify({ status: 'not_updated', reason: result.reason }), { status: 409, headers: { 'Content-Type': 'application/json' } });
-      const order = await env.DB.prepare('SELECT customer_phone, order_id FROM restaurant_orders WHERE order_id=? LIMIT 1')
-        .bind(result.orderId).first();
-      if (order) {
-        try {
-          const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
-          await whatsapp.sendMessage(order.customer_phone, { text: body.status === 'DELIVERED'
-            ? `🎉 *Order delivered*\n\nYour restaurant order *${order.order_id}* has been marked delivered by the courier.`
-            : `🚚 *Delivery update*\n\nYour order *${order.order_id}* status: *${String(body.status).toUpperCase()}*.` });
-        } catch (error) {
-          console.error('[courier-status-notification] WhatsApp send failed:', error?.message || 'unknown');
-        }
+      if (!result.updated) {
+        // A repeated or out-of-order callback is already safely represented
+        // by the persisted booking state. Acknowledge it so the provider does
+        // not keep retrying an event that must not be replayed.
+        const ignored = ['DUPLICATE_STATUS', 'STATUS_REGRESSION'].includes(result.reason);
+        const status = result.reason === 'BOOKING_NOT_FOUND' ? 404
+          : ignored ? 200 : result.reason === 'INVALID_STATUS' ? 400 : 409;
+        return new Response(JSON.stringify({
+          status: ignored ? 'ignored' : 'not_updated',
+          deliveryUpdated: false, notificationQueued: false,
+          duplicateOrStaleCallback: ignored, reason: result.reason
+        }), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
       }
-      return new Response(JSON.stringify({ status: 'success', deliveryUpdated: true, orderId: result.orderId }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({
+        status: 'success', deliveryUpdated: true, notificationQueued: true,
+        orderId: result.orderId, eventId: result.eventId
+      }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
     return new Response('Not Found', { status: 404 });
@@ -2802,8 +3457,11 @@ export default {
 
   async scheduled(event, env, ctx) {
     const scheduledAt = Number(event?.scheduledTime) || Date.now();
+    const isFoodDeliveryTick = event?.cron === '* * * * *';
     const runId = String(scheduledAt);
+    const courierRunId = String(Math.floor(scheduledAt / 60_000));
     const tasks = [];
+    if (!isFoodDeliveryTick) {
     const inboundDedupeCleanupTask = await runScheduledTask({
       db: env?.DB, runId, taskName: 'whatsapp_inbound_dedupe_cleanup', scheduledAt,
       work: async () => {
@@ -2905,7 +3563,9 @@ export default {
     } });
     tasks.push(employment_dispatchTask);
 
-    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'courier_retry', scheduledAt, work: async () => {
+    }
+
+    const courier_retryTask = await runScheduledTask({ db: env?.DB, runId: courierRunId, taskName: 'courier_retry', scheduledAt, work: async () => {
       // Paid orders receive one durable courier booking attempt. Ambiguous
       // provider outcomes are never replayed; expired quotes are escalated.
       if (!env?.DB) throw new Error('D1_UNAVAILABLE');
@@ -2932,6 +3592,36 @@ export default {
       const menuService = new RestaurantMenuService(env.DB);
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
+
+      // Courier webhook state changes are acknowledged only after their
+      // notification has been durably queued. Send once; ambiguous outcomes
+      // are quarantined instead of blindly duplicated.
+      await env.DB.prepare(`UPDATE restaurant_delivery_status_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingDeliveryStatusNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        customer_phone, delivery_status FROM restaurant_delivery_status_notifications
+        WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
+      for (const notice of pendingDeliveryStatusNotices.results || []) {
+        if (!await menuService.claimDeliveryStatusNotification(notice.event_id)) continue;
+        if (!notice.customer_phone) {
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'REJECTED', 'CUSTOMER_CONTACT_MISSING');
+          continue;
+        }
+        try {
+          const message = notice.delivery_status === 'DELIVERED'
+            ? `🎉 *Order delivered*\n\nYour restaurant order *${notice.order_id}* has been marked delivered by the courier.`
+            : notice.delivery_status === 'FAILED'
+              ? `⚠️ *Delivery failed*\n\nThe courier has reported a delivery failure for order *${notice.order_id}*. Your payment and refund status require review; mrAI will not claim a refund has been issued.`
+              : `🚚 *Delivery update*\n\nYour order *${notice.order_id}* status: *${notice.delivery_status}*.`;
+          await whatsapp.sendMessage(notice.customer_phone, { text: message });
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+          console.error('[courier-status-notification] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
 
       // Expire only unpaid orders for which no Paystack initialization is in
       // flight or uncertain. A possibly-created checkout is never invalidated
@@ -2988,6 +3678,260 @@ export default {
         }
       }
 
+      // Payment is the trigger to begin preparation. Restaurant acceptance alone
+      // must never start the kitchen timer or courier dispatch.
+      await env.DB.prepare(`UPDATE restaurant_orders SET
+        prep_start_owner_notice_state=CASE WHEN prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_start_owner_notice_state END,
+        prep_delay_customer_notice_state=CASE WHEN prep_delay_customer_notice_state='PROCESSING' AND prep_delay_customer_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_delay_customer_notice_state END,
+        prep_customer_20_notice_state=CASE WHEN prep_customer_20_notice_state='PROCESSING' AND prep_customer_20_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_20_notice_state END,
+        prep_owner_20_notice_state=CASE WHEN prep_owner_20_notice_state='PROCESSING' AND prep_owner_20_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_20_notice_state END,
+        prep_customer_30_notice_state=CASE WHEN prep_customer_30_notice_state='PROCESSING' AND prep_customer_30_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_30_notice_state END,
+        prep_owner_30_notice_state=CASE WHEN prep_owner_30_notice_state='PROCESSING' AND prep_owner_30_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_30_notice_state END,
+        prep_owner_40_notice_state=CASE WHEN prep_owner_40_notice_state='PROCESSING' AND prep_owner_40_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_40_notice_state END,
+        prep_customer_45_notice_state=CASE WHEN prep_customer_45_notice_state='PROCESSING' AND prep_customer_45_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_45_notice_state END,
+        prep_owner_45_notice_state=CASE WHEN prep_owner_45_notice_state='PROCESSING' AND prep_owner_45_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_45_notice_state END,
+        updated_at=?
+        WHERE (prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at<?)
+          OR (prep_delay_customer_notice_state='PROCESSING' AND prep_delay_customer_notice_attempted_at<?)
+          OR (prep_customer_20_notice_state='PROCESSING' AND prep_customer_20_notice_attempted_at<?)
+          OR (prep_owner_20_notice_state='PROCESSING' AND prep_owner_20_notice_attempted_at<?)
+          OR (prep_customer_30_notice_state='PROCESSING' AND prep_customer_30_notice_attempted_at<?)
+          OR (prep_owner_30_notice_state='PROCESSING' AND prep_owner_30_notice_attempted_at<?)
+          OR (prep_owner_40_notice_state='PROCESSING' AND prep_owner_40_notice_attempted_at<?)
+          OR (prep_customer_45_notice_state='PROCESSING' AND prep_customer_45_notice_attempted_at<?)
+          OR (prep_owner_45_notice_state='PROCESSING' AND prep_owner_45_notice_attempted_at<?)`)
+        .bind(now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000).run();
+      const delayedPrepOrders = await env.DB.prepare(`SELECT order_id, customer_phone, prep_revised_deadline_at
+        FROM restaurant_orders
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_delay_customer_notice_state='PENDING'
+        ORDER BY updated_at ASC LIMIT 20`).all();
+      for (const order of delayedPrepOrders.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET prep_delay_customer_notice_state='PROCESSING', prep_delay_customer_notice_attempted_at=?, updated_at=?
+          WHERE order_id=? AND prep_delay_customer_notice_state='PENDING'`)
+          .bind(now, now, order.order_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const eta = new Date(Number(order.prep_revised_deadline_at)).toLocaleString('en-ZA');
+          await whatsapp.sendMessage(order.customer_phone, { text: `⏱️ *Preparation update — order ${order.order_id}*\n\nThe restaurant has reported a delay. Its revised preparation ETA is ${eta}. This is an estimate from the restaurant, not a courier ETA. We will arrange collection only after the restaurant confirms the food is ready.` });
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_delay_customer_notice_state='SENT',
+            prep_delay_customer_notice_error=NULL, updated_at=?
+            WHERE order_id=? AND prep_delay_customer_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_delay_customer_notice_state='UNCERTAIN',
+            prep_delay_customer_notice_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE order_id=? AND prep_delay_customer_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+          console.error('[food-preparation-delay-notice] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
+      const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id, o.prep_target_minutes,
+        o.prep_start_owner_notice_state, m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.status='PAID' AND o.payment_status='PAID'
+          AND o.payment_split_state='VERIFIED' AND o.prep_status='PREPARING'
+          AND o.prep_start_owner_notice_state='PENDING'
+        ORDER BY o.paid_at ASC LIMIT 20`).all();
+      for (const order of paidPrepStarts.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET prep_start_owner_notice_state='PROCESSING', prep_start_owner_notice_attempted_at=?, updated_at=?
+          WHERE order_id=? AND prep_start_owner_notice_state='PENDING'
+            AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'`)
+          .bind(now, now, order.order_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        if (!order.owner_phone) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='REJECTED',
+            prep_start_owner_notice_error='OWNER_CONTACT_MISSING' WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(order.order_id).run();
+          continue;
+        }
+        try {
+          const prepTarget = Math.max(10, Math.min(180, Number(order.prep_target_minutes) || 30));
+          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\n\nPayment is confirmed. Please start preparing the food now. Your preparation target is ${prepTarget} minutes. When the food is physically ready for collection, reply exactly:\n*READY ORDER ${order.order_id}*\n\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='SENT',
+            prep_start_owner_notice_error=NULL, updated_at=? WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='UNCERTAIN',
+            prep_start_owner_notice_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+          console.error('[food-preparation-start-notice] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
+      // Restaurant preparation SLA: reminders and escalation are notifications only.
+      // No stage cancels a paid order, issues a refund, or dispatches a courier.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status=CASE WHEN prep_status='PREPARING' THEN 'DELAYED' ELSE prep_status END,
+            prep_customer_20_notice_state='PENDING',
+            prep_owner_20_notice_state='PENDING',
+            updated_at=?
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='PREPARING'
+          AND prep_deadline_at<=?`)
+        .bind(now, now + 10 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status=CASE WHEN prep_status IN ('PREPARING','DELAYED','OVERDUE') THEN 'OVERDUE' ELSE prep_status END,
+            prep_customer_30_notice_state='PENDING',
+            prep_owner_30_notice_state='PENDING',
+            updated_at=?
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='DELAYED'
+          AND prep_deadline_at<=?`)
+        .bind(now, now).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status='ESCALATED', prep_owner_40_notice_state='PENDING', updated_at=?
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='OVERDUE'
+          AND prep_deadline_at<=?`)
+        .bind(now, now - 10 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET prep_status='UNRESOLVED',
+            prep_customer_45_notice_state='PENDING',
+            prep_owner_45_notice_state='PENDING',
+            updated_at=?
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='ESCALATED'
+          AND prep_deadline_at<=?`)
+        .bind(now, now - 15 * 60 * 1000).run();
+
+      const prepNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
+        o.prep_target_minutes, o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
+        o.prep_customer_30_notice_state, o.prep_owner_30_notice_state,
+        o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
+        o.prep_owner_45_notice_state, o.prep_status, m.owner_phone
+        FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+        WHERE o.status='PAID' AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+          AND (
+            (o.prep_status IN ('DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
+              AND (o.prep_customer_20_notice_state='PENDING' OR o.prep_owner_20_notice_state='PENDING'))
+            OR (o.prep_status IN ('OVERDUE','ESCALATED','UNRESOLVED')
+              AND (o.prep_customer_30_notice_state='PENDING' OR o.prep_owner_30_notice_state='PENDING'))
+            OR (o.prep_status IN ('ESCALATED','UNRESOLVED') AND o.prep_owner_40_notice_state='PENDING')
+            OR (o.prep_status='UNRESOLVED'
+              AND (o.prep_customer_45_notice_state='PENDING' OR o.prep_owner_45_notice_state='PENDING'))
+          )
+        ORDER BY o.restaurant_accepted_at ASC LIMIT 20`).all();
+      const prepStages = [
+        ['prep_customer_20_notice_state','customer','20-minute preparation check-in'],
+        ['prep_owner_20_notice_state','owner','20-minute preparation reminder'],
+        ['prep_customer_30_notice_state','customer','Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.'],
+        ['prep_owner_30_notice_state','owner','The 30-minute preparation target has passed. Please update the customer with a realistic ETA.'],
+        ['prep_owner_40_notice_state','owner','The order is 40 minutes old and has been escalated for human support intervention.'],
+        ['prep_customer_45_notice_state','customer','Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.'],
+        ['prep_owner_45_notice_state','owner','The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
+      ];
+      const prepText = {
+        prep_customer_20_notice_state: 'A quick update: your restaurant is preparing your order. We will keep you informed.',
+        prep_owner_20_notice_state: 'Please confirm preparation progress and update the customer if delayed.',
+        prep_customer_30_notice_state: null,
+        prep_owner_30_notice_state: null,
+        prep_owner_40_notice_state: null,
+        prep_customer_45_notice_state: null,
+        prep_owner_45_notice_state: null
+      };
+      for (const notice of prepNotices.results || []) {
+        for (const [column, recipient, stageMessage] of prepStages) {
+          if (notice[column] !== 'PENDING') continue;
+          const phone = recipient === 'customer' ? notice.customer_phone : notice.owner_phone;
+          const attemptedAtColumn = column.replace('_notice_state', '_notice_attempted_at');
+          const claimed = await env.DB.prepare(`UPDATE restaurant_orders
+            SET ${column}='PROCESSING', ${attemptedAtColumn}=?, updated_at=?
+            WHERE order_id=? AND ${column}='PENDING'`)
+            .bind(now, now, notice.order_id).run();
+          if (Number(claimed?.meta?.changes || 0) !== 1) continue;
+          if (!phone) {
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='REJECTED' WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(notice.order_id).run();
+            continue;
+          }
+          try {
+            await whatsapp.sendMessage(phone, { text: `🍽️ *Order ${notice.order_id}*\n\n${stageMessage || prepText[column] || 'Please contact restaurant support for an update.'}` });
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='SENT', updated_at=? WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(Date.now(), notice.order_id).run();
+          } catch (error) {
+            await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='UNCERTAIN' WHERE order_id=? AND ${column}='PROCESSING'`)
+              .bind(notice.order_id).run();
+            console.error('[food-preparation-notice] send outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+      }
+
+      // Customer-facing restaurant decision and food-ready messages use a durable
+      // one-attempt outbox. Stale claims are quarantined, never resent automatically.
+      await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingRestaurantCustomerNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        recipient_phone, notification_type, message_text
+        FROM restaurant_order_customer_notifications
+        WHERE notification_state='PENDING'
+        ORDER BY created_at ASC LIMIT 20`).all();
+      for (const notice of pendingRestaurantCustomerNotices.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+          SET notification_state='PROCESSING', notification_error=NULL, updated_at=?
+          WHERE event_id=? AND notification_state='PENDING'`)
+          .bind(Date.now(), notice.event_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function'
+            ? await whatsapp.checkWhatsapp(notice.recipient_phone) : null;
+          if (exists === false) {
+            await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+              SET notification_state='REJECTED', notification_error='CUSTOMER_NUMBER_NOT_ON_WHATSAPP', updated_at=?
+              WHERE event_id=? AND notification_state='PROCESSING'`)
+              .bind(Date.now(), notice.event_id).run();
+            continue;
+          }
+          await whatsapp.sendMessage(notice.recipient_phone, { text: notice.message_text });
+          await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+            SET notification_state='SENT', notification_error=NULL, updated_at=?
+            WHERE event_id=? AND notification_state='PROCESSING'`)
+            .bind(Date.now(), notice.event_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_order_customer_notifications
+            SET notification_state='UNCERTAIN', notification_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE event_id=? AND notification_state='PROCESSING'`)
+            .bind(Date.now(), notice.event_id).run();
+          console.error('[food-customer-notification] send outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
+      // Customer cancellation notices are a durable one-attempt outbox.
+      // Never rely on the cancelled customer's live WhatsApp request to notify the restaurant.
+      await env.DB.prepare(`UPDATE restaurant_order_cancellation_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingCancellationNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        recipient_phone, message_text FROM restaurant_order_cancellation_notifications
+        WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 20`).all();
+      for (const notice of pendingCancellationNotices.results || []) {
+        if (!await menuService.claimRestaurantOrderCancellationNotification(notice.event_id)) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function'
+            ? await whatsapp.checkWhatsapp(notice.recipient_phone) : null;
+          if (exists === false) {
+            await menuService.finishRestaurantOrderCancellationNotification(
+              notice.event_id, 'REJECTED', 'OWNER_NUMBER_NOT_ON_WHATSAPP'
+            );
+            continue;
+          }
+          await whatsapp.sendMessage(notice.recipient_phone, { text: notice.message_text });
+          await menuService.finishRestaurantOrderCancellationNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishRestaurantOrderCancellationNotification(
+            notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
+          );
+          console.error('[food-order-cancellation-notice] send outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       const pendingRestaurantNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.item_name, o.delivery_address, o.customer_total_cents, o.quote_expires_at,
         m.owner_phone
@@ -3008,7 +3952,7 @@ export default {
               .bind(Date.now(), notice.order_id).run();
             continue;
           }
-          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare the order until payment and courier booking are confirmed.` });
+          await whatsapp.sendMessage(notice.owner_phone, { text: `🍽️ *New mrAI restaurant order request*\n\nOrder: *${notice.order_id}*\nCustomer: ${notice.customer_phone}\nItems: ${notice.item_name}\nDelivery: ${notice.delivery_address}\nCustomer total: R${(Number(notice.customer_total_cents) / 100).toFixed(2)}\n\nCourier quote expiry: ${new Date(Number(notice.quote_expires_at)).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${notice.order_id}* or *REJECT ORDER ${notice.order_id}*. Do not prepare until mrAI confirms payment. Once payment is verified, start preparation; when the food is ready, confirm READY. Do not hand over the food until mrAI confirms the courier booking.` });
           await env.DB.prepare("UPDATE restaurant_orders SET restaurant_notification_state='SENT', restaurant_notification_error=NULL, updated_at=? WHERE order_id=? AND restaurant_notification_state='PROCESSING'")
             .bind(Date.now(), notice.order_id).run();
         } catch (error) {
@@ -3017,11 +3961,40 @@ export default {
           console.error('[food-order-notification] scheduled send uncertain:', error?.message || 'unknown');
         }
       }
-      await env.DB.prepare(`UPDATE restaurant_orders
-        SET courier_booking_state='UNCERTAIN', courier_booking_error='STALE_COURIER_BOOKING_CLAIM', updated_at=?
-        WHERE status='PAID' AND courier_booking_state='PROCESSING'
-          AND courier_booking_attempted_at<? AND courier_booking_id IS NULL`)
+      // Recover abandoned recovery claims conservatively. A stale external
+      // request may have reached its provider, so never reset it for blind retry.
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET payment_initialization_state='UNCERTAIN',
+            payment_initialization_error='STALE_RECOVERY_PAYMENT_INITIALIZATION',
+            updated_at=?
+        WHERE payment_initialization_state='PROCESSING' AND payment_state='PENDING'
+          AND updated_at<?`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET customer_notice_state='UNCERTAIN', customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE customer_notice_state='PROCESSING' AND updated_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET owner_notice_state='UNCERTAIN', owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
+        WHERE owner_notice_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN', updated_at=?
+        WHERE offer_state='BOOKING_PROCESSING' AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.courier_booking_state='PROCESSING'
+            AND o.courier_booking_attempted_at<?
+        )`).bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='UNCERTAIN',
+            recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM',
+            courier_booking_error='RECOVERY_QUOTE_UNCERTAIN',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND recovery_quote_attempted_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      await menuService.quarantineStaleCourierBookingClaims(now, 5 * 60 * 1000);
       await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_failure_customer_notice_state='PROCESSING' AND updated_at<?
@@ -3032,11 +4005,125 @@ export default {
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        courier_booking_state, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        paid_at, prep_status, courier_booking_state, courier_booking_error, courier_failure_customer_notice_state, courier_failure_owner_notice_state
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
           AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
+          AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
+            OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+      
+      // Request one fresh Picup quote only after the restaurant has confirmed
+      // READY and the paid order's original courier quote has expired. The
+      // expected provider ID is an explicit deployment setting; no alternate
+      // courier is silently accepted.
+      const expectedCourierProviderId = String(env.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+      if (expectedCourierProviderId) {
+        // Reclaim abandoned read-only quote lookups after a bounded lease.
+      await menuService.recoverStaleFoodDeliveryRecoveryQuoteClaims(now);
+      const recoveryCandidates = await env.DB.prepare("SELECT order_id, customer_phone, restaurant_id, item_name, items_json, item_price_cents, pickup_address, delivery_address, quote_expires_at FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED' AND prep_status='READY' AND courier_booking_id IS NULL AND courier_booking_state='REJECTED' AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED' AND NOT EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r WHERE r.order_id=restaurant_orders.order_id AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')) ORDER BY quote_expires_at ASC LIMIT 10").bind(now).all();
+        for (const order of recoveryCandidates.results || []) {
+          if (!await menuService.claimFoodDeliveryRecoveryQuote(order.order_id, now)) continue;
+          const goodsSubtotalCents = Number(order.item_price_cents);
+          const items = getFoodOrderItems(order);
+          if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0 ||
+              !items.length || !order.pickup_address || !order.delivery_address) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'RECOVERY_ORDER_DATA_INVALID');
+            continue;
+          }
+          // Use the same canonical load-classification path as the original
+          // food checkout. Do not hard-code a vehicle class in recovery.
+          const quoteResult = await courier.getQuotes({
+            pickupLocation: order.pickup_address,
+            dropoffLocation: order.delivery_address,
+            items
+          });
+          const quote = quoteResult?.cheapestQuote;
+          if (!quote || String(quote.providerId) !== expectedCourierProviderId) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED',
+              quote ? 'UNEXPECTED_COURIER_PROVIDER' : (quoteResult?.errorCode || 'NO_FRESH_PICUP_QUOTE'));
+            continue;
+          }
+          const quoteExpiresAt = Date.parse(quote.expiresAt);
+          if (!Number.isSafeInteger(quoteExpiresAt) || quoteExpiresAt <= Date.now()) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'FRESH_COURIER_QUOTE_INVALID');
+            continue;
+          }
+          let pricing;
+          try {
+            pricing = calculateFoodDeliveryPrice({
+              foodSubtotalCents: goodsSubtotalCents,
+              courierQuoteCents: Number(quote.rawQuoteCents)
+            });
+          } catch {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'FRESH_COURIER_PRICE_INVALID');
+            continue;
+          }
+          const approvalId = 'food_recovery_' + crypto.randomUUID().replace(/-/g, '');
+          const offer = {
+            approvalId, orderId: order.order_id, customerPhone: order.customer_phone,
+            providerId: quote.providerId, providerQuoteId: quote.providerQuoteId,
+            providerName: quote.providerName, goodsSubtotalCents,
+            courierCostCents: pricing.courierCostCents,
+            courierMarginCents: pricing.courierMarginCents,
+            customerTotalCents: pricing.courierCostCents + pricing.courierMarginCents,
+            currency: 'ZAR', etaMinutes: quote.etaMinutes, quoteExpiresAt
+          };
+          offer.payloadHash = await hashApprovalPayload(buildFoodDeliveryRecoveryApprovalPayload(offer));
+          const created = await menuService.createFoodDeliveryRecoveryOffer(offer);
+          if (!created.created) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED',
+              created.reason || 'RECOVERY_OFFER_NOT_CREATED');
+            continue;
+          }
+          await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'OFFERED');
+        }
+      }
+
+      await menuService.quarantineStaleFoodDeliveryRecoveryNotices(now);
+      await menuService.expireFoodDeliveryRecoveryOffers(now);
+      const pendingRecoveryNotices = await menuService.listPendingFoodDeliveryRecoveryNotices(20);
+      for (const offer of pendingRecoveryNotices) {
+        const expiry = new Date(Number(offer.quote_expires_at)).toLocaleString('en-ZA');
+        const amount = (Number(offer.customer_total_cents) / 100).toFixed(2);
+        if (offer.customer_notice_state === 'PENDING' &&
+            await menuService.claimFoodDeliveryRecoveryNotice(offer.approval_id, 'customer')) {
+          try {
+            const customerText = offer.offer_state === 'EXPIRED'
+              ? '⚠️ *The replacement delivery quote has expired*\n\nOrder: *' + offer.order_id +
+                '*\nNo additional payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.'
+              : '🚚 *A new delivery quote is available for your paid food order*\n\nOrder: *' + offer.order_id +
+                '*\nCourier: *' + offer.provider_name + '*\nAdditional delivery payment: *R' + amount +
+                '*\nETA: *' + offer.eta_minutes + ' minutes*\nQuote expires: *' + expiry +
+                '*\n\nYour food payment is already recorded. This is a separate delivery-only payment; your food will not be charged again. Nothing will be charged or booked unless you approve.\n\nReply exactly:\n*APPROVE DELIVERY ' +
+                offer.approval_id + '*\nor\n*DECLINE DELIVERY ' + offer.approval_id + '*';
+            await whatsapp.sendMessage(offer.customer_phone, { text: customerText });
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-recovery-notice] customer send uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (offer.owner_notice_state === 'PENDING' &&
+            await menuService.claimFoodDeliveryRecoveryNotice(offer.approval_id, 'owner')) {
+          if (!offer.owner_phone) {
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+          } else {
+            try {
+              const ownerText = offer.offer_state === 'EXPIRED'
+                ? '⚠️ Replacement delivery quote expired for paid order *' + offer.order_id +
+                  '*. The customer was not charged again and no courier was booked. Support must arrange the next step. Do not hand over the food.'
+                : '⚠️ *Replacement delivery quote awaiting customer approval*\n\nOrder: *' + offer.order_id +
+                  '*\nA fresh ' + offer.provider_name + ' quote is available. The customer has been asked to approve the separate delivery payment. Do not hand over the food until mrAI confirms payment and courier booking.';
+              await whatsapp.sendMessage(offer.owner_phone, { text: ownerText });
+              await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'SENT');
+            } catch (error) {
+              await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-recovery-notice] owner send uncertain:', error?.message || 'unknown');
+            }
+          }
+        }
+      }
+
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
@@ -3084,8 +4171,87 @@ export default {
           }
         }
       }
+      // A replacement delivery is booked only after the separate Paystack
+      // charge is verified and the exact approved Picup quote remains live.
+      // Its idempotency key is distinct from the original failed quote.
+      await menuService.quarantineStaleFoodDeliveryRecoveryBookingClaims(Date.now());
+      const verifiedRecoveryBookings = await menuService.listFoodDeliveryRecoveryBookings(20, now);
+      for (const candidate of verifiedRecoveryBookings) {
+        const claimed = await menuService.claimFoodDeliveryRecoveryBooking(candidate.approval_id, Date.now());
+        if (!claimed.claimed) continue;
+        const offer = claimed.offer;
+        if (!expectedCourierProviderId || String(offer.provider_id) !== expectedCourierProviderId) {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, 'RECOVERY_COURIER_PROVIDER_CONFIGURATION_MISMATCH'
+          );
+          continue;
+        }
+        const items = getFoodOrderItems(offer);
+        if (!items.length || !offer.pickup_address || !offer.delivery_address) {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, 'RECOVERY_BOOKING_ORDER_DATA_INVALID'
+          );
+          continue;
+        }
+        const booking = await courier.bookLiveDelivery({
+          orderId: offer.order_id,
+          idempotencyKey: String(offer.order_id) + ':recovery:' + String(offer.approval_id),
+          providerId: offer.provider_id,
+          providerQuoteId: offer.provider_quote_id,
+          quoteExpiresAt: offer.quote_expires_at,
+          pickupLocation: offer.pickup_address,
+          dropoffLocation: offer.delivery_address,
+          items
+        });
+        if (booking?.success) {
+          const recorded = await menuService.recordFoodDeliveryRecoveryBooking({
+            approvalId: offer.approval_id, bookingId: booking.bookingId,
+            trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes,
+            bookedAt: Date.now()
+          });
+          if (!recorded.updated) {
+            await menuService.markFoodDeliveryRecoveryBookingUncertain(
+              offer.approval_id, 'RECOVERY_BOOKING_PERSISTENCE_FAILED'
+            );
+            await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+              (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+              VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+              ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+              .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+                Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+                Date.now(), 'Picup confirmed a replacement booking but mrAI could not atomically persist the order and recovery evidence.')
+              .run();
+          }
+        } else if (booking?.errorCode === 'COURIER_BOOKING_REJECTED' ||
+                   booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
+          await menuService.markFoodDeliveryRecoveryBookingRejected(
+            offer.approval_id, booking.errorCode
+          );
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+              Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+              Date.now(), 'Delivery-only payment was verified but Picup explicitly rejected the replacement booking. Manual delivery/payment reconciliation is required.')
+            .run();
+        } else {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, booking?.errorCode || 'RECOVERY_BOOKING_OUTCOME_UNKNOWN'
+          );
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+              Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+              Date.now(), 'Replacement booking outcome is uncertain. No duplicate booking will be attempted.')
+            .run();
+        }
+      }
+
       for (const order of pendingCourierOrders.results || []) {
-        const quoteExpired = Number(order.quote_expires_at) <= now;
+        const quoteExpired = isFoodCourierQuoteExpiredWhenReady(order, now);
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
           if (!await menuService.claimCourierBooking(order.order_id)) continue;
           await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
@@ -3094,9 +4260,16 @@ export default {
         if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
           const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
             .bind(order.restaurant_id).first();
-          const customerMessage = quoteExpired
-            ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-            : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+          const recoveryBookingFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_BOOKING_') ||
+            String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
+          const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
+          const customerMessage = recoveryBookingFailed
+            ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
+            : recoveryQuoteFailed
+              ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
+              : quoteExpired
+              ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
+              : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
           if (order.courier_failure_customer_notice_state === 'PENDING' &&
               await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
             try {
@@ -3113,9 +4286,13 @@ export default {
               await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
             } else {
               try {
-                await whatsapp.sendMessage(owner.owner_phone, { text: quoteExpired
-                  ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
-                  : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
+                await whatsapp.sendMessage(owner.owner_phone, { text: recoveryBookingFailed
+                  ? `⚠️ Paid order *${order.order_id}*: the customer's separate replacement delivery payment was verified, but mrAI could not confirm a successful Picup booking. Do not hand over the food. No automatic retry or further charge will occur; support must reconcile the delivery payment and courier outcome.`
+                  : recoveryQuoteFailed
+                    ? `⚠️ Paid order *${order.order_id}*: mrAI could not obtain a valid replacement Picup quote. No additional delivery payment was taken. Do not hand over the food; support must arrange the next step.`
+                    : quoteExpired
+                    ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
+                    : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
                 await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
               } catch (error) {
                 await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
@@ -3126,9 +4303,17 @@ export default {
           continue;
         }
         if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
+        // Recheck immediately before dispatch: a quote can expire between the
+        // scheduled query and this booking attempt. Payment timing alone does
+        // not make an expired courier quote bookable.
+        if (!isFoodCourierQuoteValidForBooking(order, Date.now())) {
+          await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
+          continue;
+        }
         const booking = await courier.bookLiveDelivery({
           orderId: order.order_id, providerId: order.courier_provider,
-          providerQuoteId: order.courier_quote_id, pickupLocation: order.pickup_address,
+          providerQuoteId: order.courier_quote_id, quoteExpiresAt: order.quote_expires_at,
+          pickupLocation: order.pickup_address,
           dropoffLocation: order.delivery_address,
           items: getFoodOrderItems(order)
         });
@@ -3152,8 +4337,12 @@ export default {
           trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes
         });
         if (!saved.updated) {
-          // The provider may already have booked the courier. Leave PROCESSING locked
-          // for reconciliation; never submit the same delivery again automatically.
+          // The provider has confirmed a booking but the order row did not
+          // record it. Quarantine immediately rather than waiting for the
+          // stale-claim sweep; never submit the same delivery again.
+          await menuService.markCourierBookingUncertain(
+            order.order_id, 'COURIER_BOOKING_PERSISTENCE_FAILED'
+          );
           continue;
         }
         // Confirmation delivery is handled only by the durable notice outbox
@@ -3163,6 +4352,7 @@ export default {
     } });
     tasks.push(courier_retryTask);
 
+    if (!isFoodDeliveryTick) {
     const sentinel_healthTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'sentinel_health', scheduledAt, work: async () => {
       const sentinel = new SentinelSelfHealingMonitor(env?.DB, env?.SESSIONS_KV, env?.CATALOG_CACHE_KV);
           healthReport = await sentinel.runHealthCheckAndSelfHeal();
@@ -3170,10 +4360,11 @@ export default {
           console.log(`Sentinel Scheduled Job: Cleaned ${draftResult.cleanedCount} drafts. Report: ${healthReport.ownerAlertMessage}`);
     } });
     tasks.push(sentinel_healthTask);
+    }
 
     console.log('[scheduled] run completed', JSON.stringify({
       runId,
-      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      tasks: tasks.map((task, index) => ({ name: (isFoodDeliveryTick ? ['courier_retry'] : ['whatsapp_inbound_dedupe_cleanup','draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'])[index], success: task.success })),
       failed: tasks.filter(task => !task.success).length
     }));
   }};

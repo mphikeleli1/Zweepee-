@@ -4,6 +4,7 @@ import { FoodRefundService } from '../src/commerce/foodRefunds.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 
 function makeDb(orderOverrides = {}) {
+  const webhookBindings = [];
   const order = {
     order_id: 'food-order-123', status: 'PAID', payment_status: 'PAID',
     paid_at: Date.now(), payment_reference: 'food-payment-123',
@@ -14,6 +15,7 @@ function makeDb(orderOverrides = {}) {
   const db = {
     prepare(sql) {
       return { bind(...args) {
+        if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) webhookBindings.push({ sql, args });
         return {
           first: async () => sql.includes('FROM restaurant_orders') ? order :
             sql.includes('FROM food_refunds') ? refund : null,
@@ -52,7 +54,7 @@ function makeDb(orderOverrides = {}) {
                   (isInitialSubmission && refund.paystack_refund_id) ||
                   (!isInitialSubmission && refund.paystack_refund_id != null &&
                     Number(refund.paystack_refund_id) !== Number(suppliedProviderId)) ||
-                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+                  args[6] !== refund.refund_reference || Number(args[7]) !== refund.amount_cents || args[8] !== refund.payment_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
@@ -86,7 +88,7 @@ function makeDb(orderOverrides = {}) {
       }};
     }
   };
-  return { db, getRefund: () => refund };
+  return { db, getRefund: () => refund, getWebhookBindings: () => webhookBindings };
 }
 
 const approval = {
@@ -161,6 +163,24 @@ test('refund request is allowed only for paid orders with rejected unbooked cour
   }
 });
 
+test('verified delivery failure after courier booking can enter the same two-person refund review', async () => {
+  const { db, getRefund } = makeDb({
+    status: 'DELIVERY_FAILED',
+    delivery_status: 'FAILED',
+    courier_booking_state: 'BOOKED',
+    courier_booking_id: 'picup-booking-123'
+  });
+  const service = new FoodRefundService(db);
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  assert.equal(getRefund().status, 'AWAITING_REVIEW');
+  const reviewed = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
+  assert.equal(reviewed.claimed, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+});
+
 test('one order can be reviewed for only one refund execution', async () => {
   const { db } = makeDb();
   const service = new FoodRefundService(db);
@@ -179,15 +199,28 @@ test('refund submission stores provider ID and only accepts the reserved referen
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: 'wrong-reference'
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: 'wrong-reference'
   }), false);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'wrong-payment-reference', amountCents: 12500,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12501,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500,
+    currency: 'USD', refundId: 98765, refundReference: getRefund().refund_reference
+  }), false);
+  assert.equal(await service.finishSubmission(approval.orderId, {
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500,
+    currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   }), true);
   assert.equal(getRefund().status, 'PENDING');
   assert.equal(getRefund().paystack_refund_id, 98765);
   assert.equal(await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   }), false);
 });
 
@@ -204,7 +237,7 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   assert.equal(getRefund().status, 'PROCESSED');
   assert.equal(getRefund().paystack_refund_id, 98765);
   const acknowledged = await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
   assert.equal(acknowledged, false); // Webhook already stored the provider ID.
   assert.equal(getRefund().status, 'PROCESSED');
@@ -212,11 +245,11 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
 });
 
 test('out-of-order refund webhooks cannot move the refund status backwards', async () => {
-  const { db, getRefund } = makeDb();
+  const { db, getRefund, getWebhookBindings } = makeDb();
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
 
   const processing = await service.applyWebhook({
@@ -234,6 +267,10 @@ test('out-of-order refund webhooks cannot move the refund status backwards', asy
   });
   assert.equal(latePending.updated, false);
   assert.equal(getRefund().status, 'PROCESSING');
+  const pendingUpdate = getWebhookBindings().find(entry => entry.args[0] === 'PENDING');
+  assert.ok(pendingUpdate, 'pending webhook update must reach the database guard');
+  assert.equal(pendingUpdate.args.slice(8, -2).includes('PROCESSING'), false,
+    'pending webhook SQL must not permit a PROCESSING refund to regress');
 
   const processed = await service.applyWebhook({
     event: 'refund.processed', transactionReference: 'food-payment-123',
@@ -257,7 +294,7 @@ test('refund webhooks and reconciliation cannot replace a different provider ref
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
 
   const conflictingWebhook = await service.applyWebhook({
@@ -283,7 +320,7 @@ test('refund webhooks require the exact unique refund reference after pending', 
   const service = new FoodRefundService(db);
   await requestAndReview(service);
   await service.finishSubmission(approval.orderId, {
-    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+    status: 'pending', transactionReference: 'food-payment-123', amountCents: 12500, currency: 'ZAR', refundId: 98765, refundReference: getRefund().refund_reference
   });
   const wrong = await service.applyWebhook({
     event: 'refund.processed', transactionReference: 'food-payment-123',
@@ -453,8 +490,12 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.equal(claimed.claimed, true);
   const insert = statements.find(sql => sql.includes('INSERT OR IGNORE INTO food_refunds'));
   const claim = statements.find(sql => sql.includes("SET status='PROCESSING', reviewed_by"));
-  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
-  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
+  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*status='DELIVERY_FAILED'[\s\S]*delivery_status='FAILED'[\s\S]*courier_booking_id IS NOT NULL/);
+  assert.match(insert, /status IN \('PAID','DELIVERY_FAILED'\) AND payment_status='PAID'/);
+  assert.match(claim, /o\.status IN \('PAID','DELIVERY_FAILED'\) AND o\.payment_status='PAID'/);
+  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*status='DELIVERY_FAILED'[\s\S]*delivery_status='FAILED'[\s\S]*courier_booking_id IS NOT NULL/);
+  assert.match(insert, /status='PAID'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
+  assert.match(claim, /o\.status='PAID'[\s\S]*o\.courier_booking_state='REJECTED'[\s\S]*o\.courier_booking_id IS NULL/);
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });

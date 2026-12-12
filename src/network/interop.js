@@ -25,7 +25,7 @@ export class ExternalAgentInteropAdapter {
         protocol: protocol || 'OPEN_AGENT_PROTOCOL_V1',
         senderAgentId,
         myaiAgentId: 'myai_network_node',
-        status: 'SUCCESS',
+        status: matches.length ? 'SUCCESS' : 'NO_VERIFIED_MATCHES',
         zeroAdBias: true,
         matches: matches.map(m => ({
           sellerAgentId: m.sellerAgent.id,
@@ -43,7 +43,7 @@ export class ExternalAgentInteropAdapter {
         senderAgentId,
         status: 'DEAL_PROPOSED',
         requiresHumanApprovalGate: true,
-        approvalNotice: 'Proposal received. Human tap approval required on WhatsApp before authorization.'
+        approvalNotice: 'Proposal only. Both buyer and seller must explicitly approve this exact proposal on WhatsApp before authorization. No transaction has been created.'
       };
     }
 

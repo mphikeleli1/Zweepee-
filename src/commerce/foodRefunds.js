@@ -53,10 +53,14 @@ export class FoodRefundService {
       SELECT ?, ?, ?, ?, 'ZAR', 'AWAITING_REVIEW', ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM restaurant_orders
-        WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-          AND payment_split_state='VERIFIED' AND courier_booking_state='REJECTED'
-          AND courier_booking_id IS NULL AND payment_reference=?
-          AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
+        WHERE order_id=? AND status IN ('PAID','DELIVERY_FAILED') AND payment_status='PAID'
+          AND payment_split_state='VERIFIED'
+          AND (
+            (status='PAID' AND courier_booking_state='REJECTED' AND courier_booking_id IS NULL)
+            OR (status='DELIVERY_FAILED' AND delivery_status='FAILED'
+              AND courier_booking_state='BOOKED' AND courier_booking_id IS NOT NULL)
+          )
+          AND payment_reference=? AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
       )`)
       .bind(id, String(order.payment_reference), refundReference, Number(order.customer_total_cents),
         approver, note, recovery, now, now, id, String(order.payment_reference),
@@ -74,10 +78,14 @@ export class FoodRefundService {
     const paidAt = Number(order?.paid_at);
     const refundWindowStart = new Date();
     refundWindowStart.setFullYear(refundWindowStart.getFullYear() - 1);
-    return order?.status === 'PAID' && order?.payment_status === 'PAID' &&
-      order?.payment_split_state === 'VERIFIED' &&
-      !!clean(order?.payment_reference) && order?.courier_booking_state === 'REJECTED' &&
-      !order?.courier_booking_id && Number.isSafeInteger(paidAt) &&
+    const failedBeforeBooking = order?.status === 'PAID' &&
+      order?.courier_booking_state === 'REJECTED' && !order?.courier_booking_id;
+    const failedDuringDelivery = order?.status === 'DELIVERY_FAILED' &&
+      order?.delivery_status === 'FAILED' && order?.courier_booking_state === 'BOOKED' &&
+      !!clean(order?.courier_booking_id);
+    return order?.payment_status === 'PAID' && order?.payment_split_state === 'VERIFIED' &&
+      !!clean(order?.payment_reference) && (failedBeforeBooking || failedDuringDelivery) &&
+      Number.isSafeInteger(paidAt) &&
       paidAt >= refundWindowStart.getTime() && paidAt <= Date.now() + 60 * 1000 &&
       Number.isSafeInteger(Number(order?.customer_total_cents)) && Number(order.customer_total_cents) > 0;
   }
@@ -117,10 +125,13 @@ export class FoodRefundService {
         AND EXISTS (
           SELECT 1 FROM restaurant_orders o
           WHERE o.order_id=food_refunds.order_id
-            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.status IN ('PAID','DELIVERY_FAILED') AND o.payment_status='PAID'
             AND o.payment_split_state='VERIFIED'
-            AND o.courier_booking_state='REJECTED'
-            AND o.courier_booking_id IS NULL
+            AND (
+              (o.status='PAID' AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
+              OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
+                AND o.courier_booking_state='BOOKED' AND o.courier_booking_id IS NOT NULL)
+            )
             AND o.payment_reference=food_refunds.payment_reference
             AND o.customer_total_cents=food_refunds.amount_cents
             AND o.paid_at>=? AND o.paid_at<=?
@@ -140,17 +151,24 @@ export class FoodRefundService {
 
   async finishSubmission(orderId, provider) {
     const status = String(provider?.status || '').toUpperCase().replace('-', '_');
+    const amountCents = Number(provider?.amountCents);
+    const transactionReference = clean(provider?.transactionReference);
     if (!this.db || !REFUND_STATUSES.has(status) ||
         !Number.isSafeInteger(Number(provider?.refundId)) || Number(provider.refundId) <= 0 ||
-        !clean(provider?.refundReference)) return false;
+        !clean(provider?.refundReference) ||
+        !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+        String(provider?.currency || '').toUpperCase() !== 'ZAR' ||
+        !transactionReference) return false;
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=CASE WHEN status IN ('PROCESSING','UNCERTAIN') THEN ? ELSE status END,
           paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND refund_reference=? AND paystack_refund_id IS NULL
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND payment_reference=?
+        AND paystack_refund_id IS NULL
         AND status IN ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED')`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
-        Date.now(), clean(orderId), clean(provider.refundReference)).run();
+        Date.now(), clean(orderId), clean(provider.refundReference), amountCents,
+        transactionReference).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
@@ -198,11 +216,11 @@ export class FoodRefundService {
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=?, paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND status IN (${statusPlaceholders})
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND payment_reference=? AND status IN (${statusPlaceholders})
         AND (paystack_refund_id IS NULL OR paystack_refund_id=?)`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
         Date.now(), clean(orderId), clean(provider.refundReference), Number(provider.amountCents),
-        ...allowedCurrentStatuses, Number(provider.refundId)).run();
+        String(row.payment_reference), ...allowedCurrentStatuses, Number(provider.refundId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'RECONCILED' : 'NO_STATE_CHANGE' };
   }
@@ -226,7 +244,8 @@ export class FoodRefundService {
     };
     const status = states[String(event || '')];
     const allowedCurrentStatuses = {
-      PENDING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
+      // A late pending event must never move an already-processing refund backwards.
+      PENDING: ['UNCERTAIN', 'PENDING'],
       PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
       NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
       FAILED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],

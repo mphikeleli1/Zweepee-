@@ -122,12 +122,6 @@ export function markPaid(l, text) {
   return { nomatch: true };
 }
 
-export const SEND_COMMAND = /^\s*send\s+(?:the\s+)?(?:(inv|quo)\s*-?\s*|(invoice|quote|quotation)\s*(?:no\.?|number|#)?\s*)0*(\d+)\s+to\s+(.+?)\s*$/i;
-export function parseSend(text) {
-  const m = String(text).match(SEND_COMMAND); if (!m) return null;
-  const kind = /^(inv|invoice)/i.test(m[1] || m[2]) ? 'INVOICE' : 'QUOTE';
-  return { kind, no: `${kind === 'INVOICE' ? 'INV' : 'QUO'}-${pad(parseInt(m[3], 10))}`, to: m[4] };
-}
 export function customerMessage(doc) { return `Message from ${doc.business} (sent on their behalf by mrAI):\n\n${doc.text}`; }
 
 export const LEDGER_COMMANDS = {

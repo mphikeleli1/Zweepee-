@@ -12,6 +12,20 @@ const MAX_EVIDENCE = 200;
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+const exactPhoneInSource = (source, value) => {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) return false;
+  const candidates = String(source || '').match(/\+?\d[\d\s().-]{7,}\d/g) || [];
+  return candidates.some(candidate => candidate.replace(/\D/g, '') === digits);
+};
+const exactNumberTokenInSource = (source, value) => {
+  const digits = String(value || '');
+  return /^\d{1,6}$/.test(digits) &&
+    new RegExp('(?:^|\\D)' + digits + '(?:\\D|$)').test(String(source || ''));
+};
+import { getDestinationForIntent } from './destinationRegistry.js';
+import { getRuleBookFlow } from './ruleBookRegistry.js';
+
 export function createInterpretationEnvelope({
   interpretationResult,
   messageId,
@@ -49,9 +63,32 @@ export function createInterpretationEnvelope({
     if (task.entities && typeof task.entities === 'object' && !Array.isArray(task.entities)) {
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
-        const entity = clean(value, 120);
-        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && name === 'action' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase());
-        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction)) entities[name] = allowedControlAction ? entity.toUpperCase() : entity;
+        const entity = clean(value, name === 'answer' ? 2000 : 120);
+        const allowedDestination = name === 'destinationId' && Boolean(getDestinationForIntent(intent, entity));
+        const selectedDestinationId = getDestinationForIntent(intent, task.entities?.destinationId)?.id || ({ NSFAS: 'NSFAS', TRADES_HIRE: 'TRADES' })[intent] || null;
+        const selectedRuleBook = selectedDestinationId ? getRuleBookFlow(selectedDestinationId) : null;
+        const allowedProblem = name === 'problemId' && Boolean(selectedRuleBook?.problems?.some(problem => problem.id === entity.toUpperCase()));
+        const allowedControlAction = name === 'action' && (
+          (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
+          (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_APPLICATIONS_STATUS' && ['REPORT_SUBMITTED'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(entity.toUpperCase())) ||
+          (intent === 'JOB_SEEKING' && ['FIND_JOBS', 'PREPARE_APPLICATION', 'ANSWER_SCREENING_QUESTION', 'SHOW_APPLICATION_QUESTIONS', 'CANCEL_APPLICATION_PACK', 'SHOW_CAREER_PROFILE', 'TAILOR_CV', 'CREATE_COVER_LETTER', 'INTERVIEW_PREP'].includes(entity.toUpperCase())) ||
+          (intent === 'CV_REQUEST' && ['BUILD_CV', 'DELETE_CV', 'Z83_FORM'].includes(entity.toUpperCase())) ||
+          (intent === 'BUSINESS_REGISTRATION' && ['REGISTER_EMPLOYER', 'ADD_RESTAURANT_MENU'].includes(entity.toUpperCase())) ||
+          (intent === 'BUSINESS_HELP' && ['SEND_DOCUMENT', 'UPDATE_RESTAURANT_MENU', 'UPDATE_RESTAURANT_ADDRESS', 'CLEAR_BUSINESS_PROFILE', 'ACCEPT_RESTAURANT_ORDER', 'REJECT_RESTAURANT_ORDER', 'PAUSE_RESTAURANT', 'RESUME_RESTAURANT', 'MARK_ITEM_UNAVAILABLE', 'MARK_ITEM_AVAILABLE', 'UPDATE_MENU_ITEM_PRICE', 'SET_RESTAURANT_PAYOUT_ACCOUNT', 'SHOW_OUTSTANDING_INVOICES', 'MARK_INVOICE_PAID', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(entity.toUpperCase())) ||
+          (['FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER'].includes(intent) && ['CANCEL_ORDER', 'GET_ORDER_STATUS', 'PAY_ORDER', 'FIND_STORE', 'CLICK_AND_COLLECT'].includes(entity.toUpperCase())) ||
+          (intent === 'WORK_ASSISTANT' && ['UPDATE_PROFILE_NAME', 'PROCESS_PHOTO_EVIDENCE', 'LIST_CONTRACTS', 'EXPORT_CONTRACT', 'PLACE_PHONE_CALL'].includes(entity.toUpperCase())) ||
+          (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
+          (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
+        );
+        const groundedInSource =
+          (['phoneNumber', 'recipientPhone'].includes(name) && exactPhoneInSource(sourceText, entity)) ||
+          (name === 'documentNumber' && exactNumberTokenInSource(sourceText, entity)) ||
+          (name === 'purpose' && sourceText.toLowerCase().includes(entity.toLowerCase())) ||
+          (!['phoneNumber', 'recipientPhone', 'documentNumber', 'purpose'].includes(name) && sourceCompact.includes(compact(entity)));
+        if (name && entity && !(name === 'action' && !allowedControlAction) && (groundedInSource || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
       }
     }
     validatedTasks.push(Object.freeze({

@@ -389,7 +389,8 @@ export class WhatsAppUIBuilder {
       `Review your selection\n\n`;
 
     items.forEach((item) => {
-      text += `• *${item.name}* — ${centsToRandsFormatted(item.priceCents)}\n`;
+      const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+      text += `• *${item.name}* × ${quantity} — ${centsToRandsFormatted(item.priceCents * quantity)}\n`;
     });
 
     text += `\n━━━━━━━━━━━━━━\n` +
@@ -400,6 +401,13 @@ export class WhatsAppUIBuilder {
       type: 'CART_SCREEN',
       text,
       buttons: [
+        ...items.slice(0, 2).map(item => ({
+          type: 'reply',
+          reply: {
+            id: `remove_item_${encodeURIComponent(String(item.id || ''))}`,
+            title: `Remove ${String(item.name || 'item').slice(0, 16)}`.slice(0, 20)
+          }
+        })),
         { type: 'reply', reply: { id: 'proceed_delivery', title: '🚚 Get delivery quote' } }
       ]
     };

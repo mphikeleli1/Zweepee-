@@ -48,37 +48,39 @@ export function listDestinations() {
   return DESTINATION_REGISTRY.map(({ keywords, ...item }) => ({ ...item }));
 }
 
-export function resolveDestination(input) {
-  const text = String(input || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!text) return null;
-  const paddedText = ` ${text} `;
-  const matches = DESTINATION_REGISTRY
-    .map((destination) => ({
-      destination,
-      score: destination.keywords.reduce((score, keyword) => {
-        const normalized = keyword.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        return score + (paddedText.includes(` ${normalized} `) || paddedText.includes(` ${normalized}s `) ? normalized.split(' ').length + 1 : 0);
-      }, 0)
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score);
-  if (!matches.length) return null;
-  const topScore = matches[0].score;
-  const topMatches = matches.filter((item) => item.score === topScore);
-  const { keywords, ...destination } = matches[0].destination;
-  return {
-    ...destination,
-    score: topScore,
-    ambiguous: topMatches.length > 1,
-    alternatives: topMatches.length > 1
-      ? topMatches.map(({ destination: item }) => ({ id: item.id, label: item.label, category: item.category }))
-      : []
-  };
-}
-
 export function getDestination(id) {
   const destination = DESTINATION_REGISTRY.find((item) => item.id === id);
   if (!destination) return null;
   const { keywords, ...publicItem } = destination;
   return { ...publicItem };
+}
+
+// AI may select a destination, but the deterministic boundary verifies that
+// the selected registered destination belongs to the classified intent family.
+const INTENT_DESTINATION_CATEGORIES = Object.freeze({
+  GOV_APPLICATION: ['GOVERNMENT', 'EDUCATION', 'BUSINESS', 'HOUSING', 'TRANSPORT', 'AGRICULTURE', 'EMPLOYMENT', 'FINANCE', 'LEGAL'],
+  COMPLAINT_DISPUTE: ['CONSUMER_SERVICES', 'HOUSING', 'GOVERNMENT', 'EMPLOYMENT', 'BUSINESS', 'LEGAL', 'HEALTH', 'FINANCE', 'PAYMENTS'],
+  LEGAL_HELP: ['LEGAL', 'HOUSING', 'EMPLOYMENT', 'BUSINESS'],
+  HEALTH_REFERRAL: ['HEALTH'],
+  INSURANCE: ['FINANCE'],
+  TAX_SARS: ['GOVERNMENT'],
+  BUSINESS_REGISTRATION: ['BUSINESS'],
+  TRAVEL_BOOKING: ['TRAVEL'],
+  MOVING_TRANSPORT: ['TRANSPORT', 'LOGISTICS'],
+  JOB_SEEKING: ['EMPLOYMENT'],
+  TRADES_HIRE: ['TRADES'],
+  BUSINESS_HELP: ['BUSINESS', 'TRADES', 'PROPERTY', 'FINANCE', 'AGRICULTURE', 'TRANSPORT', 'LOGISTICS', 'GOVERNMENT', 'HOUSING', 'CONSUMER_SERVICES'],
+  WORK_ASSISTANT: ['BUSINESS'],
+  MONEY_PAYMENTS: ['PAYMENTS', 'FINANCE'],
+  SELL_ITEM: ['COMMERCE'],
+  BUY_USED_ITEM: ['COMMERCE'],
+  FOOD_GROCERY_ORDER: ['COMMERCE'],
+  RETAIL_SHOPPING: ['COMMERCE'],
+  GIFT_OR_DELIVERY_TO_OTHER: ['COMMERCE', 'LOGISTICS']
+});
+
+export function getDestinationForIntent(intent, destinationId) {
+  const destination = getDestination(String(destinationId || '').trim().toUpperCase());
+  const allowed = INTENT_DESTINATION_CATEGORIES[intent] || [];
+  return destination && allowed.includes(destination.category) ? destination : null;
 }

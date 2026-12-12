@@ -59,7 +59,7 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
     LEVER_API_KEY: 'employer-issued-test-key',
     RESUMES_KV: kv
   }, fetchImpl);
-  const result = await adapter.submitApplication({
+  const approved = await adapter.prepareApprovalSnapshot({
     vacancy: {
       raw_json: JSON.stringify({
         lever: {
@@ -80,11 +80,25 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
       }
     }
   });
+  assert.equal(approved.success, true);
+  const result = await adapter.submitApplication({
+    vacancy: {
+      raw_json: JSON.stringify({
+        lever: {
+          provider: 'LEVER',
+          postingId: 'posting-123',
+          jobUrl: 'https://jobs.lever.co/example/posting-123'
+        }
+      })
+    },
+    candidate: approved.candidate
+  });
 
   assert.equal(result.success, true);
   assert.equal(result.submitted, true);
   assert.equal(result.reference, 'lever-application-123');
   assert.deepEqual(calls.map((call) => new URL(call.url).pathname), [
+    '/v1/postings/posting-123/apply',
     '/v1/postings/posting-123/apply',
     '/v1/uploads',
     '/v1/postings/posting-123/apply'

@@ -88,6 +88,15 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
     const end = Math.min(binary.length, offset + 0x8000);
     for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
   }
+  const expectedHash = clean(document.approvedSha256);
+  if (!/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_APPROVAL_HASH_MISSING' };
+  }
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actualHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (actualHash !== expectedHash.toLowerCase()) {
+    return { success: false, status: 'CANDIDATE_DOCUMENT_CHANGED_AFTER_APPROVAL' };
+  }
   const fileName = clean(document.fileName) || 'candidate-document.pdf';
   const contentType = clean(document.contentType) || 'application/pdf';
   const uploadForm = new FormData();
@@ -110,6 +119,55 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
     return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID' };
   }
   return { success: true, uri };
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ':' + stableJson(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function buildLeverApprovalPreview(form, candidate, profile) {
+  const rows = [];
+  const add = (section, field, kind) => {
+    const label = clean(field?.text || field?.label || field?.description || field?.name || field?.id) || 'Employer question';
+    const isFile = String(field?.type || '').toLowerCase() === 'file-upload';
+    let value = isFile ? null : fieldValue(profile, field, kind);
+    if (isFile) {
+      const documents = [
+        ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+        ...(Array.isArray(profile.documents) ? profile.documents : [])
+      ];
+      if (profile.resumeObjectKey && !documents.some((doc) =>
+        clean(doc.objectKey || doc.key) === clean(profile.resumeObjectKey))) {
+        documents.push({ objectKey: profile.resumeObjectKey, fileName: profile.resumeFileName || 'CV' });
+      }
+      const kindNeeded = documentKind(label);
+      const document = documents.find((doc) =>
+        (clean(doc.leverFieldId) && clean(doc.leverFieldId) === clean(field.id)) ||
+        (clean(doc.leverFieldLabel) && clean(doc.leverFieldLabel) === label) ||
+        (kindNeeded && String(doc.classification || '').toUpperCase() === kindNeeded));
+      value = document?.fileName || document?.name || (profile.leverFiles?.[field.id] ? 'Previously uploaded file' : null);
+    }
+    rows.push({
+      section, label, value: value == null || String(value).trim() === '' ? 'NOT PROVIDED' : String(value).slice(0, 500),
+      required: field?.required === true, type: clean(field?.type) || (isFile ? 'file-upload' : 'text')
+    });
+  };
+  for (const field of form.personalInformation || []) add('Personal information', field, 'personal');
+  for (const set of form.customQuestions || []) {
+    for (const field of set.fields || []) add('Employer questions', field, 'custom');
+  }
+  for (const field of form.urls || []) add('Links', field, 'url');
+  return rows;
 }
 
 function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
@@ -180,6 +238,127 @@ export class LeverApplicationAdapter {
     this.fetch = fetchImpl;
   }
 
+  async prepareApprovalSnapshot({ candidate, vacancy } = {}) {
+    if (!candidate || !isObject(candidate.profile)) {
+      return { success: false, status: 'CANDIDATE_PROFILE_UNAVAILABLE' };
+    }
+    const profile = { ...candidate.profile };
+    const documents = [
+      ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+      ...(Array.isArray(profile.documents) ? profile.documents : [])
+    ];
+    if (profile.resumeObjectKey && !documents.some((doc) =>
+      clean(doc.objectKey || doc.key) === clean(profile.resumeObjectKey))) {
+      documents.push({ objectKey: profile.resumeObjectKey });
+    }
+    let rawVacancy = null;
+    if (vacancy) {
+      try { rawVacancy = JSON.parse(vacancy.raw_json || '{}'); } catch { rawVacancy = {}; }
+      if (rawVacancy?.lever?.provider !== 'LEVER' || !clean(rawVacancy?.lever?.postingId) || !leverJobUrl(rawVacancy)) {
+        return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      }
+      const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
+        ? vacancy.requiredDocuments
+        : (Array.isArray(rawVacancy?.requiredDocuments) ? rawVacancy.requiredDocuments : []);
+      const documentChecklist = buildRequiredDocumentChecklist(profile, requiredDocuments);
+      const missingDocuments = documentChecklist
+        .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
+        .map((item) => item.requirement);
+      if (missingDocuments.length) {
+        return { success: false, status: 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING',
+          missing: missingDocuments, documentChecklist };
+      }
+    }
+    const approvedDocumentHashes = {};
+    const keys = [...new Set(documents.map((doc) => clean(doc?.objectKey || doc?.key)).filter(Boolean))];
+    for (const key of keys) {
+      if (!this.resumesStore?.get) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_STORE_UNAVAILABLE' };
+      }
+      let stored;
+      try { stored = await this.resumesStore.get(key); } catch {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
+      }
+      if (typeof stored !== 'string' || stored.length > 14 * 1024 * 1024) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      let binary;
+      try { binary = atob(stored); } catch {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      if (!binary.length || binary.length > 10 * 1024 * 1024) {
+        return { success: false, status: 'CANDIDATE_DOCUMENT_INVALID' };
+      }
+      const bytes = new Uint8Array(binary.length);
+      for (let offset = 0; offset < binary.length; offset += 0x8000) {
+        const end = Math.min(binary.length, offset + 0x8000);
+        for (let i = offset; i < end; i++) bytes[i] = binary.charCodeAt(i);
+      }
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      approvedDocumentHashes[key] = [...new Uint8Array(digest)]
+        .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    profile.approvedDocumentHashes = approvedDocumentHashes;
+    if (vacancy) {
+      const raw = rawVacancy;
+      const apiKey = await this.apiKeyForVacancy(vacancy, raw);
+      if (!apiKey) return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await this.fetch(
+          'https://api.lever.co/v1/postings/' + encodeURIComponent(clean(raw.lever.postingId)) + '/apply',
+          { method: 'GET', headers: { Authorization: 'Basic ' + btoa(apiKey + ':'), Accept: 'application/json' },
+            redirect: 'error', signal: controller.signal }
+        );
+      } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_LOOKUP_UNCERTAIN' };
+      }
+      if (!response.ok) {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_LOOKUP_FAILED' };
+      }
+      let formResponse;
+      try { formResponse = await response.json(); } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_INVALID' };
+      } finally {
+        clearTimeout(timeout);
+      }
+      const formData = formResponse?.data;
+      if (!isObject(formData)) {
+        return { success: false, status: 'LEVER_APPROVAL_FORM_INVALID' };
+      }
+      formData.personalInformation = Array.isArray(formData.personalInformation) ? formData.personalInformation : [];
+      formData.customQuestions = Array.isArray(formData.customQuestions) ? formData.customQuestions : [];
+      formData.urls = Array.isArray(formData.urls) ? formData.urls : [];
+      const requiredEeo = Object.entries(formData.eeoQuestions || {})
+        .filter(([, question]) => question?.required === true)
+        .map(([key, question]) => clean(question.text || question.prompt || key));
+      if (requiredEeo.length) {
+        return { success: false, status: 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL', missing: requiredEeo };
+      }
+      const formJson = stableJson(formData);
+      if (formJson.length > 256 * 1024) {
+        return { success: false, status: 'LEVER_APPROVAL_FORM_TOO_LARGE' };
+      }
+      const leverPreview = buildLeverApprovalPreview(formData, candidate, profile);
+      if (leverPreview.length > 20 ||
+          leverPreview.some((item) => String(item.value || '').length > 250)) {
+        return { success: false, status: 'LEVER_APPROVAL_PREVIEW_TOO_LARGE' };
+      }
+      profile.approvedLeverForm = formData;
+      profile.approvedLeverFormHash = await sha256Hex(formJson);
+      profile.approvedLeverPreview = leverPreview;
+    }
+    return {
+      success: true,
+      candidate: { ...candidate, profile }
+    };
+  }
+
   async apiKeyForVacancy(vacancy, raw) {
     const employerId = clean(vacancy?.employer_id || raw?.lever?.employerId);
     if (employerId) {
@@ -205,6 +384,13 @@ export class LeverApplicationAdapter {
     }
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
+    }
+    const approvedFormData = candidate?.profile?.approvedLeverForm;
+    const approvedFormHash = clean(candidate?.profile?.approvedLeverFormHash);
+    if (!isObject(approvedFormData) ||
+        !/^[a-f0-9]{64}$/i.test(approvedFormHash) ||
+        await sha256Hex(stableJson(approvedFormData)) !== approvedFormHash.toLowerCase()) {
+      return { success: false, status: 'LEVER_APPROVAL_FORM_NOT_FROZEN' };
     }
 
     // Enforce vacancy-level document requirements even when the ATS form does
@@ -246,11 +432,26 @@ export class LeverApplicationAdapter {
       return { success: false, status: 'LEVER_FORM_LOOKUP_FAILED', httpStatus: formResponse.status };
     }
 
-    let form;
-    try { form = await formResponse.json(); } catch {
+    let currentForm;
+    try { currentForm = await formResponse.json(); } catch {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_INVALID' };
     }
+    if (!isObject(currentForm?.data)) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_INVALID' };
+    }
+    const currentFormData = currentForm.data;
+    currentFormData.personalInformation = Array.isArray(currentFormData.personalInformation) ? currentFormData.personalInformation : [];
+    currentFormData.customQuestions = Array.isArray(currentFormData.customQuestions) ? currentFormData.customQuestions : [];
+    currentFormData.urls = Array.isArray(currentFormData.urls) ? currentFormData.urls : [];
+    if (await sha256Hex(stableJson(currentFormData)) !== approvedFormHash.toLowerCase()) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_CHANGED_AFTER_APPROVAL' };
+    }
+    // Build the submission from the exact form schema and answers approved by
+    // the candidate, never from a fresh unreviewed ATS form response.
+    const form = { data: approvedFormData };
     const requiredEeo = Object.entries(form?.data?.eeoQuestions || {})
       .filter(([, question]) => question?.required === true)
       .map(([key, question]) => clean(question.text || question.prompt || key));
@@ -265,17 +466,23 @@ export class LeverApplicationAdapter {
 
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
+    const approvedDocumentHashes = isObject(candidate?.profile?.approvedDocumentHashes)
+      ? candidate.profile.approvedDocumentHashes : {};
     const candidateDocuments = [
       ...(Array.isArray(candidate?.profile?.pendingDocuments) ? candidate.profile.pendingDocuments : []),
       ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
-    ];
+    ].map((document) => ({
+      ...document,
+      approvedSha256: clean(approvedDocumentHashes[clean(document?.objectKey || document?.key)])
+    }));
     if (candidate?.profile?.resumeObjectKey && !candidateDocuments.some((doc) =>
       clean(doc.objectKey || doc.key) === clean(candidate.profile.resumeObjectKey))) {
       candidateDocuments.push({
         objectKey: candidate.profile.resumeObjectKey,
         fileName: candidate.profile.resumeFileName || 'candidate-cv.pdf',
         contentType: candidate.profile.resumeContentType || 'application/pdf',
-        classification: 'CV'
+        classification: 'CV',
+        approvedSha256: clean(approvedDocumentHashes[clean(candidate.profile.resumeObjectKey)])
       });
     }
     const uploadedByKey = new Map();

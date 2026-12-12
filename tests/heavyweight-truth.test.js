@@ -2,341 +2,165 @@ import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
-import { hashExecutionPayload } from '../src/lib/executionEngine.js';
 import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { INTENT_WHITELIST } from '../src/intentLayer.js';
+import { getHeavyweightGuide } from '../src/lib/heavyweightGuides.js';
 
-test('compound AI tasks are queued before legacy handlers and park an active Rule Book flow', async () => {
-  let stored = JSON.stringify({
-    flow: { rb: 'QUOTE', problem: 'QUOTE', stepIndex: 1, answers: { service: 'plumbing' } },
-    step: 'STATE_IDLE',
-    pendingOrchestration: {
-      version: 1, activeTaskId: 1, status: 'IN_PROGRESS',
-      tasks: [{ id: 1, intent: 'JOB_SEEKING', evidence: 'find me a job', summary: 'Find a job', status: 'ACTIVE', route: { dispatch: 'JOB_SEEKER_ONBOARDING' } }]
-    },
-    orchestrationDispatch: {
-      taskId: 1, actorId: '27820000000', intent: 'JOB_SEEKING',
-      dispatch: 'JOB_SEEKER_ONBOARDING', evidence: 'find me a job',
-      createdAt: Date.now(), expiresAt: Date.now() + 120000
-    }
-  });
-  const kv = {
-    async get() { return stored; },
-    async put(_key, value) { stored = value; },
-    async delete() { stored = null; }
-  };
-  const engine = new WhatsAppSessionEngine(kv, kv, null, null, {});
-  const messageId = 'compound-work-and-food';
-  const rawText = 'I need work and KFC for supper';
-  const interpreted = createInterpretationEnvelope({
-    interpretationResult: {
-      ok: true,
-      interpretation: {
-        tasks: [
-          { intent: 'JOB_SEEKING', evidence: 'I need work', confidence: 0.99 },
-          { intent: 'FOOD_GROCERY_ORDER', evidence: 'KFC for supper', confidence: 0.99 }
-        ],
-        active_journey_response: { is_answer: false }
-      }
-    },
-    messageId, actorId: '27820000000', rawText, allowedIntents: INTENT_WHITELIST
-  });
-  assert.equal(interpreted.ok, true);
-  const result = await engine.handleIncomingMessage(
-    '27820000000', rawText, null, null, interpreted.envelope, messageId
-  );
-  assert.equal(result.type, 'UNIVERSAL_TASK_PLAN');
-  const saved = JSON.parse(stored);
-  assert.equal(saved.flow, null);
-  assert.equal(saved.parkedFlow.answers.service, 'plumbing');
-  assert.equal(saved.pendingOrchestration.tasks.length, 3);
-  assert.equal(saved.pendingOrchestration.tasks[0].status, 'PAUSED');
-  assert.deepEqual(saved.pendingOrchestration.tasks.slice(1).map((task) => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
-  assert.equal(saved.orchestrationDispatch, undefined);
-});
+const WA_ID = '27820000000';
+let messageSequence = 0;
 
-test('housing intake never claims a filing or invented attorney match', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord refuses to fix the geyser and wants to keep my deposit', {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /matched with \d+ verified|complaint.*prepared against landlord/i);
-});
-
-test('DHA critical-skills visa flow does not invent applicant facts or claim submission', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a critical skills work visa', {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /Software Engineer|NQF Level 8 evaluation pre-filled/i);
-});
-
-test('DHA birth-record correction does not claim DNA evidence or a filed amendment', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a birth certificate amendment for paternity', {}, {});
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-  assert.doesNotMatch(result.finalRenderText, /DNA test.*completed|amendment.*lodged/i);
-});
-
-test('DHA deceased-estate flow does not claim official forms were generated or lodged', () => {
-  const result = processRound2RuleBookRequest('27820000000', "Register my mother's death with Home Affairs and start the estate", {}, {}, null);
-  assert.ok(result);
-  assert.match(result.fetcherOutputOrGap, /not connected/i);
-  assert.match(result.finalRenderText, /No death certificate, estate form, executor appointment or submission has been created or confirmed/i);
-});
-
-
-test('Home Affairs intake asks a service-specific question without collecting identity numbers', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need to renew my passport', {}, {});
-  assert.match(result.finalRenderText, /passport, smart ID, birth certificate/i);
-  assert.match(result.finalRenderText, /town or province/i);
-  assert.doesNotMatch(result.finalRenderText, /send.*passport number/i);
-});
-
-test('Housing dispute intake gathers province, facts and evidence without claiming filing', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', {}, {});
-  assert.match(result.finalRenderText, /province and municipality/i);
-  assert.match(result.finalRenderText, /lease, messages, payment proof/i);
-  assert.match(result.finalRenderText, /No external action has been taken/i);
-});
-
-test('Accommodation booking intake requests dates and budget but never invents availability', async () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a hotel booking', {}, {});
-  assert.match(result.finalRenderText, /check-in and check-out dates/i);
-  assert.match(result.finalRenderText, /official provider connection is not live yet/i);
-  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
-  assert.match(getHeavyweightGuide('ACCOMMODATION_BOOKING').nextStep, /Live property availability and booking are not connected/i);
-});
-
-
-for (const [request, expected, officialDomain] of [
-  ['I need help with my SASSA disability grant review', /grant type|review/i, 'services.sassa.gov.za'],
-  ['Help with my SARS VAT return', /VAT|tax/i, 'sars.gov.za'],
-  ['My company CIPC annual returns are overdue', /annual returns|beneficial ownership/i, 'cipc.co.za'],
-  ['I want to dispute my municipal water bill', /municipality|water/i, 'gov.za'],
-  ['Help me find government tenders for plumbing', /tenders|supplier/i, 'etenders.gov.za']
-]) {
-  test(`heavyweight guide for ${request} includes an official route and safe preparation`, () => {
-    const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, {});
-    assert.ok(result);
-    assert.match(result.fetcherOutputOrGap, /not connected.*not live/i);
-    assert.match(result.finalRenderText, new RegExp(officialDomain.replace('.', '\\.')));
-    assert.match(result.finalRenderText, /Preparation checklist/i);
-    assert.match(result.finalRenderText, /Do not send|Never share/i);
-    assert.match(result.finalRenderText, /No external action has been taken/i);
-  });
-}
-
-
-test('SASSA heavyweight journey remembers each answer and advances one question at a time', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me apply for a SASSA disability grant', session, {});
-  assert.equal(start.type, 'HEAVYWEIGHT_GUIDE');
-  assert.match(start.finalRenderText, /Which grant is this about/i);
-  assert.equal(session.heavyweightJourney.stepIndex, 0);
-
-  const second = engine.processHeavyweightRuleBookRequest('27820000000', 'Disability grant', session, {});
-  assert.match(second.text, /new application, status check, review/i);
-  assert.equal(session.heavyweightJourney.answers.grantType, 'Disability grant');
-  assert.equal(session.heavyweightJourney.stepIndex, 1);
-
-  const third = engine.processHeavyweightRuleBookRequest('27820000000', 'Review', session, {});
-  assert.match(third.text, /Which province/i);
-  assert.equal(session.heavyweightJourney.answers.requestType, 'Review');
-
-  const fourth = engine.processHeavyweightRuleBookRequest('27820000000', 'Gauteng', session, {});
-  assert.match(fourth.text, /received a SASSA message or decision notice/i);
-  const final = engine.processHeavyweightRuleBookRequest('27820000000', 'My application was declined; I want the reasons', session, {});
-  assert.match(final.text, /preparation summary/i);
-  assert.match(final.text, /Disability grant/);
-  assert.match(final.text, /official starting point/i);
-  assert.match(final.text, /No application, payment, booking or submission has been made/i);
-  assert.equal(session.heavyweightJourney, null);
-});
-
-test('heavyweight journey refuses sensitive identifiers without storing them', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {};
-  engine.processHeavyweightRuleBookRequest('27820000000', 'Help with SARS VAT', session, {});
-  const response = engine.processHeavyweightRuleBookRequest('27820000000', 'My ID number is 9001015009087', session, {});
-  assert.match(response.text, /do not send ID numbers/i);
-  assert.deepEqual(session.heavyweightJourney.answers, {});
-  assert.equal(session.heavyweightJourney.stepIndex, 0);
-});
-
-test('heavyweight journey can be cancelled cleanly', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {};
-  engine.processHeavyweightRuleBookRequest('27820000000', 'Help with CIPC annual returns', session, {});
-  const response = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(response.text, /stopped this preparation journey/i);
-  assert.equal(session.heavyweightJourney, null);
-});
-
-
-test('rental housing disputes get a separate multi-step journey from accommodation search', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {};
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
-  assert.equal(start.destination.id, 'RENTAL_HOUSING');
-  assert.match(start.finalRenderText, /province and municipality/i);
-  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
-
-  const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit not returned', 'Lease ended last month'];
-  for (const answer of answers) engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
-  const evidencePrompt = engine.processHeavyweightRuleBookRequest('27820000000', 'I have the lease, bank payment proof and WhatsApp messages', session, {});
-  assert.match(evidencePrompt.text, /What outcome are you asking for/i);
-  const finish = engine.processHeavyweightRuleBookRequest('27820000000', 'Return my deposit', session, {});
-  assert.match(finish.text, /preparation summary/i);
-  assert.match(finish.text, /Rental Housing Tribunal process is provincial/i);
-  assert.match(finish.text, /No application, payment, booking or submission has been made/i);
-  assert.equal(session.heavyweightJourney, null);
-});
-
-
-test('orchestrated heavyweight journey updates task status when preparation finishes', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {
-    activeOrchestrationTaskId: 4,
-    pendingOrchestration: {
-      activeTaskId: 4,
-      status: 'IN_PROGRESS',
-      tasks: [
-        { id: 4, summary: 'Rental deposit dispute', status: 'ACTIVE' },
-        { id: 5, summary: 'Renew passport', status: 'PENDING' }
-      ]
-    }
-  };
-  const start = engine.processHeavyweightRuleBookRequest('27820000000', 'My landlord is withholding my rental deposit', session, {});
-  assert.equal(session.heavyweightJourney.orchestrationTaskId, 4);
-  assert.equal(session.activeOrchestrationTaskId, undefined);
-  const answers = ['Gauteng, Johannesburg', 'Tenant', 'Deposit', 'Last month', 'Lease and payment proof', 'Return my deposit'];
-  let result;
-  for (const answer of answers) result = engine.processHeavyweightRuleBookRequest('27820000000', answer, session, {});
-  assert.match(result.text, /preparation summary/i);
-  assert.equal(session.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
-  assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.province, 'Gauteng, Johannesburg');
-  assert.equal(session.pendingOrchestration.tasks[0].preparedAnswers.outcome, 'Return my deposit');
-  assert.match(session.pendingOrchestration.tasks[0].preparedSummary, /Gauteng, Johannesburg/);
-  assert.equal(session.pendingOrchestration.activeTaskId, null);
-  assert.equal(session.pendingOrchestration.status, 'IN_PROGRESS');
-  assert.equal(session.pendingOrchestration.tasks[1].status, 'PENDING');
-});
-
-test('cancelling an orchestrated heavyweight journey pauses its task without losing it', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {
-    heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 2, stepIndex: 0, answers: {} },
-    pendingOrchestration: { activeTaskId: 2, status: 'IN_PROGRESS', tasks: [{ id: 2, status: 'ACTIVE' }] }
-  };
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'CANCEL', session, {});
-  assert.match(result.text, /task is paused/i);
-  assert.equal(session.pendingOrchestration.tasks[0].status, 'PAUSED');
-  assert.equal(session.pendingOrchestration.activeTaskId, null);
-  assert.equal(session.heavyweightJourney, null);
-});
-
-
-test('an active orchestrated journey cannot be hijacked by an unrelated destination message', () => {
-  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = { heavyweightJourney: { destinationId: 'RENTAL_HOUSING', orchestrationTaskId: 1, stepIndex: 0, answers: {} } };
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'Help me with my SASSA grant', session, {});
-  assert.match(result.text, /currently working on Task 1/i);
-  assert.match(result.text, /CANCEL/i);
-  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
-});
-
-
-test('WhatsApp SUBMIT approval fails closed when the destination provider is not connected', async () => {
-  const payload = { destinationId: 'SARS', answers: { service: 'VAT return' } };
-  const payloadHash = await hashExecutionPayload(payload);
-  const row = {
-    execution_id: 'exec_whatsapp_test', actor_id: '27820000000',
-    destination: 'SARS', action: 'SUBMIT_OR_LODGE',
-    status: 'AWAITING_APPROVAL', payload_json: JSON.stringify(payload),
-    payload_hash: payloadHash, expires_at: new Date(Date.now() + 60000).toISOString()
-  };
-  const db = {
-    prepare(sql) {
-      return {
-        sql,
-        bind(...args) {
-          return {
-            sql, args,
-            first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') || String(sql).includes('mrai_executions') ? null : row),
-            run: async () => ({ meta: { changes: 1 } })
-          };
-        }
-      };
-    },
-    batch: async () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]
-  };
-  let saved = null;
-  const kvSessions = {
-    get: async () => JSON.stringify({
-      waId: '27820000000',
-      pendingAgentExecution: {
-        executionId: 'exec_whatsapp_test',
-        payloadHash,
-        destinationId: 'SARS',
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
-      }
-    }),
-    put: async (_key, value) => { saved = JSON.parse(value); }
-  };
-  const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
-  const messageId = 'test-submit-no-provider';
-  const interpreted = createInterpretationEnvelope({
+function confirmedAnswer(rawText, stateVersion) {
+  const messageId = `heavyweight-answer-${++messageSequence}`;
+  const built = createInterpretationEnvelope({
     interpretationResult: {
       ok: true,
       interpretation: {
         tasks: [],
-        active_journey_response: { is_answer: true, evidence: 'SUBMIT', answer_value: 'SUBMIT' }
+        active_journey_response: {
+          is_answer: true,
+          evidence: rawText,
+          answer_value: rawText
+        }
       }
     },
-    messageId, actorId: '27820000000', rawText: 'SUBMIT', allowedIntents: INTENT_WHITELIST
+    messageId,
+    actorId: WA_ID,
+    rawText,
+    stateVersion,
+    allowedIntents: INTENT_WHITELIST
   });
-  assert.equal(interpreted.ok, true);
-  const result = await engine.handleIncomingMessage(
-    '27820000000', 'SUBMIT', null, null, interpreted.envelope, messageId
-  );
-  assert.match(result.text, /no verified submission connection yet/i);
-  assert.match(result.text, /Nothing has been submitted or lodged/i);
-  assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');
-  assert.ok(saved.pendingAgentExecution);
+  assert.equal(built.ok, true);
+  return { envelope: built.envelope, messageId };
+}
+
+async function answerCurrentQuestion(engine, rawText) {
+  const session = await engine.getSession(WA_ID);
+  const { envelope, messageId } = confirmedAnswer(rawText, session.heavyweightJourney.stateVersion);
+  return engine.handleIncomingMessage(WA_ID, rawText, null, null, envelope, messageId);
+}
+
+test('raw phrases cannot select or start a heavyweight destination', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  for (const phrase of [
+    'My landlord is withholding my rental deposit',
+    'I need to renew my passport',
+    'Help me apply for a SASSA disability grant',
+    'I need a SARS VAT return',
+    'Find government tenders for plumbing'
+  ]) {
+    assert.equal(engine.processHeavyweightRuleBookRequest(WA_ID, phrase, session, {}), null);
+  }
+  assert.equal(session.heavyweightJourney, undefined);
 });
 
-
-test('flight, hotel and car-hire scenario does not invent availability or prices', () => {
+test('only a validated route to a registered guide starts preparation', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const result = engine.processHeavyweightRuleBookRequest('27820000000', 'I need a flight, hotel, car hire and check-in', {}, {});
-  assert.equal(result, null, 'unconfigured travel must not fall through to a fabricated legacy scenario');
+  const session = {};
+  const result = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE',
+    destinationId: 'RENTAL_HOUSING',
+    taskId: 7
+  }, session);
+  assert.equal(result.type, 'HEAVYWEIGHT_GUIDE');
+  assert.match(result.text, /Which province and municipality/i);
+  assert.match(result.text, /Official starting point/i);
+  assert.match(result.text, /Nothing will be submitted/i);
+  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.heavyweightJourney.orchestrationTaskId, 7);
 });
 
-test('legacy scenario outputs with provider gaps are universally forced to preparation-only', () => {
+test('unregistered or mismatched routes cannot start a guide', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const cases = [
-    ['e-hailing Bolt permit', /R5,000,000|Suzuki Swift|fleet license/i],
-    ['cross-border Mukuru remittance', /Tendai Mokoena|R2,050|exchange rate/i],
-    ['spaza bulk FMCG consortium', /R5,186|bakkie fleet active|R4,850/i],
-    ['KFC and Shoprite in one delivery', /R214|Streetwise 2|PicUp Courier/i]
+  const session = {};
+  const result = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE',
+    destinationId: 'MADE_UP_DESTINATION'
+  }, session);
+  assert.match(result.text, /guide is unavailable/i);
+  assert.equal(session.heavyweightJourney, undefined);
+  assert.equal(engine.startHeavyweightGuideFromRoute({
+    dispatch: 'RULEBOOK_FLOW', destinationId: 'RENTAL_HOUSING'
+  }, session).type, 'HEAVYWEIGHT_GUIDE');
+  assert.equal(session.heavyweightJourney, undefined);
+});
+
+test('each heavyweight answer must be AI-confirmed and bound to the exact current state version', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'RENTAL_HOUSING'
+  }, session);
+  await engine.saveSession(WA_ID, session);
+
+  const before = await engine.getSession(WA_ID);
+  const beforeStateVersion = Number(before.heavyweightJourney.stateVersion);
+  const stale = confirmedAnswer('Gauteng, Johannesburg', beforeStateVersion - 1);
+  const rejected = await engine.handleIncomingMessage(WA_ID, 'Gauteng, Johannesburg', null, null, stale.envelope, stale.messageId);
+  assert.match(rejected.text, /question has changed/i);
+  assert.deepEqual((await engine.getSession(WA_ID)).heavyweightJourney.answers, {});
+
+  const accepted = await answerCurrentQuestion(engine, 'Gauteng, Johannesburg');
+  assert.match(accepted.text, /Are you the tenant/i);
+  const after = await engine.getSession(WA_ID);
+  assert.equal(after.heavyweightJourney.answers.province, 'Gauteng, Johannesburg');
+  assert.equal(after.heavyweightJourney.stateVersion, beforeStateVersion + 1);
+});
+
+test('a complete rental-housing preparation journey stores answers but never claims filing', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    pendingOrchestration: {
+      version: 1, activeTaskId: 4, status: 'IN_PROGRESS',
+      tasks: [{ id: 4, status: 'ACTIVE', summary: 'Rental housing preparation' }]
+    }
+  };
+  engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'RENTAL_HOUSING', taskId: 4
+  }, session);
+  await engine.saveSession(WA_ID, session);
+
+  const answers = [
+    'Gauteng, Johannesburg',
+    'Tenant',
+    'Deposit and repairs',
+    'The issue started last month',
+    'I have the lease, messages and payment proof',
+    'Return my deposit and arrange repairs'
   ];
-  for (const [input, inventedClaim] of cases) {
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', input, {}, {});
-    assert.equal(result.status, 'PREPARATION_ONLY', input);
-    assert.equal(result.executed, false, input);
-    assert.match(result.finalRenderText, /provider is not connected/i, input);
-    assert.match(result.finalRenderText, /No .* has been completed/i, input);
-    assert.doesNotMatch(result.finalRenderText, inventedClaim, input);
+  let result;
+  for (const answer of answers) result = await answerCurrentQuestion(engine, answer);
+
+  assert.match(result.text, /preparation summary/i);
+  assert.match(result.text, /Rental Housing Tribunal process is provincial/i);
+  assert.match(result.text, /No application, payment, booking or submission has been made/i);
+  const completed = await engine.getSession(WA_ID);
+  assert.equal(completed.heavyweightJourney, null);
+  assert.equal(completed.lastCompletedHeavyweightJourney.answers.province, 'Gauteng, Johannesburg');
+  assert.equal(completed.pendingOrchestration.tasks[0].status, 'PREPARATION_READY');
+});
+
+test('sensitive identifiers are rejected without being stored in a heavyweight journey', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {};
+  engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'SARS'
+  }, session);
+  await engine.saveSession(WA_ID, session);
+
+  const result = await answerCurrentQuestion(engine, 'My ID number is 9001015009087');
+  assert.match(result.text, /do not send ID numbers/i);
+  const saved = await engine.getSession(WA_ID);
+  assert.deepEqual(saved.heavyweightJourney.answers, {});
+  assert.equal(saved.heavyweightJourney.stepIndex, 0);
+});
+
+test('heavyweight guide registry exposes source-backed official routes and preparation checklists', () => {
+  for (const id of ['RENTAL_HOUSING', 'HOME_AFFAIRS', 'SASSA', 'SARS', 'CIPC', 'TENDERS', 'CCMA']) {
+    const guide = getHeavyweightGuide(id);
+    assert.ok(guide?.steps?.length >= 3, id);
+    assert.match(guide.officialUrl, /^https:\/\//, id);
+    assert.ok(guide.checklist.length >= 3, id);
+    assert.ok(guide.nextStep, id);
   }
 });

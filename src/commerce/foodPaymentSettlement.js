@@ -98,6 +98,17 @@ export async function settleVerifiedFoodOrder({
     return { ok: false, reason: 'PAYMENT_NOT_DURABLY_VERIFIED', fulfillmentStarted: false };
   }
   const fulfillment = await fulfillOrder(settledOrder, reference);
+  if (fulfillment?.deferred === true) {
+    return {
+      ok: true,
+      paymentRecorded: true,
+      splitVerified: true,
+      fulfillmentStarted: false,
+      courierBooked: false,
+      courierBookingDeferred: true,
+      reconciliationRequired: false
+    };
+  }
   const booking = fulfillment?.booking || null;
   if (isRetryableCourierBookingFailure(booking)) {
     const reset = await restaurantOrders.releaseCourierBookingForSafeRetry(settledOrder.order_id);

@@ -58,3 +58,10 @@ Implement the Picup adapter only after receiving the real spec. Map provider-spe
 
 ## Current status
 SELECTED — public capabilities verified — private API specification and credentials not yet available to this repository — no Picup connection or live booking claimed.
+
+
+## mrAI configuration gate
+
+After Picup supplies the real API contract and the adapter is mapped and sandbox-tested, the Worker configuration must include COURIER_EXPECTED_PROVIDER_ID set to the exact stable providerId returned by the authenticated quote adapter. Replacement quotes are rejected if that ID does not match. Do not guess this value or copy a display name into it. The current generic adapter variables (COURIER_QUOTES_URL, COURIER_QUOTES_TOKEN, COURIER_BOOKINGS_URL, COURIER_BOOKINGS_TOKEN) are not Picup credentials or proof of a Picup connection.
+
+The paid-order recovery flow can create a separate delivery-only Paystack charge and book only against the exact replacement quote, but it remains disabled for practical production use until Picup's provider ID, quote and booking contracts, reconciliation lookup, webhook verification, and sandbox tests are complete.

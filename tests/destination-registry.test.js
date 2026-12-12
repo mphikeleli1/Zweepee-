@@ -1,20 +1,21 @@
 import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDestination, listDestinations, resolveDestination } from '../src/lib/destinationRegistry.js';
+import { getDestination, getDestinationForIntent, listDestinations } from '../src/lib/destinationRegistry.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
-import { classifyProblem, startFlow } from '../src/lib/ruleBookEngine.js';
+import { startFlow } from '../src/lib/ruleBookEngine.js';
 import { HOME_AFFAIRS } from '../src/lib/homeAffairsRuleBook.js';
 
 
 test('Home Affairs separates death registration/certificate requests from deceased-estate administration', () => {
   for (const phrase of ['I need a death certificate', 'register a death', 'get an unabridged death certificate']) {
-    assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'DEATH_REGISTRATION', phrase);
-    const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
+    const unselected = startFlow(HOME_AFFAIRS, phrase, 'Test');
+    assert.equal(unselected.state.problem, null, phrase);
+    const started = startFlow(HOME_AFFAIRS, phrase, 'Test', null, 'DEATH_REGISTRATION');
     assert.equal(started.state.problem, 'DEATH_REGISTRATION');
     assert.match(started.text, /Has the death already been registered/i);
   }
-  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need help with my father’s deceased estate'), 'DECEASED_ESTATE');
+  assert.equal(startFlow(HOME_AFFAIRS, 'I need help with my father’s deceased estate', 'Test').state.problem, null);
   const deathPack = HOME_AFFAIRS.problems.find((problem) => problem.id === 'DEATH_REGISTRATION').finish({
     status: 'already registered', where: 'Johannesburg', request: 'unabridged certificate', undertaker: 'yes'
   });
@@ -30,99 +31,41 @@ test('destination registry exposes heavyweight South African service domains', (
   }
 });
 
-test('subscription cancellation resolves to a provider-specific preparation journey', async () => {
-  assert.equal(resolveDestination('cancel my fibre subscription')?.id, 'SUBSCRIPTIONS');
-  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
-  const guide = getHeavyweightGuide('SUBSCRIPTIONS');
-  assert.ok(guide.steps.length >= 5);
-  assert.match(guide.prompt, /Do not send account numbers/i);
-  assert.match(guide.nextStep, /does not access your account, cancel the service or stop a debit order/i);
-});
-
-test('legacy-heavyweight phrases resolve to safe destinations before mock handlers', () => {
-  assert.equal(resolveDestination('Tshwane rates and valuation objection')?.id, 'MUNICIPAL');
-  assert.equal(resolveDestination('Import phone cases from China')?.id, 'SARS');
-  assert.equal(resolveDestination('My medical aid rejected a PMB claim')?.id, 'HEALTH');
-  assert.equal(resolveDestination('Used iPhone with escrow')?.id, 'RETAIL');
-  assert.equal(resolveDestination('Manage our stokvel payouts')?.id, 'STOKVEL');
-  assert.equal(resolveDestination('Post to Slack')?.id, 'WORK_AUTOMATION');
-});
-
-test('destination resolver routes known intents deterministically', () => {
-  assert.equal(resolveDestination('I need to renew my passport at Home Affairs')?.id, 'HOME_AFFAIRS');
-  assert.equal(resolveDestination('My landlord refuses to return my rental deposit')?.id, 'RENTAL_HOUSING');
-  assert.equal(resolveDestination('Help me apply for a SASSA child support grant')?.id, 'SASSA');
-  assert.equal(resolveDestination('I need a SARS tax clearance certificate')?.id, 'SARS');
-  assert.equal(resolveDestination('Find me a government tender')?.id, 'TENDERS');
-});
-
-test('Home Affairs marriage requests enter the dedicated marriage-record preparation flow', () => {
-  assert.equal(resolveDestination('I need a copy of my marriage certificate')?.id, 'HOME_AFFAIRS');
-  assert.equal(classifyProblem(HOME_AFFAIRS, 'I need a copy of my marriage certificate'), 'MARRIAGE_RECORD');
-  const started = startFlow(HOME_AFFAIRS, 'I need a copy of my marriage certificate', 'Test');
-  assert.equal(started.state.problem, 'MARRIAGE_RECORD');
-  assert.match(started.text, /What do you need: register a civil\/customary marriage/i);
-  const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'MARRIAGE_RECORD').finish({
-    service: 'copy of certificate', status: 'already married', place: 'Durban', officiant: 'proof available'
-  });
-  assert.match(result, /steps and evidence depend on the type of marriage/i);
-  assert.match(result, /have not registered a marriage/i);
-});
-
-test('Home Affairs personal-particulars changes use a dedicated safe preparation flow', () => {
-  const phrase = 'I need to change my surname on my Smart ID';
-  assert.equal(resolveDestination(phrase)?.id, 'HOME_AFFAIRS');
-  assert.equal(classifyProblem(HOME_AFFAIRS, phrase), 'PERSONAL_DETAILS');
-  const started = startFlow(HOME_AFFAIRS, phrase, 'Test');
-  assert.equal(started.state.problem, 'PERSONAL_DETAILS');
-  assert.match(started.text, /What needs to be corrected or changed/i);
-  const result = HOME_AFFAIRS.problems.find((problem) => problem.id === 'PERSONAL_DETAILS').finish({
-    change: 'surname', record: 'Smart ID', reason: 'legal name change', evidence: 'marriage certificate', location: 'Johannesburg'
-  });
-  assert.match(result, /not necessarily the same process/i);
-  assert.match(result, /have not changed a record/i);
-});
-
-test('destination metadata never implies an unconnected provider is live', () => {
-  const dha = getDestination('HOME_AFFAIRS');
-  assert.equal(dha.capability, 'PREPARATION_ONLY');
-  assert.equal(dha.providerStatus, 'NOT_CONNECTED');
-  const nsfas = getDestination('NSFAS');
-  assert.equal(nsfas.capability, 'EXECUTABLE_RULEBOOK');
-  assert.equal(nsfas.providerStatus, 'NO_EXTERNAL_SUBMISSION');
-  assert.equal(resolveDestination('   '), null);
-});
-
-test('central gate blocks legacy municipal and unsupported employment mock outputs', () => {
+test('raw phrases cannot invoke retired municipal, employment or heavyweight mock routers', () => {
   const engine = new WhatsAppSessionEngine();
-  for (const request of ['Tshwane rates and valuation objection', 'Code 14 driver permanent job with CV and Z83', 'Import phone cases from China', 'My medical aid rejected a PMB claim', 'Used iPhone with escrow', 'Manage our stokvel payouts', 'Post to Slack']) {
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.fetcherOutputOrGap, /not connected/i);
-    assert.match(result.finalRenderText, /not live yet/i);
-    assert.doesNotMatch(result.finalRenderText, /TSH_998821|0 outstanding|active Code 14|4 active|R370 Grant active|matched with accredited/i);
-  }
-});
-
-test('central heavyweight gate prevents legacy mock execution claims', () => {
-  const engine = new WhatsAppSessionEngine();
-  for (const request of [
+  const requests = [
+    'Tshwane rates and valuation objection',
+    'Code 14 driver permanent job with CV and Z83',
+    'Import phone cases from China',
+    'My medical aid rejected a PMB claim',
+    'Used iPhone with escrow',
+    'Manage our stokvel payouts',
+    'Post to Slack',
     'I need a Home Affairs passport renewal',
     'My landlord is withholding my rental deposit',
     'Help me apply for a SASSA child support grant',
     'I need a SARS tax clearance certificate',
     'Find me a government tender'
-  ]) {
-    const result = engine.processHeavyweightRuleBookRequest('27820000000', request, {}, { name: 'Test' });
-    assert.ok(result, request);
-    assert.equal(result.sentinelPause, 'Y');
-    assert.match(result.finalRenderText, /not live yet/);
-    assert.match(result.fetcherOutputOrGap, /not connected/);
-    assert.doesNotMatch(result.finalRenderText, /pre-filled|submitted|booked|approved|issued|ready for payment/i);
+  ];
+  for (const request of requests) {
+    const session = {};
+    assert.equal(engine.processHeavyweightRuleBookRequest('27820000000', request, session, { name: 'Test' }), null, request);
+    assert.equal(session.heavyweightJourney, undefined, request);
   }
 });
 
+test('validated AI destination routes start only registered preparation guides', () => {
+  const engine = new WhatsAppSessionEngine();
+  const session = {};
+  const result = engine.startHeavyweightGuideFromRoute({
+    dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'HOME_AFFAIRS'
+  }, session);
+  assert.equal(result.type, 'HEAVYWEIGHT_GUIDE');
+  assert.match(result.text, /Which Home Affairs service/i);
+  assert.match(result.text, /Official starting point/i);
+  assert.match(result.text, /Nothing will be submitted/i);
+  assert.equal(session.heavyweightJourney.destinationId, 'HOME_AFFAIRS');
+});
 
 test('CCMA, health and legal guides prepare evidence without claiming professional action', async () => {
   const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
@@ -131,7 +74,7 @@ test('CCMA, health and legal guides prepare evidence without claiming profession
     assert.ok(guide.steps.length >= 5, id);
     assert.match(guide.officialUrl, /^https:\/\//, id);
     assert.ok(guide.checklist.length >= 4, id);
-    assert.match(guide.nextStep, /verify|seek|check/i, id);
+    assert.match(guide.nextStep, /official|published|locate/i, id);
   }
   assert.match(getHeavyweightGuide('LEGAL').prompt, /not a lawyer/i);
   assert.match(getHeavyweightGuide('HEALTH').prompt, /not share/i);
@@ -155,16 +98,9 @@ test('licensing and business regulatory guides preserve regulator-specific verif
   assert.ok(licensing.steps.length >= 5);
   assert.ok(regulatory.steps.length >= 5);
   assert.match(licensing.nextStep, /differ by licence type and province/i);
-  assert.match(regulatory.nextStep, /differ significantly between regulators/i);
+  assert.match(regulatory.nextStep, /differ between regulators/i);
   assert.match(licensing.nextStep, /does not issue, renew or amend/i);
   assert.match(regulatory.nextStep, /does not grant accreditation or registration/i);
-});
-
-
-test('overlapping regulator keywords resolve to one clear destination', () => {
-  assert.equal(resolveDestination('PSIRA registration for my security company')?.id, 'BUSINESS_REGULATORY');
-  assert.equal(resolveDestination('drone remote pilot licence')?.id, 'LICENSING');
-  assert.equal(resolveDestination('SABS fire safety certification')?.id, 'BUSINESS_REGULATORY');
 });
 
 
@@ -174,7 +110,7 @@ test('agriculture and property management guides avoid collecting sensitive reco
   const property = getHeavyweightGuide('PROPERTY_RENTALS');
   assert.ok(agriculture.steps.length >= 5);
   assert.ok(property.steps.length >= 5);
-  assert.match(agriculture.nextStep, /does not approve funding or issue permits/i);
+  assert.match(agriculture.nextStep, /does not determine eligibility, approve funding or issue permits/i);
   assert.match(property.nextStep, /does not collect rent, screen tenants or make legal determinations/i);
 });
 
@@ -194,14 +130,9 @@ test('stokvel guide prepares governance records without handling members money',
   const guide = getHeavyweightGuide('STOKVEL');
   assert.ok(guide.steps.length >= 5);
   assert.match(guide.prompt, /do not hold, transfer, collect or distribute/i);
-  assert.match(guide.nextStep, /never handles or controls stokvel funds/i);
-});
-
-
-test('destination resolver exposes all equally ranked matches instead of hiding ambiguity', () => {
-  const result = resolveDestination('flight hotel');
-  assert.equal(result.ambiguous, true);
-  assert.deepEqual(result.alternatives.map((item) => item.id).sort(), ['ACCOMMODATION_BOOKING', 'TRAVEL']);
+  assert.match(guide.nextStep, /prepare neutral recordkeeping templates/i);
+  assert.match(guide.nextStep, /does not set financial controls|does not direct withdrawals or payouts/i);
+  assert.doesNotMatch(guide.nextStep, /keep financial records|require clear approval rules/i);
 });
 
 
@@ -222,14 +153,6 @@ test('WhatsApp task clarification stores the user choice before starting a desti
 });
 
 
-test('destination keyword matching respects whole words and avoids substring false positives', () => {
-  assert.equal(resolveDestination('Passed Matric 2021')?.id ?? null, null);
-  assert.equal(resolveDestination('Forward CV: Curriculum Vitae for a cashier')?.id, 'EMPLOYMENT');
-  assert.equal(resolveDestination('ATR compliance report')?.id, 'BUSINESS_REGULATORY');
-  assert.equal(resolveDestination('I need to renew my driving licences')?.id, 'LICENSING');
-});
-
-
 test('legacy heavyweight gate refuses to choose a tied destination automatically', () => {
   const engine = new WhatsAppSessionEngine();
   const result = engine.processHeavyweightRuleBookRequest('27820000000', 'flight hotel', {}, { name: 'Test' });
@@ -237,20 +160,14 @@ test('legacy heavyweight gate refuses to choose a tied destination automatically
 });
 
 
-test('landlord deposit and repair wording prioritises rental disputes over incidental geyser work', () => {
-  const match = resolveDestination('My landlord refuses to fix the geyser and wants to keep my deposit');
-  assert.equal(match.id, 'RENTAL_HOUSING');
-  assert.equal(match.ambiguous, false);
-});
-
-
-test('standalone ambiguous request is clarified before legacy destination handlers run', async () => {
+test('test-only travel classification cannot bypass the disabled-flight boundary', async () => {
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27820000001', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
-  assert.equal(result.type, 'DESTINATION_CLARIFICATION', JSON.stringify(result));
-  assert.match(result.text, /choose before starting anything/i);
-  assert.ok(engine.inMemorySessions.get('session:27820000001')?.pendingOrchestration?.tasks?.[0]?.route?.dispatch === 'DESTINATION_CLARIFICATION');
+  assert.match(result.text, /Flights are not switched on yet/i);
+  assert.match(result.text, /Nothing has been searched, booked or paid/i);
+  assert.notEqual(result.type, 'DESTINATION_CLARIFICATION');
+  assert.equal(engine.inMemorySessions.get('session:27820000001')?.pendingDestinationClarification, undefined);
 });
 
 test('every destination has an explicit guide, deterministic Rule Book, or declared session boundary', async () => {
@@ -278,13 +195,9 @@ test('every destination has an explicit guide, deterministic Rule Book, or decla
   }
 });
 
-test('hotel and guesthouse requests cannot enter the residential rental dispute Rule Book', async () => {
-  assert.equal(resolveDestination('find me accommodation in Durban')?.id, 'ACCOMMODATION_BOOKING');
-  assert.equal(resolveDestination('book a hotel in Cape Town')?.id, 'ACCOMMODATION_BOOKING');
-  assert.equal(resolveDestination('my landlord refuses to refund my rental accommodation deposit')?.id, 'RENTAL_HOUSING');
-  const { getHeavyweightGuide } = await import('../src/lib/heavyweightGuides.js');
-  const guide = getHeavyweightGuide('ACCOMMODATION_BOOKING');
-  assert.ok(guide.steps.length >= 5);
-  assert.match(guide.nextStep, /No room has been reserved and no payment has been made/i);
+test('destination selection requires an AI-mapped ID compatible with the classified intent', () => {
+  assert.equal(getDestinationForIntent('LEGAL_HELP', 'LEGAL')?.id, 'LEGAL');
+  assert.equal(getDestinationForIntent('HEALTH_REFERRAL', 'HEALTH')?.id, 'HEALTH');
+  assert.equal(getDestinationForIntent('LEGAL_HELP', 'SARS'), null);
+  assert.equal(getDestinationForIntent('FOOD_GROCERY_ORDER', 'LEGAL'), null);
 });
-

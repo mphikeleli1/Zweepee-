@@ -20,13 +20,19 @@ const candidate = {
   }
 };
 
+async function submitApproved(adapter, { vacancy, candidate }) {
+  const prepared = await adapter.prepareApprovalSnapshot({ candidate, vacancy });
+  if (!prepared.success) return prepared;
+  return adapter.submitApplication({ vacancy, candidate: prepared.candidate });
+}
+
 test('Lever adapter blocks vacancy-required documents even when the ATS form has no file fields', async () => {
   let calls = 0;
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () => {
     calls++;
     return new Response(JSON.stringify({ data: { personalInformation: [], customQuestions: [], urls: [] } }), { status: 200 });
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy: { ...vacancy, requiredDocuments: ['CV', 'Certified qualification'] },
     candidate: {
       ...candidate,
@@ -69,19 +75,54 @@ test('Lever adapter submits only with configured employer credentials and provid
     });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, fetchImpl);
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
 
   assert.equal(result.success, true);
   assert.equal(result.submitted, true);
   assert.equal(result.reference, 'lever-app-456');
   assert.equal(result.channel, 'LEVER_API');
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].options.method, 'POST');
-  assert.equal(calls[1].options.headers.Authorization, 'Basic ' + btoa('employer-secret:'));
-  const payload = JSON.parse(calls[1].options.body);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].options.method, 'POST');
+  assert.equal(calls[2].options.headers.Authorization, 'Basic ' + btoa('employer-secret:'));
+  const payload = JSON.parse(calls[2].options.body);
   assert.equal(payload.personalInformation.find((x) => x.name === 'email').value, 'person@example.com');
   assert.equal(payload.customQuestions[0].fields[0].value, 'Retail assistant for two years');
   assert.equal(payload.consent.marketing, false);
+});
+
+test('Lever approval snapshot freezes every employer form field and candidate answer', async () => {
+  const form = {
+    personalInformation: [{ name: 'fullName', text: 'Full name', required: true }, { name: 'email', text: 'Email', required: true }],
+    customQuestions: [{ id: 'screening', fields: [{ id: 'history', text: 'Work history', required: true }] }],
+    urls: [{ name: 'portfolio', text: 'Portfolio URL', required: false }]
+  };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async () =>
+    new Response(JSON.stringify({ data: form }), { status: 200 }));
+  const prepared = await adapter.prepareApprovalSnapshot({ vacancy, candidate });
+  assert.equal(prepared.success, true);
+  assert.equal(prepared.candidate.profile.approvedLeverPreview.length, 4);
+  assert.equal(prepared.candidate.profile.approvedLeverPreview[2].label, 'Work history');
+  assert.equal(prepared.candidate.profile.approvedLeverPreview[2].value, 'Retail assistant for two years');
+  assert.match(prepared.candidate.profile.approvedLeverFormHash, /^[a-f0-9]{64}$/);
+});
+
+test('Lever adapter refuses submission when employer form changes after candidate approval', async () => {
+  let formCalls = 0;
+  let posts = 0;
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret' }, async (_url, options) => {
+    if (options.method === 'POST') { posts++; return new Response('{}', { status: 201 }); }
+    formCalls++;
+    const form = formCalls === 1
+      ? { personalInformation: [], customQuestions: [{ id: 'one', fields: [{ id: 'q1', text: 'Work history', required: false }] }], urls: [] }
+      : { personalInformation: [], customQuestions: [{ id: 'one', fields: [{ id: 'q1', text: 'Work eligibility', required: false }] }], urls: [] };
+    return new Response(JSON.stringify({ data: form }), { status: 200 });
+  });
+  const prepared = await adapter.prepareApprovalSnapshot({ vacancy, candidate });
+  assert.equal(prepared.success, true);
+  const result = await adapter.submitApplication({ vacancy, candidate: prepared.candidate });
+  assert.equal(result.status, 'LEVER_FORM_CHANGED_AFTER_APPROVAL');
+  assert.equal(posts, 0);
+  assert.equal(formCalls, 2);
 });
 
 test('Lever adapter fails closed when the vacancy is not a verified Lever posting', async () => {
@@ -90,7 +131,7 @@ test('Lever adapter fails closed when the vacancy is not a verified Lever postin
     calls++;
     throw new Error('must not call');
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy: { raw_json: '{}' },
     candidate
   });
@@ -113,7 +154,7 @@ test('Lever adapter does not submit when required employer form answers are miss
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Work authorisation']);
   assert.equal(posts, 0);
@@ -134,10 +175,10 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
     }
     throw new Error('connection lost after request');
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.uncertain, true);
   assert.equal(result.status, 'LEVER_SUBMISSION_UNCERTAIN');
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 
@@ -175,18 +216,48 @@ test('Lever adapter uploads the saved CV before mapping the employer file-upload
     return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-cv' } }), { status: 201 });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
-  const result = await adapter.submitApplication({
-    vacancy,
-    candidate: {
-      ...candidate,
-      profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
-    }
-  });
+  const candidateWithCv = {
+    ...candidate,
+    profile: { ...candidate.profile, resumeObjectKey: 'job-resumes/private-owner/cv.pdf', resumeFileName: 'candidate.pdf', resumeContentType: 'application/pdf' }
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate: candidateWithCv });
+  assert.equal(approved.success, true);
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-cv');
-  assert.equal(calls.length, 3);
-  assert.match(calls[1].url, /\/uploads$/);
-  assert.match(calls[2].url, /\/apply\?send_confirmation_email=true$/);
+  assert.equal(calls.length, 4);
+  assert.match(calls[2].url, /\/uploads$/);
+  assert.match(calls[3].url, /\/apply\?send_confirmation_email=true$/);
+});
+
+test('Lever adapter refuses a CV whose stored bytes changed after candidate approval', async () => {
+  let stored = btoa('%PDF-1.7\\napproved CV');
+  let uploadCalls = 0;
+  const store = { get: async () => stored };
+  const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, async (_url, options) => {
+    if (options.method === 'POST') uploadCalls++;
+    return new Response(JSON.stringify({
+      data: {
+        personalInformation: [{ name: 'fullName', required: true }, { name: 'email', required: true }],
+        customQuestions: [{
+          id: 'documents',
+          fields: [{ id: 'resume-field', text: 'Upload your CV', type: 'file-upload', required: true }]
+        }],
+        urls: []
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const candidateWithCv = {
+    ...candidate,
+    profile: { ...candidate.profile, resumeObjectKey: 'private/approved-cv.pdf' }
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate: candidateWithCv });
+  assert.equal(approved.success, true);
+  stored = btoa('%PDF-1.7\\nreplacement CV');
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'CANDIDATE_DOCUMENT_CHANGED_AFTER_APPROVAL');
+  assert.equal(uploadCalls, 0);
 });
 
 test('Lever adapter blocks required file upload when candidate has no saved CV', async () => {
@@ -204,7 +275,7 @@ test('Lever adapter blocks required file upload when candidate has no saved CV',
       }
     }), { status: 200 });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Upload your CV']);
   assert.equal(posts, 0);
@@ -229,7 +300,7 @@ test('Lever adapter returns structured required questions for WhatsApp follow-up
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   );
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Are you legally authorised to work in South Africa?']);
   assert.equal(result.missingFields[0].fieldId, 'work-authorisation');
@@ -250,7 +321,7 @@ test('Lever adapter refuses to collect required EEO details in WhatsApp', async 
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await submitApproved(adapter, { vacancy, candidate });
   assert.equal(result.status, 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL');
   assert.deepEqual(result.missing, ['Race']);
   assert.equal(postCount, 0);
@@ -273,7 +344,7 @@ test('Lever adapter maps candidate-supplied screening answers only by exact empl
     postedPayload = JSON.parse(options.body);
     return new Response(JSON.stringify({ data: { applicationId: 'exact-label-app' } }), { status: 201 });
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy,
     candidate: {
       fullName: 'A Person',
@@ -302,7 +373,7 @@ test('Lever adapter does not fuzzy-match a candidate answer to a differently wor
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy,
     candidate: {
       ...candidate,
@@ -343,24 +414,24 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
     return new Response(JSON.stringify({ data: { applicationId: 'lever-app-with-qualification' } }), { status: 201 });
   };
   const adapter = new LeverApplicationAdapter({ LEVER_API_KEY: 'employer-secret', USERS_KV: store }, fetchImpl);
-  const result = await adapter.submitApplication({
-    vacancy,
-    candidate: {
-      ...candidate,
-      profile: {
-        ...candidate.profile,
-        pendingDocuments: [{
-          objectKey: 'job-documents/private-owner/degree.pdf',
-          fileName: 'degree.pdf',
-          contentType: 'application/pdf',
-          classification: 'QUALIFICATION'
-        }]
-      }
+  const candidateWithQualification = {
+    ...candidate,
+    profile: {
+      ...candidate.profile,
+      pendingDocuments: [{
+        objectKey: 'job-documents/private-owner/degree.pdf',
+        fileName: 'degree.pdf',
+        contentType: 'application/pdf',
+        classification: 'QUALIFICATION'
+      }]
     }
-  });
+  };
+  const approved = await adapter.prepareApprovalSnapshot({ candidate: candidateWithQualification });
+  assert.equal(approved.success, true);
+  const result = await submitApproved(adapter, { vacancy, candidate: approved.candidate });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(result.reference, 'lever-app-with-qualification');
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 
@@ -380,7 +451,7 @@ test('Lever reuses a saved exact-label answer when a later vacancy uses a differ
     postedPayload = JSON.parse(options.body);
     return new Response(JSON.stringify({ data: { applicationId: 'reused-answer-app' } }), { status: 201 });
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy,
     candidate: {
       ...candidate,
@@ -411,7 +482,7 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     throw new Error('Application must not be submitted while the changed question is unanswered');
   });
-  const result = await adapter.submitApplication({
+  const result = await submitApproved(adapter, {
     vacancy,
     candidate: {
       ...candidate,

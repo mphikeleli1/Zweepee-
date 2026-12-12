@@ -178,15 +178,15 @@ export function buildInterviewPrep(profile = {}, vacancy = {}) {
       { question: 'Which skills would you bring to this position?', preparation: facts.skills },
       { question: 'What would you need to learn in your first 90 days?', preparation: [] }
     ],
-    instruction: 'Use real examples only. If you have not done something, say so and explain how you would learn it.'
+    instruction: 'These are neutral preparation prompts and candidate-supplied evidence only. mrAI does not coach the candidate, recommend what to say, or assess the professional suitability of an answer. The candidate supplies and approves every response.'
   };
 }
 
 
 /**
  * Build a vacancy-specific application pack from verified vacancy data and
- * candidate-supplied facts. Screening answers are suggested only when the
- * profile contains direct evidence; unsupported questions remain unanswered.
+ * candidate-supplied facts. Screening answers are never inferred or suggested.
+ * Only exact candidate-supplied answers under identical employer wording are reused.
  */
 export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
   const index = Number(questionNumber) - 1;

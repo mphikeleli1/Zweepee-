@@ -51,6 +51,32 @@ test('caller-supplied actor and payload claims cannot bypass the central approva
   assert.equal(wrongHash.status, 'EXACT_APPROVAL_REQUIRED');
 });
 
+test('stale approval rejection cannot overwrite a concurrent execution claim', async () => {
+  const payload = { request: 'submit' };
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const hash = await hashExecutionPayload(payload);
+  const db = fakeDb({
+    execution_id: 'exec_race_1', actor_id: '27820000000', destination: 'SARS',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: hash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  });
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T12:00:00.000Z' });
+  const result = await engine.executeApproved('exec_race_1', {
+    approved: true, actorId: '27820000000', payloadHash: '0'.repeat(64),
+    approvedAt: '2026-12-12T12:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: 'exec_race_1', payloadHash: hash,
+      expiresAt: Date.parse('2026-12-13T00:00:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'APPROVAL_PAYLOAD_MISMATCH');
+  const statusUpdate = db.calls.find(call => call.sql.includes('UPDATE agent_executions SET status=?'));
+  assert.ok(statusUpdate.sql.includes('AND status=?'));
+  assert.equal(statusUpdate.args.at(-1), 'AWAITING_APPROVAL');
+});
+
 test('missing adapter and unverified provider response never become completed', async () => {
   const payload = { request: 'submit' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
@@ -262,7 +288,7 @@ test('official submission consumes its exact approval and claims execution in on
     },
     async batch(statements) {
       batches.push(statements);
-      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const clock = () => '2026-12-12T08:00:00.000Z';
@@ -279,12 +305,15 @@ test('official submission consumes its exact approval and claims execution in on
   assert.equal(result.status, 'PROVIDER_NOT_CONNECTED');
   assert.equal(result.approved, true);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0].length, 2);
+  assert.equal(batches[0].length, 3);
   assert.match(batches[0][0].sql, /EXISTS\s*\(\s*SELECT 1 FROM mrai_action_approval_locks/i);
-  assert.match(batches[0][1].sql, /DELETE FROM mrai_action_approval_locks/i);
-  assert.match(batches[0][1].sql, /status=\?/i);
+  assert.match(batches[0][1].sql, /INSERT INTO mrai_action_approval_tombstones/i);
+  assert.match(batches[0][1].sql, /'CONSUMED'/i);
+  assert.match(batches[0][2].sql, /DELETE FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][2].sql, /mrai_action_approval_tombstones/i);
   assert.equal(batches[0][0].args[16], Date.parse(clock()));
-  assert.equal(batches[0][1].args[6], Date.parse(clock()));
+  assert.equal(batches[0][1].args[0], Date.parse(clock()));
+  assert.equal(batches[0][2].args[6], Date.parse(clock()));
 });
 
 test('official submission refuses a missing or mismatched central approval without changing execution', async () => {
@@ -300,7 +329,7 @@ test('official submission refuses a missing or mismatched central approval witho
   let batchCalls = 0;
   const db = {
     prepare(sql) { return { bind() { return { first: async () => row, run: async () => ({ meta: { changes: 1 } }) }; } }; },
-    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
   };
   const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T08:00:00.000Z' });
   const wrongAction = await engine.executeApproved(row.execution_id, {

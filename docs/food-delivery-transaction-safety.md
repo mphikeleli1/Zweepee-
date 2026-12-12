@@ -73,6 +73,7 @@ The Idempotency-Key is sent as the order ID, but mrAI does not assume that a gen
 - The action key is scoped to provider message ID and send sequence plus a request fingerprint. A changed request under an existing action identity fails closed. Provider message references are retained for evidence.
 - Operators can resolve an individual action with `POST /api/v25/food/operations/review/action/resolve`, using the same `FOOD_OPERATIONS_REVIEW_TOKEN`. The request must identify provider, message ID and action key, provide a reviewer and evidence reference, and select COMPLETED or REJECTED. The action update and its separate audit record are committed together. This records evidence only; it never sends anything.
 - Whole-event resolution to RETRYABLE is blocked whenever any per-action record exists. This prevents a reviewer from resetting the whole message after an earlier outbound side effect. Individual action resolution does not automatically resume the inbound handler.
+- Failed paid orders remain in the review queue while either the original food-payment refund or a separately paid replacement-delivery refund is unresolved. This includes rejected recovery offers when their delivery-only payment is verified; the queue must not hide a paid recovery leg merely because the offer is no longer BOOKED.
 - Food payments, courier bookings, restaurant notices and refunds continue to use their existing domain-specific idempotency/claim/state ledgers. They are not replaced by the WhatsApp outbound-send ledger.
 - This is controlled reconciliation, not automatic replay. An uncertain action must be checked against provider evidence and resolved by an operator. A COMPLETED action means the provider acknowledged the send; it does not prove the recipient read the message.
 
@@ -95,3 +96,20 @@ This code hardens the local transaction path; it does not create missing provide
 ## Required migrations
 
 Apply migrations 0027_food_courier_booking_safety.sql through 0044_execution_operations_reconciliation.sql in order, after the existing migrations. Do not deploy the Worker before the D1 migrations are applied.
+
+
+## Paid-order replacement delivery recovery
+
+- A fresh courier quote is requested only after the restaurant confirms READY and the original paid quote has expired. The recovery quote attempt is one-shot and bound to the single configured provider ID.
+- The customer is shown the exact new courier price, margin, ETA and expiry. Approval is a separate, single-use FOOD_DELIVERY_RECOVERY action bound to the exact order, provider, provider quote ID, price, currency, ETA and quote expiry. A generic YES cannot approve it.
+- The original food payment is never reused or charged again. The customer must approve the replacement delivery quote before mrAI creates a separate Paystack delivery-only payment session.
+- The separate payment is checked against its exact reference, ZAR amount, one courier subaccount and actual platform remainder. Verified payment evidence is stored independently from the original food payment.
+- A replacement courier booking is attempted only after that separate payment is verified and the exact replacement quote is still valid. Its provider idempotency key is distinct from the original failed booking. The confirmed booking ID is persisted against both the order and recovery quote before booking notifications are queued.
+- Payment received after quote expiry is recorded as verified-but-uncertain and sent to reconciliation. No courier booking is attempted. A rejected or ambiguous replacement booking is quarantined; no blind retry occurs. Customer and restaurant receive an explicit support notice.
+- Expired approval/quote offers are terminalized and notified. Stale payment, quote, notice and booking claims become UNCERTAIN and are never blindly replayed.
+- This remains a generic authenticated courier-adapter boundary, not a live Picup integration. The Picup API contract, credentials, provider ID and sandbox evidence are still required before production activation.
+
+
+## Scheduled execution cadence
+
+The Worker has a dedicated every-minute cron for food delivery operations (preparation reminders, quote expiry, recovery offers, courier booking, delivery-status and customer/restaurant notifications). The existing six-hour cron remains responsible for employment feeds, draft cleanup and Sentinel health. Both cron paths share a minute-bucketed durable claim for courier work so coincident triggers cannot run the food dispatcher twice in the same minute.

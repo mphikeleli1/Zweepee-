@@ -1,7 +1,8 @@
 /**
  * Open Model Context Protocol (MCP) Server Adapter for myAI™
- * Provides JSON-RPC 2.0 endpoints for external AI agents (Meta AI, Claude/Anthropic, OpenAI, Google A2A, Mastra)
- * to discover supply/demand, negotiate A2A deals, and trigger secure Paystack escrow checkouts.
+ * Provides JSON-RPC 2.0 discovery and price-negotiation endpoints for external agents.
+ * Offer registration and payment/escrow checkout remain disabled until their persistent
+ * stores and provider integrations are connected.
  */
 
 export class MCPServerAdapter {
@@ -18,7 +19,7 @@ export class MCPServerAdapter {
     return [
       {
         name: 'discover_supply_demand',
-        description: 'Exposes myAI zero-ad-bias matching engine to external agents across Jobs, Property, Travel, and Commerce.',
+        description: 'Searches connected, verified inventory only. Empty or unconnected verticals return NO_VERIFIED_MATCHES; no demo records are created.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -31,7 +32,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'post_supply_offer',
-        description: 'Allows external Personal or Business Agents to register structured offers in the myAI open network.',
+        description: 'Offer registration is not implemented; this tool returns an explicit error and stores no offer.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -45,7 +46,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'negotiate_a2a_deal',
-        description: 'Enables autonomous inter-agent price negotiation within human-set limits.',
+        description: 'Calculates a proposal within stated limits only. Both buyer and seller must explicitly approve; no deal or transaction is executed.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -58,7 +59,7 @@ export class MCPServerAdapter {
       },
       {
         name: 'request_transaction_checkout',
-        description: 'Triggers Paystack/PayFast escrow checkout requiring mandatory 1-tap human approval on WhatsApp.',
+        description: 'Checkout is not implemented; this tool creates no payment, escrow hold or authorization.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -110,7 +111,7 @@ export class MCPServerAdapter {
               {
                 type: 'text',
                 text: JSON.stringify({
-                  status: 'SUCCESS',
+                  status: matches.status || (matches.matched.length ? 'SUCCESS' : 'NO_VERIFIED_MATCHES'),
                   networkNode: 'myai_v25_open_node',
                   zeroAdBias: true,
                   vertical: matches.vertical,

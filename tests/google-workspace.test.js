@@ -202,7 +202,21 @@ function whatsappEmailHarness() {
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
-  engine.saveSession = async (_userId, session) => { engine.session = session; };
+  let savedWorkspaceSnapshot = JSON.stringify([
+    'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+    'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+  ].map((field) => engine.session[field] ?? null));
+  engine.saveSession = async (_userId, session) => {
+    const snapshot = JSON.stringify([
+      'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+      'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+    ].map((field) => session[field] ?? null));
+    if (snapshot !== savedWorkspaceSnapshot) {
+      session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
+      savedWorkspaceSnapshot = snapshot;
+    }
+    engine.session = session;
+  };
   engine.aiInterpreter = async (rawText) => {
     const value = String(rawText || '').trim();
     const activeJourney = Boolean(
@@ -274,21 +288,22 @@ function whatsappEmailHarness() {
   return { engine, calls };
 }
 
-test('pending Sentinel approval takes priority over a conversational yes-offer', async () => {
+test('Sentinel approval cannot be created or approved without durable D1 storage', async () => {
   const { engine } = whatsappEmailHarness();
   engine.kvUsers = null;
   engine.session.offer = { command:'make my cv', at:Date.now() };
   const phone = '27820000009';
-  await requestApproval(null, phone, {
+  const preview = await requestApproval(null, phone, {
     action:'PLACE_PHONE_CALL',
     ref:'CALL-priority-test',
     to:'+27821234567',
     text:'Confirm the appointment'
   });
+  assert.match(preview, /secure single-use approval storage is not connected/i);
   const result = await engine.handleIncomingMessage(phone,'YES');
-  assert.equal(result.phoneCall?.authorized,true);
-  assert.equal(result.phoneCall?.toNumber,'+27821234567');
-  assert.equal(engine.session.offer,null);
+  assert.equal(result.phoneCall?.authorized, undefined);
+  assert.equal(engine.session.pendingUniversalExecution, undefined);
+  assert.match(result.text, /secure single-use approval storage is unavailable/i);
 });
 
 
@@ -368,6 +383,32 @@ test('WhatsApp can browse files inside a selected Drive folder read-only', async
   assert.equal(calls.driveFolderSearchArgs.query,'Client Contracts');
   assert.equal(calls.driveSearchArgs.folderId,'folder-1');
   assert.equal(calls.execute,0);
+});
+
+test('Google Drive search requires an AI-classified exact query', async () => {
+  const { engine } = whatsappEmailHarness();
+  const phone = '27820000000';
+  const message = 'search drive';
+  const built = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'WORKSPACE_ACTION',
+          evidence: message,
+          confidence: 0.99,
+          entities: { action: 'SEARCH_DRIVE' }
+        }]
+      }
+    },
+    messageId: 'drive-search-no-query',
+    actorId: phone,
+    rawText: message,
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(built.ok, true);
+  const result = await engine.handleIncomingMessage(phone, message, null, null, built.envelope, 'drive-search-no-query');
+  assert.match(result.text, /What exact file name or search phrase should I look for/i);
 });
 
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
@@ -582,6 +623,11 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
           };
         }
       };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
     }
   };
   const store = new D1ExecutionStore(db,'test-execution-encryption-secret-more-than-32-chars');

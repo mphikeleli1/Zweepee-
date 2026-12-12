@@ -1,10 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { calculateDeliveryPrice, calculateFoodDeliveryPrice } from '../src/commerce/foodPricing.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
-import { WhatsAppUIBuilder } from '../src/whatsapp/uiBuilder.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
-import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse } from '../src/worker.js';
+import { isValidPaystackSuccessEvent, isValidFoodSplitPayment, getFoodPaymentSettlementEvidence, getPaystackDuplicateWebhookResponse, getWhatsAppDuplicateInboundResponse, getFoodDeliveryRecoveryPaymentEvidence } from '../src/worker.js';
+
+test('recovery payment evidence is bound to the exact order, approval and payment reference', () => {
+  const offer = {
+    order_id: 'food_order_123',
+    approval_id: 'recovery-approval-0001',
+    payment_reference: 'mrai-food-recovery-12345678',
+    paystack_courier_subaccount_code: 'ACCT_COURIER',
+    expected_courier_share_cents: 4000,
+    expected_platform_share_cents: 800
+  };
+  const evidence = {
+    amount: 4800,
+    metadata: {
+      order_type: 'FOOD_DELIVERY_RECOVERY',
+      order_id: offer.order_id,
+      approval_id: offer.approval_id,
+      reference: offer.payment_reference
+    },
+    split: {
+      formula: { type: 'flat', bearer_type: 'account',
+        subaccounts: [{ subaccount_code: 'ACCT_COURIER', share: 4000 }] },
+      shares: { subaccounts: [{ subaccount_code: 'ACCT_COURIER', amount: 4000 }],
+        integration: 600, paystack: 200 }
+    },
+    fees: 100
+  };
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, evidence).splitVerified, true);
+  for (const field of ['order_id', 'approval_id', 'reference']) {
+    const mismatched = structuredClone(evidence);
+    mismatched.metadata[field] = 'different-value';
+    assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, mismatched).splitVerified, false);
+  }
+  const wrongType = structuredClone(evidence);
+  wrongType.metadata.order_type = 'FOOD_DELIVERY';
+  assert.equal(getFoodDeliveryRecoveryPaymentEvidence(offer, wrongType).splitVerified, false);
+});
 
 test('food delivery pricing applies 20 percent only to courier cost', () => {
   const result = calculateFoodDeliveryPrice({
@@ -57,7 +93,7 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   let request;
   const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return new Response(JSON.stringify({ status: true, quotes: [
@@ -81,9 +117,82 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   assert.equal(result.allQuotes.length, 1);
 });
 
+test('food courier quote adapter fails closed without the selected Picup provider ID', async () => {
+  const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const response = () => new Response(JSON.stringify({ status: true, quotes: [
+    { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-1', amountCents: 5000, etaMinutes: 30, expiresAt: expiry }
+  ] }), { status: 200 });
+  const missing = await new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => response()
+  }).getLiveQuotes({ pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [] });
+  assert.equal(missing.errorCode, 'COURIER_PROVIDER_ID_NOT_CONFIGURED');
+  const mismatch = await new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup-production-id' },
+    fetchImpl: async () => response()
+  }).getLiveQuotes({ pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [] });
+  assert.equal(mismatch.errorCode, 'UNEXPECTED_COURIER_PROVIDER');
+  assert.equal(mismatch.cheapestQuote, null);
+});
+
+test('courier adapter rejects mixed-provider quotes while allowing one partner to offer multiple services', async () => {
+  const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
+      { providerId: 'other-courier', providerName: 'Other Courier', quoteId: 'other-standard', amountCents: 4900, etaMinutes: 30, expiresAt: expiry }
+    ] }), { status: 200 })
+  });
+  const mixed = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(mixed.cheapestQuote, null);
+  assert.deepEqual(mixed.allQuotes, []);
+  assert.equal(mixed.errorCode, 'MULTIPLE_COURIER_PROVIDERS_NOT_SUPPORTED');
+
+  const singlePartner = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-standard', amountCents: 5200, etaMinutes: 35, expiresAt: expiry },
+      { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-express', amountCents: 6500, etaMinutes: 25, expiresAt: expiry }
+    ] }), { status: 200 })
+  });
+  const valid = await singlePartner.getQuotes({
+    pickupLocation: 'Restaurant, Sandton', dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(valid.cheapestQuote.providerId, 'picup');
+  assert.equal(valid.cheapestQuote.providerQuoteId, 'picup-standard');
+  assert.equal(valid.allQuotes.length, 2);
+});
+
+test('courier adapter fails closed without a readable response stream instead of unbounded text buffering', async () => {
+  let textRead = false;
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async () => ({
+      ok: true,
+      headers: new Headers(),
+      body: null,
+      text: async () => { textRead = true; return JSON.stringify({ status: true, quotes: [] }); }
+    })
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton',
+    dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(textRead, false);
+  assert.equal(result.cheapestQuote, null);
+  assert.equal(result.errorCode, 'COURIER_PROVIDER_UNAVAILABLE');
+});
+
 test('configured courier adapter fails closed when route or live quotes are missing', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response(JSON.stringify({ status: true, quotes: [] }), { status: 200 })
   });
   const noRoute = await transport.getQuotes({ items: [{ category: 'Food' }] });
@@ -107,32 +216,6 @@ test('courier adapter refuses insecure endpoints', async () => {
   });
   assert.equal(result.cheapestQuote, null);
   assert.equal(result.errorCode, 'COURIER_CONFIG_INVALID');
-});
-
-test('customer food checkout displays one all-inclusive price only', () => {
-  const screen = new WhatsAppUIBuilder().renderOneTapCheckoutScreen({
-    storeName: 'KFC',
-    itemName: 'Streetwise Two',
-    totalCustomerPaysCents: 19800,
-    deliveryAddress: 'Sandton',
-    transactionId: 'test-1'
-  });
-  assert.match(screen.text, /R198\.00/);
-  assert.doesNotMatch(screen.text, /courier|delivery cost|markup|R150|R40|R8/i);
-});
-
-
-test('delivery option shows the customer only the marked-up delivery price', () => {
-  const screen = new WhatsAppUIBuilder().renderDeliveryScreen({
-    vehicleClass: 'BIKE',
-    customerDeliveryPriceCents: 12000,
-    etaMinutes: 35
-  });
-  assert.equal(screen.text.includes('R120.00'), true);
-  assert.doesNotMatch(screen.text, /courier cost|provider name|markup|R100/i);
-  assert.throws(() => new WhatsAppUIBuilder().renderDeliveryScreen({
-    vehicleClass: 'BIKE', customerDeliveryPriceCents: 0, etaMinutes: 35
-  }));
 });
 
 test('food split payment refuses mock keys and missing payout subaccounts', async () => {
@@ -321,6 +404,41 @@ test('Paystack success event requires real reference, amount, currency, status a
 });
 
 
+test('food order status explains paid courier quote expiry and uncertain booking without implying dispatch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
+  const start = source.indexOf("if (foodAction === 'GET_ORDER_STATUS')");
+  const end = source.indexOf("const email = String(foodTask?.entities?.email", start);
+  assert.ok(start >= 0 && end > start);
+  const statusFlow = source.slice(start, end);
+  assert.match(statusFlow, /order\.courier_booking_state === 'REJECTED'/);
+  assert.match(statusFlow, /order\.courier_booking_error === 'COURIER_QUOTE_EXPIRED'/);
+  assert.match(statusFlow, /No courier has been booked/);
+  assert.match(statusFlow, /Do not pay again/);
+  assert.match(statusFlow, /order\.courier_booking_state === 'UNCERTAIN'/);
+  assert.match(statusFlow, /until support verifies the courier record/);
+  assert.match(statusFlow, /getLatestFoodDeliveryRecoveryForOrder\(orderId, waId\)/);
+  assert.match(statusFlow, /The separate delivery-only payment is still pending/);
+  assert.match(statusFlow, /both verified/);
+  assert.match(statusFlow, /No further payment is required/);
+});
+
+test('courier booking adapter rejects an expired quote before making a provider request', async () => {
+  let calls = 0;
+  const adapter = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
+    fetchImpl: async () => { calls += 1; return new Response('{}', { status: 200 }); }
+  });
+  const result = await adapter.bookLiveDelivery({
+    orderId: 'order-expired-quote', providerId: 'courier-a', providerQuoteId: 'quote-expired',
+    quoteExpiresAt: Date.now() - 1, pickupLocation: 'Pickup', dropoffLocation: 'Dropoff',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'COURIER_QUOTE_EXPIRED');
+  assert.equal(calls, 0);
+});
+
 test('courier booking adapter requires configuration and complete order inputs', async () => {
   const unconfigured = await new TransportAggregator().bookLiveDelivery({
     orderId: 'order-1', providerId: 'pingo', providerQuoteId: 'quote-1',
@@ -330,7 +448,7 @@ test('courier booking adapter requires configuration and complete order inputs',
   assert.equal(unconfigured.errorCode, 'COURIER_BOOKING_NOT_CONFIGURED');
 
   const configured = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => { throw new Error('Must not call with incomplete input'); }
   });
   const invalid = await configured.bookLiveDelivery({
@@ -343,7 +461,7 @@ test('courier booking adapter requires configuration and complete order inputs',
 test('courier booking adapter confirms only a matching provider booking', async () => {
   let request;
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return new Response(JSON.stringify({
@@ -376,9 +494,50 @@ test('courier booking adapter confirms only a matching provider booking', async 
   assert.equal(result.trackingUrl, 'https://track.example.test/booking-123');
 });
 
+test('courier booking rejects a persisted quote from any provider other than configured Picup', async () => {
+  let calls = 0;
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async () => { calls += 1; return new Response('{}', { status: 200 }); }
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-other-provider', providerId: 'other-courier',
+    providerQuoteId: 'other-quote', pickupLocation: 'Restaurant', dropoffLocation: 'Customer',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.errorCode, 'UNEXPECTED_COURIER_PROVIDER');
+  assert.equal(calls, 0);
+});
+
+test('replacement courier booking uses a distinct approval-bound provider idempotency key', async () => {
+  let idempotencyKey;
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async (_url, options) => {
+      idempotencyKey = options.headers['Idempotency-Key'];
+      return new Response(JSON.stringify({ status: true, booking: {
+        bookingId: 'picup-booking-recovery-1', providerId: 'picup',
+        status: 'CONFIRMED', etaMinutes: 30
+      } }), { status: 200 });
+    }
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-123',
+    idempotencyKey: 'food-order-123:recovery:food_recovery_0123456789abcdef0123456789abcdef',
+    providerId: 'picup', providerQuoteId: 'picup-replacement-quote',
+    pickupLocation: 'Restaurant', dropoffLocation: 'Customer',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, true);
+  assert.equal(idempotencyKey, 'food-order-123:recovery:food_recovery_0123456789abcdef0123456789abcdef');
+});
+
 test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({
       bookingCreated: false, retryable: true
     }), { status: 503, headers: { 'Content-Type': 'application/json' } })
@@ -394,7 +553,7 @@ test('courier booking is retryable only when provider explicitly confirms no boo
 
 test('courier booking does not retry a server error without explicit no-booking evidence', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({ message: 'temporary failure' }), { status: 503 })
   });
   const result = await transport.bookLiveDelivery({
@@ -408,7 +567,7 @@ test('courier booking does not retry a server error without explicit no-booking 
 
 test('courier booking adapter treats mismatched or unconfirmed provider responses as uncertain', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({
       status: true,
       booking: { bookingId: 'booking-123', providerId: 'other', status: 'PENDING', etaMinutes: 30 }
@@ -447,7 +606,7 @@ test('Paystack placeholder operations never fabricate payment, refund or settlem
 
 test('courier quote adapter rejects oversized provider responses', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'picup' },
     fetchImpl: async () => new Response('{}', {
       status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
     })
@@ -462,7 +621,7 @@ test('courier quote adapter rejects oversized provider responses', async () => {
 
 test('courier booking treats oversized acknowledgements as uncertain, not safe to retry', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response('{}', {
       status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
     })
@@ -630,4 +789,163 @@ test('Paystack verification rejects transaction IDs outside the provider uint64 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test('courier fulfilment receives the exact quantity saved in the customer order', async () => {
+  const { getFoodOrderItems } = await import('../src/worker.js');
+  const items = getFoodOrderItems({
+    items_json: JSON.stringify([
+      { id: 'menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 3 },
+      { id: 'menu_2', name: 'Chips', priceCents: 2500, quantity: 2 }
+    ])
+  });
+  assert.deepEqual(items.map(item => ({ name: item.name, quantity: item.quantity })), [
+    { name: 'Chicken burger', quantity: 3 },
+    { name: 'Chips', quantity: 2 }
+  ]);
+});
+
+
+test('scheduled food courier retries revalidate quote expiry immediately before provider booking', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const loopStart = workerSource.indexOf('for (const order of pendingCourierOrders.results || [])');
+  const scheduledLoop = workerSource.slice(loopStart);
+  const queryStart = workerSource.lastIndexOf('const pendingCourierOrders =', loopStart);
+  const queryEnd = workerSource.indexOf('.bind(now).all()', queryStart);
+  const quoteGuard = scheduledLoop.indexOf('isFoodCourierQuoteValidForBooking(order, Date.now())');
+  const bookingCall = scheduledLoop.indexOf('const booking = await courier.bookLiveDelivery({');
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  assert.ok(workerSource.slice(queryStart, queryEnd).includes('paid_at'));
+  assert.ok(quoteGuard >= 0 && bookingCall > quoteGuard);
+  assert.match(scheduledLoop.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
+});
+
+test('food delivery scheduler runs every minute without rerunning six-hour employment feeds', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const wrangler = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
+  assert.ok(wrangler.triggers.crons.includes('* * * * *'));
+  assert.ok(wrangler.triggers.crons.includes('0 */6 * * *'));
+  assert.match(workerSource, /const isFoodDeliveryTick = event\?\.cron === '\* \* \* \* \*'/);
+  assert.match(workerSource, /if \(!isFoodDeliveryTick\) \{\s+const inboundDedupeCleanupTask/);
+  assert.match(workerSource, /const courierRunId = String\(Math\.floor\(scheduledAt \/ 60_000\)\)/);
+  assert.match(workerSource, /taskName: 'courier_retry', scheduledAt/);
+  assert.match(workerSource, /if \(!isFoodDeliveryTick\) \{\s+const sentinel_healthTask/);
+});
+
+test('food courier booking requires both timely payment and an unexpired quote at booking time', async () => {
+  const { isFoodCourierQuoteValidForBooking } = await import('../src/worker.js');
+  const now = Date.now();
+  const quoteExpiresAt = now + 60_000;
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: now - 1, quote_expires_at: quoteExpiresAt
+  }, now), true);
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: quoteExpiresAt + 1, quote_expires_at: quoteExpiresAt
+  }, now), false);
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: quoteExpiresAt - 1, quote_expires_at: quoteExpiresAt
+  }, quoteExpiresAt), false);
+  assert.equal(isFoodCourierQuoteValidForBooking({
+    paid_at: null, quote_expires_at: quoteExpiresAt
+  }, now), false);
+});
+
+
+test('malformed or invalid saved food line items fail closed instead of booking an approximate basket', async () => {
+  const { getFoodOrderItems } = await import('../src/worker.js');
+  assert.deepEqual(getFoodOrderItems({
+    items_json: '{broken json',
+    item_name: 'Burger, chips and drinks'
+  }), []);
+  assert.deepEqual(getFoodOrderItems({
+    items_json: JSON.stringify([{ name: 'Burger', priceCents: 6500, quantity: 0 }]),
+    item_name: 'Burger'
+  }), []);
+  assert.deepEqual(getFoodOrderItems({
+    items_json: JSON.stringify([{ name: 'Legacy burger', priceCents: 6500 }])
+  }), [{ name: 'Legacy burger', quantity: 1, category: 'Food' }]);
+});
+
+
+test('food basket review provides removal controls and keeps checkout available', async () => {
+  const { WhatsAppUIBuilder } = await import('../src/whatsapp/uiBuilder.js');
+  const builder = new WhatsAppUIBuilder();
+  const screen = builder.renderCartScreen({
+    items: [
+      { id: 'restaurant_item_1', name: 'Chicken burger', priceCents: 6500, quantity: 2 },
+      { id: 'restaurant_item_2', name: 'Chips', priceCents: 2500, quantity: 1 },
+      { id: 'restaurant_item_3', name: 'Water', priceCents: 1200, quantity: 1 }
+    ],
+    goodsSubtotalCents: 16700
+  });
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'remove_item_restaurant_item_1'), true);
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'remove_item_restaurant_item_2'), true);
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'proceed_delivery'), true);
+  assert.match(screen.text, /Chicken burger.*× 2/);
+});
+
+
+test('food courier quote expiry is deferred until restaurant confirms preparation is ready', async () => {
+  const { isFoodCourierQuoteExpiredWhenReady } = await import('../src/worker.js');
+  const now = 1800000000000;
+  const expiredQuote = now - 60_000;
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'PREPARING', quote_expires_at: expiredQuote
+  }, now), false);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'DELAYED', quote_expires_at: expiredQuote
+  }, now), false);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'READY', quote_expires_at: expiredQuote
+  }, now), true);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'READY', quote_expires_at: now + 60_000
+  }, now), false);
+});
+
+
+test('delivery recovery Paystack payment charges only the replacement courier cost and margin', async () => {
+  let request;
+  const gateway = new PaystackPaymentGateway('sk_live_recovery_unit_test_secret', async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        authorization_url: 'https://checkout.paystack.com/recovery-test',
+        reference: 'mrai-recovery-0001'
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const result = await gateway.initializeFoodDeliveryRecoveryPayment({
+    email: 'customer@example.com',
+    reference: 'mrai-recovery-0001',
+    orderId: 'food_order_123',
+    approvalId: 'recovery-approval-0001',
+    goodsSubtotalCents: 15000,
+    courierCostCents: 4000,
+    courierMarginCents: 800,
+    courierSubaccount: 'ACCT_COURIER'
+  });
+  assert.equal(request.body.amount, 4800);
+  assert.equal(result.amountCents, 4800);
+  assert.equal(request.body.split.subaccounts.length, 1);
+  assert.deepEqual(request.body.split.subaccounts[0], {
+    subaccount: 'ACCT_COURIER', share: 4000
+  });
+  assert.equal(request.body.metadata.order_type, 'FOOD_DELIVERY_RECOVERY');
+  assert.equal(request.body.metadata.order_id, 'food_order_123');
+  assert.equal(request.body.metadata.approval_id, 'recovery-approval-0001');
+  await assert.rejects(() => gateway.initializeFoodDeliveryRecoveryPayment({
+    email: 'customer@example.com', reference: 'mrai-recovery-0002',
+    orderId: 'food_order_123', approvalId: 'recovery-approval-0002',
+    goodsSubtotalCents: 15000, courierCostCents: 4000, courierMarginCents: 400,
+    courierSubaccount: 'ACCT_COURIER'
+  }), /verified goods tier/);
+  await assert.rejects(() => gateway.initializeFoodDeliveryRecoveryPayment({
+    email: 'customer@example.com', reference: 'mrai-recovery-0003',
+    orderId: 'food_order_123', approvalId: 'recovery-approval-0003',
+    goodsSubtotalCents: 15000, courierCostCents: 4000, courierMarginCents: 800,
+    courierSubaccount: 'NOT_A_SUBACCOUNT'
+  }), /verified courier Paystack subaccount/);
 });

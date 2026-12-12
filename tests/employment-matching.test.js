@@ -30,8 +30,9 @@ test('job matching recognises South African retail role synonyms in the candidat
   });
   assert.equal(result.success, true);
   assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['retail-1']);
-  assert.ok(result.vacancies[0].matchScore > 0);
-  assert.equal(result.vacancies[0].matchEvidence.rolePhrase, true);
+  assert.ok(result.vacancies[0].keywordOverlapScore > 0);
+  assert.equal(result.vacancies[0].keywordMatchEvidence.rolePhrase, true);
+  assert.match(result.vacancies[0].matchDisclaimer, /not a recommendation|job-suitability assessment/i);
 });
 
 test('job matching does not treat a substring inside an unrelated word as a role match', async () => {
@@ -69,5 +70,6 @@ test('professional matching considers structured skills, qualifications and proj
     projects: [{ name: 'Warehouse optimisation', description: 'Logistics transformation project' }]
   });
   assert.equal(result.vacancies.length, 1);
-  assert.ok(result.vacancies[0].matchEvidence.relevantSkillTerms >= 4);
+  assert.ok(result.vacancies[0].keywordMatchEvidence.relevantSkillTerms >= 4);
+  assert.match(result.vacancies[0].matchDisclaimer, /not a recommendation|job-suitability assessment/i);
 });

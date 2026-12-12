@@ -75,19 +75,28 @@ export async function startKrosAiOutboundCall({
   if (!env?.DB?.prepare || !/^[0-9a-f-]{36}$/i.test(String(actionId || ''))) {
     return { success: false, status: 'ACTION_LEDGER_UNAVAILABLE' };
   }
+  const userKey = await hashIdentifier(String(userId));
+  const destinationHash = await hashIdentifier(String(toNumber).trim());
+  const purposeHash = await hashIdentifier(String(purpose).trim());
   const actionClaim = await env.DB.prepare(`
     INSERT INTO outbound_call_actions
       (action_id, user_key, destination_hash, purpose_hash, status, created_at, updated_at)
     VALUES (?, ?, ?, ?, 'PROCESSING', ?, ?)
     ON CONFLICT(action_id) DO NOTHING
     RETURNING action_id
-  `).bind(String(actionId), await hashIdentifier(String(userId)),
-    await hashIdentifier(String(toNumber).trim()), await hashIdentifier(String(purpose).trim()),
+  `).bind(String(actionId), userKey, destinationHash, purposeHash,
     Date.now(), Date.now()).first();
   if (!actionClaim?.action_id) {
-    const existing = await env.DB.prepare('SELECT status, provider_call_id FROM outbound_call_actions WHERE action_id = ?')
-      .bind(String(actionId)).first();
-    return { success: false, status: existing?.status === 'ACCEPTED' ? 'ACTION_ALREADY_ACCEPTED' : 'ACTION_ALREADY_CLAIMED', callId: existing?.provider_call_id || null };
+    const existing = await env.DB.prepare(`
+      SELECT status, provider_call_id, user_key, destination_hash, purpose_hash
+      FROM outbound_call_actions WHERE action_id = ?
+    `).bind(String(actionId)).first();
+    if (!existing || existing.user_key !== userKey ||
+        existing.destination_hash !== destinationHash ||
+        existing.purpose_hash !== purposeHash) {
+      return { success: false, status: 'ACTION_IDENTITY_MISMATCH' };
+    }
+    return { success: false, status: existing.status === 'ACCEPTED' ? 'ACTION_ALREADY_ACCEPTED' : 'ACTION_ALREADY_CLAIMED', callId: existing.provider_call_id || null };
   }
   const quota = await consumeDailyCallQuota(env?.DB, userId);
   if (!quota.allowed) {
@@ -97,16 +106,17 @@ export async function startKrosAiOutboundCall({
   }
 
   const safeMetadata = {
-    source: 'mrai',
-    purpose: String(purpose).trim().slice(0, 240),
     ...Object.fromEntries(
       Object.entries(metadata || {}).filter(([key, value]) =>
         /^[a-zA-Z0-9_-]{1,40}$/.test(key) &&
+        !['source', 'purpose'].includes(key) &&
         typeof value !== 'object' &&
         value !== undefined &&
         value !== null
       ).slice(0, 20)
-    )
+    ),
+    source: 'mrai',
+    purpose: String(purpose).trim().slice(0, 240)
   };
 
   let response;

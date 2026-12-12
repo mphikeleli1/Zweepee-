@@ -2,6 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { hashApprovalPayload } from '../src/lib/approvalLedger.js';
+
+async function approvalPreviewFor(row) {
+  const value = {
+    candidate: {
+      fullName: row.full_name,
+      phone: row.phone_number,
+      profile: JSON.parse(row.profile_json || '{}')
+    },
+    vacancy: {
+      vacancy_id: row.vacancy_id,
+      employer_id: row.employer_id,
+      title: row.title,
+      company_name: row.company_name,
+      location: row.location,
+      description: row.description,
+      salary_min_cents: row.salary_min_cents,
+      salary_max_cents: row.salary_max_cents,
+      application_url: row.application_url,
+      application_method: row.application_method,
+      source_name: row.source_name,
+      source_reference: row.source_reference,
+      source_verified: row.source_verified,
+      posted_at: row.posted_at,
+      expires_at: row.expires_at,
+      status: row.vacancy_status || row.status,
+      raw_json: row.raw_json || '{}'
+    }
+  };
+  return { approval_preview_json: JSON.stringify(value), approval_preview_hash: await hashApprovalPayload(value) };
+}
+async function approvedSnapshot(fullName, phone, profile = {}, title = 'Cashier', companyName = 'Example') {
+  const value = {
+    candidate: { fullName, phone, profile },
+    vacancy: {
+      vacancy_id: 'vacancy_test', employer_id: null, title, company_name: companyName,
+      location: 'Soweto', description: null, salary_min_cents: null, salary_max_cents: null,
+      application_url: null, application_method: null, source_name: 'TEST',
+      source_reference: null, source_verified: 1, posted_at: null, expires_at: null,
+      status: 'ACTIVE', raw_json: '{}'
+    }
+  };
+  return { approved_submission_json: JSON.stringify(value), approved_submission_hash: await hashApprovalPayload(value) };
+}
 
 test('revoking job-application permission disables mandate and cancels queued work', async () => {
   const statements = [];
@@ -148,6 +192,16 @@ test('candidate-reported external application is tracked without claiming provid
 
 
 test('application approval atomically rechecks vacancy freshness and exact action reservation', async () => {
+  const approvalRow = {
+    application_id: 'app_approval_race', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-RACE', candidate_id: 'candidate_race',
+    full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
+    vacancy_id: 'vacancy_race', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, approval_expires_at: Date.now() + 86400000,
+    title: 'Driver', company_name: 'Example', application_url: 'https://example.com/apply',
+    source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(approvalRow);
   const statements = [];
   let approvalUpdateSql = '';
   let approvalUpdateArgs = [];
@@ -156,19 +210,7 @@ test('application approval atomically rechecks vacancy freshness and exact actio
       return { bind(...args) {
         const statement = {
           sql, args,
-          first: async () => ({
-            application_id: 'app_approval_race',
-            status: 'AWAITING_APPROVAL',
-            application_ref: 'MR-RACE',
-            candidate_id: 'candidate_race',
-            vacancy_status: 'ACTIVE',
-            source_verified: 1,
-            expires_at: null,
-            approval_expires_at: Date.now() + 86400000,
-            title: 'Driver',
-            company_name: 'Example',
-            application_url: 'https://example.com/apply'
-          }),
+          first: async () => ({ ...approvalRow, ...preview }),
           run: async () => ({ meta: { changes: 1 } })
         };
         statements.push(statement);
@@ -176,11 +218,17 @@ test('application approval atomically rechecks vacancy freshness and exact actio
       }};
     },
     async batch(batchStatements) {
-      assert.equal(batchStatements.length, 4);
       statements.push(...batchStatements);
+      if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      assert.equal(batchStatements.length, 6);
       approvalUpdateSql = batchStatements[0].sql;
       approvalUpdateArgs = batchStatements[0].args;
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }, { meta: { changes: 0 } }];
+      return [
+        { meta: { changes: 0 } }, { meta: { changes: 0 } },
+        { meta: { changes: 0 } }, { meta: { changes: 1 } },
+        { meta: { changes: 1 } }, { meta: { changes: 0 } }
+      ];
     }
   };
   const engine = new EmploymentJourneyEngine(db);
@@ -194,8 +242,17 @@ test('application approval atomically rechecks vacancy freshness and exact actio
   assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
   assert.ok(approvalUpdateSql.includes('mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes("l.action=?"));
-  assert.equal(approvalUpdateArgs.length, 17);
-  assert.equal(approvalUpdateArgs[13], 'SUBMIT_JOB_APPLICATION');
+  assert.equal(approvalUpdateArgs.length, 33);
+  assert.equal(approvalUpdateArgs[29], 'SUBMIT_JOB_APPLICATION');
+  assert.ok(approvalUpdateSql.includes('approval_preview_hash=?'));
+  assert.ok(approvalUpdateSql.includes('approved_submission_json=?'));
+  assert.ok(approvalUpdateSql.includes('approved_submission_hash=?'));
+  assert.ok(approvalUpdateSql.includes('c.profile_json=?'));
+  assert.ok(approvalUpdateSql.includes('v.raw_json'));
+  assert.ok(approvalUpdateSql.includes('v.employer_id'));
+  assert.ok(approvalUpdateSql.includes('v.salary_min_cents'));
+  assert.ok(approvalUpdateSql.includes('v.salary_max_cents'));
+  assert.ok(approvalUpdateSql.includes('v.source_name'));
   assert.ok(batchStatementsSafe(statements, 'DELETE FROM mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes('v.title=?'));
   assert.ok(approvalUpdateSql.includes('v.company_name=?'));
@@ -204,7 +261,77 @@ test('application approval atomically rechecks vacancy freshness and exact actio
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
 
+test('pending job matches save the exact preview that is shown for approval', async () => {
+  const row = {
+    application_id: 'app_preview', application_ref: 'MR-PREVIEW', status: 'AWAITING_APPROVAL',
+    approval_expires_at: Date.now() + 86400000, candidate_id: 'candidate_preview',
+    full_name: 'Preview Candidate', phone_number: '27820000021',
+    profile_json: JSON.stringify({ email: 'preview@example.com', resumeFileName: 'CV.pdf' }),
+    vacancy_id: 'vacancy_preview', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, title: 'Administrator', company_name: 'Example Ltd',
+    location: 'Soweto', source_name: 'TEST', raw_json: '{}'
+  };
+  let updateSql = '';
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          all: async () => ({ results: [row] }),
+          run: async () => { updateSql = sql; return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getPendingApplications('27820000021');
+  assert.equal(result.applications.length, 1);
+  assert.equal(result.applications[0].full_name, 'Preview Candidate');
+  assert.equal(JSON.parse(result.applications[0].profile_json).email, 'preview@example.com');
+  assert.ok(updateSql.includes('approval_preview_json=?'));
+  assert.ok(updateSql.includes('approval_preview_hash=?'));
+  assert.ok(updateSql.includes('c.profile_json=?'));
+  assert.ok(updateSql.includes('v.raw_json'));
+});
+
+test('approval is refused if candidate data changes after the preview was shown', async () => {
+  const original = {
+    application_id: 'app_preview_stale', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-PREVIEW-STALE', approval_expires_at: Date.now() + 86400000,
+    candidate_id: 'candidate_preview_stale', full_name: 'Candidate',
+    phone_number: '27820000022', profile_json: '{}',
+    vacancy_id: 'vacancy_preview_stale', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, title: 'Cashier', company_name: 'Example',
+    source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(original);
+  const changed = { ...original, profile_json: JSON.stringify({ email: 'changed@example.com' }), ...preview };
+  let approvalReservations = 0;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return { first: async () => changed, run: async () => ({ meta: { changes: 1 } }) };
+      }};
+    },
+    async batch() { approvalReservations++; return []; }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000022', 'MR-PREVIEW-STALE');
+  assert.equal(result.status, 'APPROVAL_PREVIEW_STALE');
+  assert.equal(approvalReservations, 0);
+});
+
 test('application approval is atomic and cannot be approved twice', async () => {
+  const approvalRow = {
+    application_id: 'app_once', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
+    full_name: 'Candidate', phone_number: '27820000004', profile_json: '{}',
+    vacancy_id: 'vacancy_once', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: Date.now() + 86400000,
+    approval_expires_at: Date.now() + 86400000,
+    title: 'Store Assistant', company_name: 'Example Stores',
+    application_url: 'https://example.com/apply', source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(approvalRow);
   let updateCount = 0;
   let eventCount = 0;
   const statements = [];
@@ -213,14 +340,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
       return { bind(...args) {
         const statement = {
           sql, args,
-          first: async () => ({
-            application_id: 'app_once', status: 'AWAITING_APPROVAL',
-            application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
-            vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
-            approval_expires_at: Date.now() + 86400000,
-            title: 'Store Assistant', company_name: 'Example Stores',
-            application_url: 'https://example.com/apply'
-          }),
+          first: async () => ({ ...approvalRow, ...preview }),
           run: async () => {
             if (sql.includes('INSERT INTO employment_application_events')) eventCount++;
             return { meta: { changes: 1 } };
@@ -232,16 +352,20 @@ test('application approval is atomic and cannot be approved twice', async () => 
     },
     async batch(batchStatements) {
       statements.push(...batchStatements);
-      assert.equal(batchStatements.length, 4);
+      if (batchStatements.length === 3) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      if (batchStatements.length === 2) return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      assert.equal(batchStatements.length, 6);
       const update = batchStatements[0];
       assert.match(update.sql, /l.action=\\?/);
       updateCount++;
       const approved = updateCount === 1;
-      const auditInserted = approved && batchStatements[3].sql.includes('INSERT INTO employment_application_events');
+      const auditInserted = approved && batchStatements[5].sql.includes('INSERT INTO employment_application_events');
       if (auditInserted) eventCount++;
       return [
         { meta: { changes: approved ? 1 : 0 } },
         { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 1 : 0 } },
+        { meta: { changes: approved ? 0 : 1 } },
         { meta: { changes: approved ? 0 : 1 } },
         { meta: { changes: auditInserted ? 1 : 0 } }
       ];
@@ -255,6 +379,13 @@ test('application approval is atomic and cannot be approved twice', async () => 
   assert.equal(updateCount, 2);
   assert.equal(eventCount, 1);
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_locks')));
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_tombstones')));
+  assert.ok(statements.some(entry => entry.sql.includes("'CONSUMED'")));
+  assert.ok(statements.some(entry => entry.sql.includes("'RELEASED'")));
+  const approvalDeletes = statements.filter(entry => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
+  assert.ok(approvalDeletes.length >= 2);
+  assert.ok(approvalDeletes.every(entry => entry.sql.includes('mrai_action_approval_tombstones')),
+    'both consumed and released approval locks must be guarded by matching tombstones');
   assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \\?, last_checked_at/.test(entry.sql)),
     'audit event recording must not overwrite the QUEUED dispatch state');
 });
@@ -262,34 +393,6 @@ test('application approval is atomic and cannot be approved twice', async () => 
 function batchStatementsSafe(statements, prefix) {
   return statements.some(entry => entry.sql.includes(prefix));
 }
-
-test('job vacancy aggregator starts empty and rejects unsourced sample records', async () => {
-  const { SAJobAggregator } = await import('../src/employment/jobAggregator.js');
-  const aggregator = new SAJobAggregator();
-  assert.equal(aggregator.externalVacancies.size, 0);
-  const rejected = aggregator.ingestExternalVacancy({
-    title: 'Store Assistant',
-    company: 'Example Retail',
-    location: 'Soweto',
-    source: 'PNet'
-  });
-  assert.equal(rejected.success, false);
-  assert.equal(rejected.status, 'REJECTED_INCOMPLETE_SOURCE');
-  assert.equal(aggregator.externalVacancies.size, 0);
-  const accepted = aggregator.ingestExternalVacancy({
-    vacancyId: 'vac_test_verified',
-    title: 'Store Assistant',
-    company: 'Example Retail',
-    location: 'Soweto',
-    source: 'PNet',
-    sourceReference: 'https://example.com/vacancy/123',
-    verifiedSource: true
-  });
-  assert.equal(accepted.success, true);
-  assert.equal(accepted.vacancy.sourceVerified, true);
-  assert.equal(accepted.vacancy.salaryCents, null);
-  assert.equal(aggregator.externalVacancies.size, 1);
-});
 
 test('employer application answers are stored in the correct candidate profile field map', async () => {
   const statements = [];
@@ -338,14 +441,18 @@ test('vacancy matching recognises common South African job-title equivalents and
   assert.equal(result.success, true);
   assert.equal(result.vacancies.length, 1);
   assert.equal(result.vacancies[0].vacancy_id, 'v1');
-  assert.ok(result.vacancies[0].matchScore > 0);
-  assert.equal(result.vacancies[0].matchEvidence.relevantSkillTerms > 0, true);
+  assert.ok(result.vacancies[0].keywordOverlapScore > 0);
+  assert.equal(result.vacancies[0].keywordMatchEvidence.relevantSkillTerms > 0, true);
+  assert.match(result.vacancies[0].matchDisclaimer, /not a recommendation|job-suitability assessment/i);
 });
 
 
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
+  let receivedCandidate = null;
+  let receivedVacancy = null;
+  const snapshot = await approvedSnapshot('Candidate', '27820000006', { email: 'approved@example.com' });
   const db = {
     prepare(sql) {
       return {
@@ -357,8 +464,13 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_race', candidate_id: 'candidate_1',
                   full_name: 'Candidate', phone_number: '27820000006',
-                  profile_json: '{}', title: 'Cashier', company_name: 'Example',
-                  application_mandate: 1
+                  profile_json: '{"email":"changed-after-approval@example.com"}',
+                  vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+                  title: 'Cashier', company_name: 'Example', location: 'Soweto', description: null,
+                  salary_min_cents: null, salary_max_cents: null, application_url: null,
+                  application_method: null, source_name: 'TEST', source_reference: null,
+                  posted_at: null, expires_at: null, raw_json: '{}',
+                  ...snapshot, application_mandate: 1
                 }] : [] };
               }
               return { results: [] };
@@ -384,8 +496,10 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
   const reflections = [];
   const engine = new EmploymentJourneyEngine(db, {
     application: {
-      submitApplication: async () => {
+      submitApplication: async ({ candidate, vacancy }) => {
         adapterCalls++;
+        receivedCandidate = candidate;
+        receivedVacancy = vacancy;
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
     },
@@ -396,6 +510,8 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
     engine.dispatchQueuedWork({ limit: 1 })
   ]);
   assert.equal(adapterCalls, 1);
+  assert.equal(receivedCandidate.profile.email, 'approved@example.com');
+  assert.equal(receivedVacancy.title, 'Cashier');
   assert.equal(status, 'SUBMITTED');
   assert.equal(reflections.length, 1);
   assert.equal(reflections[0].actorId, '27820000006');
@@ -406,6 +522,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
 
 test('an unexpected adapter exception is marked uncertain and is never left queued for retry', async () => {
   let status = 'QUEUED';
+  const snapshot = await approvedSnapshot('Candidate', '27820000007', {}, 'Driver');
   const db = {
     prepare(sql) {
       return {
@@ -417,7 +534,11 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_unknown', candidate_id: 'candidate_2',
                   full_name: 'Candidate', phone_number: '27820000007',
-                  profile_json: '{}', title: 'Driver', company_name: 'Example'
+                  profile_json: '{}', vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+                  title: 'Driver', company_name: 'Example', location: 'Soweto', description: null,
+                  salary_min_cents: null, salary_max_cents: null, application_url: null,
+                  application_method: null, source_name: 'TEST', source_reference: null,
+                  posted_at: null, expires_at: null, raw_json: '{}', ...snapshot
                 }] : [] };
               }
               return { results: [] };
@@ -489,6 +610,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
 
 test('Lever missing answers pause an approved application outside the dispatch queue', async () => {
   let status = 'QUEUED';
+  const snapshot = await approvedSnapshot('Candidate', '27820000010', {}, 'Administrator', 'Example Ltd');
   let adapterCalls = 0;
   let candidateNoticeSql = '';
   const db = {
@@ -498,7 +620,11 @@ test('Lever missing answers pause an approved application outside the dispatch q
         bind() {
         return {
           all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
-            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
+            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+              title: 'Administrator', company_name: 'Example Ltd', location: 'Soweto', description: null,
+              salary_min_cents: null, salary_max_cents: null, application_url: null,
+              application_method: null, source_name: 'TEST', source_reference: null,
+              posted_at: null, expires_at: null, raw_json: '{}', ...snapshot }] }
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
@@ -567,7 +693,7 @@ test('candidate answers resume only their approved application after every requi
               if (sql.includes('UPDATE employment_candidates SET profile_json')) {
                 storedProfile = JSON.parse(args[0]);
               }
-              if (sql.includes("SET status='QUEUED'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
+              if (sql.includes("SET status='AWAITING_APPROVAL'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
                 applicationUpdateSql = sql;
                 applicationUpdateArgs = args;
               }
@@ -591,13 +717,15 @@ test('candidate answers resume only their approved application after every requi
     applicationId: 'app_answer_resume', kind: 'personal', fieldId: 'email',
     fieldName: 'email', label: 'Email address'
   }, 'candidate@example.com');
-  assert.equal(second.status, 'APPLICATION_RESUMED');
+  assert.equal(second.status, 'AWAITING_FRESH_APPROVAL');
   assert.ok(applicationUpdateSql.includes('employment_candidates'));
   assert.ok(applicationUpdateSql.includes('employment_vacancies'));
   assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
   assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
-  assert.equal(applicationUpdateArgs.length, 4);
+  assert.ok(applicationUpdateSql.includes("approval_status='PENDING'"));
+  assert.ok(applicationUpdateSql.includes('approved_submission_json=NULL'));
+  assert.equal(applicationUpdateArgs.length, 5);
   assert.equal(storedProfile.leverPendingApplications.app_answer_resume, undefined);
   assert.equal(auditEvents, 1);
 });
@@ -793,6 +921,7 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
 });
 
 test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
+  const snapshot = await approvedSnapshot('Candidate', '27820000011', {}, 'Cashier', 'Example');
   let adapterCalls = 0;
   let claimSql = '';
   let claimArgs = [];
@@ -806,8 +935,12 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
           return {
             all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
               application_id: 'app_stale_race', candidate_id: 'candidate_stale',
-              full_name: 'Candidate', phone_number: '27820000011',
-              profile_json: '{}', title: 'Cashier', company_name: 'Example'
+              full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
+              vacancy_id: 'vacancy_test', employer_id: null, status: 'ACTIVE', source_verified: 1,
+              title: 'Cashier', company_name: 'Example', location: 'Soweto', description: null,
+              salary_min_cents: null, salary_max_cents: null, application_url: null,
+              application_method: null, source_name: 'TEST', source_reference: null,
+              posted_at: null, expires_at: null, raw_json: '{}', ...snapshot
             }] } : { results: [] },
             first: async () => ({ application_id: 'app_stale_race' }),
             run: async () => {
@@ -840,7 +973,7 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.ok(claimSql.includes("v.status='ACTIVE'"));
   assert.ok(claimSql.includes('v.source_verified=1'));
   assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.equal(claimArgs.length, 17, 'the atomic claim must bind expiry and every approved vacancy field');
   assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
