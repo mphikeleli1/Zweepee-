@@ -221,6 +221,11 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
+    const currentStep = String(session?.step || 'STATE_IDLE');
+    if (session._lastSavedStep !== currentStep) {
+      session.stepVersion = (Number(session.stepVersion) || 0) + 1;
+      session._lastSavedStep = currentStep;
+    }
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
