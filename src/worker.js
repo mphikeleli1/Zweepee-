@@ -47,6 +47,7 @@ import { interpretMessage, logInterpretation, readInterpretations, formatInterpr
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
 import { RULEBOOK_FLOW_REGISTRY } from './lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1115,7 +1116,21 @@ export default {
         const activeRuleBookPrompt = activeRuleBookQuestion
           ? (typeof activeRuleBookQuestion.prompt === 'function' ? activeRuleBookQuestion.prompt(savedRuleBookFlow) : activeRuleBookQuestion.prompt)
           : (savedRuleBookFlow && activeRuleBook ? activeRuleBook.clarifyQuestion : null);
-        const activeRuleBookJourney = savedRuleBookFlow && activeRuleBook
+        const savedHeavyweightJourney = savedWhatsAppSession?.heavyweightJourney;
+        const activeHeavyweightGuide = savedHeavyweightJourney?.destinationId
+          ? getHeavyweightGuide(savedHeavyweightJourney.destinationId)
+          : null;
+        const activeHeavyweightStep = activeHeavyweightGuide?.steps?.[Number(savedHeavyweightJourney?.stepIndex) || 0];
+        const activeHeavyweightJourney = savedHeavyweightJourney && activeHeavyweightGuide
+          ? {
+              type: 'heavyweight-guide',
+              step: `${savedHeavyweightJourney.destinationId}:${Number(savedHeavyweightJourney.stepIndex) || 0}`,
+              currentQuestion: String(activeHeavyweightStep?.question || 'Please provide the next detail for this preparation journey.'),
+              answerContract: { type: 'text' },
+              knownFields: Object.keys(savedHeavyweightJourney.answers || {})
+            }
+          : null;
+                const activeRuleBookJourney = savedRuleBookFlow && activeRuleBook
           ? {
               type: 'rulebook',
               step: `${savedRuleBookFlow.rb}:${savedRuleBookFlow.problem || 'CLARIFY'}:${Number(savedRuleBookFlow.i) || 0}`,
@@ -1313,7 +1328,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney || activeDocumentJourney || activeTaskSelectionJourney ||
+        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeHeavyweightJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney || activeDocumentJourney || activeTaskSelectionJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
