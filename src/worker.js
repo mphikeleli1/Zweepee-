@@ -1499,10 +1499,6 @@ export default {
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
         }
         if (isJobSearchRequest && !env?.DB?.prepare) {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
