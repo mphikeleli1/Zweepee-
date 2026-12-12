@@ -220,3 +220,79 @@ test('universal destinations feed verified, definite-failure and uncertain outco
   assert.equal(events[2].providerReference, null);
   assert.deepEqual(events.map((event) => event.destination), ['DHA', 'NSFAS', 'CCMA']);
 });
+
+
+test('official submission consumes its exact approval and claims execution in one D1 batch', async () => {
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const payload = { application: 'prepared-pack', version: 3 };
+  const payloadHash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_atomic_1', actor_id: '27820000001', destination: 'DHA',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: payloadHash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  };
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => sql.includes('SELECT * FROM agent_executions') ? row : null,
+          run: async () => ({ meta: { changes: 1 } }),
+          sql, args
+        };
+      }};
+    },
+    async batch(statements) {
+      batches.push(statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const clock = () => '2026-12-12T08:00:00.000Z';
+  const engine = new AgentExecutionEngine(db, { clock });
+  const result = await engine.executeApproved('exec_atomic_1', {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: clock(),
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'PROVIDER_NOT_CONNECTED');
+  assert.equal(result.approved, true);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /EXISTS\s*\(\s*SELECT 1 FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][1].sql, /DELETE FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][1].sql, /status=\?/i);
+});
+
+test('official submission refuses a missing or mismatched central approval without changing execution', async () => {
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const payload = { application: 'prepared-pack' };
+  const payloadHash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_atomic_2', actor_id: '27820000001', destination: 'DHA',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: payloadHash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  };
+  let batchCalls = 0;
+  const db = {
+    prepare(sql) { return { bind() { return { first: async () => row, run: async () => ({ meta: { changes: 1 } }) }; } }; },
+    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+  };
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T08:00:00.000Z' });
+  const result = await engine.executeApproved(row.execution_id, {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: '2026-12-12T08:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'EXACT_APPROVAL_NOT_CLAIMED');
+  assert.equal(batchCalls, 1);
+});
