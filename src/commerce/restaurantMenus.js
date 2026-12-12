@@ -239,14 +239,10 @@ export class RestaurantMenuService {
       }
       return { created, ...(created ? { approvalExpiresAt } : { reason: 'ORDER_NOT_ELIGIBLE_OR_OFFER_ALREADY_EXISTS' }) };
     } catch {
-      try {
-        await releaseActionApproval(this.db, {
-          userId: values.customerPhone, approvalId: values.approvalId,
-          domain: 'FOOD_DELIVERY_RECOVERY', action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
-          resourceId: values.orderId, payloadHash: values.payloadHash, now
-        });
-      } catch {}
-      return { created: false, reason: 'RECOVERY_OFFER_PERSISTENCE_FAILED' };
+      // A failed D1 response has an ambiguous commit outcome. Do not release the
+      // exact approval reservation: the offer may have committed. The durable
+      // reservation expires naturally if no offer was created.
+      return { created: false, reason: 'RECOVERY_OFFER_PERSISTENCE_OUTCOME_UNKNOWN' };
     }
   }
 
