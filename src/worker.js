@@ -1162,6 +1162,21 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.pendingDocumentIntake) {
+            const hasProfileDraft = Boolean(savedWhatsAppSession.pendingCvProfileDraft);
+            return {
+              type: hasProfileDraft ? 'document-profile-confirmation' : 'document-classification',
+              step: hasProfileDraft ? 'AWAITING_CV_PROFILE_DECISION' : 'AWAITING_DOCUMENT_TYPE',
+              stateVersion: Number(savedWhatsAppSession.pendingDocumentIntake.stateVersion) || null,
+              currentQuestion: hasProfileDraft
+                ? 'The extracted CV details are shown for review. Choose whether to add those exact extracted details to the private career profile, or attach the original CV only without importing details.'
+                : 'A document has been received and stored privately. Identify its type so it can be filed correctly.',
+              answerContract: hasProfileDraft
+                ? { type: 'choice', values: ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS', 'CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS'] }
+                : { type: 'choice', values: ['CV', 'RESUME', 'QUALIFICATION', 'CERTIFICATE', 'REFERENCE', 'OTHER'] },
+              knownFields: [savedWhatsAppSession.pendingDocumentIntake.fileName].filter(Boolean)
+            };
+          }
           if (savedWhatsAppSession?.pendingDestinationClarification) {
             const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
             return {
@@ -1248,7 +1263,7 @@ export default {
               savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
               savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
               savedWhatsAppSession?.gmailInboxResults || savedWhatsAppSession?.universalEmailDraft ||
-              savedWhatsAppSession?.workspaceDraft || savedWhatsAppSession?.pendingDocumentIntake) return {
+              savedWhatsAppSession?.workspaceDraft) return {
             type: 'google-workspace-journey',
             step: 'IN_PROGRESS',
             currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
