@@ -81,6 +81,25 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   assert.equal(result.allQuotes.length, 1);
 });
 
+test('food courier quote adapter fails closed without the selected Picup provider ID', async () => {
+  const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const response = () => new Response(JSON.stringify({ status: true, quotes: [
+    { providerId: 'picup', providerName: 'Picup', quoteId: 'picup-1', amountCents: 5000, etaMinutes: 30, expiresAt: expiry }
+  ] }), { status: 200 });
+  const missing = await new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => response()
+  }).getLiveQuotes({ pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [] });
+  assert.equal(missing.errorCode, 'COURIER_PROVIDER_ID_NOT_CONFIGURED');
+  const mismatch = await new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup-production-id' },
+    fetchImpl: async () => response()
+  }).getLiveQuotes({ pickupLocation: 'Restaurant', dropoffLocation: 'Customer', items: [] });
+  assert.equal(mismatch.errorCode, 'UNEXPECTED_COURIER_PROVIDER');
+  assert.equal(mismatch.cheapestQuote, null);
+});
+
 test('courier adapter rejects mixed-provider quotes while allowing one partner to offer multiple services', async () => {
   const expiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const transport = new TransportAggregator({
