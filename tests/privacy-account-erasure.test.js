@@ -89,6 +89,23 @@ test('account erasure confirmation is action-bound, actor-bound, versioned and e
   assert.equal(await isAccountErasureApprovalValid(true, now), false);
 });
 
+test('account erasure refuses a mismatched central action approval before deleting anything', async () => {
+  const db = database();
+  const approval = await createAccountErasureApproval('27820000000');
+  await reserveActionApproval(db, {
+    userId: '27820000000', approvalId: approval.approvalId, domain: 'PRIVACY',
+    action: 'SUBMIT_JOB_APPLICATION', resourceId: approval.actorId,
+    payloadHash: approval.payloadHash, expiresAt: approval.expiresAt
+  });
+  const result = await erasePersonalAccount({
+    env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
+    waId: '27820000000', approval
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'ERASURE_APPROVAL_NOT_FOUND');
+  assert.equal(db.calls.length, 0);
+});
+
 test('account erasure removes profile/session/business keys, CV objects, employment and execution data', async () => {
   const users = kv({
     'users:27820000000': JSON.stringify({ name: 'Test', jobProfile: { resumeObjectKey: 'legacy-cv-key' } }),
