@@ -1301,9 +1301,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
     },
     async batch(items) {
       batches.push(items);
-      return items.length === 3
-        ? [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }]
-        : [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      return items.map((_, index) => ({ meta: { changes: index < 2 ? 0 : 1 } }));
     }
   };
   const service = new RestaurantMenuService(db);
@@ -1327,9 +1325,8 @@ test('replacement courier offer persists only for the exact paid, verified, read
   const result = await service.createFoodDeliveryRecoveryOffer(offer);
   assert.equal(result.created, true);
   assert.equal(result.approvalExpiresAt, 500000);
-  assert.equal(batches.length, 2);
-  assert.equal(batches[0].length, 3);
-  assert.equal(batches[1].length, 2);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 5);
   const insert = statements.find(statement => statement.sql.includes('INSERT INTO restaurant_food_delivery_recovery_quotes'));
   assert.ok(insert);
   assert.match(insert.sql, /status='PAID'/);
@@ -1339,12 +1336,13 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.match(insert.sql, /quote_expires_at<=\?/);
   assert.match(insert.sql, /courier_booking_attempt_count<3/);
   assert.match(insert.sql, /COUNT\(\*\).*< 2/s);
-  assert.match(batches[1][1].sql, /SET recovery_quote_state='OFFERED'/);
+  assert.match(batches[0][3].sql, /INSERT INTO restaurant_food_delivery_recovery_quotes/);
+  assert.match(batches[0][4].sql, /SET recovery_quote_state='OFFERED'/);
   assert.doesNotMatch(insert.sql, /UPDATE restaurant_orders|INSERT INTO payment|COURIER_BOOKINGS_URL/);
   assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
     ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2399
   }), { created: false, reason: 'INVALID_RECOVERY_OFFER' });
-  assert.equal(batches.length, 2);
+  assert.equal(batches.length, 1);
 });
 
 
