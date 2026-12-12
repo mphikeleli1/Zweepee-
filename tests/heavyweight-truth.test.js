@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
 import { hashExecutionPayload } from '../src/lib/executionEngine.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { INTENT_WHITELIST } from '../src/intentLayer.js';
 
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
@@ -244,7 +246,21 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
-  const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
+  const messageId = 'test-submit-no-provider';
+  const interpreted = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: 'SUBMIT', answer_value: 'SUBMIT' }
+      }
+    },
+    messageId, actorId: '27820000000', rawText: 'SUBMIT', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(interpreted.ok, true);
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'SUBMIT', null, null, interpreted.envelope, messageId
+  );
   assert.match(result.text, /no verified submission connection yet/i);
   assert.match(result.text, /Nothing has been submitted or lodged/i);
   assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');
