@@ -66,6 +66,11 @@ export function createInterpretationEnvelope({
         }
       }
     }
+    const controlSchema = CONTROL_ENTITY_SCHEMAS[intent];
+    if (controlSchema && Object.entries(controlSchema).some(([name, values]) =>
+      Array.isArray(values) && !Object.prototype.hasOwnProperty.call(entities, name))) continue;
+    if (intent === 'JOB_APPLICATION_DECISION' && entities.applicationRef && !/^MR-[A-Z0-9-]{4,64}$/i.test(entities.applicationRef)) delete entities.applicationRef;
+
     validatedTasks.push(Object.freeze({
       intent,
       evidence,
@@ -130,6 +135,7 @@ export function validateInterpretationEnvelope(envelope, {
             !task.entities || typeof task.entities !== 'object' || Array.isArray(task.entities)) return true;
         const schema = CONTROL_ENTITY_SCHEMAS[task.intent];
         if (!schema) return false;
+        if (Object.entries(schema).some(([key, values]) => Array.isArray(values) && !Object.prototype.hasOwnProperty.call(task.entities, key))) return true;
         return Object.entries(task.entities).some(([key, value]) => {
           if (!Object.prototype.hasOwnProperty.call(schema, key) || typeof value !== 'string') return true;
           if (Array.isArray(schema[key])) return !schema[key].includes(value.toUpperCase());
