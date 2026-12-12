@@ -2356,6 +2356,7 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
     const text = String(incomingText || buttonPayload || '').trim();
+    const session = await this.getSession(waId);
     if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
       if (typeof this.aiInterpreter !== 'function') {
         return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
