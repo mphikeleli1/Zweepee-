@@ -86,7 +86,8 @@ export class RestaurantMenuService {
         !Number.isSafeInteger(values.courierCostCents) || values.courierCostCents <= 0 ||
         !Number.isSafeInteger(values.courierMarginCents) || values.courierMarginCents < 0 ||
         !Number.isSafeInteger(values.customerTotalCents) ||
-        values.customerTotalCents !== values.goodsSubtotalCents + values.courierCostCents + values.courierMarginCents ||
+        values.courierMarginCents !== Math.round(values.courierCostCents * (values.goodsSubtotalCents < 10000 ? 10 : 20) / 100) ||
+        values.customerTotalCents !== values.courierCostCents + values.courierMarginCents ||
         currency !== 'ZAR' || !Number.isSafeInteger(values.etaMinutes) || values.etaMinutes <= 0 ||
         !Number.isSafeInteger(expiry) || expiry <= now || expiry > now + 2 * 60 * 60 * 1000 ||
         !/^[a-f0-9]{64}$/i.test(values.payloadHash)) {
