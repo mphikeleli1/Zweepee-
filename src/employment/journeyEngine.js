@@ -809,29 +809,71 @@ export class EmploymentJourneyEngine {
       approvedAt, phoneNumber, approvedAt, row.title, row.company_name, row.application_url || null,
       phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt
     );
-    const consumeExactApproval = this.db.prepare(`
-      DELETE FROM mrai_action_approval_locks
-      WHERE user_id=? AND approval_id=? AND domain='EMPLOYMENT_APPLICATION'
-        AND action=? AND resource_id=? AND payload_hash=? AND expires_at > ?
+    const consumeTombstone = this.db.prepare(`
+      INSERT INTO mrai_action_approval_tombstones
+        (approval_id, user_id, domain, action, resource_id, payload_hash,
+         expires_at, terminal_state, terminal_at)
+      SELECT l.approval_id, l.user_id, l.domain, l.action, l.resource_id,
+        l.payload_hash, l.expires_at, 'CONSUMED', ?
+      FROM mrai_action_approval_locks l
+      WHERE l.user_id=? AND l.approval_id=? AND l.domain='EMPLOYMENT_APPLICATION'
+        AND l.action=? AND l.resource_id=? AND l.payload_hash=? AND l.expires_at > ?
         AND EXISTS (
           SELECT 1 FROM employment_applications
           WHERE application_id=? AND candidate_id=?
             AND status='QUEUED' AND approval_status='APPROVED' AND approved_at=?
         )
+      ON CONFLICT(approval_id) DO NOTHING
+    `).bind(
+      approvedAt, phoneNumber, approvalId, action, row.application_id,
+      approvalPayloadHash, approvedAt, row.application_id, row.candidate_id, approvedAt
+    );
+    const consumeExactApproval = this.db.prepare(`
+      DELETE FROM mrai_action_approval_locks
+      WHERE user_id=? AND approval_id=? AND domain='EMPLOYMENT_APPLICATION'
+        AND action=? AND resource_id=? AND payload_hash=? AND expires_at > ?
+        AND EXISTS (
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='EMPLOYMENT_APPLICATION'
+            AND t.action=? AND t.resource_id=? AND t.payload_hash=?
+            AND t.terminal_state='CONSUMED' AND t.terminal_at=?
+        )
     `).bind(
       phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt,
-      row.application_id, row.candidate_id, approvedAt
+      approvalId, phoneNumber, action, row.application_id, approvalPayloadHash, approvedAt
+    );
+    const releaseTombstone = this.db.prepare(`
+      INSERT INTO mrai_action_approval_tombstones
+        (approval_id, user_id, domain, action, resource_id, payload_hash,
+         expires_at, terminal_state, terminal_at)
+      SELECT l.approval_id, l.user_id, l.domain, l.action, l.resource_id,
+        l.payload_hash, l.expires_at, 'RELEASED', ?
+      FROM mrai_action_approval_locks l
+      WHERE l.user_id=? AND l.approval_id=? AND l.domain='EMPLOYMENT_APPLICATION'
+        AND l.action=? AND l.resource_id=? AND l.payload_hash=?
+        AND EXISTS (
+          SELECT 1 FROM employment_applications
+          WHERE application_id=?
+            AND NOT (status='QUEUED' AND approval_status='APPROVED')
+        )
+      ON CONFLICT(approval_id) DO NOTHING
+    `).bind(
+      approvedAt, phoneNumber, approvalId, action, row.application_id,
+      approvalPayloadHash, row.application_id
     );
     const releaseIfNotApproved = this.db.prepare(`
       DELETE FROM mrai_action_approval_locks
       WHERE user_id=? AND approval_id=? AND domain='EMPLOYMENT_APPLICATION'
         AND action=? AND resource_id=? AND payload_hash=?
         AND EXISTS (
-          SELECT 1 FROM employment_applications
-          WHERE application_id=? AND NOT (status='QUEUED' AND approval_status='APPROVED')
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id=? AND t.user_id=? AND t.domain='EMPLOYMENT_APPLICATION'
+            AND t.action=? AND t.resource_id=? AND t.payload_hash=?
+            AND t.terminal_state='RELEASED' AND t.terminal_at=?
         )
     `).bind(
-      phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, row.application_id
+      phoneNumber, approvalId, action, row.application_id, approvalPayloadHash,
+      approvalId, phoneNumber, action, row.application_id, approvalPayloadHash, approvedAt
     );
     const auditEventId = id('application_event');
     const auditEvent = this.db.prepare(`
@@ -849,11 +891,13 @@ export class EmploymentJourneyEngine {
       ref, approvedAt, row.application_id, row.candidate_id, approvedAt
     );
     const approvalResults = await this.db.batch([
-      approvalUpdate, consumeExactApproval, releaseIfNotApproved, auditEvent
+      approvalUpdate, consumeTombstone, consumeExactApproval,
+      releaseTombstone, releaseIfNotApproved, auditEvent
     ]);
     if (Number(approvalResults?.[0]?.meta?.changes || 0) !== 1 ||
         Number(approvalResults?.[1]?.meta?.changes || 0) !== 1 ||
-        Number(approvalResults?.[3]?.meta?.changes || 0) !== 1) {
+        Number(approvalResults?.[2]?.meta?.changes || 0) !== 1 ||
+        Number(approvalResults?.[5]?.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
     return {
