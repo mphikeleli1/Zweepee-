@@ -84,7 +84,9 @@ export class RestaurantMenuService {
         AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
-        AND quote_expires_at<=?
+        AND quote_expires_at<=? AND courier_booking_attempt_count<3
+        AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+          WHERE attempts.order_id=restaurant_orders.order_id) < 2
         AND NOT EXISTS (
           SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
           WHERE r.order_id=restaurant_orders.order_id
@@ -102,7 +104,10 @@ export class RestaurantMenuService {
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED' AND prep_status='READY'
         AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
-        AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED'
+        AND quote_expires_at<=? AND recovery_quote_state IN ('NOT_STARTED','OFFERED')
+        AND courier_booking_attempt_count<3
+        AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+          WHERE attempts.order_id=restaurant_orders.order_id) < 2
         AND NOT EXISTS (
           SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
           WHERE r.order_id=restaurant_orders.order_id
@@ -205,6 +210,9 @@ export class RestaurantMenuService {
             AND payment_split_state='VERIFIED' AND prep_status='READY'
             AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'
             AND quote_expires_at<=? AND recovery_quote_state='PROCESSING'
+            AND courier_booking_attempt_count<3
+            AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+              WHERE attempts.order_id=restaurant_orders.order_id) < 2
         )
         ON CONFLICT(approval_id) DO NOTHING`)
         .bind(values.approvalId, values.orderId, values.customerPhone, values.providerId,
@@ -342,6 +350,9 @@ export class RestaurantMenuService {
             AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
             AND o.courier_booking_id IS NULL
             AND o.courier_booking_state IN ('REJECTED','NOT_STARTED')
+            AND o.courier_booking_attempt_count<3
+            AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts
+              WHERE attempts.order_id=o.order_id) < 2
             AND o.quote_expires_at<=?
             AND o.customer_email IS NOT NULL AND length(o.customer_email)>5
             AND o.paystack_courier_subaccount_code GLOB 'ACCT_[A-Za-z0-9]*'
