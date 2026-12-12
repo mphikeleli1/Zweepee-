@@ -4033,7 +4033,6 @@ export class WhatsAppSessionEngine {
       return { text: abuseCheck.message };
     }
 
-    let session = await this.getSession(waId);
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
