@@ -37,6 +37,14 @@ test('professional-advice classification cannot be truncated after six other int
   assert.equal(isProfessionalAdviceRequest({ ok: true, interpretation }), true);
 });
 
+
+test('professional-advice policy checks both envelope and raw interpretation task arrays', () => {
+  assert.equal(isProfessionalAdviceRequest({
+    tasks: [],
+    interpretation: { tasks: [{ intent: ' professional_advice ' }] }
+  }), true);
+});
+
 test('professional-advice intent matching is case- and whitespace-insensitive', () => {
   const interpretation = normalizeInterpretation({
     tasks: [{
