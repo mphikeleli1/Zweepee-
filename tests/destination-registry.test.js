@@ -253,7 +253,7 @@ test('standalone ambiguous wording cannot select a destination without AI classi
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27820000001', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
-  assert.match(result.text, /live travel-provider search is not connected/i);
+  assert.match(result.text, /Flights are not switched on yet|no live airline connection is set up/i);
   assert.notEqual(result.type, 'DESTINATION_CLARIFICATION');
   assert.equal(engine.inMemorySessions.get('session:27820000001')?.pendingDestinationClarification, undefined);
 });
