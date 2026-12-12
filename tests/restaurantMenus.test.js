@@ -1765,6 +1765,7 @@ test('courier booking is not collection: only a provider PICKED_UP event advance
 
 test('a terminal courier delivery failure cannot later be changed to delivered', async () => {
   const state = { delivery_status: 'BOOKED' };
+  const writes = [];
   const db = {
     prepare(sql) {
       return {
@@ -1778,6 +1779,7 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
       };
     },
     async batch(statements) {
+      writes.push(...statements);
       const update = statements[0];
       state.delivery_status = update.args[0];
       return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
@@ -1788,7 +1790,20 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
     bookingId: 'picup-booking-456', status: 'FAILED'
   });
   assert.equal(failed.updated, true);
+  assert.equal(failed.notificationQueued, true);
+  assert.equal(failed.eventId, 'picup-booking-456:FAILED');
   assert.equal(state.delivery_status, 'FAILED');
+
+  const orderUpdate = writes.find(statement => statement.sql.includes('UPDATE restaurant_orders'));
+  const durableNotice = writes.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
+  assert.ok(orderUpdate);
+  assert.equal(orderUpdate.args[0], 'FAILED');
+  assert.equal(orderUpdate.args[1], 'DELIVERY_FAILED');
+  assert.match(orderUpdate.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
+  assert.ok(durableNotice);
+  assert.deepEqual(durableNotice.args.slice(0, 2), ['picup-booking-456:FAILED', 'FAILED']);
+  assert.match(durableNotice.sql, /SELECT \?, order_id, courier_booking_id, \?, customer_phone/);
+  assert.match(durableNotice.sql, /WHERE courier_booking_id=\? AND delivery_status=\?/);
 
   const lateDelivered = await service.updateCourierStatus({
     bookingId: 'picup-booking-456', status: 'DELIVERED'
