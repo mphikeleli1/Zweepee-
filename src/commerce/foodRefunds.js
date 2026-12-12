@@ -66,7 +66,7 @@ export class FoodRefundService {
             OR (status='DELIVERY_FAILED' AND delivery_status='FAILED'
               AND courier_booking_state='BOOKED' AND courier_booking_id IS NOT NULL)
             OR (status='PAID' AND prep_status='UNRESOLVED'
-              AND customer_cancel_requested_at IS NOT NULL
+              AND customer_cancel_requested_at > 0
               AND courier_booking_state='NOT_STARTED' AND courier_booking_id IS NULL)
           )
           AND NOT EXISTS (
@@ -158,7 +158,7 @@ export class FoodRefundService {
               OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
                 AND o.courier_booking_state='BOOKED' AND o.courier_booking_id IS NOT NULL)
               OR (o.status='PAID' AND o.prep_status='UNRESOLVED'
-                AND o.customer_cancel_requested_at IS NOT NULL
+                AND o.customer_cancel_requested_at > 0
                 AND o.courier_booking_state='NOT_STARTED' AND o.courier_booking_id IS NULL)
             )
             AND NOT EXISTS (
