@@ -3930,7 +3930,6 @@ export class WhatsAppSessionEngine {
           const execution = status.execution;
           const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
           const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
-          await this.saveSession(waId, pendingSession);
           return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
