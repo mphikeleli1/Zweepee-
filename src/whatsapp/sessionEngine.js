@@ -3655,23 +3655,19 @@ export class WhatsAppSessionEngine {
     const documentReply = String(text || '').trim().toUpperCase();
     const documentProfile = await this.onboardingEngine.getUserProfile(waId) || {};
     const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
-    // The profile is the durable source of truth. Recover an interrupted document
-    // classification after a WhatsApp session expires or is recreated.
-    if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
-        !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
-      const resumable = [...savedDocuments].reverse().find((doc) =>
-        doc.objectKey && !doc.classification && !doc.classificationConfirmed
-      );
-      if (resumable) intakeSession.pendingDocumentIntake = {
-        objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
-      };
-    }
     if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
-      const classification = documentReply;
+      const pendingDocumentState = intakeSession.pendingDocumentIntake;
+      const expectedDocumentVersion = Number(pendingDocumentState.stateVersion) || 1;
+      const suppliedDocumentVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedDocumentVersion !== expectedDocumentVersion) {
+        return { text: 'I need the answer to the current document question before changing its classification or your career profile. Nothing has been changed. Please answer the question shown above.' };
+      }
+      pendingDocumentState.stateVersion = expectedDocumentVersion;
+      const classification = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toUpperCase();
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS'].includes(classification)) {
         const extracted = intakeSession.pendingCvProfileDraft.fields || {};
         const jobProfile = {
           ...(profile.jobProfile || {}),
@@ -3693,7 +3689,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: '✅ I have added the CV details you confirmed to your private career profile and attached the original document. No employer has received it. Say *MY CAREER PROFILE* to review your profile.' };
       }
-      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && ['CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS'].includes(classification)) {
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
@@ -3715,6 +3711,7 @@ export class WhatsAppSessionEngine {
         const draft = extractCandidateProfileDraft(document?.extractedText || '');
         if (Object.keys(draft.fields).length) {
           intakeSession.pendingCvProfileDraft = draft;
+          intakeSession.pendingDocumentIntake.stateVersion = expectedDocumentVersion + 1;
           await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
           await this.saveSession(waId, intakeSession);
           const fields = draft.fields;
