@@ -650,8 +650,10 @@ export class EmploymentJourneyEngine {
     return {
       success: true,
       vacancies: ranked.map((item) => ({
-        ...item.vacancy, matchScore: item.roleScore,
-        matchEvidence: { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
+        ...item.vacancy,
+        keywordOverlapScore: item.roleScore,
+        keywordMatchEvidence: { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches },
+        matchDisclaimer: 'Keyword overlap only. This is not a recommendation or a job-suitability assessment.'
       }))
     };
   }
