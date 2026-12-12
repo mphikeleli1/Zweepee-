@@ -1812,3 +1812,31 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
   assert.equal(lateDelivered.reason, 'STATUS_REGRESSION');
   assert.equal(state.delivery_status, 'FAILED');
 });
+
+
+test('stale replacement-delivery customer and owner notices are quarantined for operations review, never resent', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      return statement;
+    },
+    batch: async items => items.map((statement, index) => ({
+      meta: { changes: index === 0 ? 1 : 2 }
+    }))
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.quarantineStaleFoodDeliveryRecoveryNotices(600000), 3);
+  assert.equal(statements.length, 2);
+  assert.match(statements[0].sql, /customer_notice_state='PROCESSING'/);
+  assert.match(statements[0].sql, /customer_notice_state='UNCERTAIN'/);
+  assert.match(statements[1].sql, /owner_notice_state='PROCESSING'/);
+  assert.match(statements[1].sql, /owner_notice_state='UNCERTAIN'/);
+  for (const statement of statements) {
+    assert.match(statement.sql, /offer_state IN \\('PENDING_APPROVAL','EXPIRED'\\)/);
+    assert.match(statement.sql, /updated_at<=\\?/);
+    assert.deepEqual(statement.args, [600000, 300000]);
+  }
+  assert.equal(await service.quarantineStaleFoodDeliveryRecoveryNotices(600000, 1000), 0);
+});
