@@ -1042,3 +1042,12 @@ test('restaurant owners receive separate durable courier status notices', () => 
   assert.match(workerSource, /owner_notification_state='UNCERTAIN'/);
   assert.match(workerSource, /owner_phone IS NOT NULL AND TRIM\(owner_phone\)<>''/);
 });
+
+
+test('scheduled recovery pass reconciles legacy approval tombstones before quote discovery', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const reconcileAt = workerSource.indexOf('reconcileFoodDeliveryRecoveryApprovalTombstones(now)');
+  const staleAt = workerSource.indexOf('recoverStaleFoodDeliveryRecoveryQuoteClaims(now)', reconcileAt);
+  const candidatesAt = workerSource.indexOf('const recoveryCandidates =', staleAt);
+  assert.ok(reconcileAt >= 0 && staleAt > reconcileAt && candidatesAt > staleAt);
+});
