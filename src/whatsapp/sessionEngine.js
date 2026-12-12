@@ -2262,13 +2262,19 @@ export class WhatsAppSessionEngine {
     const gateStateVersion = !buttonPayload && !locationObj && rawInboundText
       ? await createStateVersion(buildJourneyStateSnapshot(gateSession || {}, gateEmploymentState))
       : null;
+    const gateGoogleWorkspaceJourney = getGoogleWorkspaceJourneyContext(gateSession);
+    const expectedActiveJourneyType = gateSession?.pendingAccountErasure
+      ? 'account_erasure_confirmation'
+      : gateGoogleWorkspaceJourney?.type || (gateSession?.pendingUniversalExecution
+        ? 'external_action_approval'
+        : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused ? 'employment' : null);
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
       // Internal redispatches are fresh interpretation events bound to current state.
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
-          const googleWorkspaceJourney = getGoogleWorkspaceJourneyContext(gateSession);
+          const googleWorkspaceJourney = gateGoogleWorkspaceJourney;
           const internalActiveJourney = gateSession?.pendingAccountErasure
             ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
             : googleWorkspaceJourney
@@ -2301,7 +2307,8 @@ export class WhatsAppSessionEngine {
         actorId: waId,
         messageId: expectedMessageId,
         allowedIntents: INTENT_WHITELIST,
-        stateVersion: gateStateVersion
+        stateVersion: gateStateVersion,
+        activeJourneyType: expectedActiveJourneyType
       });
       if (!envelopeCheck.ok) {
         console.error('[intent-gate] session engine rejected unbound or invalid AI envelope:', envelopeCheck.code);
