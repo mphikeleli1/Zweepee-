@@ -60,7 +60,7 @@ function makeDb(orderOverrides = {}) {
             }
             if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) {
               const suppliedReference = args[7];
-              const suppliedProviderId = args[8];
+              const suppliedProviderId = args[args.length - 1];
               const allowedCurrentStatuses = {
                 PENDING: ['UNCERTAIN', 'PENDING'],
                 PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
