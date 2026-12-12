@@ -3748,6 +3748,9 @@ export class WhatsAppSessionEngine {
         ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
         : session.pendingDestinationClarification ? null : parseTaskSelectionCommand(text);
       if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
+      if ((nextCommand || selectedId !== null) && !aiConfirmedJourneyAnswer) {
+        return { text: 'I need to verify that your reply selects one of the tasks in the current list. Please choose a listed task number again.' };
+      }
       if (selectedId !== null) {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
         if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
