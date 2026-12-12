@@ -148,6 +148,12 @@ export class WhatsAppSessionEngine {
       'universalEmailDraft',
         'gmailInboxResults',
       'workspaceDraft',
+      'googleDocDraft',
+      'driveManagementDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveBrowseDraft',
+      'driveFileResults',
       'pendingUniversalExecution',
       'parkedFlow',
       'flow'
@@ -182,6 +188,12 @@ export class WhatsAppSessionEngine {
       'universalEmailDraft',
         'gmailInboxResults',
       'workspaceDraft',
+      'googleDocDraft',
+      'driveManagementDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveBrowseDraft',
+      'driveFileResults',
       'pendingUniversalExecution'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
