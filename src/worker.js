@@ -1215,6 +1215,22 @@ export default {
           answerContract: { type: 'text' },
           knownFields: Object.keys(activeGoogleDraft.draft || {})
         } : null;
+        const activeDocumentJourney = savedWhatsAppSession?.pendingDocumentIntake
+          ? {
+              type: 'document-classification',
+              step: savedWhatsAppSession.pendingCvProfileDraft ? 'CV_PROFILE_CONFIRMATION' : 'DOCUMENT_TYPE',
+              currentQuestion: savedWhatsAppSession.pendingCvProfileDraft
+                ? 'The CV text has been extracted. Should I add the extracted details to your private career profile, or attach the original CV only?'
+                : 'Please classify the document you uploaded as CV, QUALIFICATION, REFERENCE, or OTHER.',
+              answerContract: {
+                type: 'choice',
+                values: savedWhatsAppSession.pendingCvProfileDraft
+                  ? ['confirm cv details', 'cv only']
+                  : ['cv', 'resume', 'qualification', 'certificate', 'reference', 'other']
+              },
+              knownFields: [savedWhatsAppSession.pendingDocumentIntake.fileName].filter(Boolean)
+            }
+          : null;
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1270,7 +1286,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney ||
+        const activeJourneyContext = whatsappJourney || pendingEmployerFormJourney || activeRuleBookJourney || activeMenuJourney || activeGoogleJourney || activeDocumentJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
