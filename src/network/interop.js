@@ -43,7 +43,7 @@ export class ExternalAgentInteropAdapter {
         senderAgentId,
         status: 'DEAL_PROPOSED',
         requiresHumanApprovalGate: true,
-        approvalNotice: 'Proposal received. Human tap approval required on WhatsApp before authorization.'
+        approvalNotice: 'Proposal only. Both buyer and seller must explicitly approve this exact proposal on WhatsApp before authorization. No transaction has been created.'
       };
     }
 
