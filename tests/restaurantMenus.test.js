@@ -1489,6 +1489,25 @@ test('replacement courier quote decline releases approval and changes offer atom
   assert.match(batches[0][2].sql, /terminal_state='RELEASED'/);
 });
 
+test('legacy pending recovery offers are reconciled from exact consumed or released approval tombstones', async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) { return { sql, bind(...args) { return { sql, args }; } }; },
+    async batch(items) {
+      batches.push(items);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const changed = await new RestaurantMenuService(db).reconcileFoodDeliveryRecoveryApprovalTombstones(200000);
+  assert.equal(changed, 2);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /mrai_action_approval_tombstones/);
+  assert.match(batches[0][0].sql, /terminal_state IN \('CONSUMED','RELEASED'\)/);
+  assert.match(batches[0][0].sql, /REPLACE\(restaurant_food_delivery_recovery_quotes\.customer_phone/);
+  assert.match(batches[0][1].sql, /SET recovery_quote_state='OFFERED'/);
+});
+
 test('concurrent approve and decline cannot both terminalize the same recovery offer', async () => {
   let terminalized = false;
   const offer = {
