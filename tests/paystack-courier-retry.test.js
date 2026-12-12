@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure, isValidFoodSplitPayment } from '../src/worker.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
+import { readFile } from 'node:fs/promises';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
   const order = {
@@ -129,4 +130,11 @@ test('Paystack food split webhook must match both subaccounts and every cent of 
     } }
   }), false);
   assert.equal(isValidFoodSplitPayment(order, { amount: 13400 }), false);
+});
+
+test('unmatched legacy flight concierge payments enter reconciliation, never a retired success handler', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /if\s*\(txId\.includes\(['"]concierge['"]\)\)/);
+  assert.match(source, /Verified Paystack payment received but no matching internal order was found/);
+  assert.match(source, /paymentRecorded: false,\s*reconciliationRequired: true/);
 });
