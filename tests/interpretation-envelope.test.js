@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
@@ -67,4 +68,29 @@ test('fails closed when AI interpretation is absent', () => {
     interpretationResult: { ok: false }, messageId: 'm4', actorId: 'user1',
     rawText: 'hello', allowedIntents
   }), { ok: false, code: 'AI_INTERPRETATION_REQUIRED' });
+});
+
+test('session engine rejects free text without a bound AI envelope before any route can run', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'delete my account');
+  assert.match(result.text, /could not reliably understand/i);
+  assert.equal(result.handled, undefined);
+});
+
+test('account deletion is not triggered by text when AI did not classify account erasure', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'wamid.non-erasure';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'JOB_SEEKING', evidence: 'delete my account', confidence: 0.95 }
+    ] } },
+    messageId,
+    actorId: '27820000000',
+    rawText: 'delete my account',
+    allowedIntents: [...allowedIntents, 'ACCOUNT_ERASURE']
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'delete my account', null, null, built.envelope, messageId
+  );
+  assert.notMatch(result.text, /account deletion request/i);
 });
