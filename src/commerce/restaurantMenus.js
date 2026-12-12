@@ -44,12 +44,10 @@ export class RestaurantMenuService {
     return { restaurantName: row.restaurant_name, items, status: row.status, pickupAddress: row.pickup_address || null };
   }
 
-  async setPaystackSubaccount(ownerPhone, subaccountCode) {
-    const code = clean(subaccountCode);
-    if (!this.db || !/^ACCT_[A-Za-z0-9]{6,}$/.test(code)) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET paystack_subaccount_code=?, updated_at=? WHERE owner_phone=?')
-      .bind(code, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  // Payout routing is disabled until the recipient account is independently
+  // verified and the exact account-binding action is centrally approved.
+  async setPaystackSubaccount() {
+    return false;
   }
 
   async getCustomerOrder(orderId, customerPhone) {
