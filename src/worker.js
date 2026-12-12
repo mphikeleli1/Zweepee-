@@ -3285,6 +3285,7 @@ export default {
         prep_owner_40_notice_state=CASE WHEN prep_owner_40_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_40_notice_state END,
         prep_customer_45_notice_state=CASE WHEN prep_customer_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_45_notice_state END,
         prep_owner_45_notice_state=CASE WHEN prep_owner_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_45_notice_state END,
+        prep_delay_customer_notice_state=CASE WHEN prep_delay_customer_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_delay_customer_notice_state END,
         updated_at=?
         WHERE updated_at<? AND (
           prep_start_owner_notice_state='PROCESSING' OR prep_customer_20_notice_state='PROCESSING'
@@ -3422,9 +3423,9 @@ export default {
         prep_owner_20_notice_state: 'Please confirm preparation progress and update the customer if delayed.',
         prep_customer_30_notice_state: null,
         prep_owner_30_notice_state: null,
-        prep_owner_40_notice_state: 'The order is 40 minutes old and has been escalated for human support intervention.',
-        prep_customer_45_notice_state: 'Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.',
-        prep_owner_45_notice_state: 'The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.'
+        prep_owner_40_notice_state: null,
+        prep_customer_45_notice_state: null,
+        prep_owner_45_notice_state: null
       };
       for (const notice of prepNotices.results || []) {
         for (const [column, recipient] of prepStages) {
