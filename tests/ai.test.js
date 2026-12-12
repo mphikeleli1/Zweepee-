@@ -594,3 +594,16 @@ test('AI Workspace routing: Google operations use bounded action enums and groun
   }] }, 'delete a file');
   assert.equal(invalid.tasks[0].entities.action, undefined);
 });
+
+
+test('Google Workspace actions can be selected from a multi-intent plan through the session dispatcher', () => {
+  const route = resolveOrchestrationRoute('WORKSPACE_ACTION', 'find my invoices in Google Drive');
+  assert.equal(route.handler, 'WORK_SESSION');
+  assert.equal(route.dispatch, 'SESSION_DISPATCH');
+  assert.equal(route.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
+  const [task] = buildOrchestrationTasks({ tasks: [{
+    intent: 'WORKSPACE_ACTION', summary: 'search Drive', evidence: 'find my invoices in Google Drive',
+    confidence: 0.97, entities: { action: 'SEARCH_DRIVE', query: 'invoices' }, missing: []
+  }] });
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
+});
