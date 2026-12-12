@@ -2,6 +2,13 @@
  * Shared durable approval reservation across mrAI external-action domains.
  * One live reservation per WhatsApp actor. A live reservation is never overwritten.
  */
+function canonicalActorId(value) {
+  const raw = String(value || '').trim();
+  const digits = raw.replace(/\\D/g, '');
+  // WhatsApp JIDs and plain international phone numbers resolve to the same actor.
+  return digits.length >= 10 && digits.length <= 15 ? digits : raw;
+}
+
 export async function hashApprovalPayload(value) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -24,7 +31,7 @@ export async function reserveActionApproval(db, { userId, approvalId, domain, ac
       resource_id=excluded.resource_id, payload_hash=excluded.payload_hash,
       expires_at=excluded.expires_at, created_at=excluded.created_at
     WHERE mrai_action_approval_locks.expires_at <= excluded.created_at
-  `).bind(String(userId), approvalId, domain, action, resourceId, payloadHash, expiry, now).run();
+  `).bind(canonicalActorId(userId), approvalId, domain, action, resourceId, payloadHash, expiry, now).run();
   return Number(result.meta?.changes || 0) === 1;
 }
 
@@ -33,7 +40,7 @@ export async function releaseActionApproval(db, userId, approvalId, domain = nul
   const result = await db.prepare(`
     DELETE FROM mrai_action_approval_locks
     WHERE user_id = ? AND approval_id = ? AND (? IS NULL OR domain = ?)
-  `).bind(String(userId), String(approvalId), domain, domain).run();
+  `).bind(canonicalActorId(userId), String(approvalId), domain, domain).run();
   return Number(result.meta?.changes || 0) === 1;
 }
 
@@ -44,6 +51,6 @@ export async function consumeActionApproval(db, { userId, approvalId, domain, re
     WHERE user_id = ? AND approval_id = ? AND domain = ? AND resource_id = ?
       AND expires_at > ? AND (? IS NULL OR payload_hash = ?)
     RETURNING approval_id, domain, action, resource_id, payload_hash, expires_at
-  `).bind(String(userId), String(approvalId), String(domain), String(resourceId), now, payloadHash, payloadHash).first();
+  `).bind(canonicalActorId(userId), String(approvalId), String(domain), String(resourceId), now, payloadHash, payloadHash).first();
   return result || null;
 }
