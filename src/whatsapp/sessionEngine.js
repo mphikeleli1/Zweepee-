@@ -4654,12 +4654,16 @@ export class WhatsAppSessionEngine {
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const isApprovalDecision = /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
+      const sentinelAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      const isApprovalDecision = aiConfirmedJourneyAnswer && ['yes', 'no'].includes(sentinelAnswer) &&
+        /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
       if (isApprovalDecision) {
         const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'sentinel');
         if (approvalConflict.blocked) return { text: `🛡️ I have not sent or called anyone. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then reply YES or NO to this exact preview.` };
       }
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
+      const dec = aiConfirmedJourneyAnswer && ['yes', 'no'].includes(sentinelAnswer)
+        ? await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db })
+        : null;
       if (dec) {
         // This inbound message has been consumed by an explicit approval
         // decision; do not leave an older conversational offer armed.
