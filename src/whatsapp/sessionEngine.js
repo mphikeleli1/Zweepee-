@@ -3976,7 +3976,7 @@ export class WhatsAppSessionEngine {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         const approval = session.restaurantMenuDraft?.approval;
-        if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+        if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
         session.restaurantMenuStep = null;
         session.restaurantMenuDraft = null;
         await this.saveSession(waId, session);
@@ -4052,7 +4052,7 @@ export class WhatsAppSessionEngine {
             pickupAddress: draft.pickupAddress || null, items: draft.items || []
           });
           if (payloadHash !== approval.payloadHash) {
-            await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+            await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
             return { text: '🛡️ The menu changed after your review. Nothing has been published. Please send it again for a fresh review.' };
           }
           try {
@@ -4071,7 +4071,7 @@ export class WhatsAppSessionEngine {
         }
         if (/^no[.! ]*$/i.test(menuText)) {
           const approval = session.restaurantMenuDraft?.approval;
-          if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
           session.restaurantMenuStep = null;
           session.restaurantMenuDraft = null;
           await this.saveSession(waId, session);
@@ -4079,7 +4079,7 @@ export class WhatsAppSessionEngine {
         }
         if (/^(?:update|change|correct)\\b/i.test(menuText)) {
           const approval = session.restaurantMenuDraft?.approval;
-          if (approval && this.db?.prepare) await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
           delete session.restaurantMenuDraft?.approval;
           session.restaurantMenuStep = 'ITEMS';
           await this.saveSession(waId, session);
