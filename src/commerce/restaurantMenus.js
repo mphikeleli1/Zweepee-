@@ -1,3 +1,5 @@
+import { hashApprovalPayload } from '../lib/approvalLedger.js';
+
 const clean = (value) => String(value || '').trim();
 const MAX_MENU_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_FILLER = new Set(['a', 'an', 'the', 'i', 'me', 'my', 'we', 'us', 'get', 'order', 'buy', 'want', 'need', 'like', 'give', 'send', 'some', 'please', 'pls', 'from', 'at', 'for', 'to', 'and', 'can', 'could', 'would', 'you', 'of', 'on', 'in', 'with', 'meal', 'food']);
@@ -506,7 +508,7 @@ export class RestaurantMenuService {
   }
 
   async updateItemAvailabilityWithApproval({
-    ownerPhone, restaurantId, expectedItemsJson, nextItemsJson,
+    ownerPhone, restaurantId, itemId, available, expectedItemsJson, nextItemsJson,
     approvalId, payloadHash, expiresAt
   }) {
     if (!this.db || typeof this.db.batch !== 'function') throw new Error('ATOMIC_RESTAURANT_APPROVAL_STORAGE_UNAVAILABLE');
@@ -537,6 +539,18 @@ export class RestaurantMenuService {
     if (changed.filter(Boolean).length !== 1 ||
         JSON.stringify(before.map((item, index) => changed[index] || item)) !== JSON.stringify(after)) {
       throw new Error('INVALID_STOCK_CHANGE');
+    }
+    const changedItem = changed.find(Boolean);
+    if (!String(itemId || '').trim() || changedItem.id !== itemId ||
+        typeof available !== 'boolean' || changedItem.available !== available) {
+      throw new Error('STOCK_APPROVAL_TARGET_MISMATCH');
+    }
+    const expectedPayloadHash = await hashApprovalPayload({
+      ownerPhone: rawOwner, restaurantId: String(restaurantId), itemId: String(itemId),
+      expectedItemsJson, nextItemsJson, available
+    });
+    if (expectedPayloadHash !== String(payloadHash).toLowerCase()) {
+      throw new Error('STOCK_APPROVAL_PAYLOAD_MISMATCH');
     }
     const actorId = actorMatch[1].replace(/^\+/, '');
     const now = Date.now();
