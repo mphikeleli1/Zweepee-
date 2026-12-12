@@ -359,6 +359,13 @@ export class LeverApplicationAdapter {
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
     }
+    const approvedFormData = candidate?.profile?.approvedLeverForm;
+    const approvedFormHash = clean(candidate?.profile?.approvedLeverFormHash);
+    if (!isObject(approvedFormData) ||
+        !/^[a-f0-9]{64}$/i.test(approvedFormHash) ||
+        await sha256Hex(stableJson(approvedFormData)) !== approvedFormHash.toLowerCase()) {
+      return { success: false, status: 'LEVER_APPROVAL_FORM_NOT_FROZEN' };
+    }
 
     // Enforce vacancy-level document requirements even when the ATS form does
     // not expose corresponding file-upload fields. Unknown requirements fail closed.
@@ -399,11 +406,19 @@ export class LeverApplicationAdapter {
       return { success: false, status: 'LEVER_FORM_LOOKUP_FAILED', httpStatus: formResponse.status };
     }
 
-    let form;
-    try { form = await formResponse.json(); } catch {
+    let currentForm;
+    try { currentForm = await formResponse.json(); } catch {
       clearTimeout(timeout);
       return { success: false, status: 'LEVER_FORM_INVALID' };
     }
+    if (!isObject(currentForm?.data) ||
+        await sha256Hex(stableJson(currentForm.data)) !== approvedFormHash.toLowerCase()) {
+      clearTimeout(timeout);
+      return { success: false, status: 'LEVER_FORM_CHANGED_AFTER_APPROVAL' };
+    }
+    // Build the submission from the exact form schema and answers approved by
+    // the candidate, never from a fresh unreviewed ATS form response.
+    const form = { data: approvedFormData };
     const requiredEeo = Object.entries(form?.data?.eeoQuestions || {})
       .filter(([, question]) => question?.required === true)
       .map(([key, question]) => clean(question.text || question.prompt || key));
