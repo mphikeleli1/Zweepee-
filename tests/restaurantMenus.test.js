@@ -12,9 +12,10 @@ test('courier status update and customer notification are committed together', a
         bind(...args) {
           const statement = { sql, args };
           statements.push(statement);
-          if (sql.startsWith('SELECT order_id, customer_phone, delivery_status')) {
+          if (sql.includes('FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1')) {
             statement.first = async () => ({
-              order_id: 'food_123', customer_phone: '+27820000000', delivery_status: 'PICKED_UP'
+              order_id: 'food_123', customer_phone: '+27820000000',
+              delivery_status: 'PICKED_UP', booking_count: 1
             });
           }
           return statement;
