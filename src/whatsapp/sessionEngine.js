@@ -43,7 +43,7 @@ import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
 import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
@@ -3050,35 +3050,42 @@ export class WhatsAppSessionEngine {
         }
         return { text: dec.text };
       }
-      // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = hasIntent('WORK_ASSISTANT') ? String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i) : null;
-      if (callRequest) {
-        const localNumber = normaliseZaNumber(callRequest[1]);
-        const purpose = String(callRequest[2] || '').trim();
-        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
+      // External call and document-send requests are dispatched only from
+      // exact AI-classified action enums and grounded entities, never raw-text parsers.
+      const workTask = taskForIntent('WORK_ASSISTANT');
+      if (workTask?.entities?.action === 'PLACE_PHONE_CALL') {
+        const localNumber = normaliseZaNumber(workTask.entities.phoneNumber);
+        const purpose = String(workTask.entities.purpose || '').trim();
+        if (!localNumber) return { text: 'Please provide a valid South African cellphone number. No call has been requested.' };
+        if (!purpose || purpose.length > 240 || /\\b(?:password|otp|one[- ]time code|pin|bank account)\\b/i.test(purpose)) {
+          return { text: 'Please provide a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details. No call has been requested.' };
         }
         return {
           text: await requestApproval(this.kvUsers, waId, {
             action: 'PLACE_PHONE_CALL',
-            ref: `CALL-${Date.now()}`,
+            ref: `CALL-${crypto.randomUUID()}`,
             to: `+${localNumber}`,
-            text: purpose.slice(0, 240)
+            text: purpose
           }, Date.now(), this.db)
         };
       }
-      const sp = hasIntent('BUSINESS_HELP') ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
-      if (sp) {
+      if (ledgerAction === 'SEND_DOCUMENT') {
+        const kind = String(ledgerTask?.entities?.documentKind || '').toUpperCase();
+        const digits = String(ledgerTask?.entities?.documentNumber || '').trim();
+        const recipient = String(ledgerTask?.entities?.recipientPhone || '').trim();
+        if (!['INVOICE', 'QUOTE'].includes(kind) || !/^\\d{1,6}$/.test(digits) || !recipient) {
+          return { text: 'Please provide the exact invoice or quote reference and the recipient’s South African cellphone number. Nothing has been sent.' };
+        }
+        const prefix = kind === 'INVOICE' ? 'INV' : 'QUO';
+        const documentRef = `${prefix}-${digits.padStart(4, '0')}`;
         const ledger = await loadLedger(this.kvUsers, waId);
-        const doc = ledger.docs.find((x) => x.no === sp.no);
-        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
-        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
-        const to = normaliseZaNumber(sp.to);
-        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+        const doc = ledger.docs.find((entry) => entry.no === documentRef && entry.kind === kind);
+        if (!doc) return { text: `I do not have ${documentRef}. Say *my ${kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
+        if (!doc.text) return { text: `${documentRef} has no saved message text, so I cannot send it. Please prepare it again.` };
+        const to = normaliseZaNumber(recipient);
+        if (!to) return { text: 'I could not verify that as a South African cellphone number. Nothing has been sent.' };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: documentRef, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
-    }
     // Explicit pending approvals take precedence over conversational offers.
     // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
     if (session.offer && !buttonPayload && !this._offering) {
