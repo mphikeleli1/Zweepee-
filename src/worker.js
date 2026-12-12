@@ -1107,12 +1107,13 @@ export default {
           : null;
         const journeyStateSnapshot = buildJourneyStateSnapshot(savedSessionState || {}, savedEmploymentState);
         const interpretationStateVersion = await createStateVersion(journeyStateSnapshot);
+        const googleWorkspaceJourney = getGoogleWorkspaceJourneyContext(savedSessionState);
         const activeJourney = savedSessionState?.pendingAccountErasure
           ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
-          : savedSessionState?.pendingUniversalExecution
-            ? { type: 'external_action_approval', currentQuestion: `A prepared ${savedSessionState.pendingUniversalExecution.service || 'Google Workspace'} action (${savedSessionState.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } }
-            : getGoogleWorkspaceJourneyContext(savedSessionState)
-              ? getGoogleWorkspaceJourneyContext(savedSessionState)
+          : googleWorkspaceJourney
+            ? googleWorkspaceJourney
+            : savedSessionState?.pendingUniversalExecution
+              ? { type: 'external_action_approval', currentQuestion: `A prepared ${savedSessionState.pendingUniversalExecution.service || 'Google Workspace'} action (${savedSessionState.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } }
               : savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
                 ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
                 : null;
