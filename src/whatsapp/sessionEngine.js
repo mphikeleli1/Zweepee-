@@ -411,6 +411,9 @@ export class WhatsAppSessionEngine {
         expectedMessageId = standaloneMessageId;
       }
     }
+      if (standalone.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
+        return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.' };
+      }
     const frontDoorSession = await this.getSession(waId);
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
@@ -2590,12 +2593,9 @@ export class WhatsAppSessionEngine {
       return { text: `Send your updated full menu for *${existing.restaurantName}*, one item and price per line. I will show it back to you for confirmation before replacing the live menu.` };
     }
 
-    // A direct answer to mrAI's food-budget question belongs to that food conversation,
-    // not to the money/payment intent classifier.
-    if (!buttonPayload && session.foodRecommendationPending) {
-      }
-
-    const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+    // A budget is accepted only as an AI-confirmed answer to the active food question.
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.foodRecommendationPending) {
+      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
       if (budgetMatch) {
         const budget = Number(budgetMatch[1].replace(',', '.'));
         if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
@@ -2608,8 +2608,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // The next reply after a food budget is the requested food type, not a new unrelated intent.
-    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim()) {
+    // Only an AI-confirmed answer to the active food question may drive catalogue lookup.
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.foodRecommendationAwaitingFoodType && text.trim()) {
       const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
       const matches = await this.commerce.searchCatalog(text.trim());
       const withinBudget = matches.filter((item) =>
@@ -2632,7 +2632,7 @@ export class WhatsAppSessionEngine {
       }
       // Do not invent menu items or silently lose the customer's budget.
       return {
-        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
+        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nThe budget is still saved. Send another food category if you want a different catalogue search.`
       };
     }
 
