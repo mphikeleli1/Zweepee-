@@ -503,6 +503,39 @@ test('a new AI-classified task pauses an active commerce step without discarding
 });
 
 
+
+test('selected task redispatch uses the saved validated intent without a second AI classification', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-plan-dispatch', step: 'STATE_IDLE', cart: [],
+    pendingOrchestration: {
+      version: 1, activeTaskId: null, status: 'AWAITING_TASK_SELECTION',
+      tasks: [{
+        id: 1, intent: 'LEGAL_HELP', summary: 'Prepare a legal-support pack',
+        evidence: 'I need help finding an attorney',
+        route: { dispatch: 'GUIDED_PREPARATION', handler: 'LEGAL_HELP' },
+        entities: {}, status: 'PENDING'
+      }]
+    }
+  };
+  engine.inMemorySessions.set('session:user-plan-dispatch', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: '1', answer_value: '1' }
+    } },
+    messageId: 'plan-dispatch-1', actorId: 'user-plan-dispatch', rawText: '1',
+    stateVersion: 1, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage(
+    'user-plan-dispatch', '1', null, null, built.envelope, 'plan-dispatch-1'
+  );
+  assert.equal(result.type, 'GUIDED_PREPARATION');
+  assert.match(result.text, /Task 1: Prepare a legal-support pack/);
+  assert.equal(session.pendingOrchestration.tasks[0].status, 'ACTIVE');
+  assert.equal(session.orchestrationDispatch, undefined);
+});
+
 test('task selection rejects a stale orchestration-plan answer', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {
