@@ -302,7 +302,7 @@ test('Sentinel approval cannot be created or approved without durable D1 storage
   assert.match(preview, /secure single-use approval storage is not connected/i);
   const result = await engine.handleIncomingMessage(phone,'YES');
   assert.equal(result.phoneCall?.authorized, undefined);
-  assert.ok(engine.session.offer);
+  assert.equal(engine.session.pendingUniversalExecution, undefined);
   assert.match(result.text, /secure single-use approval storage is unavailable/i);
 });
 
