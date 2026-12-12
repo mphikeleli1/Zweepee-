@@ -199,14 +199,39 @@ function whatsappEmailHarness() {
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.aiInterpreter = async (text, context = null) => {
-    const values = context?.activeJourney?.answerContract?.values || [];
-    if (values.length) {
-      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
-        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+    const message = String(text).trim();
+    const contract = context?.activeJourney?.answerContract;
+    if (contract?.type === 'choice') {
+      const values = contract.values || [];
+      const value = /^(yes|y|approve|send it)$/i.test(message) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(message) ? (values.includes('no') ? 'no' : values[values.length - 1])
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
-    const isNewRequest = /\bjoke\b/i.test(String(text));
+    if (contract?.type === 'free_text') {
+      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:'answer' } } };
+    }
+    const operations = [
+      [/^(show|list|check|search|find).*drive|drive.*(search|file)/i,'DRIVE_SEARCH'],
+      [/^(open|get|read).*drive file/i,'DRIVE_GET_FILE'],
+      [/^(check|show|read|search).*inbox|gmail/i,'GMAIL_SEARCH'],
+      [/^(open|read).*message/i,'GMAIL_GET_MESSAGE'],
+      [/calendar|upcoming events/i,'CALENDAR_LIST'],
+      [/^(send|write|compose).*email/i,'EMAIL_SEND'],
+      [/^(create|add|schedule).*calendar.*(event|appointment)|^(create|add|schedule).*event/i,'CALENDAR_CREATE'],
+      [/^(create|make).*document|google doc/i,'DOC_CREATE'],
+      [/^(create|make|save).*file.*drive/i,'DRIVE_CREATE_FILE'],
+      [/^(edit|update|replace).*file.*drive/i,'DRIVE_EDIT_FILE'],
+      [/^(rename|change name).*file.*drive/i,'DRIVE_RENAME_FILE'],
+      [/^(show|list|open).*files.*folder/i,'DRIVE_LIST_FOLDER'],
+      [/^(create|make).*folder.*drive/i,'DRIVE_CREATE_FOLDER'],
+      [/^(share|give access).*file.*drive/i,'DRIVE_SHARE_FILE'],
+      [/^move.*file.*drive/i,'DRIVE_MOVE_FILE'],
+      [/^(delete|trash|remove).*file.*drive/i,'DRIVE_DELETE_FILE']
+    ];
+    const match = operations.find(([pattern]) => pattern.test(message));
+    if (match) return { ok:true, interpretation:{ tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:text,confidence:0.99,entities:{operation:match[1]}}], active_journey_response:{is_answer:false,evidence:'',answer_value:''} } };
+    const isNewRequest = /\\bjoke\\b/i.test(String(text));
     return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
