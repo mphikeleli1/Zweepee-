@@ -3310,6 +3310,7 @@ export default {
           o.courier_booking_attempt_count, o.courier_booking_attempted_at,
           o.recovery_quote_state, o.recovery_quote_attempted_at, o.recovery_quote_error,
           o.prep_status, o.prep_started_at, o.prep_deadline_at, o.prep_revised_deadline_at,
+          o.customer_cancel_requested_at,
           rq.approval_id AS recovery_approval_id,
           rq.provider_id AS recovery_provider_id,
           rq.provider_name AS recovery_provider_name,
@@ -3345,7 +3346,10 @@ export default {
                 AND latest.offer_state IN ('UNCERTAIN','BOOKED','REJECTED')
               ORDER BY latest.created_at DESC LIMIT 1
             )
-          WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
+          WHERE (o.status='PAID' AND o.prep_status='UNRESOLVED'
+              AND o.customer_cancel_requested_at IS NOT NULL
+              AND o.courier_booking_state='NOT_STARTED' AND o.courier_booking_id IS NULL)
+            OR (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
               AND o.courier_booking_state='REJECTED')
             OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
               AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
