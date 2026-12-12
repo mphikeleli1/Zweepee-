@@ -413,9 +413,10 @@ export class EmploymentJourneyEngine {
     const pendingByApplication = profile.leverPendingApplications &&
       typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
       ? profile.leverPendingApplications : {};
-    const pending = Object.values(pendingByApplication)
+    const selectedPending = Object.values(pendingByApplication)
       .filter((item) => item && item.applicationId && Array.isArray(item.questions) && item.index < item.questions.length)
       .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null;
+    const pending = selectedPending ? { ...selectedPending, stateVersion: Number(selectedPending.stateVersion) || 1 } : null;
     return { success: true, status: pending ? 'PENDING_QUESTIONS_FOUND' : 'NO_PENDING_QUESTIONS', pending };
   }
 
