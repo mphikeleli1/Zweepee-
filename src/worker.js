@@ -1574,14 +1574,14 @@ export default {
           }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
-        sessionEngine.handleIncomingMessage = async (id, text, btn, loc, envelope) => {
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc, envelope, expectedMessageId) => {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
             const s1 = await sessionEngine.getSession(id);
             const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
             if (mapped) { btn = mapped; incoming = ''; }
           }
-          const res = await innerHandle(id, incoming, btn, loc, envelope);
+          const res = await innerHandle(id, incoming, btn, loc, envelope, expectedMessageId);
           const s2 = await sessionEngine.getSession(id);
           s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
           await sessionEngine.saveSession(id, s2);
