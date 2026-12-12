@@ -55,7 +55,7 @@ test('only one live approval reservation can exist per actor across capabilities
   const db = lockDb();
   const hash = await hashApprovalPayload({ to: '27820000000', text: 'exact message' });
   const first = await reserveActionApproval(db, {
-    userId: '27820000000', approvalId: 'sentinel-1', domain: 'SENTINEL',
+    userId: '27820000000@c.us', approvalId: 'sentinel-1', domain: 'SENTINEL',
     action: 'SEND_MESSAGE', resourceId: 'MSG-1', payloadHash: hash,
     expiresAt: 2000, now: 1000
   });
