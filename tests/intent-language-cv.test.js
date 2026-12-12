@@ -63,3 +63,22 @@ test('AI-generated summaries cannot invent or select a destination', () => {
   assert.notEqual(plan[0].destinationId, 'ACCOMMODATION');
   assert.notEqual(plan[0].destination, 'Hotels and short-stay accommodation');
 });
+
+
+test('AI distinguishes CV delivery and job-search controls from other employment requests', () => {
+  const prompt = buildMessages('Please send my CV and pause my job search')[0].content;
+  assert.match(prompt, /CV_DELIVERY/);
+  assert.match(prompt, /JOB_SEARCH_CONTROL/);
+  assert.ok(INTENT_WHITELIST.includes('CV_DELIVERY'));
+  assert.ok(INTENT_WHITELIST.includes('JOB_SEARCH_CONTROL'));
+  const delivery = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'CV_DELIVERY', summary: 'send existing CV', evidence: 'send my CV', confidence: 0.97 }]
+  }, 'Please send my CV');
+  assert.equal(delivery.tasks[0].intent, 'CV_DELIVERY');
+  const control = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'JOB_SEARCH_CONTROL', summary: 'pause job search', evidence: 'pause my job search', entities: { action: 'PAUSE' }, confidence: 0.97 }]
+  }, 'Please pause my job search');
+  assert.equal(control.tasks[0].entities.action, 'PAUSE');
+});
