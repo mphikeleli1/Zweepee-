@@ -371,7 +371,7 @@ export class RestaurantMenuService {
           actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
       WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='READY'
         AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
-        AND expected_courier_share_cents=? AND expected_platform_share_cents=?)
+        AND expected_courier_share_cents=? AND expected_platform_share_cents=?`)
       .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
         String(offer.approval_id), reference, courier, integration + paystack).run();
     if (Number(result?.meta?.changes || 0) === 1) {
