@@ -4775,34 +4775,8 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    // Resolve tied standalone destinations before any legacy vertical can claim the message.
-    const earlyDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (earlyDestinationMatch?.ambiguous) {
-      const existingTasks = session.pendingOrchestration?.tasks || [];
-      if (existingTasks.some((item) => ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) {
-        return { text: 'You already have saved tasks. Finish or review those first, or use *add request: ...* to add this request without losing your list.' };
-      }
-      const clarificationTask = {
-        id: 1,
-        intent: 'OTHER',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: earlyDestinationMatch.alternatives || [],
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: { handler: 'DESTINATION_CLARIFICATION', dispatch: 'DESTINATION_CLARIFICATION', candidates: earlyDestinationMatch.alternatives || [], capability: 'clarification-required', availability: 'AWAITING_USER_CHOICE' },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-      await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
-    }
-
-    const directDestination = resolveDestination(text);
-    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
+    // Destination routing comes only from the validated AI task envelope.
+    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
       const fstart = startFlow(ruleBook, text, userProfile.name);
@@ -4810,7 +4784,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (interpretedIntents.has('NSFAS') || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
       const fstart = startFlow(NSFAS, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
