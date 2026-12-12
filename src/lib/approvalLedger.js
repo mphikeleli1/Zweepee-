@@ -34,6 +34,15 @@ export async function reserveActionApproval(db, { userId, approvalId, domain, ac
       resource_id=excluded.resource_id, payload_hash=excluded.payload_hash,
       expires_at=excluded.expires_at, created_at=excluded.created_at
     WHERE mrai_action_approval_locks.expires_at <= excluded.created_at
+       OR (
+         mrai_action_approval_locks.approval_id = excluded.approval_id
+         AND mrai_action_approval_locks.domain = excluded.domain
+         AND mrai_action_approval_locks.action = excluded.action
+         AND mrai_action_approval_locks.resource_id = excluded.resource_id
+         AND mrai_action_approval_locks.payload_hash = excluded.payload_hash
+         AND mrai_action_approval_locks.expires_at = excluded.expires_at
+         AND mrai_action_approval_locks.expires_at > excluded.created_at
+       )
   `).bind(canonicalActorId(userId), approvalId, domain, action, resourceId, payloadHash, expiry, now).run();
   return Number(result.meta?.changes || 0) === 1;
 }
