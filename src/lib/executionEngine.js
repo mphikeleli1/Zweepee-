@@ -219,7 +219,7 @@ export class AgentExecutionEngine {
       'SELECT status, actor_id, expires_at FROM agent_executions WHERE execution_id=?'
     ).bind(executionId).first();
     if (!row || row.actor_id !== actorId) return { success: false, status: 'EXECUTION_NOT_FOUND' };
-    if (!['AWAITING_APPROVAL', 'AWAITING_USER_PORTAL'].includes(row.status)) {
+    if (!['AWAITING_APPROVAL', 'APPROVED', 'AWAITING_USER_PORTAL'].includes(row.status)) {
       return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF' };
     }
     if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
@@ -231,7 +231,7 @@ export class AgentExecutionEngine {
     }
     await this.db.prepare(`
       UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
-        portal_url=?, expires_at=?, updated_at=? WHERE execution_id=? AND actor_id=?
+        portal_url=?, expires_at=?, updated_at=? WHERE execution_id=? AND actor_id=? AND status IN ('APPROVED','AWAITING_APPROVAL','AWAITING_USER_PORTAL')
     `).bind(portalUrl, new Date(Date.parse(this.clock()) + 30 * 24 * 60 * 60 * 1000).toISOString(), this.clock(), executionId, actorId).run();
     return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl };
   }
