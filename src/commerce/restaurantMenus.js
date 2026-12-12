@@ -378,7 +378,7 @@ export class RestaurantMenuService {
         !/^[1-9][0-9]{0,19}$/.test(tx) || BigInt(tx) > 18446744073709551615n ||
         !/^CHARGE_[1-9][0-9]{0,19}$/.test(event) ||
         !Number.isSafeInteger(amount) || amount <= 0 ||
-        !Number.isSafeInteger(paid) || paid <= 0 ||
+        !Number.isSafeInteger(paid) || paid <= 0 || paid > Number(now) ||
         !Number.isSafeInteger(courier) || courier <= 0 ||
         !Number.isSafeInteger(integration) || integration < 0 ||
         !Number.isSafeInteger(paystack) || paystack < 0 ||
