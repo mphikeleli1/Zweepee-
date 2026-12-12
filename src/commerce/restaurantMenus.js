@@ -1936,6 +1936,7 @@ export class RestaurantMenuService {
         WHERE order_id=? AND status='PAID' AND payment_status='PAID'
           AND payment_split_state='VERIFIED'
           AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
+          AND customer_cancel_requested_at IS NULL
           AND courier_booking_id IS NULL
           AND EXISTS (
             SELECT 1 FROM restaurant_menus m
