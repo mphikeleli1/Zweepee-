@@ -1171,6 +1171,19 @@ export default {
               knownFields: candidates.map((item) => item.label).filter(Boolean)
             };
           }
+          if (savedWhatsAppSession?.heavyweightJourney?.destinationId) {
+            const journey = savedWhatsAppSession.heavyweightJourney;
+            const guide = getHeavyweightGuide(journey.destinationId);
+            const currentStep = guide?.steps?.[Number(journey.stepIndex) || 0];
+            if (currentStep) return {
+              type: 'heavyweight-guide',
+              step: String(journey.stepIndex || 0),
+              stateVersion: Number(journey.stateVersion) || null,
+              currentQuestion: currentStep.question,
+              answerContract: { type: 'free_text', maxLength: 600, sensitiveDataForbidden: true },
+              knownFields: Object.keys(journey.answers || {})
+            };
+          }
           if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
             const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
             const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
@@ -1266,6 +1279,7 @@ export default {
           messageId: interpretationMessageId,
           actorId: sender,
           rawText: incomingForIntent,
+          stateVersion: activeJourneyContext?.stateVersion ?? null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
