@@ -45,7 +45,7 @@ import { buildCv, getCvMissingFields, getCvStorage } from './employment/cvBuilde
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
-import { createInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from './lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot, getGoogleWorkspaceJourneyContext } from './lib/interpretationEnvelope.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1111,9 +1111,11 @@ export default {
           ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
           : savedSessionState?.pendingUniversalExecution
             ? { type: 'external_action_approval', currentQuestion: `A prepared ${savedSessionState.pendingUniversalExecution.service || 'Google Workspace'} action (${savedSessionState.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } }
-            : savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-              ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-              : null;
+            : getGoogleWorkspaceJourneyContext(savedSessionState)
+              ? getGoogleWorkspaceJourneyContext(savedSessionState)
+              : savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
+                ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+                : null;
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
