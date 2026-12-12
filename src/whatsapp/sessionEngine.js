@@ -5792,16 +5792,11 @@ export class WhatsAppSessionEngine {
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
     if (intentMode === INTENT_MODES.BUSINESS_AGENCY_REQUEST) {
       return {
-        text: `💼 *myAI™ Business AI Employee*\n` +
-          `───────────────\n\n` +
-          `I can build a dedicated *Business Agent* customized specifically for your business!\n\n` +
-          `*Your Business AI Employee includes:*\n` +
-          `• 📊 Basic Bookkeeping & Cash Flow summaries\n` +
-          `• 🧾 Instant PDF Invoice & Quote Generation on WhatsApp\n` +
-          `• 📋 Employer Records & CCMA-compliant employment contracts\n` +
-          `• 🛒 24/7 Customer Query & Booking Management\n\n` +
-          `*Subscription:* R180.00 / month (configurable)\n\n` +
-          `Would you like me to assemble your Business Agent now?`,
+        text: `💼 *Business-agent setup*\\n` +
+          `───────────────\\n\\n` +
+          `I can collect your business name and product/service list as a draft.\\n\\n` +
+          `Live publishing, customer bookings, bookkeeping, invoicing and subscription billing are not connected in this build. I will not quote a subscription price or claim those services are active.\\n\\n` +
+          `Would you like to prepare a business listing draft?`,
         buttons: [
           { type: 'reply', reply: { id: 'start_business_bot', title: '🚀 Build My Business Bot' } },
           { type: 'reply', reply: { id: 'tap_cancel_biz', title: '❌ Not Right Now' } }
