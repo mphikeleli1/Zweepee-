@@ -938,7 +938,7 @@ test('courier booking persistence refuses a booking ID already assigned to anoth
   const db = { prepare(sql) { return { bind(...args) { captured = { sql, args }; return { run: async () => ({ meta: { changes: 0 } }) }; } }; } };
   const result = await new RestaurantMenuService(db).recordCourierBooking({ orderId: 'order-new', bookingId: 'picup-booking-shared', trackingUrl: null, etaMinutes: 25 });
   assert.equal(result.updated, false);
-  assert.match(captured.sql, /NOT EXISTS \\(SELECT 1 FROM restaurant_orders other/);
+  assert.ok(captured.sql.includes('NOT EXISTS (SELECT 1 FROM restaurant_orders other'));
   assert.deepEqual(captured.args.slice(-2), ['picup-booking-shared', 'order-new']);
 });
 
