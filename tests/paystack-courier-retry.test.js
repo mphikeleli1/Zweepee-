@@ -4,6 +4,7 @@ import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure, isVa
 import { TransportAggregator } from '../src/transport/aggregator.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { readFile } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
   const order = {
@@ -246,4 +247,12 @@ test('Paystack webhook signature rejects malformed and non-hex SHA-512 digests b
   assert.equal(await gateway.verifyWebhookSignature('payload', 'a'.repeat(127)), false);
   assert.equal(await gateway.verifyWebhookSignature('payload', 'g'.repeat(128)), false);
   assert.equal(await gateway.verifyWebhookSignature('payload', 'a'.repeat(130)), false);
+});
+
+test('accepts a correctly signed raw Paystack webhook body', async () => {
+  const secret = 'sk_live_test_key';
+  const rawBody = '{"event":"charge.success","data":{"reference":"mrai-food-12345678"}}';
+  const signature = createHmac('sha512', secret).update(rawBody).digest('hex');
+  const gateway = new PaystackPaymentGateway(secret);
+  assert.equal(await gateway.verifyWebhookSignature(rawBody, signature), true);
 });
