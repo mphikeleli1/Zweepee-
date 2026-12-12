@@ -209,7 +209,8 @@ function whatsappEmailHarness() {
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
     const isNewRequest = /\bjoke\b/i.test(String(text));
-    if (context?.activeJourney && !values.length && !isNewRequest) {
+    const isGoogleCommand = /^(send|write|compose).*email|^search drive |^(create|make|save).*drive|^(edit|update|replace).*drive|^(rename|change name).*drive|^(show|list|open).*files .*folder|^(check|show|read).*calendar|^(check|show|read) (my )?(inbox|gmail)|^(create|add|schedule).*calendar|^(create|make).*doc/i.test(String(text));
+    if (context?.activeJourney && !values.length && !isNewRequest && !isGoogleCommand) {
       return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:text } } };
     }
     const lower = String(text).toLowerCase();
@@ -738,4 +739,16 @@ test('a new request does not overwrite an active Gmail draft answer', async () =
   assert.equal(calls.execute,0);
   assert.equal(engine.session.universalEmailDraft.step,draftBefore.step);
   assert.equal(engine.session.universalEmailDraft.to,draftBefore.to);
+});
+
+
+test('a new Google operation cannot overwrite an active Gmail draft', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  const before = { ...engine.session.universalEmailDraft };
+  const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
+  assert.match(result.text,/current Google Workspace task is saved/i);
+  assert.equal(engine.session.universalEmailDraft.step,before.step);
+  assert.equal(engine.session.universalEmailDraft.to,before.to);
+  assert.equal(calls.execute,0);
 });
