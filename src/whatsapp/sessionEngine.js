@@ -2363,7 +2363,6 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
-    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (activeGoogleJourneyType === 'google_drive_browse' && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -2540,7 +2539,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const inlineTitle = normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
+      const inlineTitle = String(googleWorkspaceEntities.title || '').trim().slice(0, 180) || null;
       if (inlineTitle) {
         try {
           const prepared = await service.prepare({
@@ -2854,7 +2853,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
     if (activeGoogleJourneyType === 'google_drive_file_selection' && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
@@ -2894,7 +2892,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const calendarCommand = normalisedMessage.toLowerCase();
     if (googleWorkspaceOperation === 'CALENDAR_LIST') {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
@@ -2913,7 +2910,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const gmailCommand = normalisedMessage.toLowerCase();
     if (['GMAIL_SEARCH','GMAIL_GET_MESSAGE'].includes(googleWorkspaceOperation)) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
