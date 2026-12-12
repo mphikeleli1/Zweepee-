@@ -2327,8 +2327,8 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Route explicit Drive commands before any conversational/AI intent handling.
-    // This is deterministic and must never fall through to the generic assistant.
+    // Handle Drive selections only after the front-door AI has confirmed the exact pending question.
+    // Numeric choices are still validated against the current persisted option list.
     const earlyDriveSession = await this.getSession(waId);
     const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
     if (hasActiveGoogleDraft && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
