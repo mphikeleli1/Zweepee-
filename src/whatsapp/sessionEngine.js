@@ -2646,7 +2646,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
+        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, problemId: item.route.problemId || item.problemId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
@@ -4967,7 +4967,7 @@ export class WhatsAppSessionEngine {
             String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase()) {
           return { text: 'I have not advanced this Rule Book journey because the AI could not confirm that your entire message answers its current question. Your saved progress is unchanged. Please answer the question shown, or tell me what new task you want.' };
         }
-        const fres = stepFlow(frb, session.flow, text);
+        const fres = stepFlow(frb, session.flow, text, interpretationEnvelope?.activeJourneyResponse?.answerValue);
         session.flow = fres.state;
         if (fres.rejected && fres.state && fres.state.fails >= 2) { // two refused answers in a row: pause instead of nagging
           session.parkedFlow = { ...fres.state, parkedAt: Date.now() }; session.flow = null;
@@ -4997,13 +4997,14 @@ export class WhatsAppSessionEngine {
     const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
-      const fstart = startFlow(ruleBook, text, userProfile.name);
+      const fstart = startFlow(ruleBook, text, userProfile.name, null, orchestrationDispatch?.problemId);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (interpretedIntents.has('NSFAS') || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
-      const fstart = startFlow(NSFAS, text, userProfile.name);
+      const nsfasProblemId = orchestrationDispatch?.problemId || interpretationEnvelope?.tasks?.find(task => task.intent === 'NSFAS')?.entities?.problemId;
+      const fstart = startFlow(NSFAS, text, userProfile.name, null, nsfasProblemId);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text };
@@ -5124,7 +5125,9 @@ export class WhatsAppSessionEngine {
       }
       const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
       if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
-      const st = startFlow(rb, textIn, userProfile.name, pre);
+      const taskForRuleBook = interpretationEnvelope?.tasks?.find(task => ['TRADES_HIRE', 'BUSINESS_HELP'].includes(task.intent));
+      const aiProblemId = orchestrationDispatch?.problemId || taskForRuleBook?.entities?.problemId || null;
+      const st = startFlow(rb, textIn, userProfile.name, pre, aiProblemId);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
@@ -6284,7 +6287,8 @@ export class WhatsAppSessionEngine {
         this._lastAiInterpretation = null;
         if (ai && ai.ok) {
           if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
-            const fstart = startFlow(NSFAS, text, userProfile.name);
+            const nsfasTask = ai.interpretation.tasks.find(task => task.intent === 'NSFAS');
+            const fstart = startFlow(NSFAS, text, userProfile.name, null, nsfasTask?.entities?.problemId);
             session.flow = fstart.state;
             await this.saveSession(waId, session);
             return { text: fstart.text };
