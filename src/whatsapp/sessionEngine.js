@@ -3266,8 +3266,8 @@ export class WhatsAppSessionEngine {
         objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
       };
     }
-    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
-      const classification = documentReply;
+    if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload && aiConfirmedJourneyAnswer) {
+      const classification = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || documentReply).toUpperCase();
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
