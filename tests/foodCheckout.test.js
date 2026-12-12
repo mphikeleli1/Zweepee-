@@ -386,7 +386,7 @@ test('food order status explains paid courier quote expiry and uncertain booking
 test('courier booking adapter rejects an expired quote before making a provider request', async () => {
   let calls = 0;
   const adapter = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token' },
+    env: { COURIER_BOOKINGS_URL: 'https://courier.example/bookings', COURIER_BOOKINGS_TOKEN: 'token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => { calls += 1; return new Response('{}', { status: 200 }); }
   });
   const result = await adapter.bookLiveDelivery({
@@ -408,7 +408,7 @@ test('courier booking adapter requires configuration and complete order inputs',
   assert.equal(unconfigured.errorCode, 'COURIER_BOOKING_NOT_CONFIGURED');
 
   const configured = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => { throw new Error('Must not call with incomplete input'); }
   });
   const invalid = await configured.bookLiveDelivery({
@@ -421,7 +421,7 @@ test('courier booking adapter requires configuration and complete order inputs',
 test('courier booking adapter confirms only a matching provider booking', async () => {
   let request;
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return new Response(JSON.stringify({
@@ -456,7 +456,7 @@ test('courier booking adapter confirms only a matching provider booking', async 
 
 test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({
       bookingCreated: false, retryable: true
     }), { status: 503, headers: { 'Content-Type': 'application/json' } })
@@ -472,7 +472,7 @@ test('courier booking is retryable only when provider explicitly confirms no boo
 
 test('courier booking does not retry a server error without explicit no-booking evidence', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({ message: 'temporary failure' }), { status: 503 })
   });
   const result = await transport.bookLiveDelivery({
@@ -486,7 +486,7 @@ test('courier booking does not retry a server error without explicit no-booking 
 
 test('courier booking adapter treats mismatched or unconfirmed provider responses as uncertain', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response(JSON.stringify({
       status: true,
       booking: { bookingId: 'booking-123', providerId: 'other', status: 'PENDING', etaMinutes: 30 }
@@ -540,7 +540,7 @@ test('courier quote adapter rejects oversized provider responses', async () => {
 
 test('courier booking treats oversized acknowledgements as uncertain, not safe to retry', async () => {
   const transport = new TransportAggregator({
-    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token' },
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
     fetchImpl: async () => new Response('{}', {
       status: 200, headers: { 'Content-Length': '70000', 'Content-Type': 'application/json' }
     })
