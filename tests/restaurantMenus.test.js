@@ -833,10 +833,11 @@ test('does not reapply duplicate courier status webhooks', async () => {
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => ({ order_id: 'order-1', delivery_status: 'PICKED_UP' }),
-        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP' }),
+        sql, args
       })
-    })
+    }),
+    batch: async statements => { writes.push(...statements); return statements.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).updateCourierStatus({
     bookingId: 'booking-1', status: 'PICKED_UP'
@@ -851,16 +852,18 @@ test('accepts a forward courier status transition once', async () => {
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => ({ order_id: 'order-1', delivery_status: 'PICKED_UP' }),
-        run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP' }),
+        sql, args
       })
-    })
+    }),
+    batch: async statements => { writes.push(...statements); return statements.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).updateCourierStatus({
     bookingId: 'booking-1', status: 'IN_TRANSIT'
   });
   assert.equal(result.updated, true);
-  assert.equal(writes.length, 1);
+  assert.equal(result.notificationQueued, true);
+  assert.equal(writes.length, 2);
 });
 
 
