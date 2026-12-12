@@ -2259,10 +2259,10 @@ export class WhatsAppSessionEngine {
           const internalInterpretation = await this.aiInterpreter(rawInboundText, {
             activeJourney: gateSession?.pendingAccountErasure
               ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
-              : gateSession?.pendingUniversalExecution
-                ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
-                : getGoogleWorkspaceJourneyContext(gateSession)
-                  ? getGoogleWorkspaceJourneyContext(gateSession)
+              : getGoogleWorkspaceJourneyContext(gateSession)
+                ? getGoogleWorkspaceJourneyContext(gateSession)
+                : gateSession?.pendingUniversalExecution
+                  ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
                   : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
                     ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
                     : null
