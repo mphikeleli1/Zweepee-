@@ -156,8 +156,8 @@ test('D1 execution store persists expiry and enforces it in the atomic approval 
     errorCode: null, createdAt: row.created_at, updatedAt: row.updated_at,
     expiresAt: row.expires_at
   });
-  assert.match(statements[0].sql, /created_at,updated_at,expires_at/);
-  assert.equal(statements[0].args[15], row.expires_at);
+  assert.match(statements[1].sql, /created_at,updated_at,expires_at/);
+  assert.equal(statements[1].args[15], row.expires_at);
 
   const loaded = await store.get('exec-d1');
   assert.equal(loaded.expiresAt, row.expires_at);
