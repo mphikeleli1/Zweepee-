@@ -472,3 +472,59 @@ test('AI independently checks an active answer for hidden new requests', async (
   assert.equal(result.interpretation.verification.outcome, 'new-request-detected');
   assert.equal(calls.length, 2);
 });
+
+
+test('AI active journey: a second model saying only no-new-request cannot authorise an answer', async () => {
+  const calls = [];
+  const env = { AI: { run: async (model) => {
+    calls.push(model);
+    if (calls.length === 1) return { response: JSON.stringify({
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: 'yes' }
+    }) };
+    return { response: JSON.stringify({
+      language: 'en', tasks: [{ intent: 'OTHER', summary: 'unclear', evidence: 'Yes', entities: {}, missing: [], confidence: 0.9 }],
+      active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+    }) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /not independently confirmed/);
+});
+
+test('AI active journey: both models must independently confirm the exact answer and value', async () => {
+  let calls = 0;
+  const answer = {
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: 'yes' }
+  };
+  const env = { AI: { run: async () => {
+    calls += 1;
+    return { response: JSON.stringify(answer) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.answer_value, 'yes');
+  assert.equal(result.interpretation.verification.outcome, 'exact-journey-answer-confirmed');
+  assert.equal(calls, 2);
+});
+
+test('AI active journey: verifier disagreement on the mapped choice fails closed', async () => {
+  let calls = 0;
+  const env = { AI: { run: async () => {
+    calls += 1;
+    return { response: JSON.stringify({
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: calls === 1 ? 'yes' : 'no' }
+    }) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, false);
+});
