@@ -160,11 +160,12 @@ test('legacy heavyweight gate refuses to choose a tied destination automatically
 });
 
 
-test('standalone ambiguous wording is clarified and cannot select a destination without AI classification', async () => {
+test('test-only travel classification cannot bypass the disabled-flight boundary', async () => {
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27820000001', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
-  assert.match(result.text, /haven't yet matched that request to a verified mrAI service|could not reliably understand/i);
+  assert.match(result.text, /Flights are not switched on yet/i);
+  assert.match(result.text, /Nothing has been searched, booked or paid/i);
   assert.notEqual(result.type, 'DESTINATION_CLARIFICATION');
   assert.equal(engine.inMemorySessions.get('session:27820000001')?.pendingDestinationClarification, undefined);
 });
