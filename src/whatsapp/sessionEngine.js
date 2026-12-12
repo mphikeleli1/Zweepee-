@@ -3820,11 +3820,11 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
         }
         delete session.pendingDestinationClarification;
-        const nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+        let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
         for (const addition of additions) {
           if (plan.tasks.some((item) => item.intent === addition.intent && item.evidence === addition.evidence &&
               ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) continue;
-          plan.tasks.push({ ...addition, id: nextId + plan.tasks.length - (taskPlan ? taskPlan.tasks.length : 0) });
+          plan.tasks.push({ ...addition, id: nextId++ });
         }
         if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
         plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
