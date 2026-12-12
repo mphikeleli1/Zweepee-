@@ -168,7 +168,7 @@ test('flights are off by default: no invented offer, no stale-button payment', a
 });
 import { flowExpired } from '../src/lib/ruleBookEngine.js';
 test('flows expire when idle and the trade question rejects sentences', () => {
-  const st = sf(TRADES, "i'm a plumber quote", 'B').state;
+  const st = sf(TRADES, "i'm a plumber quote", 'B', null, 'QUOTE').state;
   assert.equal(flowExpired(st), false);
   assert.equal(flowExpired(st, Date.now() + 31 * 60 * 1000), true);
   const r = stf(TRADES, st, 'Book me flight to cpt');
@@ -189,7 +189,7 @@ test('fast lane reads items, customer and validity from one message; never guess
 });
 test('prefilled flow skips known questions and asks only what is missing', async () => {
   const pre = { business: 'Sipho Plumbing', vat: 'no', trade: 'plumber', customer: 'Ndakes', items: 'Geyser 1 x R4500.00', valid: '14' };
-  let r = sf(TRADES, 'quote', 'B', pre);
+  let r = sf(TRADES, 'quote', 'B', pre, 'QUOTE');
   assert.ok(/Question 5 of 9/.test(r.text));
   r = stf(TRADES, r.state, 'replace a geyser at 12 vilakazi street');
   r = stf(TRADES, r.state, '12 Vilakazi Street, Soweto');
