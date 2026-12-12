@@ -53,6 +53,7 @@ export class EmploymentJourneyEngine {
       'pendingDestinationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
+      'pendingAccountErasure',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
