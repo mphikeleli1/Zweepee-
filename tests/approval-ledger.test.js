@@ -239,3 +239,34 @@ test('approval reservations and consumption reject missing or malformed payload 
   }), /payloadHash/);
   assert.equal(db.rows.size, 0);
 });
+
+
+test('food delivery recovery uses a dedicated exact-action approval domain', async () => {
+  const db = lockDb();
+  const payload = {
+    orderId: 'food-order-123',
+    providerId: 'picup',
+    quoteId: 'picup-quote-456',
+    amountCents: 8250,
+    currency: 'ZAR',
+    expiresAt: 9000
+  };
+  const payloadHash = await hashApprovalPayload(payload);
+  const approval = {
+    userId: '27820000004',
+    approvalId: 'food-recovery-approval-1',
+    domain: 'FOOD_DELIVERY_RECOVERY',
+    action: 'APPROVE_REPLACEMENT_COURIER_QUOTE',
+    resourceId: payload.orderId,
+    payloadHash,
+    expiresAt: 8000,
+    now: 1000
+  };
+  assert.equal(await reserveActionApproval(db, approval), true);
+  assert.equal(await consumeActionApproval(db, {
+    ...approval, domain: 'RESTAURANT_MENU', now: 2000
+  }), null);
+  assert.ok(await consumeActionApproval(db, { ...approval, now: 2000 }));
+  assert.equal(db.tombstones.get(approval.approvalId)?.domain, 'FOOD_DELIVERY_RECOVERY');
+  assert.equal(await reserveActionApproval(db, { ...approval, approvalId: 'food-recovery-approval-2', now: 3000 }), true);
+});
