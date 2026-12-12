@@ -943,6 +943,21 @@ export class RestaurantMenuService {
       courier_booking_state: 'UNCERTAIN' } };
   }
 
+  async quarantineStaleCourierBookingClaims(now = Date.now(), leaseMs = 5 * 60 * 1000) {
+    if (!this.db || !Number.isSafeInteger(Number(now)) || Number(now) <= 0 ||
+        !Number.isSafeInteger(Number(leaseMs)) || Number(leaseMs) < 1000) return 0;
+    const result = await this.db.prepare(`UPDATE restaurant_orders
+      SET courier_booking_state='UNCERTAIN',
+          courier_booking_error='STALE_COURIER_BOOKING_CLAIM',
+          courier_failure_customer_notice_state='PENDING',
+          courier_failure_owner_notice_state='PENDING', updated_at=?
+      WHERE status='PAID' AND payment_status='PAID'
+        AND courier_booking_state='PROCESSING'
+        AND courier_booking_attempted_at<=? AND courier_booking_id IS NULL`)
+      .bind(Number(now), Number(now) - Number(leaseMs)).run();
+    return Number(result?.meta?.changes || 0);
+  }
+
   async claimCourierBooking(orderId) {
     if (!this.db || !String(orderId || '').trim()) return false;
     const now = Date.now();
