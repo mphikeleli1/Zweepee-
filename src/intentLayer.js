@@ -356,6 +356,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   BUSINESS_HELP: { handler: 'BUSINESS_SESSION', capability: 'business-assistance', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   BUSINESS_REGISTRATION: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'business-registration-pack', availability: 'RULEBOOK_REQUIRED' },
   WORK_ASSISTANT: { handler: 'WORK_SESSION', capability: 'work-task', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
+  WORKSPACE_ACTION: { handler: 'WORK_SESSION', capability: 'google-workspace-action', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   INSURANCE: { handler: 'SESSION_SERVICE_REFERRAL', capability: 'verified-insurance-referral', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   MONEY_PAYMENTS: { handler: 'PAYMENTS_SESSION', capability: 'payment-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
