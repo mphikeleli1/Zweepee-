@@ -143,3 +143,22 @@ test('customer restaurant cancellation queues an owner notice and never sends in
   assert.match(buttonCancelPath, /notificationQueued/);
   assert.doesNotMatch(buttonCancelPath, /outbound:/);
 });
+
+test('food-ready notification is tied to the exact successful ready transition', async () => {
+  const menus = await readFile(new URL('../src/commerce/restaurantMenus.js', import.meta.url), 'utf8');
+  const migration = await readFile(
+    new URL('../migrations/0064_restaurant_prep_ready_transition.sql', import.meta.url),
+    'utf8'
+  );
+  assert.match(migration, /ADD COLUMN prep_ready_at INTEGER/);
+  const start = menus.indexOf('async confirmOrderReady(');
+  const end = menus.indexOf('async reportPreparationDelay(', start);
+  assert.ok(start >= 0 && end > start);
+  const ready = menus.slice(start, end);
+  assert.match(ready, /prep_ready_at=\?/);
+  assert.match(ready, /payment_status='PAID'/);
+  assert.match(ready, /payment_split_state='VERIFIED'/);
+  assert.match(ready, /m\.owner_phone=\?/);
+  assert.match(ready, /AND prep_ready_at=\?/);
+  assert.match(ready, /:FOOD_READY/);
+});
