@@ -5719,8 +5719,8 @@ export class WhatsAppSessionEngine {
     }
     // Business-agent onboarding currently has no durable catalogue publisher or
     // subscription/payment activation. Keep collected details as a draft only.
+    const expectedBusinessStepVersion = Number(session.businessStepVersion) || 1;
     if (session.businessStep) {
-      const expectedBusinessStepVersion = Number(session.businessStepVersion) || 1;
       if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== expectedBusinessStepVersion) {
         return { text: 'I have not used that message to update your business-agent draft because it was not confirmed as an answer to the current question. Your saved draft is unchanged.' };
       }
