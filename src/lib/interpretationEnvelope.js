@@ -9,6 +9,8 @@ const MAX_TASKS = 6;
 const MAX_TEXT = 12000;
 const MAX_EVIDENCE = 200;
 
+const ACTIVE_JOURNEY_TYPES = new Set(['account_erasure_confirmation', 'external_action_approval', 'employment', 'google_docs_draft', 'gmail_draft', 'google_workspace_draft', 'google_drive_folder_search', 'google_drive_file_search', 'google_drive_rename', 'gmail_message_selection', 'google_drive_file_selection', 'google_drive_folder_selection', 'google_drive_destination_folder_selection']);
+
 const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
   CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
@@ -113,6 +115,7 @@ export function createInterpretationEnvelope({
   actorId,
   rawText,
   stateVersion = null,
+  activeJourneyType = null,
   allowedIntents = []
 } = {}) {
   if (interpretationResult?.ok !== true || !interpretationResult.interpretation) {
@@ -188,6 +191,7 @@ export function createInterpretationEnvelope({
       source: 'AI_INTERPRETATION',
       createdAt: Date.now(),
       stateVersion: stateVersion == null ? null : String(stateVersion).slice(0, 128),
+      activeJourneyType: ACTIVE_JOURNEY_TYPES.has(activeJourneyType) ? activeJourneyType : null,
       tasks: Object.freeze(validatedTasks),
       activeJourneyResponse,
       requiresClarification: validatedTasks.length === 0 && !activeJourneyResponse.isAnswer,
@@ -207,6 +211,9 @@ export function validateInterpretationEnvelope(envelope, {
 } = {}) {
   if (!envelope || envelope.version !== 1 || envelope.source !== 'AI_INTERPRETATION') {
     return { ok: false, code: 'MISSING_OR_INVALID_INTERPRETATION_ENVELOPE' };
+  }
+  if (envelope.activeJourneyType != null && !ACTIVE_JOURNEY_TYPES.has(envelope.activeJourneyType)) {
+    return { ok: false, code: 'INVALID_ACTIVE_JOURNEY_TYPE' };
   }
   if (stateVersion !== null && envelope.stateVersion !== stateVersion) {
     return { ok: false, code: 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH' };
