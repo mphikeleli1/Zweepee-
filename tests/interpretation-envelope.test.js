@@ -281,3 +281,24 @@ test('interpretation envelope preserves only allowlisted Google Workspace action
   assert.equal(result.envelope.tasks[0].entities.query, 'invoices');
   assert.equal(result.envelope.tasks[0].entities.injected, undefined);
 });
+
+
+test('empty AI classification cannot fall through to a legacy phrase handler', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'wamid.empty-classification';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+    } },
+    messageId,
+    actorId: '27820000000',
+    rawText: 'pause my restaurant',
+    allowedIntents
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'pause my restaurant', null, null, built.envelope, messageId
+  );
+  assert.match(result.text, /could not confirm what you want/i);
+  assert.equal(result.handled, undefined);
+});
