@@ -1102,13 +1102,45 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // Supply the AI with the exact active WhatsApp journey, not just the
+        // employment onboarding state. This makes approvals and multi-step
+        // Google Workspace drafts answerable only when the whole message
+        // genuinely answers the currently displayed question.
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const whatsappJourney = (() => {
+          const pending = savedWhatsAppSession?.pendingUniversalExecution;
+          if (pending) return {
+            type: 'google-workspace-action-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: `The exact ${pending.service || 'Google Workspace'} action preview is awaiting approval. Reply YES to perform only that exact preview, or NO to cancel it.`,
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
+          };
+          const submission = savedWhatsAppSession?.pendingAgentExecution;
+          if (submission) return {
+            type: 'official-submission-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: 'The prepared official submission pack is awaiting your explicit approval. Reply SUBMIT to approve this exact pack, or CANCEL to cancel it.',
+            answerContract: { type: 'choice', values: ['submit', 'cancel'] },
+            knownFields: [submission.executionId, submission.destinationId, submission.payloadHash].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.pendingAccountErasure) return {
+            type: 'account-erasure-confirmation',
+            step: 'AWAITING_CONFIRMATION',
+            currentQuestion: 'Account deletion is pending. Reply CONFIRM DELETE MY ACCOUNT to proceed, or CANCEL to keep the account.',
+            answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
+            knownFields: ['personal account erasure']
+          };
+          return null;
+        })();
+        const activeJourneyContext = savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
+          ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+          : whatsappJourney;
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-                  : null
+                activeJourney: activeJourneyContext
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
