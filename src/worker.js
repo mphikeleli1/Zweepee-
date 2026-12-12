@@ -2269,8 +2269,6 @@ export default {
           amount: amountCents, split: payload.data.split, fees: payload.data.fees,
           metadata: payload.data.metadata
         });
-        const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
-          Number(recoveryOffer.expected_platform_share_cents);
         const paidAt = typeof payload.data.paid_at === 'string' && payload.data.paid_at.trim()
           ? Date.parse(payload.data.paid_at) : NaN;
         const recorded = await restaurantOrders.markFoodDeliveryRecoveryPaymentVerified({
@@ -3297,7 +3295,8 @@ export default {
       const staleBefore = Date.now() - 5 * 60 * 1000;
       const [orders, inbound, actions, recoveryRefunds, recoveryPaymentReview, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
-          o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
+          o.payment_status, o.payment_split_state, o.payment_initialization_state,
+          o.payment_initialization_error, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
           o.courier_provider, o.courier_quote_id, o.courier_amount_cents,
           o.customer_total_cents, o.quote_expires_at,
@@ -3357,6 +3356,7 @@ export default {
                 )
               ))
             OR o.restaurant_notification_state='UNCERTAIN'
+            OR o.payment_initialization_state='UNCERTAIN'
             OR o.courier_booking_state='UNCERTAIN'
             OR o.courier_booking_customer_notice_state='UNCERTAIN'
             OR o.courier_booking_owner_notice_state='UNCERTAIN'
