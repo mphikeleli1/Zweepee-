@@ -14,3 +14,7 @@ ALTER TABLE restaurant_food_delivery_recovery_quotes
 CREATE UNIQUE INDEX idx_food_recovery_booking_id
   ON restaurant_food_delivery_recovery_quotes(courier_booking_id)
   WHERE courier_booking_id IS NOT NULL;
+
+CREATE UNIQUE INDEX idx_food_recovery_paystack_transaction
+  ON restaurant_food_delivery_recovery_quotes(paystack_transaction_id)
+  WHERE paystack_transaction_id IS NOT NULL;
