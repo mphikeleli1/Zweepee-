@@ -2563,8 +2563,12 @@ export class WhatsAppSessionEngine {
           : 'Order rejected. The customer notification is safely queued. No payment was taken.'
       };
     }
-    if (!buttonPayload && foodAction === 'CANCEL_ORDER') {
-      const orderId = String(foodTask?.entities?.orderId || '').trim();
+    // The exact customer command is parsed deterministically; cancellation must
+    // not depend on an AI intent classifier recognising the user's own order ID.
+    const explicitCancelOrderCommand = String(text || '').trim()
+      .match(/^CANCEL\\s+ORDER\\s+([A-Za-z0-9_-]{6,100})$/i);
+    if (!buttonPayload && (foodAction === 'CANCEL_ORDER' || explicitCancelOrderCommand)) {
+      const orderId = explicitCancelOrderCommand?.[1] || String(foodTask?.entities?.orderId || '').trim();
       if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
         return { text: 'I could not verify the exact order reference. No order was cancelled.' };
       }
