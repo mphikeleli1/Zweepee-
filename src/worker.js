@@ -2285,14 +2285,14 @@ export default {
             (provider, provider_event_id, payment_reference, amount_cents, currency, status,
              received_at, resolution_note, recovery_approval_id, provider_transaction_id,
              exception_type, resolution_evidence_json)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
             ON CONFLICT(provider, provider_event_id) DO UPDATE SET
               status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note,
               recovery_approval_id=excluded.recovery_approval_id,
               provider_transaction_id=excluded.provider_transaction_id,
               exception_type=excluded.exception_type,
               resolution_evidence_json=excluded.resolution_evidence_json`)
-            .bind(String(eventId), String(txId), amountCents, Date.now(),
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency || '').toUpperCase(), Date.now(),
               `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`,
               String(recoveryOffer.approval_id), String(providerTransactionId),
               recorded.quarantined ? 'RECOVERY_PAYMENT_EVIDENCE_MISMATCH' : 'RECOVERY_PAYMENT_STATE_CONFLICT',
