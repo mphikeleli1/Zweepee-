@@ -16,7 +16,7 @@ export class FoodDeliveryRecoveryRefundService {
         note.length < 10 || note.length > 500 || evidence.length < 8 || evidence.length > 500 ||
         /[\r\n<>]/.test(evidence)) return { requested: false, reason: 'INVALID_REFUND_REQUEST' };
     const offer = await this.db.prepare(`SELECT r.*, o.status AS order_status, o.delivery_status, o.payment_status,
-        o.payment_split_state, o.courier_booking_state, o.courier_booking_id
+        o.payment_split_state, o.courier_booking_state, o.courier_booking_id AS order_courier_booking_id
       FROM restaurant_food_delivery_recovery_quotes r
       JOIN restaurant_orders o ON o.order_id=r.order_id
       WHERE r.approval_id=? LIMIT 1`).bind(id).first();
@@ -25,7 +25,8 @@ export class FoodDeliveryRecoveryRefundService {
     const rejectedUnbooked = offer.offer_state === 'REJECTED' && offer.order_status === 'PAID' &&
       offer.courier_booking_state === 'REJECTED' && !offer.courier_booking_id;
     const bookedDeliveryFailed = offer.offer_state === 'BOOKED' && offer.order_status === 'DELIVERY_FAILED' &&
-      offer.delivery_status === 'FAILED' && Boolean(offer.courier_booking_id);
+      offer.delivery_status === 'FAILED' && offer.courier_booking_state === 'BOOKED' &&
+      Boolean(offer.courier_booking_id) && offer.courier_booking_id === offer.order_courier_booking_id;
     const eligible = offer.payment_state === 'VERIFIED' && offer.payment_reference && orderPaymentVerified &&
       Number.isSafeInteger(Number(offer.paid_at)) && Number(offer.customer_total_cents) > 0 &&
       (rejectedUnbooked || bookedDeliveryFailed);
@@ -44,7 +45,8 @@ export class FoodDeliveryRecoveryRefundService {
           AND ((r.offer_state='REJECTED' AND o.status='PAID'
               AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
             OR (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED'
-              AND o.delivery_status='FAILED' AND o.courier_booking_id IS NOT NULL))
+              AND o.delivery_status='FAILED' AND o.courier_booking_state='BOOKED'
+              AND r.courier_booking_id=o.courier_booking_id AND o.courier_booking_id IS NOT NULL))
       )`).bind(id, offer.order_id, offer.payment_reference, refundReference,
         Number(offer.customer_total_cents), approver, note, evidence, now, now,
         id, offer.payment_reference, Number(offer.customer_total_cents)).run();
@@ -81,7 +83,8 @@ export class FoodDeliveryRecoveryRefundService {
             AND ((r.offer_state='REJECTED' AND o.status='PAID'
                 AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
               OR (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED'
-                AND o.delivery_status='FAILED' AND o.courier_booking_id IS NOT NULL))
+                AND o.delivery_status='FAILED' AND o.courier_booking_state='BOOKED'
+                AND r.courier_booking_id=o.courier_booking_id AND o.courier_booking_id IS NOT NULL))
         )`).bind(reviewer,now,id,reviewer).run();
     if (Number(result?.meta?.changes||0)!==1) return { claimed:false, reason:'REFUND_ELIGIBILITY_CHANGED_OR_ALREADY_CLAIMED' };
     const saved=await this.getByApproval(id);
