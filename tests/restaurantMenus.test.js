@@ -1379,7 +1379,7 @@ test('replacement courier quote approval consumes only the exact customer-bound 
     },
     async batch(items) {
       batches.push(items);
-      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const result = await new RestaurantMenuService(db).approveFoodDeliveryRecoveryOffer({
