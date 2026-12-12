@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { DESTINATION_REGISTRY, getDestination, resolveDestination } from './lib/destinationRegistry.js';
+import { DESTINATION_REGISTRY, getDestination, isDestinationAllowedForIntent, resolveDestination } from './lib/destinationRegistry.js';
 /**
  * Authoritative AI intent interpretation boundary.
  *
@@ -140,8 +140,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
           (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(String(v).toUpperCase())) ||
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase()))
         );
-        const allowedDestination = k === 'destinationId' &&
-          DESTINATION_REGISTRY.some(destination => destination.id === String(v).toUpperCase());
+        const allowedDestination = k === 'destinationId' && isDestinationAllowedForIntent(intent, v);
         if (k === 'action' && !allowedControlAction) delete entities[k];
         else if (allowedDestination) entities[k] = String(v).toUpperCase();
         else if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
@@ -370,6 +369,7 @@ export function resolveOrchestrationRoute(intent, evidence = '', aiDestinationId
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] ||
     ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent];
+  if (aiDestinationId && !isDestinationAllowedForIntent(intent, aiDestinationId)) return null;
   const declaredDestination = aiDestinationId ? getDestination(String(aiDestinationId).toUpperCase()) : null;
   const matchedDestination = declaredDestination || (intentDestinationId ? getDestination(intentDestinationId) : null) || (allowEvidenceFallback ? resolveDestination(evidence) : null);
   if (matchedDestination?.ambiguous) {
