@@ -64,7 +64,7 @@ export function createInterpretationEnvelope({
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
         );
-        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
+        if (name && entity && !(name === 'action' && !allowedControlAction) && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
       }
     }
     validatedTasks.push(Object.freeze({
