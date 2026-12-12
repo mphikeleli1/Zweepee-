@@ -198,6 +198,17 @@ function whatsappEmailHarness() {
   engine.commerce = { async searchCatalog() { return []; } };
   engine.processHeavyweightRuleBookRequest = () => null;
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
+  engine.aiInterpreter = async (text, context = null) => {
+    const values = context?.activeJourney?.answerContract?.values || [];
+    if (values.length) {
+      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+        : null;
+      if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
+    }
+    const isJob = /\\b(work|job)\\b/i.test(String(text));
+    return { ok:true, interpretation:{ tasks:[{ intent:isJob?'JOB_SEEKING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
+  };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
   const calls = { prepare:0, execute:0, preparedInput:null };
