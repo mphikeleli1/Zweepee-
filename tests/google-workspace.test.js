@@ -336,6 +336,19 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
 });
 
  
+
+test('A Google Workspace draft can continue while an older execution preview stays parked', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.pendingUniversalExecution = {id:'parked-execution',previewVersion:7,service:'Google Docs',action:'create document'};
+  engine.session.workspaceDraft = {kind:'calendar',step:'title',accountEmail:'b@example.com'};
+  const result = await engine.handleIncomingMessage('27820000000','Supplier meeting');
+  assert.match(result.text,/When does it start/);
+  assert.equal(engine.session.workspaceDraft.title,'Supplier meeting');
+  assert.equal(engine.session.pendingUniversalExecution.id,'parked-execution');
+  assert.equal(calls.execute,0);
+});
+
+
 test('A Google Docs answer cannot be consumed as a stale Drive file selection', async () => {
   const { engine, calls } = whatsappEmailHarness();
   engine.session.workspaceDraft = {kind:'calendar',step:'title',accountEmail:'b@example.com'};
