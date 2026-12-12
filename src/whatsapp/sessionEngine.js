@@ -4572,7 +4572,7 @@ export class WhatsAppSessionEngine {
 
     // 2. Multi-Vertical Dispute Handler
     const lowerText = text.toLowerCase();
-    if (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered')) {
+    if (hasIntent('COMPLAINT_DISPUTE') && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
       let vertical = 'FLEET_FAULT_DELIVERY';
       let issueCode = 'DELIVERY_FAILURE';
 
@@ -4849,7 +4849,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
       const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
@@ -4866,7 +4866,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
@@ -4898,10 +4898,10 @@ export class WhatsAppSessionEngine {
     const qtext = fixQuoteWords(text);
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && (hasIntent('TRADES_HIRE', 'BUSINESS_HELP') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
       return await startBackOffice(TRADES, text);
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'TRADES_HIRE') && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
@@ -5466,7 +5466,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Direct Flight Search Request Handler with multi-airline support & regional route parsing
-    if (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink')) {
+    if (hasIntent('TRAVEL_BOOKING') && (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink'))) {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       let destinationCode = 'CPT';
       if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
