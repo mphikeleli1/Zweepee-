@@ -83,6 +83,9 @@ async function findApprovalConflicts(db, waId, session, except = null, exceptApp
       conflicts.push('official submission');
     }
   }
+  if (except !== 'universal' && session?.pendingUniversalExecution && !db?.prepare) {
+    conflicts.push('Google Workspace');
+  }
   if (db?.prepare) {
     try {
       if (except !== 'universal' && session?.pendingUniversalExecution) {
