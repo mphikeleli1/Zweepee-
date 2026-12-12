@@ -603,8 +603,8 @@ test('records missing Paystack fee evidence as unknown rather than zero', async 
     actualIntegrationShareCents: 250, actualPaystackShareCents: 150
   });
   assert.equal(result.updated, true);
-  assert.equal(savedArgs[4], null);
-  assert.equal(savedArgs[5], 'UNKNOWN');
+  assert.equal(savedArgs[6], null);
+  assert.equal(savedArgs[7], 'UNKNOWN');
 });
 
 test('does not create restaurant orders without an unexpired live quote or complete data', async () => {
