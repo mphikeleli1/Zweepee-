@@ -1429,7 +1429,7 @@ test('replacement quote WhatsApp notices use durable one-attempt recipient claim
 
 
 test('replacement courier booking claim atomically claims the verified offer and READY paid order', async () => {
-  const statements = [];
+  const batchItems = [];
   const offer = {
     approval_id: 'food_recovery_0123456789abcdef0123456789abcdef',
     order_id: 'food_order_123', provider_id: 'picup', provider_quote_id: 'quote-123',
@@ -1440,12 +1440,12 @@ test('replacement courier booking claim atomically claims the verified offer and
   const db = {
     prepare(sql) {
       const statement = { sql, args: [] };
-      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.bind = (...args) => { statement.args = args; return statement; };
       statement.first = async () => offer;
       return statement;
     },
     batch: async (items) => {
-      statements.push(...items);
+      batchItems.push(...items);
       return items.map(() => ({ meta: { changes: 1 } }));
     }
   };
@@ -1453,13 +1453,13 @@ test('replacement courier booking claim atomically claims the verified offer and
     offer.approval_id, 200000
   );
   assert.equal(result.claimed, true);
-  assert.equal(statements.length, 2); // both claims execute in one D1 transaction
-  assert.match(statements[0].sql, /courier_booking_state='REJECTED'/);
-  assert.match(statements[0].sql, /courier_booking_attempt_count<3/);
-  assert.match(statements[0].sql, /payment_state='VERIFIED'/);
-  assert.match(statements[0].sql, /prep_status='READY'/);
-  assert.match(statements[1].sql, /offer_state='PAYMENT_VERIFIED'/);
-  assert.match(statements[1].sql, /courier_booking_state='PROCESSING'/);
+  assert.equal(batchItems.length, 2); // both claims execute in one D1 transaction
+  assert.match(batchItems[0].sql, /courier_booking_state='REJECTED'/);
+  assert.match(batchItems[0].sql, /courier_booking_attempt_count<3/);
+  assert.match(batchItems[0].sql, /payment_state='VERIFIED'/);
+  assert.match(batchItems[0].sql, /prep_status='READY'/);
+  assert.match(batchItems[1].sql, /offer_state='PAYMENT_VERIFIED'/);
+  assert.match(batchItems[1].sql, /courier_booking_state='PROCESSING'/);
   assert.equal(result.offer.approval_id, offer.approval_id);
 });
 
@@ -1535,15 +1535,15 @@ test('customer recovery status lookup is bound to both exact order and WhatsApp 
 
 
 test('replacement courier booking claim fails closed when either atomic claim changes no row', async () => {
-  const statements = [];
+  const batchItems = [];
   const db = {
     prepare(sql) {
       const statement = { sql, args: [] };
-      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.bind = (...args) => { statement.args = args; return statement; };
       return statement;
     },
     batch: async (items) => {
-      statements.push(...items);
+      batchItems.push(...items);
       return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
     }
   };
@@ -1551,5 +1551,5 @@ test('replacement courier booking claim fails closed when either atomic claim ch
     'food_recovery_0123456789abcdef0123456789abcdef', 200000
   );
   assert.deepEqual(result, { claimed: false, reason: 'RECOVERY_BOOKING_CLAIM_NOT_ATOMIC' });
-  assert.equal(statements.length, 2);
+  assert.equal(batchItems.length, 2);
 });
