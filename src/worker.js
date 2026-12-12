@@ -3246,7 +3246,7 @@ export default {
               SELECT latest.approval_id
               FROM restaurant_food_delivery_recovery_quotes latest
               WHERE latest.order_id=o.order_id
-                AND latest.offer_state IN ('UNCERTAIN','BOOKED')
+                AND latest.offer_state IN ('UNCERTAIN','BOOKED','REJECTED')
               ORDER BY latest.created_at DESC LIMIT 1
             )
           WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
@@ -3259,7 +3259,7 @@ export default {
                 OR EXISTS (
                   SELECT 1 FROM restaurant_food_delivery_recovery_quotes failed_recovery
                   WHERE failed_recovery.order_id=o.order_id
-                    AND failed_recovery.offer_state='BOOKED'
+                    AND failed_recovery.offer_state IN ('BOOKED','REJECTED')
                     AND failed_recovery.payment_state='VERIFIED'
                     AND NOT EXISTS (SELECT 1 FROM food_delivery_recovery_refunds rr
                       WHERE rr.approval_id=failed_recovery.approval_id AND rr.status='PROCESSED')
