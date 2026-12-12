@@ -288,7 +288,7 @@ test('official submission consumes its exact approval and claims execution in on
     },
     async batch(statements) {
       batches.push(statements);
-      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const clock = () => '2026-12-12T08:00:00.000Z';
@@ -326,7 +326,7 @@ test('official submission refuses a missing or mismatched central approval witho
   let batchCalls = 0;
   const db = {
     prepare(sql) { return { bind() { return { first: async () => row, run: async () => ({ meta: { changes: 1 } }) }; } }; },
-    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
   };
   const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T08:00:00.000Z' });
   const wrongAction = await engine.executeApproved(row.execution_id, {
