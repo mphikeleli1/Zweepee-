@@ -2846,7 +2846,7 @@ export class WhatsAppSessionEngine {
     // Gmail inbox reading is read-only; selecting/opening a message never changes
     // mailbox state and never enters the send/approval execution queue.
     const gmailInboxSelection = intakeSession.gmailInboxResults;
-    if (aiConfirmedJourneyAnswer && gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (activeGoogleJourneyType === 'google_gmail_message_selection' && gmailInboxSelection && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = gmailInboxSelection.messages?.[selectedIndex];
       if (!selected) return { text: 'That message number is not in the latest inbox list. Ask me to check your inbox again.' };
@@ -2864,7 +2864,7 @@ export class WhatsAppSessionEngine {
     }
 
     const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
-    if (aiConfirmedJourneyAnswer && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
+    if (activeGoogleJourneyType === 'google_drive_file_selection' && intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
