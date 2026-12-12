@@ -4310,14 +4310,14 @@ export class WhatsAppSessionEngine {
         return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
-    if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION') && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
-    if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION') && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
