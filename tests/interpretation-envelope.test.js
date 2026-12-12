@@ -128,3 +128,58 @@ test('production heavyweight guide dispatch requires the validated destination r
   assert.equal(session.heavyweightJourney.questionKey, 'grantType');
   assert.match(started.text, /Which grant/i);
 });
+
+
+test('heavyweight guide answer requires the exact current journey state version', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-guide',
+    step: 'STATE_IDLE',
+    cart: [],
+    heavyweightJourney: {
+      destinationId: 'SASSA', destinationLabel: 'SASSA and social grants',
+      stepIndex: 0, questionKey: 'grantType', stateVersion: 3, status: 'ACTIVE',
+      answers: {}, orchestrationTaskId: null
+    }
+  };
+  engine.inMemorySessions.set('session:user-guide', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Older persons grant', answer_value: 'Older persons' }
+    } },
+    messageId: 'guide-answer-1', actorId: 'user-guide', rawText: 'Older persons grant',
+    stateVersion: 2, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-guide', 'Older persons grant', null, null, built.envelope, 'guide-answer-1');
+  assert.match(result.text, /question has changed/i);
+  assert.equal(session.heavyweightJourney.answers.grantType, undefined);
+});
+
+test('heavyweight guide answer advances only after AI confirms the current exact answer and version', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-guide-2',
+    step: 'STATE_IDLE',
+    cart: [],
+    heavyweightJourney: {
+      destinationId: 'SASSA', destinationLabel: 'SASSA and social grants',
+      stepIndex: 0, questionKey: 'grantType', stateVersion: 3, status: 'ACTIVE',
+      answers: {}, orchestrationTaskId: null
+    }
+  };
+  engine.inMemorySessions.set('session:user-guide-2', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Older persons grant', answer_value: 'Older persons' }
+    } },
+    messageId: 'guide-answer-2', actorId: 'user-guide-2', rawText: 'Older persons grant',
+    stateVersion: 3, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-guide-2', 'Older persons grant', null, null, built.envelope, 'guide-answer-2');
+  assert.match(result.text, /Is this a new application/i);
+  assert.equal(session.heavyweightJourney.answers.grantType, 'Older persons grant');
+  assert.equal(session.heavyweightJourney.stepIndex, 1);
+  assert.equal(session.heavyweightJourney.stateVersion, 4);
+});
