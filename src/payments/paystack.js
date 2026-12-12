@@ -192,7 +192,7 @@ export class PaystackPaymentGateway {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new TypeError('A valid customer email is required by Paystack.');
     }
-    if (!reference || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
+    if (!reference || !/^[A-Za-z0-9._=-]{8,100}$/.test(reference) ||
         !/^[A-Za-z0-9._:-]{8,100}$/.test(String(orderId || '')) ||
         !/^[A-Za-z0-9_-]{16,128}$/.test(String(approvalId || ''))) {
       throw new TypeError('A unique recovery payment reference and exact order approval are required.');
