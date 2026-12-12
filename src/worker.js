@@ -1769,12 +1769,33 @@ export default {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
             const s1 = await sessionEngine.getSession(id);
-            const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
-            if (mapped) { btn = mapped; incoming = ''; }
+            const issuedAt = Number(s1.lastOptionsIssuedAt || 0);
+            const fresh = issuedAt > 0 && Date.now() - issuedAt <= 5 * 60 * 1000;
+            const mapped = fresh ? s1.lastOptions?.[Number(String(text).trim()) - 1] : null;
+            if (mapped) {
+              // Numbered selections are single-use. Consume before dispatch so a
+              // retry/replay cannot repeat the same state transition.
+              delete s1.lastOptions;
+              delete s1.lastOptionsIssuedAt;
+              await sessionEngine.saveSession(id, s1);
+              btn = mapped;
+              incoming = '';
+            } else if (!fresh) {
+              delete s1.lastOptions;
+              delete s1.lastOptionsIssuedAt;
+              await sessionEngine.saveSession(id, s1);
+            }
           }
           const res = await innerHandle(id, incoming, btn, loc, envelope, expectedMessageId);
           const s2 = await sessionEngine.getSession(id);
-          s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
+          const nextOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
+          if (nextOptions.length) {
+            s2.lastOptions = nextOptions;
+            s2.lastOptionsIssuedAt = Date.now();
+          } else {
+            delete s2.lastOptions;
+            delete s2.lastOptionsIssuedAt;
+          }
           await sessionEngine.saveSession(id, s2);
           return res;
         };
