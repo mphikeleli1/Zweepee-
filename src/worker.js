@@ -1881,9 +1881,13 @@ export default {
                 ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                 : result.status === 'VACANCY_STALE'
                   ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
-                  : result.status === 'APPLICATION_NOT_FOUND'
-                    ? 'I could not find that application reference on your account. Please check the reference and try again.'
-                    : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+                  : result.status === 'APPROVAL_PREVIEW_STALE'
+                  ? 'Your saved profile, CV, documents or vacancy details changed after the preview. Nothing was submitted. Send *find jobs* to refresh the preview and review it again.'
+                  : result.status === 'APPROVAL_PREVIEW_REQUIRED'
+                    ? 'I cannot verify the approval preview for that application. Nothing was submitted. Send *find jobs* to refresh and review it again.'
+                    : result.status === 'APPLICATION_NOT_FOUND'
+                      ? 'I could not find that application reference on your account. Please check the reference and try again.'
+                      : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
             } else if (applicationAction === 'DECLINE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
               const result = await employment.declineApplication(sender, applicationRef);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
