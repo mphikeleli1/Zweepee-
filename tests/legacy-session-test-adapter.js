@@ -12,6 +12,11 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
   waId, incomingText, buttonPayload = null, locationObj = null,
   interpretationEnvelope = null, expectedMessageId = null
 ) {
+  // Test-only neutral standalone classification keeps legacy journey fixtures
+  // focused on downstream state handling; dedicated safety tests override it.
+  if (typeof this.aiStandaloneInterpreter !== 'function') {
+    this.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
+  }
   if (!buttonPayload && !locationObj && !interpretationEnvelope && String(incomingText || '').trim()) {
     const session = await this.getSession(waId);
     const messageId = `test-neutral:${++sequence}`;
