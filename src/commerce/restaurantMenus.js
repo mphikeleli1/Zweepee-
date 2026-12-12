@@ -413,7 +413,7 @@ export class RestaurantMenuService {
   async markFoodDeliveryRecoveryPaymentVerified({
     paymentReference, transactionId, eventId, amountCents, paidAt,
     actualCourierShareCents, actualIntegrationShareCents,
-    actualPaystackShareCents, paystackFeeCents = null, now = Date.now()
+    actualPaystackShareCents, paystackFeeCents = null, currency = 'ZAR', splitVerified = true, now = Date.now()
   }) {
     const reference = String(paymentReference || '').trim();
     const tx = String(transactionId || '').trim();
@@ -435,7 +435,7 @@ export class RestaurantMenuService {
     const validIdentity = /^[1-9][0-9]{0,19}$/.test(tx) &&
       BigInt(tx || '0') <= 18446744073709551615n &&
       /^CHARGE_[1-9][0-9]{0,19}$/.test(event);
-    const validEvidence = validIdentity &&
+    const validEvidence = validIdentity && splitVerified === true && String(currency).toUpperCase() === 'ZAR' &&
       Number.isSafeInteger(amount) && amount > 0 &&
       Number.isSafeInteger(paid) && paid > 0 && paid <= Number(now) &&
       Number.isSafeInteger(courier) && courier > 0 &&
