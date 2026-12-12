@@ -74,11 +74,20 @@ export function buildActiveJourneyContext(session = {}, employment = null) {
     const questions = { title: 'What should the calendar event or document be called?', start: 'When should the calendar event start?', end: 'When should the calendar event end?', content: 'What content should the document contain?' };
     return { type: 'google_workspace_draft', kind: session.workspaceDraft.kind, step: session.workspaceDraft.step, currentQuestion: questions[session.workspaceDraft.step] || 'Please answer the current Google Workspace preparation question.', answerContract: { type: 'free_text' } };
   }
+  if (session?.driveBrowseDraft?.step === 'folderSelect' && session.driveBrowseDraft.folders?.length) {
+    return { type: 'google_drive_folder_selection', currentQuestion: 'Which folder number should I open?', answerContract: { type: 'choice', values: session.driveBrowseDraft.folders.map((_, index) => String(index + 1)) } };
+  }
   if (session?.driveBrowseDraft?.step === 'query') {
     return { type: 'google_drive_folder_search', currentQuestion: 'Which Drive folder should I search for?', answerContract: { type: 'free_text' } };
   }
   if (session?.driveManagementDraft?.step === 'query') {
     return { type: 'google_drive_file_search', mode: session.driveManagementDraft.mode, currentQuestion: 'Which Drive file should I find?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'folderSelect' && session.driveManagementDraft.folders?.length) {
+    return { type: 'google_drive_destination_folder_selection', currentQuestion: 'Which destination folder number should I use?', answerContract: { type: 'choice', values: session.driveManagementDraft.folders.map((_, index) => String(index + 1)) } };
+  }
+  if (session?.driveManagementDraft?.step === 'select' && session.driveFileResults?.files?.length) {
+    return { type: 'google_drive_file_selection', currentQuestion: 'Which file number should I select?', answerContract: { type: 'choice', values: session.driveFileResults.files.map((_, index) => String(index + 1)) } };
   }
   if (session?.driveManagementDraft?.step === 'newName') {
     return { type: 'google_drive_rename', currentQuestion: 'What exact new filename should I use?', answerContract: { type: 'free_text' } };
