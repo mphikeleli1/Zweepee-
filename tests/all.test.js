@@ -1183,7 +1183,7 @@ test('44. Legacy contract retrieval exposes metadata without legal-validity clai
   const bundle = await contractEngine.getContractEvidenceBundle(legacyRecord.contractId, 'emp_woolies_sandton');
   assert.equal(bundle.success, true);
   assert.match(bundle.evidenceText, /Stored Contract Record — Metadata Only/);
-  assert.match(bundle.evidenceText, /does not establish legal validity, enforceability, statutory compliance, or court admissibility/i);
+  assert.match(bundle.evidenceText, /do not establish legal validity, enforceability, statutory compliance, or court admissibility/i);
   assert.doesNotMatch(bundle.evidenceText, /COURT-ADMISSIBLE|ECTA Act|ACCEPTED_LEGAL_BINDING/);
   assert.match(bundle.evidenceText, new RegExp(legacyRecord.sha256DigitalSignature));
   assert.equal('contractText' in bundle.record, false);
