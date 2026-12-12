@@ -921,7 +921,7 @@ test('persists exact quantities and multiplies the restaurant subtotal before cr
               item_price_cents: 19500, items_json: savedItems,
               delivery_address: '10 Main Road, Sandton', pickup_address: '12 Main Road, Sandton',
               courier_provider: 'picup', courier_quote_id: 'quote-1',
-              courier_amount_cents: 4000, customer_total_cents: 23900,
+              courier_amount_cents: 4000, customer_total_cents: 24300,
               quote_expires_at: quoteExpiresAt },
         run: async () => { insertArgs = args; return { meta: { changes: 1 } }; }
       })
@@ -934,7 +934,7 @@ test('persists exact quantities and multiplies the restaurant subtotal before cr
     items: [{ id: 'rest_1_menu_1', name: 'Chicken burger', priceCents: 6500, quantity: 3 }],
     deliveryAddress: '10 Main Road, Sandton', pickupAddress: '12 Main Road, Sandton',
     courierProvider: 'picup', courierQuoteId: 'quote-1',
-    courierAmountCents: 4000, customerTotalCents: 23900, quoteExpiresAt
+    courierAmountCents: 4000, customerTotalCents: 24300, quoteExpiresAt
   });
   assert.equal(result.created, true);
   assert.equal(insertArgs[6], 19500);
