@@ -992,7 +992,7 @@ test('recovery quote retries are bounded and cannot take payment after the origi
 
 
 test('recovery payment exception ledger stores structured offer, transaction and resolution evidence', () => {
-  const migration = readFileSync(new URL('../migrations/0061_food_recovery_payment_reconciliation.sql', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../migrations/0066_food_recovery_payment_reconciliation.sql', import.meta.url), 'utf8');
   const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
   assert.match(migration, /recovery_approval_id TEXT/);
   assert.match(migration, /provider_transaction_id TEXT/);
@@ -1018,4 +1018,25 @@ test('stale recovery quote claims repair live pending offers and quarantine only
   assert.match(repair, /approval_expires_at>\?/);
   assert.match(quarantine, /NOT EXISTS/);
   assert.match(quarantine, /offer_state='PENDING_APPROVAL'/);
+});
+
+
+test('scheduled courier dispatch excludes paid orders with unverified or mismatched payment splits', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const queryStart = workerSource.indexOf('const pendingCourierOrders =');
+  const queryEnd = workerSource.indexOf('.bind(now).all()', queryStart);
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  const dispatchQuery = workerSource.slice(queryStart, queryEnd);
+  assert.match(dispatchQuery, /status='PAID'/);
+  assert.match(dispatchQuery, /payment_status='PAID'/);
+  assert.match(dispatchQuery, /payment_split_state='VERIFIED'/);
+});
+
+test('restaurant owners receive separate durable courier status notices', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSource, /pendingDeliveryStatusOwnerNotices/);
+  assert.match(workerSource, /claimDeliveryStatusOwnerNotification/);
+  assert.match(workerSource, /finishDeliveryStatusOwnerNotification/);
+  assert.match(workerSource, /owner_notification_state='UNCERTAIN'/);
+  assert.match(workerSource, /owner_phone IS NOT NULL AND TRIM\(owner_phone\)<>''/);
 });
