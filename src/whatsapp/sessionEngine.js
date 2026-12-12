@@ -2788,6 +2788,10 @@ export class WhatsAppSessionEngine {
           session.heavyweightJourney.pausedAt = Date.now();
           session.heavyweightJourney.stateVersion = (Number(session.heavyweightJourney.stateVersion) || 0) + 1;
         }
+        if (session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') {
+          session.pausedStep = session.pausedStep || { step: session.step, pausedAt: Date.now() };
+          session.step = 'STATE_IDLE';
+        }
         delete session.pendingDestinationClarification;
         let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
         for (const addition of additions) {
