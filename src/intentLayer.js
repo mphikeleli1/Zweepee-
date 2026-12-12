@@ -1,4 +1,4 @@
-import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { getRuleBookFlow, listRuleBookFlows } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 import { getDestination, getDestinationForIntent, listDestinations } from './lib/destinationRegistry.js';
 /**
@@ -52,7 +52,8 @@ export function buildMessages(userText, context = null) {
     '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":"","answer_value":""},"clarifying_question":null}',
     'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
-    'Destination discovery is also intent classification: when a task needs a specific destination, set entities.destinationId to the exact registered ID from this catalogue, and only when that destination matches the task intent. Never leave destination selection to downstream phrase matching. Registered destinations: ' + listDestinations().map(item => item.id + ' (' + item.category + ')').join(', ') + '.', 
+    'Destination discovery is also intent classification: when a task needs a specific destination, set entities.destinationId to the exact registered ID from this catalogue, and only when that destination matches the task intent. Never leave destination selection to downstream phrase matching. Registered destinations: ' + listDestinations().map(item => item.id + ' (' + item.category + ')').join(', ') + '.',
+    'When a task uses a registered Rule Book, also set entities.problemId to exactly one problem ID listed for that Rule Book. Do not let downstream code infer the problem from keywords in raw message text. Rule Book problem catalogue: ' + listRuleBookFlows().map(flow => flow.id + ': ' + (getRuleBookFlow(flow.id)?.problems || []).map(problem => problem.id).join(', ')).join('; ') + '.',  
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to approve or reject a presented CV must be CV_REVIEW with entities.action exactly APPROVE or REJECT. Requests to approve or decline one specific job application must be JOB_APPLICATION_DECISION with entities.action exactly APPROVE or DECLINE and entities.applicationRef copied exactly from the message. Requests to list application status must be JOB_APPLICATIONS_STATUS. Requests to enable or revoke standing job-application preparation permission must be JOB_APPLICATION_MANDATE with entities.action exactly ENABLE or REVOKE. Requests to pause, stop, exit, cancel or resume a job search must be JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases.',
@@ -134,6 +135,9 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // All other entity values must be grounded in the original message.
       for (const [k, v] of Object.entries(entities)) {
         const allowedDestination = k === 'destinationId' && Boolean(getDestinationForIntent(intent, val));
+        const selectedDestination = getDestinationForIntent(intent, entities.destinationId)?.id || ({ NSFAS: 'NSFAS', TRADES_HIRE: 'TRADES' })[intent] || null;
+        const selectedRuleBook = selectedDestination ? getRuleBookFlow(selectedDestination) : null;
+        const allowedProblem = k === 'problemId' && Boolean(selectedRuleBook?.problems?.some(problem => problem.id === val.toUpperCase()));
         const allowedControlAction = k === 'action' && (
           (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
           (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(String(v).toUpperCase())) ||
@@ -142,8 +146,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(String(v).toUpperCase()))
         );
-        if (!allowedControlAction && !allowedDestination && !inMessage(userText, v)) delete entities[k];
-        else if (allowedControlAction) entities[k] = String(v).toUpperCase();
+        if (!allowedControlAction && !allowedDestination && !allowedProblem && !inMessage(userText, v)) delete entities[k];
+        else if (allowedControlAction || allowedProblem) entities[k] = String(v).toUpperCase();
         else if (allowedDestination) entities[k] = getDestinationForIntent(intent, val).id;
       }
     }
@@ -393,6 +397,9 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
       availability: 'AWAITING_USER_CHOICE'
     };
   }
+  if (matchedDestination && getRuleBookFlow(matchedDestination.id)) {
+    return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+  }
   if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
     if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
       return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
@@ -439,7 +446,9 @@ export function buildOrchestrationTasks(interpretation) {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
       // AI-generated summaries are display-only and must never select a destination.
-      const route = resolveOrchestrationRoute(task.intent, evidence, task.entities);
+      const resolvedRoute = resolveOrchestrationRoute(task.intent, evidence, task.entities);
+      const problemId = String(task.entities?.problemId || '').trim().toUpperCase() || null;
+      const route = resolvedRoute ? { ...resolvedRoute, problemId } : null;
       const destinationId = route?.destinationId || null;
       const destination = getDestination(destinationId);
       return {
@@ -449,6 +458,7 @@ export function buildOrchestrationTasks(interpretation) {
         evidence,
         destination: route?.dispatch === 'DESTINATION_CLARIFICATION' ? 'Needs destination clarification' : (destination?.label || INTENT_DESTINATIONS[task.intent] || 'Guided destination'),
         destinationId,
+        problemId,
         destinationOptions: route?.candidates || [],
         capability: route?.capability || destination?.capability || 'ROUTE_CHECK_REQUIRED',
         providerStatus: getTaskOperationalStatus(route),
