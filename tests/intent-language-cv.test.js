@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMessages, INTENT_WHITELIST, normalizeInterpretation } from '../src/intentLayer.js';
+import { buildMessages, INTENT_WHITELIST, normalizeInterpretation, buildOrchestrationTasks } from '../src/intentLayer.js';
 
 test('AI interpretation receives active journey context without changing the user message', () => {
   const messages = buildMessages('I need something else now', {
@@ -48,4 +48,18 @@ test('Google account actions receive dedicated AI intents, not phrase-based comm
     tasks: [{ intent: 'GOOGLE_CONNECT', summary: 'connect Google', evidence: 'link my Google account', confidence: 0.96 }]
   }, 'Could you link my Google account?');
   assert.equal(connect.tasks[0].intent, 'GOOGLE_CONNECT');
+});
+
+
+test('AI-generated summaries cannot invent or select a destination', () => {
+  const plan = buildOrchestrationTasks({ tasks: [{
+    intent: 'TRAVEL_BOOKING',
+    evidence: 'I need help with a trip',
+    summary: 'Book a hotel in Cape Town',
+    confidence: 0.95,
+    missing: []
+  }] });
+  assert.equal(plan.length, 1);
+  assert.notEqual(plan[0].destinationId, 'ACCOMMODATION');
+  assert.notEqual(plan[0].destination, 'Hotels and short-stay accommodation');
 });
