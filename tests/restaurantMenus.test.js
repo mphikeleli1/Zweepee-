@@ -35,7 +35,7 @@ test('courier status update and customer notification are committed together', a
   assert.equal(result.eventId, 'picup_123:IN_TRANSIT');
   const queuedNotice = statements.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
   assert.ok(queuedNotice);
-  assert.match(queuedNotice.sql, /SELECT \?, order_id, courier_booking_id, \?, customer_phone/);
+  assert.ok(queuedNotice.sql.includes('SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone'));
 });
 
 test('courier status transition snapshots restaurant contact and queues a separate owner notice', async () => {
@@ -2078,7 +2078,7 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
   assert.ok(orderUpdate.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
   assert.ok(durableNotice);
   assert.deepEqual(durableNotice.args.slice(0, 2), ['picup-booking-456:FAILED', 'FAILED']);
-  assert.ok(durableNotice.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
+  assert.ok(durableNotice.sql.includes("WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' AND o.delivery_status=?"));
 
   const lateDelivered = await service.updateCourierStatus({
     bookingId: 'picup-booking-456', status: 'DELIVERED'
