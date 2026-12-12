@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { DESTINATION_REGISTRY, getDestination } from './lib/destinationRegistry.js';
+import { DESTINATION_REGISTRY, getDestination, resolveDestination } from './lib/destinationRegistry.js';
 /**
  * Authoritative AI intent interpretation boundary.
  *
@@ -364,12 +364,12 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   COMPLAINT_DISPUTE: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'complaint-and-dispute', availability: 'RULEBOOK_REQUIRED' }
 });
 
-export function resolveOrchestrationRoute(intent, evidence = '', aiDestinationId = null) {
+export function resolveOrchestrationRoute(intent, evidence = '', aiDestinationId = null, allowEvidenceFallback = true) {
   if (!INTENT_WHITELIST.includes(intent) || intent === 'OTHER' || intent === 'SMALL_TALK_GREETING') return null;
   const intentDestinationId = ({ SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC' })[intent] ||
     ({ LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS' })[intent];
   const declaredDestination = aiDestinationId ? getDestination(String(aiDestinationId).toUpperCase()) : null;
-  const matchedDestination = declaredDestination || (intentDestinationId ? getDestination(intentDestinationId) : null);
+  const matchedDestination = declaredDestination || (intentDestinationId ? getDestination(intentDestinationId) : null) || (allowEvidenceFallback ? resolveDestination(evidence) : null);
   if (matchedDestination?.ambiguous) {
     return {
       handler: 'DESTINATION_CLARIFICATION',
@@ -427,7 +427,7 @@ export function buildOrchestrationTasks(interpretation) {
       const summary = str(task.summary, 160) || task.intent;
       // AI-generated summaries are display-only and must never select a destination.
       const aiDestinationId = task.entities?.destinationId || null;
-      const route = resolveOrchestrationRoute(task.intent, evidence, aiDestinationId);
+      const route = resolveOrchestrationRoute(task.intent, evidence, aiDestinationId, false);
       const destinationId = route?.destinationId || null;
       const destination = getDestination(destinationId);
       return {
