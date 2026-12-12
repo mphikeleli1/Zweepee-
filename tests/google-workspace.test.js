@@ -304,6 +304,7 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
   const context = getGoogleWorkspaceJourneyContext(session);
   assert.equal(context.type,'google_workspace_draft');
   assert.equal(context.step,'title');
+  assert.equal(getGoogleWorkspaceJourneyContext({driveFileResults:{files:[{id:'d1'}]},gmailInboxResults:{messages:[{id:'m1'}]}}),null);
   const snapshotA = buildJourneyStateSnapshot(session);
   const snapshotB = buildJourneyStateSnapshot({...session,workspaceDraft:{...session.workspaceDraft,step:'start'}});
   assert.notDeepEqual(snapshotA,snapshotB);
@@ -311,11 +312,12 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
   const result = createInterpretationEnvelope({
     interpretationResult:{ok:true,interpretation:{tasks:[],active_journey_response:{is_answer:true,evidence:'Supplier meeting',answer_value:'answer'}}},
     messageId:'message-1',actorId:'27820000000',rawText:'Supplier meeting',
-    stateVersion,allowedIntents:['GOOGLE_WORKSPACE_ACTION']
+    stateVersion,activeJourneyType:'google_workspace_draft',allowedIntents:['GOOGLE_WORKSPACE_ACTION']
   });
   assert.equal(result.ok,true);
   assert.equal(result.envelope.activeJourneyResponse.isAnswer,true);
   assert.equal(result.envelope.activeJourneyResponse.answerValue,'answer');
+  assert.equal(result.envelope.activeJourneyType,'google_workspace_draft');
   assert.equal(validateInterpretationEnvelope(result.envelope,{
     actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion
   }).ok,true);
