@@ -4521,7 +4521,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (buttonPayload || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
+    if (buttonPayload === 'view_my_contracts' || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
       const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
