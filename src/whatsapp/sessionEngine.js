@@ -2972,12 +2972,12 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = explicitDriveCommand.startsWith('search drive ')
+      const query = workspaceQuery || (explicitDriveCommand.startsWith('search drive ')
         ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
         : explicitDriveCommand.startsWith('find file ')
           ? explicitDriveCommand.slice('find file '.length).trim()
           : explicitDriveCommand.startsWith('find document ')
-            ? explicitDriveCommand.slice('find document '.length).trim() : '';
+            ? explicitDriveCommand.slice('find document '.length).trim() : '');
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
@@ -3040,7 +3040,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const inlineTitle = normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
+      const inlineTitle = String(workspaceTask?.entities?.title || '').trim() || normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
       if (inlineTitle) {
         try {
           const prepared = await service.prepare({
@@ -3379,12 +3379,12 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = driveCommand.startsWith('search drive ')
+      const query = workspaceQuery || (driveCommand.startsWith('search drive ')
         ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
         : driveCommand.startsWith('find file ')
           ? normalisedMessage.slice('find file '.length).trim()
           : driveCommand.startsWith('find document ')
-            ? normalisedMessage.slice('find document '.length).trim() : '';
+            ? normalisedMessage.slice('find document '.length).trim() : '');
       try {
         const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
@@ -3426,7 +3426,7 @@ export class WhatsAppSessionEngine {
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
       const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
-      const query = queryMatch?.[1]?.trim() || '';
+      const query = workspaceQuery || queryMatch?.[1]?.trim() || '';
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
@@ -3538,7 +3538,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      const inlineRecipient = String(workspaceTask?.entities?.recipientEmail || '').trim() || normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
@@ -3626,7 +3626,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
-      const isDocs = /document/i.test(normalisedMessage);
+      const isDocs = workspaceAction === 'CREATE_GOOGLE_DOC';
       intakeSession.workspaceDraft = { kind: isDocs ? 'docs' : 'calendar', step: 'title', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: isDocs ? 'What should the document be called?' : 'What is the event or appointment title?' };
