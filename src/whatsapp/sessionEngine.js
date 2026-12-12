@@ -2371,6 +2371,14 @@ export class WhatsAppSessionEngine {
               additionalAmount + '*\nQuote expires: *' + expiry + '*\nPay securely using the existing Paystack link:\n' +
               recovery.payment_authorization_url + '\n\nDo not pay more than once. The courier will not be booked until Paystack confirms this payment.' };
           }
+          if (recovery.offer_state === 'PAYMENT_PENDING' &&
+              Number(recovery.quote_expires_at) <= Date.now()) {
+            return { text: '⚠️ *Order status: ' + orderId + '*\\n\\nThe replacement delivery quote has expired. Do not pay its old Paystack link. If you already paid, do not pay again; Paystack confirmation and support reconciliation are required. No courier booking will be attempted against the expired quote.' };
+          }
+          if (recovery.offer_state === 'PAYMENT_PENDING' &&
+              recovery.payment_initialization_state === 'PROCESSING') {
+            return { text: '📦 *Order status: ' + orderId + '*\\n\\nYour approval for the replacement delivery was recorded. Paystack payment-link setup is still being checked; no usable link is confirmed and no courier has been booked. Do not pay again or retry. Ask support to reconcile if this does not update.' };
+          }
           if (recovery.payment_state === 'VERIFIED' &&
               ['PAYMENT_VERIFIED','BOOKING_PROCESSING'].includes(recovery.offer_state)) {
             return { text: '📦 *Order status: ' + orderId + '*\n\nYour original food payment and separate replacement delivery payment are both verified. mrAI is processing the Picup booking. No further payment is required. Do not pay again.' };
