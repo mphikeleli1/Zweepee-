@@ -135,7 +135,8 @@ export function normalizeInterpretation(parsed, userText, context = null) {
           (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(String(v).toUpperCase())) ||
           (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(String(v).toUpperCase()))
         );
-        if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
+        if (k === 'action' && !allowedControlAction) delete entities[k];
+        else if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
         else if (allowedControlAction) entities[k] = String(v).toUpperCase();
       }
     }
