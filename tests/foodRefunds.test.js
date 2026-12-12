@@ -163,6 +163,24 @@ test('refund request is allowed only for paid orders with rejected unbooked cour
   }
 });
 
+test('verified delivery failure after courier booking can enter the same two-person refund review', async () => {
+  const { db, getRefund } = makeDb({
+    status: 'DELIVERY_FAILED',
+    delivery_status: 'FAILED',
+    courier_booking_state: 'BOOKED',
+    courier_booking_id: 'picup-booking-123'
+  });
+  const service = new FoodRefundService(db);
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  assert.equal(getRefund().status, 'AWAITING_REVIEW');
+  const reviewed = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
+  assert.equal(reviewed.claimed, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+});
+
 test('one order can be reviewed for only one refund execution', async () => {
   const { db } = makeDb();
   const service = new FoodRefundService(db);
@@ -472,8 +490,10 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.equal(claimed.claimed, true);
   const insert = statements.find(sql => sql.includes('INSERT OR IGNORE INTO food_refunds'));
   const claim = statements.find(sql => sql.includes("SET status='PROCESSING', reviewed_by"));
-  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
-  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
+  assert.match(insert, /SELECT[\s\S]*WHERE EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*status='DELIVERY_FAILED'[\s\S]*delivery_status='FAILED'[\s\S]*courier_booking_id IS NOT NULL/);
+  assert.match(claim, /AND EXISTS\s*\([\s\S]*payment_split_state='VERIFIED'[\s\S]*status='DELIVERY_FAILED'[\s\S]*delivery_status='FAILED'[\s\S]*courier_booking_id IS NOT NULL/);
+  assert.match(insert, /status='PAID'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
+  assert.match(claim, /o\.status='PAID'[\s\S]*o\.courier_booking_state='REJECTED'[\s\S]*o\.courier_booking_id IS NULL/);
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });
