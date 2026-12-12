@@ -3836,6 +3836,7 @@ export default {
       // A replacement delivery is booked only after the separate Paystack
       // charge is verified and the exact approved Picup quote remains live.
       // Its idempotency key is distinct from the original failed quote.
+      await menuService.quarantineStaleFoodDeliveryRecoveryBookingClaims(Date.now());
       const verifiedRecoveryBookings = await menuService.listFoodDeliveryRecoveryBookings(20, now);
       for (const candidate of verifiedRecoveryBookings) {
         const claimed = await menuService.claimFoodDeliveryRecoveryBooking(candidate.approval_id, Date.now());
