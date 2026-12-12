@@ -705,3 +705,15 @@ test('a new AI-interpreted request does not approve or erase a pending Google pr
   assert.equal(engine.session.pendingUniversalExecution.previewVersion,pendingBefore.previewVersion);
   assert.doesNotMatch(result.text,/awaiting approval/i);
 });
+
+
+test('a new request does not overwrite an active Gmail draft answer', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  const draftBefore = { ...engine.session.universalEmailDraft };
+  const result = await engine.handleIncomingMessage('27820000000','tell me a joke');
+  assert.ok(result.text);
+  assert.equal(calls.execute,0);
+  assert.equal(engine.session.universalEmailDraft.step,draftBefore.step);
+  assert.equal(engine.session.universalEmailDraft.to,undefined);
+});
