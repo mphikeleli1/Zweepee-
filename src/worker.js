@@ -325,6 +325,43 @@ export function getPaystackDuplicateWebhookResponse(lock) {
   });
 }
 
+export function getFoodDeliveryRecoveryPaymentEvidence(offer, paymentData) {
+  const courierCode = String(offer?.paystack_courier_subaccount_code || '');
+  const expectedCourier = Number(offer?.expected_courier_share_cents);
+  const expectedPlatform = Number(offer?.expected_platform_share_cents);
+  const split = paymentData?.split;
+  const formula = split?.formula;
+  const actual = split?.shares;
+  const formulaAccounts = Array.isArray(formula?.subaccounts) ? formula.subaccounts : [];
+  const actualAccounts = Array.isArray(actual?.subaccounts) ? actual.subaccounts : [];
+  const formulaEntry = formulaAccounts.length === 1 ? formulaAccounts[0] : null;
+  const actualEntry = actualAccounts.length === 1 ? actualAccounts[0] : null;
+  const integration = Number(actual?.integration);
+  const paystack = Number(actual?.paystack);
+  const fee = Number.isSafeInteger(paymentData?.fees) && paymentData.fees >= 0
+    ? paymentData.fees : null;
+  const valid = /^ACCT_[A-Za-z0-9]{6,}$/.test(courierCode) &&
+    Number.isSafeInteger(expectedCourier) && expectedCourier > 0 &&
+    Number.isSafeInteger(expectedPlatform) && expectedPlatform >= 0 &&
+    Number(paymentData?.amount) === expectedCourier + expectedPlatform &&
+    formula?.type === 'flat' && formula?.bearer_type === 'account' &&
+    actualAccounts.length === 1 && formulaAccounts.length === 1 &&
+    String(formulaEntry?.subaccount_code || '') === courierCode &&
+    Number(formulaEntry?.share) === expectedCourier &&
+    String(actualEntry?.subaccount_code || '') === courierCode &&
+    Number(actualEntry?.amount) === expectedCourier &&
+    Number.isSafeInteger(integration) && integration >= 0 &&
+    Number.isSafeInteger(paystack) && paystack >= 0 &&
+    integration + paystack === expectedPlatform;
+  return {
+    splitVerified: valid,
+    actualCourierShareCents: Number.isSafeInteger(Number(actualEntry?.amount)) ? Number(actualEntry.amount) : null,
+    actualIntegrationShareCents: Number.isSafeInteger(integration) ? integration : null,
+    actualPaystackShareCents: Number.isSafeInteger(paystack) ? paystack : null,
+    paystackFeeCents: fee
+  };
+}
+
 export function isValidFoodSplitPayment(order, paymentData) {
   const restaurantCode = String(order?.paystack_restaurant_subaccount_code || '');
   const courierCode = String(order?.paystack_courier_subaccount_code || '');
@@ -2240,6 +2277,81 @@ export default {
       // Paystack's signed charge.success event is the payment evidence; no
       // generic ledger split or caller-supplied amount is trusted.
       const restaurantOrders = new RestaurantMenuService(env?.DB);
+      const recoveryOffer = await restaurantOrders.getFoodDeliveryRecoveryByPaymentReference(txId);
+      if (recoveryOffer) {
+        const recoveryEvidence = getFoodDeliveryRecoveryPaymentEvidence(recoveryOffer, {
+          amount: amountCents, split: payload.data.split, fees: payload.data.fees
+        });
+        const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
+          Number(recoveryOffer.expected_platform_share_cents);
+        const paidAt = payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now();
+        if (String(payload.data.currency).toUpperCase() !== 'ZAR' ||
+            amountCents !== recoveryExpectedAmount || !recoveryEvidence.splitVerified ||
+            !Number.isFinite(paidAt) || paidAt <= 0) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents,
+              String(payload.data.currency).toUpperCase(), Date.now(),
+              'Verified recovery charge did not match the exact delivery-only amount or one-courier split.')
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
+            reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
+          });
+          return new Response(JSON.stringify({
+            status: 'accepted', paymentRecorded: false, courierBooked: false,
+            reconciliationRequired: true, reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        const recorded = await restaurantOrders.markFoodDeliveryRecoveryPaymentVerified({
+          paymentReference: txId, transactionId: providerTransactionId, eventId: String(eventId),
+          amountCents, paidAt,
+          actualCourierShareCents: recoveryEvidence.actualCourierShareCents,
+          actualIntegrationShareCents: recoveryEvidence.actualIntegrationShareCents,
+          actualPaystackShareCents: recoveryEvidence.actualPaystackShareCents,
+          paystackFeeCents: recoveryEvidence.paystackFeeCents
+        });
+        if (!recorded.updated && !recorded.duplicate) {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`)
+            .run();
+          await idempotency.complete(`paystack_${eventId}`, {
+            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
+            reason: recorded.reason || 'RECOVERY_PAYMENT_RECORD_FAILED'
+          });
+          return new Response(JSON.stringify({
+            status: 'accepted', paymentRecorded: false, courierBooked: false,
+            reconciliationRequired: true, reason: recorded.reason || 'RECOVERY_PAYMENT_RECORD_FAILED'
+          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN') {
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind(String(eventId), String(txId), amountCents, Date.now(),
+              'Delivery-only recovery payment was verified after the Picup quote expired; no courier booking was attempted.')
+            .run();
+        }
+        await idempotency.complete(`paystack_${eventId}`, {
+          processed: true, recoveryPaymentRecorded: true, courierBooked: false,
+          reconciliationRequired: recorded.quoteStillValid === false
+        });
+        return new Response(JSON.stringify({
+          status: recorded.quoteStillValid === false ? 'accepted' : 'payment_verified',
+          orderId: recoveryOffer.order_id, approvalId: recoveryOffer.approval_id,
+          paymentRecorded: true, courierBooked: false,
+          reconciliationRequired: recorded.quoteStillValid === false
+        }), { status: recorded.quoteStillValid === false ? 202 : 200,
+          headers: { 'Content-Type': 'application/json' } });
+      }
+
       const foodOrder = await restaurantOrders.getOrderByPaymentReference(txId);
       if (foodOrder) {
         const sameVerifiedPayment = isSameVerifiedRestaurantPayment(foodOrder, amountCents, eventId, providerTransactionId);
