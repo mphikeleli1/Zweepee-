@@ -67,10 +67,12 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
   }
   if (session?.driveManagementDraft?.step) {
     const d = session.driveManagementDraft;
-    const questions = {select:'Which Drive file should I select?',replacement:'What is the complete replacement content?',folderQuery:'Which destination folder should I use?',folderSelect:'Which destination folder should I select?',recipient:'Which email address should receive access?',newName:'What should the new file name be?'};
+    const questions = {select:'Which Drive file should I select?',replacement:'What is the complete replacement content?',folderQuery:'Which destination folder should I use?',folderSelect:'Which destination folder should I select?',recipient:'Which email address should receive access?',role:'What access should this person have: view, comment, or edit?',newName:'What should the new file name be?'};
     return { type: 'google_drive_management', mode: d.mode || null, step: d.step,
       currentQuestion: questions[d.step] || 'Please provide the requested Google Drive detail.',
-      answerContract: { type: 'free_text' } };
+      answerContract: d.step === 'role'
+        ? { type: 'choice', values: ['VIEW','COMMENT','EDIT','CANCEL'] }
+        : { type: 'free_text' } };
   }
   if (session?.driveBrowseDraft?.step) {
     return { type: 'google_drive_browse', step: session.driveBrowseDraft.step,
