@@ -68,16 +68,15 @@ test('Lever adapter loads encrypted employer key and never falls back across emp
   const vacancy = { employer_id: 'employer_alpha', raw_json: JSON.stringify({ lever: {
     provider: 'LEVER', postingId: 'posting-1', jobUrl: 'https://jobs.lever.co/acme/posting-1'
   }}) };
-  const result = await adapter.submitApplication({
-    vacancy, candidate: { fullName: 'Applicant', phone: '+27820000000', profile: { email: 'a@example.com' } }
-  });
+  const applicant = { fullName: 'Applicant', phone: '+27820000000', profile: { email: 'a@example.com' } };
+  const approved = await adapter.prepareApprovalSnapshot({ vacancy, candidate: applicant });
+  assert.equal(approved.success, true);
+  const result = await adapter.submitApplication({ vacancy, candidate: approved.candidate });
   assert.equal(result.success, true);
   assert.equal(seen[0], 'Basic ' + btoa('employer-alpha-key:'));
 
-  const missing = await adapter.submitApplication({
-    vacancy: { ...vacancy, employer_id: 'employer_beta' },
-    candidate: { fullName: 'Applicant', phone: '+27820000000', profile: { email: 'a@example.com' } }
-  });
+  const missingVacancy = { ...vacancy, employer_id: 'employer_beta' };
+  const missing = await adapter.prepareApprovalSnapshot({ vacancy: missingVacancy, candidate: applicant });
   assert.equal(missing.status, 'LEVER_NOT_CONFIGURED_FOR_VACANCY');
 });
 
