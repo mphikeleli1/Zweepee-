@@ -4,11 +4,34 @@ import { createInterpretationEnvelope, validateInterpretationEnvelope } from '..
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
+import { INTENT_WHITELIST } from '../src/intentLayer.js';
 
 // Neutral test-only standalone classifier for active-journey fixtures.
 WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
+
+test('photo evidence requests use a validated WORK_ASSISTANT action enum', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'WORK_ASSISTANT',
+          evidence: 'read photo proof',
+          confidence: 0.95,
+          entities: { action: 'PROCESS_PHOTO_EVIDENCE' }
+        }]
+      }
+    },
+    messageId: 'photo-action-1',
+    actorId: '27820000000',
+    rawText: 'read photo proof',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks[0].entities.action, 'PROCESS_PHOTO_EVIDENCE');
+});
 
 test('creates a bounded envelope from a successful AI interpretation', () => {
   const result = createInterpretationEnvelope({
