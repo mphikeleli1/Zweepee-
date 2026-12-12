@@ -114,7 +114,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
     } else {
       const consumed = await consumeActionApproval(db, {
         userId: String(waId), approvalId: rec.payload.approvalId, domain: 'SENTINEL',
-        resourceId: String(rec.payload.ref), payloadHash: rec.hash, now
+        action: rec.payload.action, resourceId: String(rec.payload.ref), payloadHash: rec.hash, now
       });
       if (!consumed) return { text: '🛡️ I could not match this reply to the one live approval for that exact action. Nothing has been sent or called.' };
     }
