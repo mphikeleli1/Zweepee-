@@ -288,6 +288,17 @@ export class LeverApplicationAdapter {
       if (raw?.lever?.provider !== 'LEVER' || !clean(raw?.lever?.postingId) || !leverJobUrl(raw)) {
         return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
       }
+      const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
+        ? vacancy.requiredDocuments
+        : (Array.isArray(raw?.requiredDocuments) ? raw.requiredDocuments : []);
+      const documentChecklist = buildRequiredDocumentChecklist(profile, requiredDocuments);
+      const missingDocuments = documentChecklist
+        .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
+        .map((item) => item.requirement);
+      if (missingDocuments.length) {
+        return { success: false, status: 'LEVER_REQUIRED_CANDIDATE_DOCUMENTS_MISSING',
+          missing: missingDocuments, documentChecklist };
+      }
       const apiKey = await this.apiKeyForVacancy(vacancy, raw);
       if (!apiKey) return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
       const controller = new AbortController();
