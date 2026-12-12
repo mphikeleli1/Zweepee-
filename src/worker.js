@@ -1107,7 +1107,36 @@ export default {
         // Google Workspace drafts answerable only when the whole message
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        let pendingSentinelApproval = null;
+        if (env?.DB?.prepare && sender) {
+          try {
+            const row = await env.DB.prepare(
+              'SELECT payload_json, payload_hash, expires_at FROM sentinel_approvals WHERE user_id = ?'
+            ).bind(String(sender)).first();
+            if (row?.payload_json) {
+              const payload = JSON.parse(row.payload_json);
+              pendingSentinelApproval = {
+                action: String(payload.action || ''),
+                ref: String(payload.ref || ''),
+                to: String(payload.to || ''),
+                payloadHash: String(row.payload_hash || ''),
+                expiresAt: Number(row.expires_at) || null
+              };
+            }
+          } catch (error) {
+            console.error('[intent-gate] pending approval context unavailable:', error?.message || error);
+          }
+        }
         const whatsappJourney = (() => {
+          if (pendingSentinelApproval) return {
+            type: 'sentinel-action-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: pendingSentinelApproval.action === 'PLACE_PHONE_CALL'
+              ? 'A specific phone call is awaiting approval. Reply YES to place only that exact call, or NO to cancel.'
+              : 'A specific outbound document/message is awaiting approval. Reply YES to send only that exact item, or NO to cancel.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [pendingSentinelApproval.action, pendingSentinelApproval.ref, pendingSentinelApproval.to, pendingSentinelApproval.payloadHash].filter(Boolean)
+          };
           const pending = savedWhatsAppSession?.pendingUniversalExecution;
           if (pending) return {
             type: 'google-workspace-action-approval',
