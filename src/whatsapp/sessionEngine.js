@@ -2583,7 +2583,6 @@ export class WhatsAppSessionEngine {
           ? `❌ Order *${orderId}* cancelled. No payment was taken. A notification to ${result.restaurantName} has been safely queued.`
           : `❌ Order *${orderId}* cancelled. No payment was taken. The restaurant notification could not be queued; support must notify the restaurant before any preparation.`
       };
-      };
     }
     if (!buttonPayload && ['PAUSE_RESTAURANT', 'RESUME_RESTAURANT'].includes(businessAction)) {
       const pause = businessAction === 'PAUSE_RESTAURANT';
@@ -3839,7 +3838,6 @@ export class WhatsAppSessionEngine {
             text: cancelled.notificationQueued
               ? `❌ Your order request was cancelled. No payment was taken. A notification to ${cancelled.restaurantName} has been safely queued.`
               : `❌ Your order request was cancelled. No payment was taken. The restaurant notification could not be queued; support must notify the restaurant before any preparation.`
-          };
           };
         }
         session.step = 'STATE_IDLE';
