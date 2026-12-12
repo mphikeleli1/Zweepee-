@@ -3284,15 +3284,15 @@ export default {
             OR o.prep_customer_30_notice_state='UNCERTAIN' OR o.prep_owner_30_notice_state='UNCERTAIN'
             OR o.prep_owner_40_notice_state='UNCERTAIN'
             OR o.prep_customer_45_notice_state='UNCERTAIN' OR o.prep_owner_45_notice_state='UNCERTAIN'
-            OR (o.prep_start_owner_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_delay_customer_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_customer_20_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_owner_20_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_customer_30_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_owner_30_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_owner_40_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_customer_45_notice_state='PROCESSING' AND o.updated_at<?)
-            OR (o.prep_owner_45_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_start_owner_notice_state='PROCESSING' AND o.prep_start_owner_notice_attempted_at<?)
+            OR (o.prep_delay_customer_notice_state='PROCESSING' AND o.prep_delay_customer_notice_attempted_at<?)
+            OR (o.prep_customer_20_notice_state='PROCESSING' AND o.prep_customer_20_notice_attempted_at<?)
+            OR (o.prep_owner_20_notice_state='PROCESSING' AND o.prep_owner_20_notice_attempted_at<?)
+            OR (o.prep_customer_30_notice_state='PROCESSING' AND o.prep_customer_30_notice_attempted_at<?)
+            OR (o.prep_owner_30_notice_state='PROCESSING' AND o.prep_owner_30_notice_attempted_at<?)
+            OR (o.prep_owner_40_notice_state='PROCESSING' AND o.prep_owner_40_notice_attempted_at<?)
+            OR (o.prep_customer_45_notice_state='PROCESSING' AND o.prep_customer_45_notice_attempted_at<?)
+            OR (o.prep_owner_45_notice_state='PROCESSING' AND o.prep_owner_45_notice_attempted_at<?)
           ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
@@ -3711,23 +3711,26 @@ export default {
       // Payment is the trigger to begin preparation. Restaurant acceptance alone
       // must never start the kitchen timer or courier dispatch.
       await env.DB.prepare(`UPDATE restaurant_orders SET
-        prep_start_owner_notice_state=CASE WHEN prep_start_owner_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_start_owner_notice_state END,
-        prep_customer_20_notice_state=CASE WHEN prep_customer_20_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_20_notice_state END,
-        prep_owner_20_notice_state=CASE WHEN prep_owner_20_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_20_notice_state END,
-        prep_customer_30_notice_state=CASE WHEN prep_customer_30_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_30_notice_state END,
-        prep_owner_30_notice_state=CASE WHEN prep_owner_30_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_30_notice_state END,
-        prep_owner_40_notice_state=CASE WHEN prep_owner_40_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_40_notice_state END,
-        prep_customer_45_notice_state=CASE WHEN prep_customer_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_45_notice_state END,
-        prep_owner_45_notice_state=CASE WHEN prep_owner_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_45_notice_state END,
-        prep_delay_customer_notice_state=CASE WHEN prep_delay_customer_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_delay_customer_notice_state END,
+        prep_start_owner_notice_state=CASE WHEN prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_start_owner_notice_state END,
+        prep_delay_customer_notice_state=CASE WHEN prep_delay_customer_notice_state='PROCESSING' AND prep_delay_customer_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_delay_customer_notice_state END,
+        prep_customer_20_notice_state=CASE WHEN prep_customer_20_notice_state='PROCESSING' AND prep_customer_20_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_20_notice_state END,
+        prep_owner_20_notice_state=CASE WHEN prep_owner_20_notice_state='PROCESSING' AND prep_owner_20_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_20_notice_state END,
+        prep_customer_30_notice_state=CASE WHEN prep_customer_30_notice_state='PROCESSING' AND prep_customer_30_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_30_notice_state END,
+        prep_owner_30_notice_state=CASE WHEN prep_owner_30_notice_state='PROCESSING' AND prep_owner_30_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_30_notice_state END,
+        prep_owner_40_notice_state=CASE WHEN prep_owner_40_notice_state='PROCESSING' AND prep_owner_40_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_40_notice_state END,
+        prep_customer_45_notice_state=CASE WHEN prep_customer_45_notice_state='PROCESSING' AND prep_customer_45_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_customer_45_notice_state END,
+        prep_owner_45_notice_state=CASE WHEN prep_owner_45_notice_state='PROCESSING' AND prep_owner_45_notice_attempted_at<? THEN 'UNCERTAIN' ELSE prep_owner_45_notice_state END,
         updated_at=?
-        WHERE updated_at<? AND (
-          prep_start_owner_notice_state='PROCESSING' OR prep_customer_20_notice_state='PROCESSING'
-          OR prep_owner_20_notice_state='PROCESSING' OR prep_customer_30_notice_state='PROCESSING'
-          OR prep_owner_30_notice_state='PROCESSING' OR prep_owner_40_notice_state='PROCESSING'
-          OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING'
-          OR prep_delay_customer_notice_state='PROCESSING')`)
-        .bind(now, now - 5 * 60 * 1000).run();
+        WHERE (prep_start_owner_notice_state='PROCESSING' AND prep_start_owner_notice_attempted_at<?)
+          OR (prep_delay_customer_notice_state='PROCESSING' AND prep_delay_customer_notice_attempted_at<?)
+          OR (prep_customer_20_notice_state='PROCESSING' AND prep_customer_20_notice_attempted_at<?)
+          OR (prep_owner_20_notice_state='PROCESSING' AND prep_owner_20_notice_attempted_at<?)
+          OR (prep_customer_30_notice_state='PROCESSING' AND prep_customer_30_notice_attempted_at<?)
+          OR (prep_owner_30_notice_state='PROCESSING' AND prep_owner_30_notice_attempted_at<?)
+          OR (prep_owner_40_notice_state='PROCESSING' AND prep_owner_40_notice_attempted_at<?)
+          OR (prep_customer_45_notice_state='PROCESSING' AND prep_customer_45_notice_attempted_at<?)
+          OR (prep_owner_45_notice_state='PROCESSING' AND prep_owner_45_notice_attempted_at<?)`)
+        .bind(now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000, now - 5 * 60 * 1000).run();
       const delayedPrepOrders = await env.DB.prepare(`SELECT order_id, customer_phone, prep_revised_deadline_at
         FROM restaurant_orders
         WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
@@ -3735,9 +3738,9 @@ export default {
         ORDER BY updated_at ASC LIMIT 20`).all();
       for (const order of delayedPrepOrders.results || []) {
         const claim = await env.DB.prepare(`UPDATE restaurant_orders
-          SET prep_delay_customer_notice_state='PROCESSING', updated_at=?
+          SET prep_delay_customer_notice_state='PROCESSING', prep_delay_customer_notice_attempted_at=?, updated_at=?
           WHERE order_id=? AND prep_delay_customer_notice_state='PENDING'`)
-          .bind(now, order.order_id).run();
+          .bind(now, now, order.order_id).run();
         if (Number(claim?.meta?.changes || 0) !== 1) continue;
         try {
           const eta = new Date(Number(order.prep_revised_deadline_at)).toLocaleString('en-ZA');
@@ -3764,10 +3767,10 @@ export default {
         ORDER BY o.paid_at ASC LIMIT 20`).all();
       for (const order of paidPrepStarts.results || []) {
         const claim = await env.DB.prepare(`UPDATE restaurant_orders
-          SET prep_start_owner_notice_state='PROCESSING', updated_at=?
+          SET prep_start_owner_notice_state='PROCESSING', prep_start_owner_notice_attempted_at=?, updated_at=?
           WHERE order_id=? AND prep_start_owner_notice_state='PENDING'
             AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'`)
-          .bind(now, order.order_id).run();
+          .bind(now, now, order.order_id).run();
         if (Number(claim?.meta?.changes || 0) !== 1) continue;
         if (!order.owner_phone) {
           await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='REJECTED',
@@ -3865,8 +3868,11 @@ export default {
         for (const [column, recipient, stageMessage] of prepStages) {
           if (notice[column] !== 'PENDING') continue;
           const phone = recipient === 'customer' ? notice.customer_phone : notice.owner_phone;
-          const claimed = await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='PROCESSING', updated_at=?
-            WHERE order_id=? AND ${column}='PENDING'`).bind(now, notice.order_id).run();
+          const attemptedAtColumn = column.replace('_notice_state', '_notice_attempted_at');
+          const claimed = await env.DB.prepare(`UPDATE restaurant_orders
+            SET ${column}='PROCESSING', ${attemptedAtColumn}=?, updated_at=?
+            WHERE order_id=? AND ${column}='PENDING'`)
+            .bind(now, now, notice.order_id).run();
           if (Number(claimed?.meta?.changes || 0) !== 1) continue;
           if (!phone) {
             await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='REJECTED' WHERE order_id=? AND ${column}='PROCESSING'`)
