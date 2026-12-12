@@ -265,3 +265,19 @@ test('document classification uses the AI-mapped answer value, not raw-text matc
   assert.match(result.text, /attached privately/i);
   assert.equal(session.pendingDocumentIntake, undefined);
 });
+
+
+test('interpretation envelope preserves only allowlisted Google Workspace action enums', () => {
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'WORKSPACE_ACTION', evidence: 'find my invoices in Google Drive',
+      confidence: 0.97, entities: { action: 'SEARCH_DRIVE', query: 'invoices', injected: 'delete all files' }
+    }] } },
+    messageId: 'workspace-action-1', actorId: 'user-workspace',
+    rawText: 'find my invoices in Google Drive',
+    allowedIntents: [...allowedIntents, 'WORKSPACE_ACTION']
+  });
+  assert.equal(result.envelope.tasks[0].entities.action, 'SEARCH_DRIVE');
+  assert.equal(result.envelope.tasks[0].entities.query, 'invoices');
+  assert.equal(result.envelope.tasks[0].entities.injected, undefined);
+});
