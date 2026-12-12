@@ -4014,7 +4014,7 @@ export class WhatsAppSessionEngine {
         session.restaurantMenuDraft = draft;
         session.restaurantMenuStep = 'REVIEW';
         await this.saveSession(waId, session);
-        return { text: renderMenuReview(draft.restaurantName, items) + '\\n\\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
+        return { text: renderMenuReview(draft.restaurantName, items) + '\n\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
       }
       if (step === 'REVIEW') {
         if (/^yes[.! ]*$/i.test(menuText)) {
@@ -4041,7 +4041,7 @@ export class WhatsAppSessionEngine {
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
-            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\\n\\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\\n\\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
+            return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
           } catch (error) {
             return { text: 'I could not save the menu. The approval has been used, so nothing will be retried automatically. Please send the menu again for a fresh review.' };
           }
