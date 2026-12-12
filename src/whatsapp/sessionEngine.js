@@ -3256,7 +3256,8 @@ export class WhatsAppSessionEngine {
       if (String(interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING')?.entities?.role || '').trim().length < 2) {
         return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
       }
-      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
+      const initialRole = String(interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING')?.entities?.role || '').trim();
+      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, initialRole);
       return { text: jres.text };
     }
     const nameChange = !buttonPayload && hasIntent('WORK_ASSISTANT') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
