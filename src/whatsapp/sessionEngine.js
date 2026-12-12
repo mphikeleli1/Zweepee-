@@ -367,7 +367,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
     }
     // Every free-text message must arrive with the canonical front-door AI contract.
-    // Buttons and location payloads are typed protocol events, not free text.
+    // Buttons are typed protocol events; any accompanying free text is still classified.
     if (!buttonPayload && rawInboundText) {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
