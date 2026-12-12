@@ -650,3 +650,21 @@ test('malformed or invalid saved food line items fail closed instead of booking 
     items_json: JSON.stringify([{ name: 'Legacy burger', priceCents: 6500 }])
   }), [{ name: 'Legacy burger', quantity: 1, category: 'Food' }]);
 });
+
+
+test('food basket review provides removal controls and keeps checkout available', async () => {
+  const { UIBuilder } = await import('../src/whatsapp/uiBuilder.js');
+  const builder = new UIBuilder();
+  const screen = builder.renderCartScreen({
+    items: [
+      { id: 'restaurant_item_1', name: 'Chicken burger', priceCents: 6500, quantity: 2 },
+      { id: 'restaurant_item_2', name: 'Chips', priceCents: 2500, quantity: 1 },
+      { id: 'restaurant_item_3', name: 'Water', priceCents: 1200, quantity: 1 }
+    ],
+    goodsSubtotalCents: 16700
+  });
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'remove_item_restaurant_item_1'), true);
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'remove_item_restaurant_item_2'), true);
+  assert.equal(screen.buttons.some(button => button.reply?.id === 'proceed_delivery'), true);
+  assert.match(screen.text, /Chicken burger.*× 2/);
+});
