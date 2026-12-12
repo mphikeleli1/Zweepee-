@@ -185,8 +185,8 @@ export function buildInterviewPrep(profile = {}, vacancy = {}) {
 
 /**
  * Build a vacancy-specific application pack from verified vacancy data and
- * candidate-supplied facts. Screening answers are suggested only when the
- * profile contains direct evidence; unsupported questions remain unanswered.
+ * candidate-supplied facts. Screening answers are never inferred or suggested.
+ * Only exact candidate-supplied answers under identical employer wording are reused.
  */
 export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
   const index = Number(questionNumber) - 1;
