@@ -2256,9 +2256,8 @@ export class WhatsAppSessionEngine {
       // Internal redispatches are fresh interpretation events bound to current state.
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
-          const internalInterpretation = await this.aiInterpreter(rawInboundText, {
-            activeJourney: buildActiveJourneyContext(gateSession || {}, gateEmploymentState ? { ...gateEmploymentState, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) } : null)
-          });
+          const internalActiveJourney = buildActiveJourneyContext(gateSession || {}, gateEmploymentState ? { ...gateEmploymentState, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) } : null);
+          const internalInterpretation = await this.aiInterpreter(rawInboundText, { activeJourney: internalActiveJourney });
           const internalId = `internal:${crypto.randomUUID()}`;
           const internalResult = createInterpretationEnvelope({
             interpretationResult: internalInterpretation,
@@ -2266,6 +2265,7 @@ export class WhatsAppSessionEngine {
             actorId: waId,
             rawText: rawInboundText,
             stateVersion: gateStateVersion,
+            activeJourneyType: internalActiveJourney?.type || null,
             allowedIntents: INTENT_WHITELIST
           });
           interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
@@ -2287,6 +2287,8 @@ export class WhatsAppSessionEngine {
     }
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    const activeJourneyType = interpretationEnvelope?.activeJourneyType || null;
+    const isAnswerForJourney = (type) => aiConfirmedJourneyAnswer && activeJourneyType === type;
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
@@ -2294,7 +2296,7 @@ export class WhatsAppSessionEngine {
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
-    if (!buttonPayload && aiConfirmedJourneyAnswer && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'confirm') {
+    if (!buttonPayload && isAnswerForJourney('account_erasure_confirmation') && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'confirm') {
       const erasureSession = await this.getSession(waId);
       if (!erasureSession.pendingAccountErasure) {
         return { text: 'There is no pending account deletion request. Nothing was deleted.' };
@@ -2316,7 +2318,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && aiConfirmedJourneyAnswer && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'cancel') {
+    if (!buttonPayload && isAnswerForJourney('account_erasure_confirmation') && interpretationEnvelope?.activeJourneyResponse?.answerValue === 'cancel') {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
         delete erasureSession.pendingAccountErasure;
@@ -2329,7 +2331,7 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
-    if (hasActiveGoogleDraft && !aiConfirmedJourneyAnswer && !interpretationEnvelope?.tasks?.length) {
+    if (hasActiveGoogleDraft && !(aiConfirmedJourneyAnswer && activeJourneyType?.startsWith('google_') || aiConfirmedJourneyAnswer && activeJourneyType === 'gmail_draft') && !interpretationEnvelope?.tasks?.length) {
       return { text: 'I could not confirm that your message answers the current Google Workspace question. Nothing has been changed. Please answer the question directly, or send a separate request.' };
     }
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -2355,7 +2357,7 @@ export class WhatsAppSessionEngine {
     if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
-      if (aiConfirmedJourneyAnswer && earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
+      if (isAnswerForJourney('google_drive_destination_folder_selection') && earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
         const draft = earlyDriveSession.driveManagementDraft;
         const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
         if (!folder) return { text: 'That folder number is not in the latest folder results. Search for the destination folder again.' };
@@ -2376,7 +2378,7 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not prepare the move. The file has not been moved.' };
         }
       }
-      if (aiConfirmedJourneyAnswer && earlyDriveSession.driveManagementDraft?.step === 'select') {
+      if (isAnswerForJourney('google_drive_file_selection') && earlyDriveSession.driveManagementDraft?.step === 'select') {
         const draft = earlyDriveSession.driveManagementDraft;
         draft.file = selected;
         if (draft.mode === 'edit') {
@@ -2473,7 +2475,7 @@ export class WhatsAppSessionEngine {
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
-    if (intakeSession.googleDocDraft && aiConfirmedJourneyAnswer) {
+    if (intakeSession.googleDocDraft && isAnswerForJourney('google_docs_draft')) {
       const draft = intakeSession.googleDocDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.googleDocDraft;
@@ -2540,7 +2542,7 @@ export class WhatsAppSessionEngine {
       return { text: `What should the Google Doc be called? It will be created under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (intakeSession.driveBrowseDraft?.step === 'query' && aiConfirmedJourneyAnswer) {
+    if (intakeSession.driveBrowseDraft?.step === 'query' && isAnswerForJourney('google_drive_folder_search')) {
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveBrowseDraft;
         await this.saveSession(waId, intakeSession);
@@ -2591,7 +2593,7 @@ export class WhatsAppSessionEngine {
 
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
-    if (intakeSession.driveManagementDraft && aiConfirmedJourneyAnswer) {
+    if (intakeSession.driveManagementDraft && ['google_drive_file_search', 'google_drive_rename'].includes(activeJourneyType) && aiConfirmedJourneyAnswer) {
       const draft = intakeSession.driveManagementDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveManagementDraft;
@@ -2941,7 +2943,7 @@ export class WhatsAppSessionEngine {
     // and send only after the user explicitly approves that exact preview.
     if (intakeSession.pendingUniversalExecution) {
       const pending = intakeSession.pendingUniversalExecution;
-      const approvalAnswer = aiConfirmedJourneyAnswer
+      const approvalAnswer = isAnswerForJourney('external_action_approval')
         ? String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase()
         : '';
       if (approvalAnswer === 'yes') {
@@ -2979,7 +2981,7 @@ export class WhatsAppSessionEngine {
       // A newly understood request is allowed to continue; the pending preview remains parked.
     }
 
-    if (intakeSession.universalEmailDraft && aiConfirmedJourneyAnswer) {
+    if (intakeSession.universalEmailDraft && isAnswerForJourney('gmail_draft')) {
       const draft = intakeSession.universalEmailDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.universalEmailDraft;
@@ -3051,7 +3053,7 @@ export class WhatsAppSessionEngine {
 
     // Shared Google Workspace action flow: Calendar and Docs use the same
     // prepare -> preview -> explicit approval -> provider verification lifecycle.
-    if (intakeSession.workspaceDraft && aiConfirmedJourneyAnswer) {
+    if (intakeSession.workspaceDraft && isAnswerForJourney('google_workspace_draft')) {
       const draft = intakeSession.workspaceDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.workspaceDraft;
