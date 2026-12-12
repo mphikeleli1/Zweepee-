@@ -4,7 +4,6 @@
 // answer only when the test session has a corresponding active question.
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { INTENT_WHITELIST } from '../src/intentLayer.js';
-import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 
 const original = WhatsAppSessionEngine.prototype.handleIncomingMessage;
 let sequence = 0;
@@ -57,22 +56,25 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       rawText.trim().length > 0 && !tasks.length;
     const activeAnswer = universalAnswer || submissionAnswer || sentinelAnswer || destinationAnswer || taskSelectionAnswer ||
       (activeFlowAnswer ? rawText : '');
-    const built = createInterpretationEnvelope({
-      interpretationResult: {
-        ok: true,
-        interpretation: {
-          tasks,
-          active_journey_response: activeAnswer
-            ? { is_answer: true, evidence: rawText, answer_value: activeAnswer }
-            : { is_answer: false, evidence: '', answer_value: '' }
-        }
-      },
-      messageId,
+    const validatedTasks = tasks.filter(task =>
+      INTENT_WHITELIST.includes(task.intent) && task.evidence.length <= 200 &&
+      rawText.toLowerCase().includes(task.evidence.toLowerCase())
+    );
+    interpretationEnvelope = {
+      version: 1,
+      id: messageId,
       actorId: waId,
-      rawText,
-      allowedIntents: INTENT_WHITELIST
-    });
-    interpretationEnvelope = built.ok ? built.envelope : null;
+      source: 'AI_INTERPRETATION',
+      createdAt: Date.now(),
+      stateVersion: null,
+      tasks: validatedTasks,
+      activeJourneyResponse: {
+        isAnswer: !!activeAnswer && validatedTasks.length === 0,
+        evidence: activeAnswer && validatedTasks.length === 0 ? rawText : '',
+        answerValue: activeAnswer && validatedTasks.length === 0 ? activeAnswer : ''
+      },
+      requiresClarification: validatedTasks.length === 0 && !activeAnswer
+    };
     expectedMessageId = messageId;
   }
   return await original.call(this, waId, incomingText, buttonPayload, locationObj, interpretationEnvelope, expectedMessageId);
