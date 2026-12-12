@@ -27,6 +27,8 @@ test('mixed employment and food requests remain separate AI-classified tasks', (
   assert.equal(tasks.length, 2);
   assert.deepEqual(tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
   assert.deepEqual(tasks.map(task => task.evidence), ['I need work', 'KFC']);
+  assert.equal(tasks[0].route.dispatch, 'JOB_SEEKER_ONBOARDING');
+  assert.equal(tasks[1].route.handler, 'COMMERCE_SESSION');
 });
 
 test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
