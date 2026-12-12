@@ -2342,6 +2342,7 @@ export class WhatsAppSessionEngine {
     }
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureTasks = interpretationEnvelope?.tasks || [];
       if (erasureTasks.length !== 1) {
