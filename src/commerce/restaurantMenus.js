@@ -528,6 +528,79 @@ export class RestaurantMenuService {
     });
   }
 
+  /**
+   * Publish a reviewed menu and consume its exact approval in one D1 batch.
+   * The menu write is conditional on the live action-bound reservation; the
+   * reservation is deleted only after the exact menu version exists. D1 batch
+   * runs transactionally, so a crash cannot commit only one half.
+   */
+  async saveConfirmedMenuWithApproval({
+    ownerPhone, restaurantName, items, pickupAddress = null,
+    approvalId, payloadHash, expiresAt
+  }) {
+    if (!this.db || typeof this.db.batch !== 'function') {
+      throw new Error('Atomic restaurant approval storage is unavailable.');
+    }
+    const rawOwner = String(ownerPhone || '').trim();
+    const actorMatch = rawOwner.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
+    if (!actorMatch || !String(approvalId || '').trim() ||
+        !/^[a-f0-9]{64}$/i.test(String(payloadHash || '')) ||
+        !Number.isFinite(Number(expiresAt)) || Number(expiresAt) <= Date.now() ||
+        !String(restaurantName || '').trim() || !Array.isArray(items) || items.length === 0 ||
+        items.some(item => !String(item?.name || '').trim() ||
+          !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
+      throw new Error('The reviewed menu or its approval is invalid or expired.');
+    }
+    const actorId = actorMatch[1].replace(/^\\+/, '');
+    const now = Date.now();
+    const id = `rest_${actorId}`;
+    const itemsJson = JSON.stringify(items);
+    const address = pickupAddress || null;
+    const writeMenu = this.db.prepare(`
+      INSERT INTO restaurant_menus
+        (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at, pickup_address)
+      SELECT ?, ?, ?, ?, 'ACTIVE', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM mrai_action_approval_locks
+        WHERE user_id = ? AND approval_id = ? AND domain = 'RESTAURANT_MENU'
+          AND action = 'PUBLISH_RESTAURANT_MENU' AND resource_id = ?
+          AND payload_hash = ? AND expires_at > ?
+      )
+      ON CONFLICT(owner_phone) DO UPDATE SET
+        restaurant_name=excluded.restaurant_name,
+        items_json=excluded.items_json,
+        pickup_address=COALESCE(excluded.pickup_address, restaurant_menus.pickup_address),
+        status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at
+    `).bind(
+      id, rawOwner, restaurantName, itemsJson, now, now, address,
+      actorId, approvalId, approvalId, payloadHash, now
+    );
+    const consumeApproval = this.db.prepare(`
+      DELETE FROM mrai_action_approval_locks
+      WHERE user_id = ? AND approval_id = ? AND domain = 'RESTAURANT_MENU'
+        AND action = 'PUBLISH_RESTAURANT_MENU' AND resource_id = ?
+        AND payload_hash = ? AND expires_at > ?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_menus
+          WHERE owner_phone = ? AND restaurant_name = ? AND items_json = ?
+            AND status = 'ACTIVE' AND confirmed_at = ? AND updated_at = ?
+        )
+    `).bind(
+      actorId, approvalId, approvalId, payloadHash, now,
+      rawOwner, restaurantName, itemsJson, now, now
+    );
+    const results = await this.db.batch([writeMenu, consumeApproval]);
+    const written = Number(results?.[0]?.meta?.changes || 0) === 1;
+    const consumed = Number(results?.[1]?.meta?.changes || 0) === 1;
+    if (!written || !consumed) {
+      // A missing/mismatched reservation must never be reported as published.
+      // If D1 reports an impossible partial result, fail closed for operator
+      // reconciliation rather than retrying or claiming success.
+      throw new Error('MENU_APPROVAL_OR_ATOMIC_PUBLICATION_NOT_CONFIRMED');
+    }
+    return { restaurantId: id, confirmedAt: now };
+  }
+
   async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
     if (!this.db) throw new Error('Restaurant menu storage is not configured.');
     if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
