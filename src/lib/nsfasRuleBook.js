@@ -77,7 +77,7 @@ export const NSFAS = {
         return [
           '📨 *Message to your institution\'s financial aid office (copy and send):*', msg,
           `📞 *If they cannot help, call NSFAS:* ${TOLL_FREE}. Say: "My NSFAS payment for ${which} is missing for ${since}. Please give me a reference number for this query."`,
-          '*Suggested order:* 1) message your institution\'s financial aid office, 2) if no answer, call NSFAS and ask for a reference number, 3) keep screenshots of your bank statements for the missing months.',
+          '*Available contact routes:* your institution\'s financial aid office and NSFAS. You decide which route to use. If you contact NSFAS, you can ask for a reference number. This pack does not tell you which route to choose.',
           '_Sources: NSFAS toll-free number as published on its contact pages. The best-known WhatsApp number and USSD code are conflicting in public sources, so I have left them out._'
         ].join('\n\n') + footer;
       }
