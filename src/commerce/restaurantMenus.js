@@ -881,8 +881,8 @@ export class RestaurantMenuService {
     }
     const result = decision === 'ACCEPTED_BY_RESTAURANT'
       ? await this.db.prepare(`UPDATE restaurant_orders SET status=?,
-          restaurant_accepted_at=?, prep_deadline_at=?,
-          prep_status='PREPARING', updated_at=?
+          restaurant_accepted_at=?, prep_target_minutes=?,
+          prep_status='NOT_STARTED', updated_at=?
           WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?
             AND EXISTS (
               SELECT 1 FROM restaurant_menus m
