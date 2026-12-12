@@ -76,6 +76,11 @@ export class AgentExecutionEngine {
       'SELECT * FROM agent_executions WHERE execution_id = ?'
     ).bind(executionId).first();
     if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    // No caller-supplied approval object is sufficient. Every consequential
+    // execution must present the exact central ledger lock for atomic claim.
+    if (!approval.actionApprovalLock) {
+      return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
+    }
     if (row.status !== 'AWAITING_APPROVAL') {
       return { success: false, status: 'NOT_AWAITING_APPROVAL', currentStatus: row.status };
     }
@@ -108,6 +113,7 @@ export class AgentExecutionEngine {
       if (!/^\d{10,15}$/.test(actorId) ||
           lock.domain !== 'OFFICIAL_SUBMISSION' ||
           lock.action !== 'SUBMIT_OR_LODGE' ||
+          row.action !== lock.action ||
           lock.resourceId !== executionId ||
           lock.payloadHash !== row.payload_hash ||
           !Number.isFinite(Number(lock.expiresAt)) ||
@@ -152,18 +158,6 @@ export class AgentExecutionEngine {
       }
       if (!canExecute) {
         return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId, approved: true };
-      }
-    } else {
-      // Legacy callers are retained only for non-ledger test/compatibility paths.
-      if (!canExecute) {
-        return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
-      }
-      const claimed = await this.db.prepare(`
-        UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
-        WHERE execution_id=? AND status='AWAITING_APPROVAL'
-      `).bind(approvedAt, updatedAt, executionId).run();
-      if (Number(claimed.meta?.changes || 0) !== 1) {
-        return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
       }
     }
 
