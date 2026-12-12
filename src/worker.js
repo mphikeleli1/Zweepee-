@@ -47,6 +47,7 @@ import { interpretMessage, logInterpretation, readInterpretations, formatInterpr
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
