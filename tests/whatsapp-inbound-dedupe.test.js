@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent
+  claimWhatsAppInboundEvent, completeWhatsAppInboundEvent, failWhatsAppInboundEvent, getWhatsAppDuplicateInboundResponse
 } from '../src/worker.js';
 
 function fakeDb() {
@@ -124,6 +124,15 @@ test('messages without provider IDs are rejected rather than processed without d
   assert.deepEqual(await claimWhatsAppInboundEvent(null, 'GREEN_API', null), {
     claimed: false, deduplicated: true, reason: 'MISSING_EVENT_ID'
   });
+});
+
+test('missing provider message ID produces a hard client error, not a replayable processing lease', async () => {
+  const lock = await claimWhatsAppInboundEvent(null, 'GREEN_API', null);
+  const response = getWhatsAppDuplicateInboundResponse(lock);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, 'INBOUND_EVENT_ID_REQUIRED');
+  assert.equal(body.retry, false);
 });
 
 test('invalid providers and overlong IDs fail closed', async () => {
