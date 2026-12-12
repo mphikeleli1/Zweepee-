@@ -745,6 +745,64 @@ export class RestaurantMenuService {
     return true;
   }
 
+  async reconcileFoodDeliveryRecoveryApprovalTombstones(now = Date.now()) {
+    if (!this.db?.batch || !Number.isSafeInteger(Number(now))) return 0;
+    const timestamp = Number(now);
+    // Repair only legacy rows where the exact actor/action/resource/payload
+    // already has a durable terminal tombstone. Never recreate or reuse IDs.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state=CASE
+          WHEN (SELECT t.terminal_state FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash)='CONSUMED'
+            AND quote_expires_at>? THEN 'APPROVED'
+          WHEN (SELECT t.terminal_state FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash)='CONSUMED'
+            THEN 'EXPIRED'
+          ELSE 'DECLINED' END,
+          updated_at=?
+        WHERE offer_state='PENDING_APPROVAL'
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_tombstones t
+            WHERE t.approval_id=restaurant_food_delivery_recovery_quotes.approval_id
+              AND t.user_id=REPLACE(restaurant_food_delivery_recovery_quotes.customer_phone,'+','')
+              AND t.domain='FOOD_DELIVERY_RECOVERY'
+              AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+              AND t.resource_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND t.payload_hash=restaurant_food_delivery_recovery_quotes.payload_hash
+              AND t.terminal_state IN ('CONSUMED','RELEASED')
+          )`).bind(timestamp),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='OFFERED', recovery_quote_error=NULL, updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state IN ('APPROVED','DECLINED','EXPIRED')
+              AND EXISTS (
+                SELECT 1 FROM mrai_action_approval_tombstones t
+                WHERE t.approval_id=r.approval_id
+                  AND t.user_id=REPLACE(r.customer_phone,'+','')
+                  AND t.domain='FOOD_DELIVERY_RECOVERY'
+                  AND t.action='APPROVE_REPLACEMENT_COURIER_QUOTE'
+                  AND t.resource_id=r.order_id AND t.payload_hash=r.payload_hash
+                  AND t.terminal_state IN ('CONSUMED','RELEASED')
+              )
+          )`).bind(timestamp)
+    ]);
+    return results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+  }
+
   async expireFoodDeliveryRecoveryOffers(now = Date.now(), limit = 100) {
     if (!this.db?.batch || !Number.isSafeInteger(Number(now)) ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return 0;
