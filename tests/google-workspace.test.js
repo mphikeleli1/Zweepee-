@@ -207,7 +207,7 @@ function whatsappEmailHarness() {
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
     const isJob = /\b(work|job)\b/i.test(String(text));
-    return { ok:true, interpretation:{ tasks:[{ intent:isJob?'JOB_SEEKING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
+    return { ok:true, interpretation:{ tasks:[{ intent:isJob?'WORK_ASSISTANT':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
