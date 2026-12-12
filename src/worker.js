@@ -3204,7 +3204,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
           o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3337,7 +3337,13 @@ export default {
           split_recovery_reference, paystack_refund_id, error_code, created_at, updated_at
           FROM food_refunds
           WHERE status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
-          ORDER BY updated_at ASC LIMIT 100`).all()
+          ORDER BY updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT event_id, order_id, recipient_phone, notification_type,
+          notification_state, notification_error, created_at, updated_at
+          FROM restaurant_order_customer_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
@@ -3350,6 +3356,7 @@ export default {
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         recoveryOfferNotifications: recoveryOfferNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
+        restaurantOrderCustomerNotifications: restaurantOrderCustomerNotifications.results || [],
         failedDeliveryReviewWorkflow: {
           failedPaidOrdersRemainVisibleWhileAnyPaymentLegNeedsReview: true,
           originalFoodPaymentRequestEndpoint: '/api/v25/food/refunds/request',
