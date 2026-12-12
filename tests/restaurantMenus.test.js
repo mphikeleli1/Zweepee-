@@ -12,7 +12,7 @@ test('courier status update and customer notification are committed together', a
         bind(...args) {
           const statement = { sql, args };
           statements.push(statement);
-          if (sql.includes('FROM restaurant_orders WHERE courier_booking_id=?') && sql.includes("courier_booking_state='BOOKED'")) {
+          if (sql.includes('FROM restaurant_orders o LEFT JOIN restaurant_menus') && sql.includes("courier_booking_state='BOOKED'")) {
             statement.first = async () => ({
               order_id: 'food_123', customer_phone: '+27820000000',
               delivery_status: 'PICKED_UP', booking_count: 1
@@ -36,6 +36,49 @@ test('courier status update and customer notification are committed together', a
   const queuedNotice = statements.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
   assert.ok(queuedNotice);
   assert.match(queuedNotice.sql, /SELECT \?, order_id, courier_booking_id, \?, customer_phone/);
+});
+
+test('courier status transition snapshots restaurant contact and queues a separate owner notice', async () => {
+  const writes = [];
+  let lookupSql = '';
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        first: async () => {
+          lookupSql = sql;
+          return { order_id: 'order-1', customer_phone: '+27820000000',
+            owner_phone: '+27821111111', delivery_status: 'PICKED_UP', booking_count: 1 };
+        },
+        sql, args
+      })
+    }),
+    batch: async statements => { writes.push(...statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'booking-owner-1', status: 'IN_TRANSIT'
+  });
+  assert.equal(result.updated, true);
+  assert.match(lookupSql, /LEFT JOIN restaurant_menus/);
+  const insert = writes.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
+  assert.ok(insert);
+  assert.match(insert.sql, /owner_phone/);
+  assert.match(insert.sql, /owner_notification_state/);
+  assert.match(insert.sql, /CASE WHEN m\.owner_phone IS NULL/);
+});
+
+test('restaurant courier status notice has its own single-use durable claim and completion', async () => {
+  const writes = [];
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimDeliveryStatusOwnerNotification('booking-1:DELIVERED'), true);
+  assert.match(writes[0].sql, /owner_notification_state='PROCESSING'/);
+  assert.match(writes[0].sql, /owner_notification_state='PENDING'/);
+  assert.match(writes[0].sql, /owner_phone IS NOT NULL/);
+  assert.equal(await service.finishDeliveryStatusOwnerNotification('booking-1:DELIVERED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
+  assert.match(writes[1].sql, /owner_notification_state='PROCESSING'/);
+  assert.equal(writes[1].args[0], 'UNCERTAIN');
 });
 
 test('courier status notification claims are one-attempt and terminal', async () => {
