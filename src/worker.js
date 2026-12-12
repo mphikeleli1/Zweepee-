@@ -1388,7 +1388,7 @@ export default {
         })();
         const activeJourneyContext = whatsappJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-            ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+            ? { type: 'employment', step: savedEmploymentState.step, stateVersion: Number(savedEmploymentState.stateVersion) || 1, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
@@ -1482,7 +1482,7 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && Number(interpretationEnvelope?.stateVersion) === (Number(consentState.stateVersion) || 1) && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1497,7 +1497,9 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
+        const hasOfficialPortalReport = frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED' && task.entities?.reference);
+        const hasOfficialPortalStatus = Boolean(savedWhatsAppSession?.pendingAgentExecution) && frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && !task.entities?.applicationRef && task.entities?.action !== 'REPORT_SUBMITTED');
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !hasOfficialPortalReport && !hasOfficialPortalStatus && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
@@ -1510,7 +1512,8 @@ export default {
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true &&
+            Number(interpretationEnvelope?.stateVersion) === (Number(onboardingState.stateVersion) || 1);
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
@@ -1608,40 +1611,6 @@ export default {
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
-          } else if (
-            hasSavedJobState &&
-            onboardingState.step === 'COMPLETED' &&
-            YES_JOB_CONSENT.test(incoming) &&
-            onboardingState.data?.applicationMandate === true
-          ) {
-            // A repeated YES after consent was saved is an idempotent confirmation,
-            // never a fresh general-assistant intent (which could switch journeys).
-            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-            if (!baseProfile.name) {
-              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
-            } else {
-              const saved = await employment.upsertCandidate({
-                phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
-              });
-              if (!saved.success) {
-                employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
-              } else if (saved.authorised === true) {
-                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
-                const pending = await employment.getPendingApplications(sender, { limit: 5 });
-                employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
-                  : queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
-                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
-              } else {
-                employmentStage = 'find-matching-vacancies';
-                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
-                employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
-                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
-              }
-            }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -1829,14 +1798,16 @@ export default {
             } else if (applicationAction === 'DECLINE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
               const result = await employment.declineApplication(sender, applicationRef);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
-            } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS')) {
+            } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action !== 'REPORT_SUBMITTED' && (!savedWhatsAppSession?.pendingAgentExecution || task.entities?.applicationRef))) {
               const journey = await employment.getCandidateJourney(sender);
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
-            } else if (interpretationEnvelope?.activeJourneyResponse?.isAnswer === true) {
+            } else if (isActiveJourneyAnswer) {
               const pending = await employment.getPendingLeverQuestions(sender);
-              if (pending.pending) {
+              if (pending.pending && Number(interpretationEnvelope?.stateVersion) === (Number(savedWhatsAppSession?.pendingLeverQuestions?.stateVersion) || 1) &&
+                  pending.pending.applicationId === savedWhatsAppSession?.pendingLeverQuestions?.applicationId &&
+                  Number(pending.pending.index) === Number(savedWhatsAppSession?.pendingLeverQuestions?.index)) {
                 const question = pending.pending.questions[pending.pending.index];
                 const saved = await employment.saveCandidateApplicationAnswer(sender, {
                   ...question, applicationId: pending.pending.applicationId
@@ -1846,6 +1817,12 @@ export default {
                 } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
                   const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
                   await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                  const updatedPending = await employment.getPendingLeverQuestions(sender);
+                  if (updatedPending.pending) {
+                    const currentSession = await sessionEngine.getSession(sender);
+                    currentSession.pendingLeverQuestions = { ...updatedPending.pending, stateVersion: Number(updatedPending.pending.stateVersion) || 1 };
+                    await sessionEngine.saveSession(sender, currentSession);
+                  }
                   const nextQuestion = pending.pending.questions[nextIndex];
                   employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
                 } else if (saved.success) {
