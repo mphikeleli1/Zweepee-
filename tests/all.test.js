@@ -407,29 +407,20 @@ test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   assert.ok(rateCheck.message.includes('break'));
 });
 
-test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
+test('18. P2P escrow fails closed until a real licensed provider is connected', () => {
   const p2pEngine = new P2PCommerceEngine();
-
   const escrowHold = p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_p2p_99',
-    buyerId: 'buyer_1',
-    sellerId: 'seller_1',
-    amountCents: 350000
+    transactionId: 'tx_p2p_99', buyerId: 'buyer_1', sellerId: 'seller_1', amountCents: 350000
   });
-
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-  assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
-
+  assert.equal(escrowHold.success, false);
+  assert.equal(escrowHold.status, 'ESCROW_NOT_CONNECTED');
+  assert.equal(escrowHold.fundsHeld, false);
+  assert.equal(p2pEngine.escrowHolds.size, 0);
+  assert.match(escrowHold.message, /No money has been received, held, or transferred/);
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
   assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-
-  for (let i = 0; i < 5; i++) {
-    p2pEngine.recordCompletedDeal('seller_trusted_1');
-  }
-
+  for (let i = 0; i < 5; i++) p2pEngine.recordCompletedDeal('seller_trusted_1');
   const profile = p2pEngine.getSellerTrustProfile('seller_trusted_1');
   assert.equal(profile.isVerifiedSeller, true);
   assert.ok(profile.badgeText.includes('VERIFIED TRUSTED SELLER'));
@@ -626,18 +617,20 @@ test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow relea
 
   const unauthorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_fake');
   assert.equal(unauthorizedRelease.success, false);
-
+  assert.equal(unauthorizedRelease.status, 'ESCROW_NOT_CONNECTED');
   const authorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
-  assert.equal(authorizedRelease.success, true);
-  assert.equal(authorizedRelease.status, 'ESCROW_RELEASED_EARLY_BY_BUYER');
+  assert.equal(authorizedRelease.success, false);
+  assert.equal(authorizedRelease.fundsReleased, false);
+  assert.equal(sessionEngine.p2pEngine.escrowHolds.size, 0);
 
   // Re-create hold for session engine test
-  sessionEngine.p2pEngine.createP2PEscrowHold({
+  const unavailableHold = sessionEngine.p2pEngine.createP2PEscrowHold({
     transactionId: 'tx_escrow_102',
     buyerId: 'buyer_john',
     sellerId: 'seller_mary',
     amountCents: 200000
   });
+  assert.equal(unavailableHold.fundsHeld, false);
 
   // Seed session with tx
   const session = await sessionEngine.getSession('buyer_john');
