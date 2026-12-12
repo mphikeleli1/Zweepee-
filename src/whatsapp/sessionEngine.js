@@ -36,7 +36,7 @@ import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.j
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
-import { createInterpretationEnvelope, validateInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from '../lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot, buildActiveJourneyContext } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -2257,13 +2257,7 @@ export class WhatsAppSessionEngine {
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
           const internalInterpretation = await this.aiInterpreter(rawInboundText, {
-            activeJourney: gateSession?.pendingAccountErasure
-              ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
-              : gateSession?.pendingUniversalExecution
-                ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
-                : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
-                  ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
-                  : null
+            activeJourney: buildActiveJourneyContext(gateSession || {}, gateEmploymentState ? { ...gateEmploymentState, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) } : null)
           });
           const internalId = `internal:${crypto.randomUUID()}`;
           const internalResult = createInterpretationEnvelope({
