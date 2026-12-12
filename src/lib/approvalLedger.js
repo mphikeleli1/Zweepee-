@@ -4,7 +4,7 @@
  */
 function canonicalActorId(value) {
   const raw = String(value || '').trim();
-  const digits = raw.replace(/\\D/g, '');
+  const digits = raw.replace(/\D/g, '');
   // WhatsApp JIDs and plain international phone numbers resolve to the same actor.
   return digits.length >= 10 && digits.length <= 15 ? digits : raw;
 }
