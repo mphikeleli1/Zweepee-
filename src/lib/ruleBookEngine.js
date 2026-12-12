@@ -10,12 +10,6 @@ export const FLOW_IDLE_MS = 30 * 60 * 1000;
 /** An unfinished flow that has been idle for 30 minutes is dropped so it can never swallow a new request. */
 export const flowExpired = (state, now = Date.now()) => !!state && typeof state.at === 'number' && now - state.at > FLOW_IDLE_MS;
 
-export function classifyProblem(rb, text) {
-  const t = clean(text).toLowerCase();
-  for (const p of rb.problems) if (p.match && p.match.test(t)) return p.id;
-  return null;
-}
-
 /** `prefill` = answers already known (saved profile, or read from the person's first message). Those questions are skipped. */
 export function startFlow(rb, text, name = 'there', prefill = null, aiProblemId = null) {
   // The AI selects the Rule Book problem. This engine only verifies that the
