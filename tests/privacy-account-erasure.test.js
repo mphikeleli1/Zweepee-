@@ -24,7 +24,7 @@ function database() {
   const calls = [];
   const db = {
     calls,
-    approvalLock: null,
+    approvalLock: null,\n    approvalTombstones: new Map(),
     prepare(sql) {
       const statement = {
         sql, args: [],
@@ -59,7 +59,56 @@ function database() {
       };
       return statement;
     },
-    async batch(statements) { calls.push(...statements.map(s => ({ sql: s.sql, args: s.args }))); return []; }
+    async batch(statements) {
+      const ledgerOnly = statements.every(statement =>
+        statement.sql.includes('mrai_action_approval_locks') ||
+        statement.sql.includes('mrai_action_approval_tombstones')
+      );
+      if (!ledgerOnly) calls.push(...statements.map(statement => ({ sql: statement.sql, args: statement.args })));
+      const results = [];
+      for (const statement of statements) {
+        const { sql, args } = statement;
+        let changed = 0;
+        if (sql.includes('INSERT INTO mrai_action_approval_locks')) {
+          const [userId, approvalId, domain, action, resourceId, payloadHash, expiresAt] = args;
+          const existing = db.approvalLock;
+          if (!existing || (existing.userId === userId && existing.approvalId === approvalId &&
+              existing.domain === domain && existing.action === action &&
+              existing.resourceId === resourceId && existing.payloadHash === payloadHash &&
+              existing.expiresAt === expiresAt)) {
+            db.approvalLock = { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt };
+            changed = 1;
+          }
+        } else if (sql.includes('INSERT INTO mrai_action_approval_tombstones') &&
+                   typeof args[0] === 'string') {
+          const [terminalState, terminalAt, userId, approvalId, domain, action, resourceId, payloadHash] = args;
+          const lock = db.approvalLock;
+          if (lock && lock.userId === userId && lock.approvalId === approvalId &&
+              lock.domain === domain && lock.action === action &&
+              lock.resourceId === resourceId && lock.payloadHash === payloadHash &&
+              !db.approvalTombstones.has(approvalId)) {
+            db.approvalTombstones.set(approvalId, { userId, approvalId, domain, action, resourceId, payloadHash, terminalState, terminalAt });
+            changed = 1;
+          }
+        } else if (sql.includes('DELETE FROM mrai_action_approval_locks') &&
+                   sql.includes('EXISTS (') && sql.includes('mrai_action_approval_tombstones')) {
+          const [userId, approvalId, domain, action, resourceId, payloadHash, ...rest] = args;
+          const terminalState = rest[rest.length - 2];
+          const terminalAt = rest[rest.length - 1];
+          const lock = db.approvalLock;
+          const tombstone = db.approvalTombstones.get(approvalId);
+          if (lock && tombstone && lock.userId === userId && lock.approvalId === approvalId &&
+              lock.domain === domain && lock.action === action &&
+              lock.resourceId === resourceId && lock.payloadHash === payloadHash &&
+              tombstone.terminalState === terminalState && tombstone.terminalAt === terminalAt) {
+            db.approvalLock = null;
+            changed = 1;
+          }
+        }
+        results.push({ meta: { changes: changed } });
+      }
+      return results;
+    }
   };
   return db;
 }
