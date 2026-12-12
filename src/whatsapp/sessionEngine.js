@@ -2498,7 +2498,7 @@ export class WhatsAppSessionEngine {
     // and the shared explicit-approval execution path.
     if (activeGoogleJourneyType === 'google_docs_draft' && intakeSession.googleDocDraft) {
       const draft = intakeSession.googleDocDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.googleDocDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Google Docs creation cancelled. Nothing was created.' };
@@ -2563,7 +2563,7 @@ export class WhatsAppSessionEngine {
     }
 
     if (activeGoogleJourneyType === 'google_drive_browse' && intakeSession.driveBrowseDraft?.step === 'query') {
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.driveBrowseDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Drive folder browsing cancelled. Nothing was changed.' };
@@ -2584,7 +2584,7 @@ export class WhatsAppSessionEngine {
 
     if (activeGoogleJourneyType === 'google_drive_folder_draft' && intakeSession.driveFolderDraft) {
       const draft = intakeSession.driveFolderDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.driveFolderDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Google Drive folder creation cancelled. Nothing was created.' };
@@ -2615,10 +2615,10 @@ export class WhatsAppSessionEngine {
     // deterministic steps; the shared execution service still gates the write on YES.
     if (activeGoogleJourneyType === 'google_drive_management' && intakeSession.driveManagementDraft) {
       const draft = intakeSession.driveManagementDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.driveManagementDraft;
         await this.saveSession(waId, intakeSession);
-        return { text: 'Google Drive rename cancelled. Nothing was changed.' };
+        return { text: `Google Drive ${draft.mode || 'file'} operation cancelled. Nothing was changed.` };
       }
       if (draft.step === 'query') {
         try {
@@ -2736,7 +2736,7 @@ export class WhatsAppSessionEngine {
     // execution preview. The only write path is the shared explicit YES approval.
     if (activeGoogleJourneyType === 'google_drive_file_draft' && intakeSession.driveWriteDraft) {
       const draft = intakeSession.driveWriteDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.driveWriteDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Google Drive file creation cancelled. Nothing was created.' };
@@ -2960,7 +2960,7 @@ export class WhatsAppSessionEngine {
 
     if (intakeSession.universalEmailDraft) {
       const draft = intakeSession.universalEmailDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.universalEmailDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Email preparation cancelled. Nothing was sent.' };
@@ -3032,7 +3032,7 @@ export class WhatsAppSessionEngine {
     // prepare -> preview -> explicit approval -> provider verification lifecycle.
     if (activeGoogleJourneyType === 'google_workspace_draft' && intakeSession.workspaceDraft) {
       const draft = intakeSession.workspaceDraft;
-      if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toLowerCase() === 'cancel') {
         delete intakeSession.workspaceDraft;
         await this.saveSession(waId, intakeSession);
         return { text: 'Cancelled. Nothing was created.' };
