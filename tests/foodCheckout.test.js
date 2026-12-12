@@ -80,6 +80,27 @@ test('authenticated courier adapter accepts only identified, unexpired live quot
   assert.equal(result.allQuotes.length, 1);
 });
 
+test('courier adapter fails closed without a readable response stream instead of unbounded text buffering', async () => {
+  let textRead = false;
+  const transport = new TransportAggregator({
+    env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
+    fetchImpl: async () => ({
+      ok: true,
+      headers: new Headers(),
+      body: null,
+      text: async () => { textRead = true; return JSON.stringify({ status: true, quotes: [] }); }
+    })
+  });
+  const result = await transport.getQuotes({
+    pickupLocation: 'Restaurant, Sandton',
+    dropoffLocation: 'Customer, Rosebank',
+    items: [{ category: 'Food' }]
+  });
+  assert.equal(textRead, false);
+  assert.equal(result.cheapestQuote, null);
+  assert.equal(result.errorCode, 'COURIER_PROVIDER_UNAVAILABLE');
+});
+
 test('configured courier adapter fails closed when route or live quotes are missing', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_QUOTES_URL: 'https://couriers.example.test/quotes', COURIER_QUOTES_TOKEN: 'test-token' },
