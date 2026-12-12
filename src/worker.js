@@ -3292,7 +3292,7 @@ export default {
           OR prep_owner_30_notice_state='PROCESSING' OR prep_owner_40_notice_state='PROCESSING'
           OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING')`)
         .bind(now, now - 5 * 60 * 1000).run();
-      const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id,
+      const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id, o.prep_target_minutes,
         o.prep_start_owner_notice_state, m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.status='PAID' AND o.payment_status='PAID'
@@ -3313,7 +3313,8 @@ export default {
           continue;
         }
         try {
-          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\\n\\nPayment is confirmed. Please start preparing the food now. Your preparation target is 30 minutes unless your restaurant has a different configured target. When the food is physically ready for collection, reply exactly:\\n*READY ORDER ${order.order_id}*\\n\\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
+          const prepTarget = Math.max(10, Math.min(180, Number(order.prep_target_minutes) || 30));
+          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\\n\\nPayment is confirmed. Please start preparing the food now. Your preparation target is ${prepTarget} minutes. When the food is physically ready for collection, reply exactly:\\n*READY ORDER ${order.order_id}*\\n\\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
           await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='SENT',
             prep_start_owner_notice_error=NULL, updated_at=? WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
             .bind(Date.now(), order.order_id).run();
@@ -3329,7 +3330,7 @@ export default {
       // Restaurant preparation SLA: reminders and escalation are notifications only.
       // No stage cancels a paid order, issues a refund, or dispatches a courier.
       await env.DB.prepare(`UPDATE restaurant_orders
-        SET prep_status=CASE WHEN prep_status='PREPARING' THEN 'OVERDUE' ELSE prep_status END,
+        SET prep_status=CASE WHEN prep_status='PREPARING' THEN 'DELAYED' ELSE prep_status END,
             prep_customer_20_notice_state='PENDING',
             prep_owner_20_notice_state='PENDING',
             updated_at=?
@@ -3368,7 +3369,7 @@ export default {
         o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
         o.prep_owner_45_notice_state, o.prep_status, m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
-        WHERE o.status='ACCEPTED_BY_RESTAURANT' AND (
+        WHERE o.status='PAID' AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED' AND (
           o.prep_customer_20_notice_state='PENDING' OR o.prep_owner_20_notice_state='PENDING'
           OR o.prep_customer_30_notice_state='PENDING' OR o.prep_owner_30_notice_state='PENDING'
           OR o.prep_owner_40_notice_state='PENDING'
