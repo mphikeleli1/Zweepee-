@@ -900,10 +900,12 @@ test('publishes a restaurant menu and consumes its exact approval in one atomic 
     expiresAt: Date.now() + 60000
   });
   assert.equal(result.restaurantId, 'rest_27820000000');
-  assert.match(statements[0].sql, /INSERT INTO restaurant_menus[\\s\\S]*WHERE EXISTS[\\s\\S]*mrai_action_approval_locks/);
+  assert.ok(statements[0].sql.includes('INSERT INTO restaurant_menus'));
+  assert.ok(statements[0].sql.includes('WHERE EXISTS'));
+  assert.ok(statements[0].sql.includes('mrai_action_approval_locks'));
   assert.match(statements[0].sql, /action = 'PUBLISH_RESTAURANT_MENU'/);
   assert.match(statements[1].sql, /DELETE FROM mrai_action_approval_locks/);
-  assert.match(statements[1].sql, /items_json = \\?/);
+  assert.ok(statements[1].sql.includes('items_json = ?'));
   assert.equal(statements[0].args[7], '27820000000');
   assert.equal(statements[0].args[8], 'menu-approval-1');
 });
