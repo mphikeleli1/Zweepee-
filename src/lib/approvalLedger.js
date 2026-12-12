@@ -2,6 +2,10 @@
  * Shared durable approval reservation across mrAI external-action domains.
  * One live reservation per WhatsApp actor. A live reservation is never overwritten.
  */
+function isSha256(value) {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+}
+
 function canonicalActorId(value) {
   const raw = String(value || '').trim();
   // Accept only documented individual WhatsApp phone JIDs or phone numbers.
@@ -20,9 +24,10 @@ export async function hashApprovalPayload(value) {
 
 export async function reserveActionApproval(db, { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, now = Date.now() }) {
   if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
-  for (const [name, value] of Object.entries({ userId, approvalId, domain, action, resourceId, payloadHash })) {
+  for (const [name, value] of Object.entries({ userId, approvalId, domain, action, resourceId })) {
     if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
   }
+  if (!isSha256(payloadHash)) throw new TypeError('payloadHash must be a 64-character SHA-256 hex digest');
   const expiry = Number(expiresAt);
   if (!Number.isFinite(expiry) || expiry <= now) throw new Error('APPROVAL_EXPIRY_INVALID');
   const result = await db.prepare(`
@@ -55,9 +60,10 @@ export async function releaseActionApproval(db, {
   userId, approvalId, domain, action, resourceId, payloadHash
 }) {
   if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
-  for (const [name, value] of Object.entries({ approvalId, domain, action, resourceId, payloadHash })) {
+  for (const [name, value] of Object.entries({ approvalId, domain, action, resourceId })) {
     if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
   }
+  if (!isSha256(payloadHash)) throw new TypeError('payloadHash must be a 64-character SHA-256 hex digest');
   const result = await db.prepare(`
     DELETE FROM mrai_action_approval_locks
     WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ?
@@ -66,14 +72,17 @@ export async function releaseActionApproval(db, {
   return Number(result.meta?.changes || 0) === 1;
 }
 
-export async function consumeActionApproval(db, { userId, approvalId, domain, action, resourceId, payloadHash = null, now = Date.now() }) {
+export async function consumeActionApproval(db, { userId, approvalId, domain, action, resourceId, payloadHash, now = Date.now() }) {
   if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
-  if (typeof action !== 'string' || !action.trim()) throw new TypeError('action is required');
+  for (const [name, value] of Object.entries({ approvalId, domain, action, resourceId })) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
+  }
+  if (!isSha256(payloadHash)) throw new TypeError('payloadHash must be a 64-character SHA-256 hex digest');
   const result = await db.prepare(`
     DELETE FROM mrai_action_approval_locks
     WHERE user_id = ? AND approval_id = ? AND domain = ? AND action = ? AND resource_id = ?
-      AND expires_at > ? AND (? IS NULL OR payload_hash = ?)
+      AND expires_at > ? AND payload_hash = ?
     RETURNING approval_id, domain, action, resource_id, payload_hash, expires_at
-  `).bind(canonicalActorId(userId), String(approvalId), String(domain), action, String(resourceId), now, payloadHash, payloadHash).first();
+  `).bind(canonicalActorId(userId), approvalId, domain, action, resourceId, now, payloadHash).first();
   return result || null;
 }
