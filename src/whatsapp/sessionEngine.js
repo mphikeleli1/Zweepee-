@@ -2863,6 +2863,7 @@ export class WhatsAppSessionEngine {
           : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
       task.capability = task.route.capability;
       task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
+      plan.version = (Number(plan.version) || 1) + 1;
       delete session.pendingDestinationClarification;
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
@@ -2911,6 +2912,7 @@ export class WhatsAppSessionEngine {
         task.updatedAt = Date.now();
         if (plan.activeTaskId === taskId) plan.activeTaskId = null;
         plan.status = plan.tasks.some(item => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
+        plan.version = (Number(plan.version) || 1) + 1;
       }
       session.lastCompletedHeavyweightJourney = { ...journey, answers: { ...journey.answers }, status: 'COMPLETED' };
       session.heavyweightJourney = null;
