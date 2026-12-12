@@ -3633,6 +3633,7 @@ export default {
       await env.DB.prepare(`UPDATE restaurant_orders
         SET recovery_quote_state='UNCERTAIN',
             recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM',
+            courier_booking_error='RECOVERY_QUOTE_UNCERTAIN',
             courier_failure_customer_notice_state='PENDING',
             courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE recovery_quote_state='PROCESSING'
