@@ -226,7 +226,8 @@ export class FoodRefundService {
     };
     const status = states[String(event || '')];
     const allowedCurrentStatuses = {
-      PENDING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
+      // A late pending event must never move an already-processing refund backwards.
+      PENDING: ['UNCERTAIN', 'PENDING'],
       PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
       NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
       FAILED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
