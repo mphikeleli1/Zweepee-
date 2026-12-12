@@ -958,6 +958,78 @@ export class RestaurantMenuService {
     return Number(result?.meta?.changes || 0);
   }
 
+  async reconcileCourierBookingEvidence({
+    orderId, bookingId, providerId, trackingUrl, etaMinutes,
+    reviewer, evidenceReference, now = Date.now()
+  }) {
+    const order = String(orderId || '').trim();
+    const booking = String(bookingId || '').trim();
+    const provider = String(providerId || '').trim();
+    const reviewerName = String(reviewer || '').trim();
+    const evidence = String(evidenceReference || '').trim();
+    const eta = Number(etaMinutes);
+    let safeTracking = null;
+    try {
+      const parsed = new URL(String(trackingUrl || ''));
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) safeTracking = parsed.toString();
+    } catch {}
+    if (!this.db || typeof this.db.batch !== 'function' ||
+        !order || order.length > 128 ||
+        !/^[A-Za-z0-9._:-]{1,160}$/.test(booking) ||
+        !/^[A-Za-z0-9._-]{1,100}$/.test(provider) ||
+        reviewerName.length < 2 || reviewerName.length > 120 ||
+        evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence) ||
+        !Number.isSafeInteger(eta) || eta <= 0 || eta > 10080 ||
+        !Number.isSafeInteger(Number(now)) || Number(now) <= 0) {
+      return { updated: false, reason: 'INVALID_COURIER_RECONCILIATION_EVIDENCE' };
+    }
+    const timestamp = Number(now);
+    const reconciliationId = crypto.randomUUID();
+    const results = await this.db.batch([
+      this.db.prepare(`INSERT INTO food_courier_booking_reconciliation_audit
+        (reconciliation_id, order_id, provider_id, booking_id, reviewer, evidence_reference, created_at)
+        SELECT ?, order_id, courier_provider, ?, ?, ?, ?
+        FROM restaurant_orders
+        WHERE order_id=? AND courier_provider=? AND status='PAID'
+          AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='READY' AND courier_booking_state='UNCERTAIN'
+          AND courier_booking_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM food_courier_booking_reconciliation_audit WHERE order_id=? OR booking_id=?)`)
+        .bind(reconciliationId, booking, reviewerName, evidence, timestamp,
+          order, provider, order, booking),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
+            delivery_status='BOOKED', courier_booking_state='BOOKED',
+            courier_booking_error=NULL, status='COURIER_BOOKED',
+            courier_booking_customer_notice_state='PENDING',
+            courier_booking_owner_notice_state='PENDING',
+            courier_booking_customer_notice_error=NULL,
+            courier_booking_owner_notice_error=NULL, updated_at=?
+        WHERE order_id=? AND courier_provider=? AND status='PAID'
+          AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_status='READY' AND courier_booking_state='UNCERTAIN'
+          AND courier_booking_id IS NULL
+          AND EXISTS (SELECT 1 FROM food_courier_booking_reconciliation_audit
+            WHERE reconciliation_id=? AND order_id=? AND booking_id=?)`)
+        .bind(booking, safeTracking, eta, timestamp, order, provider,
+          reconciliationId, order, booking),
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET courier_booking_id=?, courier_tracking_url=?, courier_eta_minutes=?,
+            courier_booked_at=?, offer_state='BOOKED', updated_at=?
+        WHERE order_id=? AND offer_state='UNCERTAIN' AND payment_state='VERIFIED'
+          AND courier_booking_id IS NULL
+          AND EXISTS (SELECT 1 FROM restaurant_orders o
+            WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND o.courier_booking_id=? AND o.courier_booking_state='BOOKED')`)
+        .bind(booking, safeTracking, eta, timestamp, timestamp, order, booking)
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+        Number(results?.[1]?.meta?.changes || 0) !== 1) {
+      return { updated: false, reason: 'COURIER_RECONCILIATION_NOT_APPLIED' };
+    }
+    return { updated: true, reconciliationId, orderId: order, bookingId: booking };
+  }
+
   async claimCourierBooking(orderId) {
     if (!this.db || !String(orderId || '').trim()) return false;
     const now = Date.now();
