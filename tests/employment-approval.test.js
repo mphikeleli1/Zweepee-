@@ -268,6 +268,10 @@ test('application approval is atomic and cannot be approved twice', async () => 
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO mrai_action_approval_tombstones')));
   assert.ok(statements.some(entry => entry.sql.includes("'CONSUMED'")));
   assert.ok(statements.some(entry => entry.sql.includes("'RELEASED'")));
+  const approvalDeletes = statements.filter(entry => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
+  assert.ok(approvalDeletes.length >= 2);
+  assert.ok(approvalDeletes.every(entry => entry.sql.includes('mrai_action_approval_tombstones')),
+    'both consumed and released approval locks must be guarded by matching tombstones');
   assert.ok(!statements.some((entry) => /UPDATE employment_applications SET status = \\?, last_checked_at/.test(entry.sql)),
     'audit event recording must not overwrite the QUEUED dispatch state');
 });
