@@ -249,11 +249,11 @@ test('landlord deposit and repair wording prioritises rental disputes over incid
 });
 
 
-test('standalone ambiguous wording cannot select a destination without AI classification', async () => {
+test('standalone ambiguous wording is clarified and cannot select a destination without AI classification', async () => {
   const engine = new WhatsAppSessionEngine();
   await engine.onboardingEngine.saveUserProfile('27820000001', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const result = await engine.handleIncomingMessage('27820000001', 'flight hotel');
-  assert.match(result.text, /Flights are not switched on yet|no live airline connection is set up/i);
+  assert.match(result.text, /haven't yet matched that request to a verified mrAI service|could not reliably understand/i);
   assert.notEqual(result.type, 'DESTINATION_CLARIFICATION');
   assert.equal(engine.inMemorySessions.get('session:27820000001')?.pendingDestinationClarification, undefined);
 });
