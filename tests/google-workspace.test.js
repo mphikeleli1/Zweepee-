@@ -206,8 +206,8 @@ function whatsappEmailHarness() {
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
-    const isJob = /\b(work|job)\b/i.test(String(text));
-    return { ok:true, interpretation:{ tasks:[{ intent:isJob?'WORK_ASSISTANT':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
+    const isNewRequest = /\bjoke\b/i.test(String(text));
+    return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
@@ -698,7 +698,7 @@ test('a new AI-interpreted request does not approve or erase a pending Google pr
   await engine.handleIncomingMessage('27820000000','Partnership enquiry');
   await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
   const pendingBefore = { ...engine.session.pendingUniversalExecution };
-  const result = await engine.handleIncomingMessage('27820000000','I need work');
+  const result = await engine.handleIncomingMessage('27820000000','tell me a joke');
   assert.ok(result.text);
   assert.equal(calls.execute,0);
   assert.equal(engine.session.pendingUniversalExecution.id,pendingBefore.id);
