@@ -366,3 +366,28 @@ test('a new AI-classified task pauses an active commerce step without discarding
   assert.equal(session.pausedStep.step, 'AWAITING_NEW_ADDRESS');
   assert.equal(session.cart.length, 1);
 });
+
+
+test('task selection rejects a stale orchestration-plan answer', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-plan-stale', step: 'STATE_IDLE', cart: [],
+    pendingOrchestration: {
+      version: 2, activeTaskId: null, status: 'AWAITING_TASK_SELECTION',
+      tasks: [{ id: 1, intent: 'WORKSPACE_ACTION', summary: 'Search Drive', evidence: 'find invoices in Google Drive',
+        route: { dispatch: 'SESSION_DISPATCH', handler: 'WORK_SESSION' }, status: 'PENDING' }]
+    }
+  };
+  engine.inMemorySessions.set('session:user-plan-stale', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [], active_journey_response: { is_answer: true, evidence: '1', answer_value: '1' }
+    } },
+    messageId: 'plan-stale-1', actorId: 'user-plan-stale', rawText: '1',
+    stateVersion: 1, allowedIntents
+  });
+  const result = await engine.handleIncomingMessage('user-plan-stale', '1', null, null, built.envelope, 'plan-stale-1');
+  assert.match(result.text, /task list changed/i);
+  assert.equal(session.pendingOrchestration.tasks[0].status, 'PENDING');
+  assert.equal(session.orchestrationDispatch, undefined);
+});
