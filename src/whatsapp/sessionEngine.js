@@ -2579,11 +2579,10 @@ export class WhatsAppSessionEngine {
         return { text: messages[result.reason] || 'I could not safely cancel that order.' };
       }
       return {
-        text: `❌ Order *${orderId}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
-        outbound: result.ownerPhone ? [{
-          to: result.ownerPhone, ref: orderId,
-          text: `❌ *Customer cancelled order request*\n\nOrder: *${orderId}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
-        }] : []
+        text: result.notificationQueued
+          ? `❌ Order *${orderId}* cancelled. No payment was taken. A notification to ${result.restaurantName} has been safely queued.`
+          : `❌ Order *${orderId}* cancelled. No payment was taken. The restaurant notification could not be queued; support must notify the restaurant before any preparation.`
+      };
       };
     }
     if (!buttonPayload && ['PAUSE_RESTAURANT', 'RESUME_RESTAURANT'].includes(businessAction)) {
@@ -3837,12 +3836,10 @@ export class WhatsAppSessionEngine {
           session.restaurantOrderId = null;
           await this.saveSession(waId, session);
           return {
-            text: `❌ Your order request was cancelled. No payment was taken.\n\n${cancelled.restaurantName} has been notified.`,
-            outbound: cancelled.ownerPhone ? [{
-              to: cancelled.ownerPhone,
-              ref: cancelled.order.order_id,
-              text: `❌ *Customer cancelled order request*\n\nOrder: *${cancelled.order.order_id}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
-            }] : []
+            text: cancelled.notificationQueued
+              ? `❌ Your order request was cancelled. No payment was taken. A notification to ${cancelled.restaurantName} has been safely queued.`
+              : `❌ Your order request was cancelled. No payment was taken. The restaurant notification could not be queued; support must notify the restaurant before any preparation.`
+          };
           };
         }
         session.step = 'STATE_IDLE';
