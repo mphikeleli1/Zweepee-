@@ -1109,6 +1109,21 @@ export default {
         // Google Workspace drafts answerable only when the whole message
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedWhatsAppProfile = sender ? await sessionEngine.onboardingEngine.getUserProfile(sender) : {};
+        if (!savedWhatsAppSession.pendingDocumentIntake && Array.isArray(savedWhatsAppProfile?.pendingDocuments)) {
+          const resumableDocument = [...savedWhatsAppProfile.pendingDocuments].reverse().find(doc =>
+            doc?.objectKey && !doc.classification && !doc.classificationConfirmed
+          );
+          if (resumableDocument) {
+            savedWhatsAppSession.pendingDocumentIntake = {
+              objectKey: resumableDocument.objectKey,
+              fileName: resumableDocument.fileName,
+              contentType: resumableDocument.contentType,
+              stateVersion: 1
+            };
+            await sessionEngine.saveSession(sender, savedWhatsAppSession);
+          }
+        }
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
