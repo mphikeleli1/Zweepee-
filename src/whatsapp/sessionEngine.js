@@ -2383,6 +2383,11 @@ export class WhatsAppSessionEngine {
         return { text: 'There is no valid pending account-deletion approval. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
       if (!(await isAccountErasureApprovalValid(erasureApproval, Date.now(), waId))) {
+        await releaseActionApproval(this.db, {
+          userId: waId, approvalId: erasureApproval.approvalId, domain: 'PRIVACY',
+          action: 'ERASE_PERSONAL_ACCOUNT', resourceId: erasureApproval.actorId,
+          payloadHash: erasureApproval.payloadHash
+        });
         delete erasureSession.pendingAccountErasure;
         await this.saveSession(waId, erasureSession);
         return { text: 'Your account-deletion confirmation expired or is invalid. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
