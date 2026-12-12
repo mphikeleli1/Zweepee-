@@ -2463,7 +2463,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
     }
-    if (googleWorkspaceOperation === 'DRIVE_SEARCH') {
+    if (['DRIVE_SEARCH','DRIVE_GET_FILE'].includes(googleWorkspaceOperation)) {
       const session = await this.getSession(waId);
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
@@ -2912,7 +2912,7 @@ export class WhatsAppSessionEngine {
     }
 
     const gmailCommand = normalisedMessage.toLowerCase();
-    if (googleWorkspaceOperation === 'GMAIL_SEARCH') {
+    if (['GMAIL_SEARCH','GMAIL_GET_MESSAGE'].includes(googleWorkspaceOperation)) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
