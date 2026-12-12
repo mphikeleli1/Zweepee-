@@ -221,6 +221,9 @@ export function validateInterpretationEnvelope(envelope, {
   if (!envelope || envelope.version !== 1 || envelope.source !== 'AI_INTERPRETATION') {
     return { ok: false, code: 'MISSING_OR_INVALID_INTERPRETATION_ENVELOPE' };
   }
+  if (envelope.activeJourneyResponse?.isAnswer === true && !envelope.activeJourneyType) {
+    return { ok: false, code: 'ACTIVE_JOURNEY_TYPE_REQUIRED' };
+  }
   if (envelope.activeJourneyType != null && !ACTIVE_JOURNEY_TYPES.has(envelope.activeJourneyType)) {
     return { ok: false, code: 'INVALID_ACTIVE_JOURNEY_TYPE' };
   }
