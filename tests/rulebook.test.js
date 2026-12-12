@@ -115,23 +115,18 @@ test('ledger: sequential numbers, owed list, mark paid by number and by customer
 });
 
 import { requestApproval, decide, normaliseZaNumber, readAudit } from '../src/lib/sentinelGate.js';
-test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, audit', async () => {
+test('sentinel gate: durable approval storage is mandatory', async () => {
   assert.equal(normaliseZaNumber('082 123 4567'), '27821234567');
   assert.equal(normaliseZaNumber('+27821234567'), '27821234567');
   assert.equal(normaliseZaNumber('12345'), null);
   assert.equal(normaliseZaNumber('0441234567890'), null);
   const p = { action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'hello' };
-  assert.equal(await decide(null, 'g1', 'yes'), null); // nothing pending
-  await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/cannot accept an approval from a voice/.test((await decide(null, 'g1', 'yes', { viaVoice: true })).text));
-  const ok = await decide(null, 'g1', 'YES', { now: 2000 });
-  assert.ok(ok.approved && ok.payload.to === '27821234567');
-  assert.equal(await decide(null, 'g1', 'yes'), null); // single use
-  await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/expired/.test((await decide(null, 'g1', 'yes', { now: 1000 + 11 * 60 * 1000 })).text));
-  await requestApproval(null, 'g1', p, 1000);
-  assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'no')).text));
-  assert.ok((await readAudit(null, 'g1')).some((e) => e.event === 'approved') && (await readAudit(null, 'g1')).some((e) => e.event === 'expired'));
+  const request = await requestApproval(null, '27820000000', p, 1000);
+  assert.match(request, /secure single-use approval storage is not connected/);
+  const decision = await decide(null, '27820000000', 'YES', { now: 2000 });
+  assert.match(decision.text, /secure single-use approval storage is unavailable/);
+  assert.equal(decision.approved, undefined);
+  assert.deepEqual(await readAudit(null, '27820000000'), []);
 });
 import { TRADES } from '../src/lib/tradesRuleBook.js';
 test('trades quote: exact maths, CPA elements, validity date, sourced plumber note, no invented facts', () => {
