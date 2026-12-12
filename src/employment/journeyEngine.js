@@ -1,3 +1,4 @@
+import { hashApprovalPayload, reserveActionApproval, consumeActionApproval } from '../lib/approvalLedger.js';
 /**
  * Deterministic employment execution pipeline.
  *
@@ -754,6 +755,22 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
+    const approvalId = `employment:${row.application_id}`;
+    const approvalPayloadHash = await hashApprovalPayload({
+      applicationId: row.application_id, applicationRef: ref, candidateId: row.candidate_id,
+      title: row.title, companyName: row.company_name, applicationUrl: row.application_url || null
+    });
+    const reserved = await reserveActionApproval(this.db, {
+      userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
+      action: 'SUBMIT_JOB_APPLICATION', resourceId: row.application_id,
+      payloadHash: approvalPayloadHash, expiresAt: approvalExpiresAt, now: approvedAt
+    });
+    if (!reserved) return { success: false, status: 'ANOTHER_ACTION_APPROVAL_PENDING' };
+    const consumed = await consumeActionApproval(this.db, {
+      userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
+      resourceId: row.application_id, payloadHash: approvalPayloadHash, now: approvedAt
+    });
+    if (!consumed) return { success: false, status: 'APPROVAL_NOT_VERIFIED' };
     const updated = await this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
