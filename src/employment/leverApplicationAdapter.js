@@ -323,9 +323,14 @@ export class LeverApplicationAdapter {
       if (formJson.length > 256 * 1024) {
         return { success: false, status: 'LEVER_APPROVAL_FORM_TOO_LARGE' };
       }
+      const leverPreview = buildLeverApprovalPreview(formData, candidate, profile);
+      if (leverPreview.length > 20 ||
+          leverPreview.some((item) => String(item.value || '').length > 250)) {
+        return { success: false, status: 'LEVER_APPROVAL_PREVIEW_TOO_LARGE' };
+      }
       profile.approvedLeverForm = formData;
       profile.approvedLeverFormHash = await sha256Hex(formJson);
-      profile.approvedLeverPreview = buildLeverApprovalPreview(formData, candidate, profile);
+      profile.approvedLeverPreview = leverPreview;
     }
     return {
       success: true,
