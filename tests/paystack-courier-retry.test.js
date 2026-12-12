@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isSameVerifiedRestaurantPayment, isRetryableCourierBookingFailure, isValidFoodSplitPayment } from '../src/worker.js';
 import { TransportAggregator } from '../src/transport/aggregator.js';
+import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { readFile } from 'node:fs/promises';
 
 test('same verified Paystack event can resume courier booking after payment is already recorded', () => {
@@ -182,4 +183,31 @@ test('delivery recovery payment split requires the exact single Picup subaccount
       shares: { ...payment.split.shares, integration: 701 }
     }
   }).splitVerified, false);
+});
+
+
+test('Paystack accepts the exact underscore-bearing food recovery payment reference', async () => {
+  let sentPayload;
+  const gateway = new PaystackPaymentGateway('sk_live_test_key', async (_url, options) => {
+    sentPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      status: true,
+      data: {
+        authorization_url: 'https://checkout.paystack.com/secure-token',
+        reference: sentPayload.reference
+      }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const reference = 'mrai-food-recovery-food_recovery_0123456789abcdef0123456789abcdef';
+  const result = await gateway.initializeFoodDeliveryRecoveryPayment({
+    email: 'customer@example.com', reference, orderId: 'food_order_123',
+    approvalId: 'food_recovery_0123456789abcdef0123456789abcdef',
+    goodsSubtotalCents: 9000, courierCostCents: 5000, courierMarginCents: 500,
+    courierSubaccount: 'ACCT_PICUP123456'
+  });
+  assert.equal(result.reference, reference);
+  assert.equal(result.amountCents, 5500);
+  assert.equal(sentPayload.amount, 5500);
+  assert.equal(sentPayload.split.subaccounts.length, 1);
+  assert.equal(sentPayload.split.subaccounts[0].share, 5000);
 });
