@@ -3774,6 +3774,84 @@ export default {
           }
         }
       }
+      // A replacement delivery is booked only after the separate Paystack
+      // charge is verified and the exact approved Picup quote remains live.
+      // Its idempotency key is distinct from the original failed quote.
+      const verifiedRecoveryBookings = await menuService.listFoodDeliveryRecoveryBookings(20, now);
+      for (const candidate of verifiedRecoveryBookings) {
+        const claimed = await menuService.claimFoodDeliveryRecoveryBooking(candidate.approval_id, Date.now());
+        if (!claimed.claimed) continue;
+        const offer = claimed.offer;
+        if (!expectedCourierProviderId || String(offer.provider_id) !== expectedCourierProviderId) {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, 'RECOVERY_COURIER_PROVIDER_CONFIGURATION_MISMATCH'
+          );
+          continue;
+        }
+        const items = getFoodOrderItems(offer);
+        if (!items.length || !offer.pickup_address || !offer.delivery_address) {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, 'RECOVERY_BOOKING_ORDER_DATA_INVALID'
+          );
+          continue;
+        }
+        const booking = await courier.bookLiveDelivery({
+          orderId: offer.order_id,
+          idempotencyKey: String(offer.order_id) + ':recovery:' + String(offer.approval_id),
+          providerId: offer.provider_id,
+          providerQuoteId: offer.provider_quote_id,
+          quoteExpiresAt: offer.quote_expires_at,
+          pickupLocation: offer.pickup_address,
+          dropoffLocation: offer.delivery_address,
+          items
+        });
+        if (booking?.success) {
+          const recorded = await menuService.recordFoodDeliveryRecoveryBooking({
+            approvalId: offer.approval_id, bookingId: booking.bookingId,
+            trackingUrl: booking.trackingUrl, etaMinutes: booking.etaMinutes,
+            bookedAt: Date.now()
+          });
+          if (!recorded.updated) {
+            await menuService.markFoodDeliveryRecoveryBookingUncertain(
+              offer.approval_id, 'RECOVERY_BOOKING_PERSISTENCE_FAILED'
+            );
+            await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+              (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+              VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+              ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+              .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+                Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+                Date.now(), 'Picup confirmed a replacement booking but mrAI could not atomically persist the order and recovery evidence.')
+              .run();
+          }
+        } else if (booking?.errorCode === 'COURIER_BOOKING_REJECTED' ||
+                   booking?.errorCode === 'COURIER_QUOTE_EXPIRED') {
+          await menuService.markFoodDeliveryRecoveryBookingRejected(
+            offer.approval_id, booking.errorCode
+          );
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+              Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+              Date.now(), 'Delivery-only payment was verified but Picup explicitly rejected the replacement booking. Manual delivery/payment reconciliation is required.')
+            .run();
+        } else {
+          await menuService.markFoodDeliveryRecoveryBookingUncertain(
+            offer.approval_id, booking?.errorCode || 'RECOVERY_BOOKING_OUTCOME_UNKNOWN'
+          );
+          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            .bind('RECOVERY_BOOKING_' + offer.approval_id, offer.payment_reference,
+              Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents),
+              Date.now(), 'Replacement booking outcome is uncertain. No duplicate booking will be attempted.')
+            .run();
+        }
+      }
+
       for (const order of pendingCourierOrders.results || []) {
         const quoteExpired = isFoodCourierQuoteExpiredWhenReady(order, now);
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
