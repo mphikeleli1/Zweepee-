@@ -35,13 +35,64 @@ export function buildJourneyStateSnapshot(session = {}, employment = null) {
   const activeEmployment = employment && typeof employment === 'object'
     ? { step: employment.step || null, isPaused: employment.isPaused === true, data: employment.data || {} }
     : null;
+  const googleWorkspace = {
+    googleDocDraft: session?.googleDocDraft ? { step: session.googleDocDraft.step || null, accountEmail: session.googleDocDraft.accountEmail || null, title: session.googleDocDraft.title || null } : null,
+    universalEmailDraft: session?.universalEmailDraft ? { step: session.universalEmailDraft.step || null, accountEmail: session.universalEmailDraft.accountEmail || null, to: session.universalEmailDraft.to || null, subject: session.universalEmailDraft.subject || null } : null,
+    workspaceDraft: session?.workspaceDraft ? { kind: session.workspaceDraft.kind || null, step: session.workspaceDraft.step || null, accountEmail: session.workspaceDraft.accountEmail || null, title: session.workspaceDraft.title || null, start: session.workspaceDraft.start || null } : null,
+    driveBrowseDraft: session?.driveBrowseDraft ? { step: session.driveBrowseDraft.step || null, accountEmail: session.driveBrowseDraft.accountEmail || null, folderIds: (session.driveBrowseDraft.folders || []).map(item => item.id) } : null,
+    driveManagementDraft: session?.driveManagementDraft ? { mode: session.driveManagementDraft.mode || null, step: session.driveManagementDraft.step || null, accountEmail: session.driveManagementDraft.accountEmail || null, fileId: session.driveManagementDraft.file?.id || null, folderIds: (session.driveManagementDraft.folders || []).map(item => item.id) } : null,
+    gmailInboxResults: session?.gmailInboxResults ? { email: session.gmailInboxResults.email || null, messageIds: (session.gmailInboxResults.messages || []).map(item => item.id) } : null,
+    driveFileResults: session?.driveFileResults ? { email: session.driveFileResults.email || null, fileIds: (session.driveFileResults.files || []).map(item => item.id) } : null
+  };
   return {
     pendingAccountErasure: session?.pendingAccountErasure === true,
     pendingUniversalExecution: session?.pendingUniversalExecution
       ? { id: session.pendingUniversalExecution.id || null, previewVersion: session.pendingUniversalExecution.previewVersion || null }
       : null,
+    googleWorkspace,
     employment: activeEmployment
   };
+}
+
+export function buildActiveJourneyContext(session = {}, employment = null) {
+  if (session?.pendingAccountErasure) {
+    return { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } };
+  }
+  if (session?.pendingUniversalExecution) {
+    return { type: 'external_action_approval', currentQuestion: `A prepared ${session.pendingUniversalExecution.service || 'Google Workspace'} action (${session.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } };
+  }
+  if (session?.googleDocDraft) {
+    const question = session.googleDocDraft.step === 'title' ? 'What should the Google document be called?'
+      : 'What content should the Google document contain?';
+    return { type: 'google_docs_draft', step: session.googleDocDraft.step, currentQuestion: question, answerContract: { type: 'free_text' } };
+  }
+  if (session?.universalEmailDraft) {
+    const questions = { to: 'Who should receive the email?', subject: 'What should the email subject be?', body: 'What should the email say?' };
+    return { type: 'gmail_draft', step: session.universalEmailDraft.step, currentQuestion: questions[session.universalEmailDraft.step] || 'Please answer the current email preparation question.', answerContract: { type: 'free_text' } };
+  }
+  if (session?.workspaceDraft) {
+    const questions = { title: 'What should the calendar event or document be called?', start: 'When should the calendar event start?', end: 'When should the calendar event end?', content: 'What content should the document contain?' };
+    return { type: 'google_workspace_draft', kind: session.workspaceDraft.kind, step: session.workspaceDraft.step, currentQuestion: questions[session.workspaceDraft.step] || 'Please answer the current Google Workspace preparation question.', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveBrowseDraft?.step === 'query') {
+    return { type: 'google_drive_folder_search', currentQuestion: 'Which Drive folder should I search for?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'query') {
+    return { type: 'google_drive_file_search', mode: session.driveManagementDraft.mode, currentQuestion: 'Which Drive file should I find?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'newName') {
+    return { type: 'google_drive_rename', currentQuestion: 'What exact new filename should I use?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.gmailInboxResults?.messages?.length) {
+    return { type: 'gmail_message_selection', currentQuestion: 'Which message number should I open?', answerContract: { type: 'choice', values: session.gmailInboxResults.messages.map((_, index) => String(index + 1)) } };
+  }
+  if (session?.driveFileResults?.files?.length) {
+    return { type: 'google_drive_file_selection', currentQuestion: 'Which file number should I open?', answerContract: { type: 'choice', values: session.driveFileResults.files.map((_, index) => String(index + 1)) } };
+  }
+  if (employment && typeof employment === 'object' && employment.step !== 'COMPLETED' && !employment.isPaused) {
+    return { type: 'employment', step: employment.step, currentQuestion: employment.currentQuestion || null, answerContract: employment.answerContract || { type: 'free_text' }, knownFields: Object.keys(employment.data || {}) };
+  }
+  return null;
 }
 
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
