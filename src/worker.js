@@ -1146,6 +1146,11 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
+        const allGoogleIntents = new Set(['GOOGLE_CONNECT', 'GOOGLE_STATUS', 'GOOGLE_GMAIL_SEND', 'GOOGLE_GMAIL_SEARCH', 'GOOGLE_CALENDAR_CREATE', 'GOOGLE_CALENDAR_LIST', 'GOOGLE_DOC_CREATE', 'GOOGLE_DRIVE_SEARCH', 'GOOGLE_DRIVE_BROWSE', 'GOOGLE_DRIVE_FILE_CREATE', 'GOOGLE_DRIVE_FOLDER_CREATE', 'GOOGLE_DRIVE_EDIT', 'GOOGLE_DRIVE_RENAME', 'GOOGLE_DRIVE_SHARE', 'GOOGLE_DRIVE_MOVE', 'GOOGLE_DRIVE_DELETE']);
+        if (frontDoorTasks.length > 1 && frontDoorTasks.some(task => allGoogleIntents.has(task.intent))) {
+          await transportAdapter.sendMessage(sender, { text: 'I understood multiple requests, including a Google Workspace action. For safety, I have not started or changed anything. Please send the Google request separately.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'mixed-google-request', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         // Google account actions are dispatched only after AI has classified the
         // user's message into a dedicated capability intent. Natural-language
         // wording is interpreted by AI; these branches do not parse user phrases.
@@ -1215,11 +1220,6 @@ export default {
           console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        const googleWriteIntents = new Set(['GOOGLE_GMAIL_SEND', 'GOOGLE_CALENDAR_CREATE', 'GOOGLE_DOC_CREATE', 'GOOGLE_DRIVE_FILE_CREATE', 'GOOGLE_DRIVE_FOLDER_CREATE', 'GOOGLE_DRIVE_EDIT', 'GOOGLE_DRIVE_RENAME', 'GOOGLE_DRIVE_SHARE', 'GOOGLE_DRIVE_MOVE', 'GOOGLE_DRIVE_DELETE']);
-        if (frontDoorTasks.length > 1 && frontDoorTasks.some(task => googleWriteIntents.has(task.intent))) {
-          await transportAdapter.sendMessage(sender, { text: 'I understood multiple requests, including a Google Workspace change. For safety, I have not prepared or changed anything. Please send the Google action separately.' });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'mixed-google-request', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL', 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
