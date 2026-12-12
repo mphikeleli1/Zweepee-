@@ -76,6 +76,11 @@ export class AgentExecutionEngine {
       'SELECT * FROM agent_executions WHERE execution_id = ?'
     ).bind(executionId).first();
     if (!row) return { success: false, status: 'EXECUTION_NOT_FOUND' };
+    // No caller-supplied approval object is sufficient. Every consequential
+    // execution must present the exact central ledger lock for atomic claim.
+    if (!approval.actionApprovalLock) {
+      return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
+    }
     if (row.status !== 'AWAITING_APPROVAL') {
       return { success: false, status: 'NOT_AWAITING_APPROVAL', currentStatus: row.status };
     }
@@ -94,16 +99,66 @@ export class AgentExecutionEngine {
       return { success: false, status: 'EXPLICIT_APPROVAL_REQUIRED' };
     }
     const adapter = this.adapters[row.destination];
-    if (!adapter || typeof adapter.execute !== 'function') {
-      return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId };
-    }
+    const canExecute = !!adapter && typeof adapter.execute === 'function';
+    const approvedAt = approval.approvedAt;
+    const updatedAt = this.clock();
+    const approvalNowMs = Date.parse(updatedAt);
 
-    const claimed = await this.db.prepare(`
-      UPDATE agent_executions SET status='EXECUTING', approved_at=?, updated_at=?
-      WHERE execution_id=? AND status='AWAITING_APPROVAL'
-    `).bind(approval.approvedAt, this.clock(), executionId).run();
-    if (Number(claimed.meta?.changes || 0) !== 1) {
-      return { success: false, status: 'EXECUTION_ALREADY_CLAIMED' };
+    // For WhatsApp official submissions, consume the exact central approval
+    // and claim the execution in one D1 transaction. A crash can therefore
+    // never burn an approval while leaving the execution unclaimed.
+    if (approval.actionApprovalLock) {
+      const lock = approval.actionApprovalLock;
+      const actorId = String(row.actor_id || '').replace(/^\+/, '').replace(/@(c\.us|s\.whatsapp\.net)$/i, '');
+      if (!/^\d{10,15}$/.test(actorId) ||
+          lock.domain !== 'OFFICIAL_SUBMISSION' ||
+          lock.action !== 'SUBMIT_OR_LODGE' ||
+          row.action !== lock.action ||
+          lock.resourceId !== executionId ||
+          lock.payloadHash !== row.payload_hash ||
+          !Number.isFinite(Number(lock.expiresAt)) ||
+          Number(lock.expiresAt) <= approvalNowMs ||
+          typeof this.db.batch !== 'function') {
+        return { success: false, status: 'EXACT_APPROVAL_REQUIRED', executed: false, executionId };
+      }
+      const nextState = canExecute ? 'EXECUTING' : 'APPROVED';
+      const update = this.db.prepare(`
+        UPDATE agent_executions
+        SET status=?, approved_at=?, updated_at=?
+        WHERE execution_id=? AND actor_id=? AND destination=? AND action=?
+          AND status='AWAITING_APPROVAL' AND payload_hash=? AND payload_json=?
+          AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_locks
+            WHERE user_id=? AND approval_id=? AND domain=? AND action=?
+              AND resource_id=? AND payload_hash=? AND expires_at > ?
+          )
+      `).bind(nextState, approvedAt, updatedAt, executionId, row.actor_id,
+        row.destination, row.action, row.payload_hash, row.payload_json, approvedAt,
+        actorId, executionId, lock.domain, lock.action, lock.resourceId,
+        lock.payloadHash, approvalNowMs);
+      const consume = this.db.prepare(`
+        DELETE FROM mrai_action_approval_locks
+        WHERE user_id=? AND approval_id=? AND domain=? AND action=?
+          AND resource_id=? AND payload_hash=? AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM agent_executions
+            WHERE execution_id=? AND actor_id=? AND status=? AND approved_at=?
+              AND payload_hash=? AND payload_json=?
+          )
+      `).bind(actorId, executionId, lock.domain, lock.action, lock.resourceId,
+        lock.payloadHash, approvalNowMs, executionId, row.actor_id,
+        nextState, approvedAt, row.payload_hash, row.payload_json);
+      let batch;
+      try { batch = await this.db.batch([update, consume]); }
+      catch (_) { return { success: false, status: 'APPROVAL_CLAIM_UNCERTAIN', executed: 'UNKNOWN', retryAllowed: false, executionId }; }
+      if (Number(batch?.[0]?.meta?.changes || 0) !== 1 ||
+          Number(batch?.[1]?.meta?.changes || 0) !== 1) {
+        return { success: false, status: 'EXACT_APPROVAL_NOT_CLAIMED', executed: false, executionId };
+      }
+      if (!canExecute) {
+        return { success: false, status: 'PROVIDER_NOT_CONNECTED', executed: false, executionId, approved: true };
+      }
     }
 
     let result;
@@ -156,23 +211,38 @@ export class AgentExecutionEngine {
   async beginPortalHandoff(executionId, actorId, portalUrl) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const row = await this.db.prepare(
-      'SELECT status, actor_id, expires_at FROM agent_executions WHERE execution_id=?'
+      'SELECT status, actor_id, expires_at, portal_url FROM agent_executions WHERE execution_id=?'
     ).bind(executionId).first();
     if (!row || row.actor_id !== actorId) return { success: false, status: 'EXECUTION_NOT_FOUND' };
-    if (!['AWAITING_APPROVAL', 'AWAITING_USER_PORTAL'].includes(row.status)) {
-      return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF' };
+    // A portal handoff is downstream of an already-recorded central approval.
+    // It must never turn a merely prepared execution into an authorised action.
+    if (row.status === 'AWAITING_USER_PORTAL') {
+      if (typeof portalUrl !== 'string' || portalUrl !== row.portal_url) {
+        return { success: false, status: 'PORTAL_HANDOFF_ALREADY_BOUND' };
+      }
+      return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl, reused: true };
     }
-    if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
+    if (row.status !== 'APPROVED') {
+      return { success: false, status: 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF', currentStatus: row.status };
+    }
+    const now = this.clock();
+    const nowMs = Date.parse(now);
+    if (!Number.isFinite(nowMs) || Date.parse(row.expires_at) <= nowMs) {
       await this.#setStatus(executionId, 'EXPIRED');
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
     if (typeof portalUrl !== 'string' || !/^https:\/\//i.test(portalUrl)) {
       return { success: false, status: 'INVALID_PORTAL_URL' };
     }
-    await this.db.prepare(`
+    const nextExpiry = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const updated = await this.db.prepare(`
       UPDATE agent_executions SET status='AWAITING_USER_PORTAL',
-        portal_url=?, expires_at=?, updated_at=? WHERE execution_id=? AND actor_id=?
-    `).bind(portalUrl, new Date(Date.parse(this.clock()) + 30 * 24 * 60 * 60 * 1000).toISOString(), this.clock(), executionId, actorId).run();
+        portal_url=?, expires_at=?, updated_at=?
+      WHERE execution_id=? AND actor_id=? AND status='APPROVED' AND expires_at > ?
+    `).bind(portalUrl, nextExpiry, now, executionId, actorId, now).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'PORTAL_HANDOFF_NOT_CLAIMED' };
+    }
     return { success: true, status: 'AWAITING_USER_PORTAL', executionId, portalUrl };
   }
 

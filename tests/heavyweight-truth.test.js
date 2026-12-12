@@ -4,6 +4,57 @@ import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { processRound2RuleBookRequest } from '../src/whatsapp/round2Handlers.js';
 import { hashExecutionPayload } from '../src/lib/executionEngine.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { INTENT_WHITELIST } from '../src/intentLayer.js';
+
+test('compound AI tasks are queued before legacy handlers and park an active Rule Book flow', async () => {
+  let stored = JSON.stringify({
+    flow: { rb: 'QUOTE', problem: 'QUOTE', stepIndex: 1, answers: { service: 'plumbing' } },
+    step: 'STATE_IDLE',
+    pendingOrchestration: {
+      version: 1, activeTaskId: 1, status: 'IN_PROGRESS',
+      tasks: [{ id: 1, intent: 'JOB_SEEKING', evidence: 'find me a job', summary: 'Find a job', status: 'ACTIVE', route: { dispatch: 'JOB_SEEKER_ONBOARDING' } }]
+    },
+    orchestrationDispatch: {
+      taskId: 1, actorId: '27820000000', intent: 'JOB_SEEKING',
+      dispatch: 'JOB_SEEKER_ONBOARDING', evidence: 'find me a job',
+      createdAt: Date.now(), expiresAt: Date.now() + 120000
+    }
+  });
+  const kv = {
+    async get() { return stored; },
+    async put(_key, value) { stored = value; },
+    async delete() { stored = null; }
+  };
+  const engine = new WhatsAppSessionEngine(kv, kv, null, null, {});
+  const messageId = 'compound-work-and-food';
+  const rawText = 'I need work and KFC for supper';
+  const interpreted = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [
+          { intent: 'JOB_SEEKING', evidence: 'I need work', confidence: 0.99 },
+          { intent: 'FOOD_GROCERY_ORDER', evidence: 'KFC for supper', confidence: 0.99 }
+        ],
+        active_journey_response: { is_answer: false }
+      }
+    },
+    messageId, actorId: '27820000000', rawText, allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(interpreted.ok, true);
+  const result = await engine.handleIncomingMessage(
+    '27820000000', rawText, null, null, interpreted.envelope, messageId
+  );
+  assert.equal(result.type, 'UNIVERSAL_TASK_PLAN');
+  const saved = JSON.parse(stored);
+  assert.equal(saved.flow, null);
+  assert.equal(saved.parkedFlow.answers.service, 'plumbing');
+  assert.equal(saved.pendingOrchestration.tasks.length, 3);
+  assert.equal(saved.pendingOrchestration.tasks[0].status, 'PAUSED');
+  assert.deepEqual(saved.pendingOrchestration.tasks.slice(1).map((task) => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+  assert.equal(saved.orchestrationDispatch, undefined);
+});
 
 test('housing intake never claims a filing or invented attorney match', () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
@@ -218,14 +269,17 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
   const db = {
     prepare(sql) {
       return {
-        bind() {
+        sql,
+        bind(...args) {
           return {
+            sql, args,
             first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') || String(sql).includes('mrai_executions') ? null : row),
             run: async () => ({ meta: { changes: 1 } })
           };
         }
       };
-    }
+    },
+    batch: async () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]
   };
   let saved = null;
   const kvSessions = {
@@ -234,13 +288,28 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
       pendingAgentExecution: {
         executionId: 'exec_whatsapp_test',
         payloadHash,
-        destinationId: 'SARS'
+        destinationId: 'SARS',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
       }
     }),
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kvSessions, null, null, db, {});
-  const result = await engine.handleIncomingMessage('27820000000', 'SUBMIT');
+  const messageId = 'test-submit-no-provider';
+  const interpreted = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: 'SUBMIT', answer_value: 'SUBMIT' }
+      }
+    },
+    messageId, actorId: '27820000000', rawText: 'SUBMIT', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(interpreted.ok, true);
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'SUBMIT', null, null, interpreted.envelope, messageId
+  );
   assert.match(result.text, /no verified submission connection yet/i);
   assert.match(result.text, /Nothing has been submitted or lodged/i);
   assert.equal(result.execution.status, 'PROVIDER_NOT_CONNECTED');

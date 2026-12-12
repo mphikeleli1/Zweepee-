@@ -6,6 +6,8 @@ import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { requestApproval } from '../src/lib/sentinelGate.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
+import { INTENT_WHITELIST } from '../src/intentLayer.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -201,6 +203,31 @@ function whatsappEmailHarness() {
   engine.employmentJourney = { async getPendingLeverQuestions() { return { success:false, pending:null }; } };
   engine.getSession = async () => engine.session;
   engine.saveSession = async (_userId, session) => { engine.session = session; };
+  engine.aiInterpreter = async (rawText) => {
+    const value = String(rawText || '').trim();
+    const activeJourney = Boolean(
+      engine.session.pendingUniversalExecution || engine.session.pendingAgentExecution ||
+      engine.session.driveBrowseDraft || engine.session.driveFileResults ||
+      engine.session.driveManagementDraft || engine.session.driveFolderDraft ||
+      engine.session.driveWriteDraft || engine.session.googleDocDraft ||
+      engine.session.gmailInboxResults || engine.session.universalEmailDraft ||
+      engine.session.workspaceDraft || engine.session.offer
+    );
+    const isWorkspaceRequest = /\b(drive|gmail|inbox|calendar|email|document|file|folder|google workspace)\b/i.test(value);
+    return {
+      ok: true,
+      interpretation: {
+        tasks: !activeJourney && isWorkspaceRequest
+          ? [{ intent: 'WORK_ASSISTANT', evidence: value, confidence: 0.99 }]
+          : [],
+        active_journey_response: {
+          is_answer: activeJourney,
+          evidence: activeJourney ? value : '',
+          answer_value: activeJourney ? value.toLowerCase() : ''
+        }
+      }
+    };
+  };
   const calls = { prepare:0, execute:0, preparedInput:null };
   engine.universalExecution = {
     googleOAuth: {
@@ -283,6 +310,33 @@ test('Google Workspace YES fails closed when a Sentinel approval is also pending
   };
   const result = await engine.handleIncomingMessage('27820000000', 'YES');
   assert.match(result.text, /Another approval may also be pending/);
+  assert.equal(calls.execute, 0);
+  assert.ok(engine.session.pendingUniversalExecution);
+});
+
+test('a generic YES without an AI-confirmed answer to the exact pending preview cannot execute', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  const phone = '27820000000';
+  engine.session.pendingUniversalExecution = {
+    id: 'execution-1', previewVersion: 1, service: 'Google Drive', action: 'create file'
+  };
+  const messageId = 'unconfirmed-yes';
+  const built = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+      }
+    },
+    messageId,
+    actorId: phone,
+    rawText: 'YES',
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(built.ok, true);
+  const result = await engine.handleIncomingMessage(phone, 'YES', null, null, built.envelope, messageId);
+  assert.match(result.text, /awaiting approval/i);
   assert.equal(calls.execute, 0);
   assert.ok(engine.session.pendingUniversalExecution);
 });
@@ -504,9 +558,11 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
         bind(...args) {
           return {
             async run() {
+              if (sql.includes('INSERT INTO mrai_action_approval_locks')) return {meta:{changes:1}};
+              if (sql.includes('DELETE FROM mrai_action_approval_locks')) return {meta:{changes:1}};
               if (sql.includes('INSERT INTO mrai_executions')) {
-                const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at] = args;
-                rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at});
+                const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at] = args;
+                rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at});
                 return {meta:{changes:1}};
               }
               if (sql.includes('UPDATE mrai_executions')) {
@@ -534,7 +590,8 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
     action:'gmail.send',accountId:'b@example.com',state:'PREPARED',previewVersion:1,
     preview:{to:'private@example.com',body:'private message body'},
     operation:{raw:'very-secret-encoded-email-payload'},
-    submission:null,evidence:null,errorCode:null,createdAt:'2026-12-09T00:00:00Z',updatedAt:'2026-12-09T00:00:00Z'
+    submission:null,evidence:null,errorCode:null,createdAt:'2026-12-09T00:00:00Z',updatedAt:'2026-12-09T00:00:00Z',
+    expiresAt:new Date(Date.now() + 10 * 60 * 1000).toISOString()
   };
   await store.create(item);
   const row = rows.get(item.id);

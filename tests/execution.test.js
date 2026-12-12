@@ -128,44 +128,62 @@ test('prepared external action approval expires and cannot execute later', async
 test('D1 execution store persists expiry and enforces it in the atomic approval claim', async () => {
   const statements = [];
   const row = {
-    id: 'exec-d1', user_id: 'u1', provider: 'test-provider', domain: 'email',
+    id: 'exec-d1', user_id: '27820000001', provider: 'test-provider', domain: 'email',
     action: 'send', account_id: null, state: 'PREPARED', preview_version: 1,
     preview_json: null, operation_json: null, submission_json: null, evidence_json: null,
-    error_code: null, created_at: '2026-12-12T00:00:00.000Z',
-    updated_at: '2026-12-12T00:00:00.000Z',
-    expires_at: '2026-12-12T00:10:00.000Z'
+    error_code: null, created_at: '2027-01-01T00:00:00.000Z',
+    updated_at: '2027-01-01T00:00:00.000Z',
+    expires_at: '2027-01-01T00:10:00.000Z'
   };
   const db = {
     prepare(sql) {
       return {
         bind(...args) {
-          statements.push({ sql, args });
-          return {
+          const statement = {
+            sql, args,
             async run() { return { meta: { changes: 1 } }; },
             async first() { return row; }
           };
+          statements.push(statement);
+          return statement;
         }
       };
+    },
+    async batch(batchStatements) {
+      statements.push(...batchStatements);
+      return batchStatements.map(() => ({ meta: { changes: 1 } }));
     }
   };
   const store = new D1ExecutionStore(db, 'x'.repeat(32));
   await store.create({
-    id: 'exec-d1', userId: 'u1', provider: 'test-provider', domain: 'email',
+    id: 'exec-d1', userId: '27820000001', provider: 'test-provider', domain: 'email',
     action: 'send', accountId: null, state: 'PREPARED', previewVersion: 1,
     preview: null, operation: null, submission: null, evidence: null,
     errorCode: null, createdAt: row.created_at, updatedAt: row.updated_at,
     expiresAt: row.expires_at
   });
-  assert.match(statements[0].sql, /created_at,updated_at,expires_at/);
-  assert.equal(statements[0].args[15], row.expires_at);
+  assert.match(statements[1].sql, /created_at,updated_at,expires_at/);
+  assert.equal(statements[1].args[15], row.expires_at);
 
   const loaded = await store.get('exec-d1');
   assert.equal(loaded.expiresAt, row.expires_at);
 
-  await store.compareAndSet('exec-d1', 'PREPARED', {
-    state: 'APPROVED', approvedAt: '2026-12-12T00:09:59.999Z',
-    updatedAt: '2026-12-12T00:09:59.999Z'
-  });
-  assert.match(statements[2].sql, /expires_at IS NOT NULL AND expires_at > \?/);
-  assert.equal(statements[2].args.at(-1), '2026-12-12T00:09:59.999Z');
+  assert.equal(await store.compareAndSet('exec-d1', 'PREPARED', {
+    state: 'APPROVED', approvedAt: '2027-01-01T00:09:59.999Z',
+    updatedAt: '2027-01-01T00:09:59.999Z'
+  }), true);
+  const atomicApprovalUpdate = statements.find((entry) =>
+    entry.sql.includes('UPDATE mrai_executions') && entry.sql.includes('mrai_action_approval_locks'));
+  const consumedLock = statements.find((entry) => entry.sql.includes('DELETE FROM mrai_action_approval_locks'));
+  assert.match(atomicApprovalUpdate.sql, /expires_at IS NOT NULL AND expires_at > \\?/);
+  assert.match(atomicApprovalUpdate.sql, /action = \\?/);
+  assert.match(consumedLock.sql, /action = \\?/);
+  assert.match(consumedLock.sql, /state = 'APPROVED'/);
+  assert.equal(atomicApprovalUpdate.args[19], Date.parse('2027-01-01T00:09:59.999Z'));
+  assert.match(atomicApprovalUpdate.sql, /preview_json IS \?/);
+  assert.match(atomicApprovalUpdate.sql, /operation_json IS \?/);
+  assert.match(atomicApprovalUpdate.sql, /preview_version = \?/);
+  assert.equal(atomicApprovalUpdate.args[12], row.preview_json);
+  assert.equal(atomicApprovalUpdate.args[13], row.operation_json);
+  assert.ok(consumedLock);
 });

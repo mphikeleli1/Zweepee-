@@ -46,6 +46,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1102,13 +1103,150 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // Supply the AI with the exact active WhatsApp journey, not just the
+        // employment onboarding state. This makes approvals and multi-step
+        // Google Workspace drafts answerable only when the whole message
+        // genuinely answers the currently displayed question.
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        let pendingSentinelApproval = null;
+        if (env?.DB?.prepare && sender) {
+          try {
+            const row = await env.DB.prepare(
+              'SELECT payload_json, payload_hash, expires_at FROM sentinel_approvals WHERE user_id = ?'
+            ).bind(String(sender)).first();
+            if (row?.payload_json) {
+              const payload = JSON.parse(row.payload_json);
+              pendingSentinelApproval = {
+                action: String(payload.action || ''),
+                ref: String(payload.ref || ''),
+                to: String(payload.to || ''),
+                payloadHash: String(row.payload_hash || ''),
+                expiresAt: Number(row.expires_at) || null
+              };
+            }
+          } catch (error) {
+            console.error('[intent-gate] pending approval context unavailable:', error?.message || error);
+          }
+        }
+        const whatsappJourney = (() => {
+          if (pendingSentinelApproval) return {
+            type: 'sentinel-action-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: pendingSentinelApproval.action === 'PLACE_PHONE_CALL'
+              ? 'A specific phone call is awaiting approval. Reply YES to place only that exact call, or NO to cancel.'
+              : 'A specific outbound document/message is awaiting approval. Reply YES to send only that exact item, or NO to cancel.',
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [pendingSentinelApproval.action, pendingSentinelApproval.ref, pendingSentinelApproval.to, pendingSentinelApproval.payloadHash].filter(Boolean)
+          };
+          const pending = savedWhatsAppSession?.pendingUniversalExecution;
+          if (pending) return {
+            type: 'google-workspace-action-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: `The exact ${pending.service || 'Google Workspace'} action preview is awaiting approval. Reply YES to perform only that exact preview, or NO to cancel it.`,
+            answerContract: { type: 'choice', values: ['yes', 'no'] },
+            knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
+          };
+          const submission = savedWhatsAppSession?.pendingAgentExecution;
+          if (submission) return {
+            type: 'official-submission-approval',
+            step: 'AWAITING_APPROVAL',
+            currentQuestion: 'The prepared official submission pack is awaiting your explicit approval. Reply SUBMIT to approve this exact pack, or CANCEL to cancel it.',
+            answerContract: { type: 'choice', values: ['submit', 'cancel'] },
+            knownFields: [submission.executionId, submission.destinationId, submission.payloadHash].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.pendingAccountErasure) return {
+            type: 'account-erasure-confirmation',
+            step: 'AWAITING_CONFIRMATION',
+            currentQuestion: 'Account deletion is pending. Reply CONFIRM DELETE MY ACCOUNT to proceed, or CANCEL to keep the account.',
+            answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
+            knownFields: ['personal account erasure']
+          };
+          if (savedWhatsAppSession?.pendingDestinationClarification) {
+            const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
+            return {
+              type: 'destination-clarification',
+              step: 'AWAITING_DESTINATION_CHOICE',
+              currentQuestion: 'Choose one of these destinations by number or exact service name: ' + candidates.map((item, index) => (index + 1) + '. ' + item.label).join('; '),
+              answerContract: { type: 'choice', values: candidates.flatMap((item, index) => [String(index + 1), String(item.label || '').toLowerCase()]).filter(Boolean) },
+              knownFields: candidates.map((item) => item.label).filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
+            const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
+            const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
+            return {
+              type: 'universal-task-plan',
+              step: 'AWAITING_TASK_SELECTION',
+              currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task, next task, restart task plus its number, or mark a task done. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
+              answerContract: { type: 'choice', values: [...waiting.flatMap((item) => [String(item.id), 'restart task ' + item.id, 'mark task ' + item.id + ' done']), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
+              knownFields: waiting.map((item) => item.summary).filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.flow) {
+            const flow = savedWhatsAppSession.flow;
+            const ruleBook = getRuleBookFlow(flow.rb);
+            const problem = ruleBook?.problems?.find((item) => item.id === flow.problem);
+            const currentQuestion = problem?.questions?.[Number(flow.stepIndex) || 0]?.prompt ||
+              ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question ||
+              'Answer the current question in your saved guided task, or say CANCEL to stop.';
+            return {
+              type: 'guided-rulebook-flow',
+              step: String(flow.stepIndex ?? 'IN_PROGRESS'),
+              currentQuestion: String(currentQuestion),
+              knownFields: Object.keys(flow.answers || {})
+            };
+          }
+          if (savedWhatsAppSession?.employerRegistrationDraft) {
+            const draft = savedWhatsAppSession.employerRegistrationDraft;
+            const prompts = {
+              companyName: 'What is your company’s registered name?',
+              registrationNumber: 'What is your CIPC registration number? Reply SKIP if unavailable.',
+              contactName: 'What is your full name and position at the company?',
+              contactEmail: 'What is your business email address?',
+              contactPhone: 'What is your business contact number, including country code?',
+              websiteUrl: 'What is your company website? Reply SKIP if you do not have one.',
+              companyDescription: 'Briefly describe what your company does.'
+            };
+            return {
+              type: 'employer-registration',
+              step: String(draft.step || 'IN_PROGRESS'),
+              currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              knownFields: Object.keys(draft.data || {})
+            };
+          }
+          if (savedWhatsAppSession?.restaurantMenuStep) return {
+            type: 'restaurant-menu-journey',
+            step: String(savedWhatsAppSession.restaurantMenuStep),
+            currentQuestion: 'Continue the current restaurant menu setup or correction step. Reply with the requested menu details, or CANCEL to stop.',
+            knownFields: Object.keys(savedWhatsAppSession.restaurantMenuDraft || {})
+          };
+          if (savedWhatsAppSession?.cvAwaiting) return {
+            type: 'cv-profile-intake',
+            step: 'AWAITING_WORK_HISTORY_AND_SKILLS',
+            currentQuestion: 'Describe your actual work history and practical skills. If you have never worked, say so.',
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.driveBrowseDraft || savedWhatsAppSession?.driveFileResults ||
+              savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
+              savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
+              savedWhatsAppSession?.gmailInboxResults || savedWhatsAppSession?.universalEmailDraft ||
+              savedWhatsAppSession?.workspaceDraft || savedWhatsAppSession?.pendingDocumentIntake) return {
+            type: 'google-workspace-journey',
+            step: 'IN_PROGRESS',
+            currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
+            knownFields: ['Google Workspace draft or selection']
+          };
+          return null;
+        })();
+        const activeJourneyContext = whatsappJourney ||
+          (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
+            ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+            : null);
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-                  ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-                  : null
+                activeJourney: activeJourneyContext
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';

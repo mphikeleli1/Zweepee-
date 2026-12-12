@@ -5,7 +5,8 @@ export class BusinessAgent {
     this.name = config.name || 'Business Agent';
     this.category = config.category || 'General';
     this.status = config.status || 'DRAFT';
-    this.location = config.location || { lat: -26.2041, lng: 28.0473, address: 'Johannesburg' };
+    // Location must come from the business owner or a verified location source.
+    this.location = config.location || null;
     this.catalog = config.catalog || [];
     this.policies = config.policies || {
       fulfillmentTypes: ['DELIVERY'],

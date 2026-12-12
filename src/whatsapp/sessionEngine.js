@@ -10,7 +10,7 @@ import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
-import { erasePersonalAccount } from '../privacy/accountErasure.js';
+import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid } from '../privacy/accountErasure.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -35,7 +35,7 @@ import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.j
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
-import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
+import { buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
@@ -47,6 +47,7 @@ import { TRADES } from '../lib/tradesRuleBook.js';
 import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
 import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
+import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
@@ -100,11 +101,13 @@ async function findApprovalConflicts(db, waId, session, except = null, exceptApp
         ).bind(String(waId), Date.now()).first();
         if (sentinel) conflicts.push('message/call');
       }
-      {
+      // Employment uses APPLY <exact reference>, never generic YES. Do not let
+      // several pending job choices block the candidate from selecting one exact application.
+      if (except !== 'employment') {
         const phone = String(waId || '').replace(/[^0-9]/g, '');
         const employment = await db.prepare(
-          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? AND (? IS NULL OR a.application_ref != ?) LIMIT 1"
-        ).bind(phone, Date.now(), exceptApplicationRef, exceptApplicationRef).first();
+          "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? LIMIT 1"
+        ).bind(phone, Date.now()).first();
         if (employment) conflicts.push('employment application');
       }
     } catch {
@@ -191,6 +194,7 @@ export class WhatsAppSessionEngine {
         'pendingDestinationClarification',
         'activeOrchestrationTaskId',
         'lastCompletedHeavyweightJourney',
+        'pendingAccountErasure',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'universalEmailDraft',
@@ -223,6 +227,7 @@ export class WhatsAppSessionEngine {
       'pendingDestinationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
+      'pendingAccountErasure',
       'flow',
       'parkedFlow',
       'jobOnboardingActive',
@@ -2302,6 +2307,26 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
+    const text = String(incomingText || buttonPayload || '').trim();
+    if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
+      if (typeof this.aiInterpreter !== 'function') {
+        return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
+      }
+      const internalMessageId = 'internal:' + crypto.randomUUID();
+      const interpretationResult = await this.aiInterpreter(rawInboundText);
+      const generated = createInterpretationEnvelope({
+        interpretationResult,
+        messageId: internalMessageId,
+        actorId: waId,
+        rawText: rawInboundText,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!generated.ok) {
+        return { text: 'I could not confidently classify that request. Nothing has been executed. Please rephrase it.' };
+      }
+      interpretationEnvelope = generated.envelope;
+      expectedMessageId = internalMessageId;
+    }
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
@@ -2337,38 +2362,97 @@ export class WhatsAppSessionEngine {
     }
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+    const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
+      const erasureTasks = interpretationEnvelope?.tasks || [];
+      if (erasureTasks.length !== 1) {
+        return { text: 'Account deletion is irreversible, so I need it as a separate request. I have not deleted or changed anything. Please send the account-deletion request on its own.' };
+      }
+      if (!this.db?.prepare) {
+        return { text: '🛡️ Secure approval storage is unavailable. I have not started account deletion. Please try again later.' };
+      }
+      const approval = await createAccountErasureApproval(waId);
+      const reserved = await reserveActionApproval(this.db, {
+        userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+        action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+        payloadHash: approval.payloadHash, expiresAt: approval.expiresAt
+      });
+      if (!reserved) {
+        return { text: '🛡️ Another action is already awaiting your approval. Resolve it first. Account deletion has not started.' };
+      }
       const erasureSession = await this.getSession(waId);
-      erasureSession.pendingAccountErasure = true;
-      await this.saveSession(waId, erasureSession);
-      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
+      erasureSession.pendingAccountErasure = approval;
+      try {
+        await this.saveSession(waId, erasureSession);
+      } catch (error) {
+        await releaseActionApproval(this.db, {
+          userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+          action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+          payloadHash: approval.payloadHash
+        });
+        throw error;
+      }
+      return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed within 10 minutes, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
 
     if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
-      if (!erasureSession.pendingAccountErasure) {
-        return { text: 'There is no pending account deletion request. Nothing was deleted.' };
+      const erasureApproval = erasureSession.pendingAccountErasure;
+      if (!erasureApproval || erasureApproval.action !== 'ERASE_PERSONAL_ACCOUNT' ||
+          erasureApproval.scopeVersion !== 1 || !Number.isFinite(Number(erasureApproval.expiresAt))) {
+        return { text: 'There is no valid pending account-deletion approval. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
+      }
+      if (!(await isAccountErasureApprovalValid(erasureApproval, Date.now(), waId))) {
+        if (typeof erasureApproval.approvalId === 'string' && typeof erasureApproval.actorId === 'string' &&
+            typeof erasureApproval.payloadHash === 'string' && erasureApproval.payloadHash) {
+          await releaseActionApproval(this.db, {
+            userId: waId, approvalId: erasureApproval.approvalId, domain: 'PRIVACY',
+            action: 'ERASE_PERSONAL_ACCOUNT', resourceId: erasureApproval.actorId,
+            payloadHash: erasureApproval.payloadHash
+          });
+        }
+        delete erasureSession.pendingAccountErasure;
+        await this.saveSession(waId, erasureSession);
+        return { text: 'Your account-deletion confirmation expired or is invalid. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
       try {
+        if (!this.db?.prepare) {
+          return { text: '🛡️ Secure approval storage is unavailable. Nothing was deleted. Please try again later.' };
+        }
         const result = await erasePersonalAccount({
           env: this.env,
           waId,
+          approval: erasureApproval,
           googleOAuth: this.universalExecution?.googleOAuth || null
         });
-        if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        if (!result.success) {
+          if (result.status === 'ERASURE_APPROVAL_NOT_FOUND' || result.status === 'ERASURE_APPROVAL_INVALID') {
+            return { text: 'The exact account-deletion approval is no longer active. Nothing was deleted. Please request account deletion again and review the confirmation before proceeding.' };
+          }
+          return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
+        }
         const googleNote = result.googleRevocationUnconfirmed
           ? '\n\n⚠️ Google did not confirm every access revocation. Also remove mrAI under your Google Account → Security → Third-party connections.'
           : '';
         return { text: '🗑️ *Your mrAI personal data erasure has completed.*\n\nYour profile, saved journeys, employment candidate records, CV files, saved business details and local Google tokens were erased. Financial/order evidence was retained only in anonymised form where required. Google Drive files, WhatsApp chat history and third-party employer/payment-provider records are not deleted by mrAI.' + googleNote + '\n\nYou can start again at any time by messaging mrAI.' };
       } catch (error) {
         console.error('[privacy] account-erasure-failed', JSON.stringify({ code: String(error?.message || 'UNKNOWN').slice(0, 100) }));
-        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please retry *CONFIRM DELETE MY ACCOUNT*; if the problem continues, contact mrAI support.' };
+        return { text: '⚠️ Account deletion did not complete fully. I will not claim your data has been erased. Please request account deletion again, review the confirmation, and confirm again; if the problem continues, contact mrAI support.' };
       }
     }
 
     if (!buttonPayload && aiConfirmedJourneyAnswer && /^CANCEL[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       if (erasureSession.pendingAccountErasure) {
+        const approval = erasureSession.pendingAccountErasure;
+        if (typeof approval.approvalId === 'string' && typeof approval.actorId === 'string' &&
+            typeof approval.payloadHash === 'string' && approval.payloadHash) {
+          await releaseActionApproval(this.db, {
+            userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+            action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+            payloadHash: approval.payloadHash
+          });
+        }
         delete erasureSession.pendingAccountErasure;
         await this.saveSession(waId, erasureSession);
         return { text: 'Account deletion cancelled. Your mrAI data remains unchanged.' };
@@ -2377,7 +2461,239 @@ export class WhatsAppSessionEngine {
 
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
-    const earlyDriveSession = await this.getSession(waId);
+    const session = await this.getSession(waId);
+    const earlyDriveSession = session;
+    // A selected orchestration task carries a one-shot dispatch instruction.
+    // Consume it immediately so it cannot leak into later replies or sessions.
+    const pendingDispatch = session.orchestrationDispatch || null;
+    const dispatchMatches = Boolean(
+      pendingDispatch &&
+      pendingDispatch.actorId === String(waId) &&
+      Number.isFinite(Number(pendingDispatch.expiresAt)) &&
+      Date.now() < Number(pendingDispatch.expiresAt) &&
+      String(pendingDispatch.evidence || '').trim().toLowerCase().replace(/\s+/g, ' ') ===
+        String(text || '').trim().toLowerCase().replace(/\s+/g, ' ') &&
+      interpretedIntents.has(pendingDispatch.intent)
+    );
+    const orchestrationDispatch = dispatchMatches ? pendingDispatch : null;
+    if (pendingDispatch) {
+      delete session.orchestrationDispatch;
+      if (!dispatchMatches && !aiConfirmedJourneyAnswer) {
+        const plan = session.pendingOrchestration;
+        const interrupted = plan?.tasks?.find((item) => item.id === pendingDispatch.taskId);
+        if (interrupted && interrupted.status === 'ACTIVE') {
+          interrupted.status = 'PAUSED';
+          interrupted.updatedAt = Date.now();
+        }
+        if (plan?.activeTaskId === pendingDispatch.taskId) {
+          plan.activeTaskId = null;
+          plan.status = 'AWAITING_TASK_SELECTION';
+        }
+      }
+      await this.saveSession(waId, session);
+    }
+    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
+      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
+    }
+    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
+      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      if (guided?.text) {
+        await this.saveSession(waId, session);
+        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
+      }
+      delete session.activeOrchestrationTaskId;
+    }
+    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
+      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
+      return {
+        type: 'GUIDED_PREPARATION',
+        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
+      };
+    }
+
+    // Universal orchestration controls. These are session commands, not inferred service actions.
+    const taskPlan = session.pendingOrchestration;
+    if (!buttonPayload && taskPlan?.tasks?.length) {
+      if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
+        return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
+      }
+      if (aiConfirmedJourneyAnswer && /^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
+        session.pendingOrchestration = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
+      }
+      if (aiConfirmedJourneyAnswer && /^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
+        const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
+        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
+        active.status = 'PAUSED'; active.updatedAt = Date.now();
+        taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
+      }
+      const done = aiConfirmedJourneyAnswer ? text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i) : null;
+      if (done) {
+        const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
+        if (!item) return { text: 'That task number is not on your list.' };
+        item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
+        if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
+        taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
+        await this.saveSession(waId, session);
+        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
+      }
+      const nextCommand = aiConfirmedJourneyAnswer && /^(?:next task|start next task)[.! ]*$/i.test(text);
+      const selectedId = nextCommand
+        ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
+        : (aiConfirmedJourneyAnswer && !session.pendingDestinationClarification) ? parseTaskSelectionCommand(text) : null;
+      if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
+      if (selectedId !== null) {
+        const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
+        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
+        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
+        if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
+          const candidates = item.route.candidates || item.destinationOptions || [];
+          session.pendingDestinationClarification = { taskId: item.id, candidates };
+          await this.saveSession(waId, session);
+          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
+        }
+        const restartSelected = aiConfirmedJourneyAnswer && /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
+        if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
+          const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
+          const answers = item.preparedAnswers || {};
+          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
+          return {
+            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
+          };
+        }
+        if (restartSelected && item.status === 'PREPARATION_READY') {
+          delete item.preparedAnswers;
+          delete item.preparedSummary;
+          delete item.preparedAt;
+          item.status = 'PAUSED';
+        }
+        const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
+        if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
+        item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
+        taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        if (!item.route || !item.route.dispatch) {
+          item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+          await this.saveSession(waId, session);
+          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
+        }
+        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
+        await this.saveSession(waId, session);
+        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
+        return result && typeof result.text === 'string'
+          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
+          : result;
+      }
+    }
+
+    // The front-door AI envelope is the only source of new-task routing.
+    // Compound requests and requests that interrupt a live journey are queued
+    // before any legacy phrase handler can consume only part of the message.
+    if (!buttonPayload && !orchestrationDispatch && interpretationEnvelope?.tasks?.length) {
+      const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
+      const hasActiveJourney = Boolean(
+        session.flow || session.jobOnboardingActive || session.pendingDestinationClarification || session.pendingAccountErasure ||
+        session.pendingAgentExecution || session.pendingUniversalExecution ||
+        session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
+        session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
+        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
+        session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
+        session.employerRegistrationDraft || session.restaurantMenuDraft ||
+        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
+      );
+      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
+        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
+      if (additions.length && needsQueue) {
+        const plan = taskPlan || {
+          version: 1, tasks: [], activeTaskId: null,
+          status: 'AWAITING_TASK_SELECTION', createdAt: Date.now()
+        };
+        if (plan.activeTaskId) {
+          const active = plan.tasks.find((item) => item.id === plan.activeTaskId);
+          if (active && active.status === 'ACTIVE') {
+            active.status = 'PAUSED';
+            active.updatedAt = Date.now();
+          }
+          plan.activeTaskId = null;
+        }
+        if (session.flow) {
+          session.parkedFlow = { ...session.flow, parkedAt: Date.now() };
+          session.flow = null;
+        }
+        if (session.jobOnboardingActive) {
+          session.parkedJobOnboarding = true;
+          session.jobOnboardingActive = false;
+        }
+        delete session.pendingDestinationClarification;
+        let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+        for (const addition of additions) {
+          if (plan.tasks.some((item) => item.intent === addition.intent && item.evidence === addition.evidence &&
+              ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) continue;
+          plan.tasks.push({ ...addition, id: nextId++ });
+        }
+        if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
+        plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
+        session.pendingOrchestration = plan;
+        await this.saveSession(waId, session);
+        const intro = hasActiveJourney
+          ? 'I have paused your current journey without discarding its saved answers. Your new request is safely queued.'
+          : 'I have separated your requests so none is silently dropped.';
+        return {
+          text: intro + '\n\n' + (additions.length > 1 && !taskPlan ? formatOrchestrationPlan(plan) : formatOrchestrationStatus(plan)),
+          type: 'UNIVERSAL_TASK_PLAN'
+        };
+      }
+    }
+
+    if (session.pendingDestinationClarification) {
+      if (!aiConfirmedJourneyAnswer) {
+        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
+      }
+      const pending = session.pendingDestinationClarification;
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find((item) => item.id === pending.taskId);
+      const answer = String(text || '').trim().toLowerCase();
+      if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
+      }
+      const choice = pending.candidates?.find((candidate, index) =>
+        answer === String(index + 1) ||
+        answer === candidate.label.toLowerCase() ||
+        answer.includes(candidate.label.toLowerCase())
+      );
+      if (!choice) {
+        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
+        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
+      }
+      if (!task) {
+        delete session.pendingDestinationClarification;
+        await this.saveSession(waId, session);
+        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
+      }
+      const guide = getHeavyweightGuide(choice.id);
+      const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
+      task.destinationId = choice.id;
+      task.destination = choice.label;
+      task.destinationOptions = [];
+      task.route = guide?.steps?.length
+        ? { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' }
+        : hasRuleBook
+          ? { handler: 'RULEBOOK_FLOW', dispatch: `${choice.id}_FLOW`, ruleBookId: choice.id, destinationId: choice.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' }
+          : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
+      task.capability = task.route.capability;
+      task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
+      delete session.pendingDestinationClarification;
+      await this.saveSession(waId, session);
+      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
+    }
+    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
+    if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
@@ -2513,7 +2829,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
       }
     }
-    const text = (incomingText || buttonPayload || '').trim();
+
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
@@ -2985,9 +3301,10 @@ export class WhatsAppSessionEngine {
 
     // Universal email action: collect details, prepare an immutable preview,
     // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution) {
+    if (intakeSession.pendingUniversalExecution && !interpretationEnvelope?.tasks?.length) {
       const pending = intakeSession.pendingUniversalExecution;
-      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+      const approvedAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      if (aiConfirmedJourneyAnswer && approvedAnswer === 'yes' && /^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
         const approvalConflict = await findApprovalConflicts(this.db, waId, intakeSession, 'universal');
         if (approvalConflict.blocked) return { text: `🛡️ I have not executed anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then review this exact preview again.` };
         try {
@@ -3013,7 +3330,7 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
         }
       }
-      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+      if (aiConfirmedJourneyAnswer && approvedAnswer === 'no' && /^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
         delete intakeSession.pendingUniversalExecution;
         await this.saveSession(waId, intakeSession);
         return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
@@ -3195,7 +3512,7 @@ export class WhatsAppSessionEngine {
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (intakeSession.pendingCvProfileDraft && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
         const extracted = intakeSession.pendingCvProfileDraft.fields || {};
         const jobProfile = {
           ...(profile.jobProfile || {}),
@@ -3217,7 +3534,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: '✅ I have added the CV details you confirmed to your private career profile and attached the original document. No employer has received it. Say *MY CAREER PROFILE* to review your profile.' };
       }
-      if (intakeSession.pendingCvProfileDraft && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
@@ -3269,8 +3586,10 @@ export class WhatsAppSessionEngine {
     }
 
 
+    }
+    
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
@@ -3280,7 +3599,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft) {
+    if (employerRegistrationSession.employerRegistrationDraft && (aiConfirmedJourneyAnswer || buttonPayload)) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       if (/^cancel$/i.test(text)) {
         delete employerRegistrationSession.employerRegistrationDraft;
@@ -3336,7 +3655,7 @@ export class WhatsAppSessionEngine {
       return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
     }
 
-    if (!buttonPayload && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasIntent('CV_REQUEST') && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -3371,7 +3690,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Submission approval, official portal hand-off and reference capture.
-    if (this.db && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
+    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL') || aiConfirmedJourneyAnswer) && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
       const pendingSession = await this.getSession(waId);
       const pending = pendingSession.pendingAgentExecution;
       if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
@@ -3385,17 +3704,58 @@ export class WhatsAppSessionEngine {
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
       }
-      if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
+          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
-      if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
+          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        // Reconcile durable execution state before creating another approval lock.
+        // This prevents a retry after an ambiguous D1 response from minting a
+        // fresh approval for an execution that may already have been claimed.
+        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
+        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
+          const state = priorExecution.execution.status;
+          if (state === 'APPROVED') {
+            const channel = getSubmissionChannel(pending.destinationId);
+            const portalUrl = channel?.portalUrls?.[0];
+            if (portalUrl) {
+              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+              if (handoff.success) {
+                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+                await this.saveSession(waId, pendingSession);
+                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
+              }
+            }
+            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
+          }
+          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
+        }
         const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
         if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
+        const submissionExpiry = Date.parse(pending.expiresAt || '');
+        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
+          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
+        }
+        const submissionReserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
+          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
+          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
+        });
+        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
-          approvedAt: new Date().toISOString()
+          approvedAt: new Date().toISOString(),
+          actionApprovalLock: {
+            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+            resourceId: pending.executionId, payloadHash: pending.payloadHash,
+            expiresAt: submissionExpiry
+          }
         });
         if (result.status === 'COMPLETED') {
           delete pendingSession.pendingAgentExecution;
@@ -3418,7 +3778,7 @@ export class WhatsAppSessionEngine {
             }
           }
           await this.saveSession(waId, pendingSession);
-          return { text: 'I have your instruction, but no verified provider submission connection is available. Nothing has been submitted or lodged.', execution: result };
+          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
         }
         await this.saveSession(waId, pendingSession);
         return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
@@ -3567,73 +3927,6 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (session.pendingDestinationClarification) {
-      const pending = session.pendingDestinationClarification;
-      const plan = session.pendingOrchestration;
-      const task = plan?.tasks?.find((item) => item.id === pending.taskId);
-      const answer = String(text || '').trim().toLowerCase();
-      if (/^(?:cancel|stop|nevermind|never mind)[.! ]*$/i.test(answer)) {
-        delete session.pendingDestinationClarification;
-        await this.saveSession(waId, session);
-        return { text: 'Destination clarification cancelled. Your task is still saved and has not started.' };
-      }
-      const choice = pending.candidates?.find((candidate, index) =>
-        answer === String(index + 1) ||
-        answer === candidate.label.toLowerCase() ||
-        answer.includes(candidate.label.toLowerCase())
-      );
-      if (!choice) {
-        const options = (pending.candidates || []).map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-        return { text: `I need you to choose the correct destination before I start this task:\n\n${options}\n\nReply with the number or exact service name. Send *cancel* to leave the task unchanged.` };
-      }
-      if (!task) {
-        delete session.pendingDestinationClarification;
-        await this.saveSession(waId, session);
-        return { text: 'That task is no longer on your list. Send *my tasks* to review it.' };
-      }
-      const guide = getHeavyweightGuide(choice.id);
-      const hasRuleBook = Boolean(RULEBOOK_FLOWS[choice.id]);
-      task.destinationId = choice.id;
-      task.destination = choice.label;
-      task.destinationOptions = [];
-      task.route = guide?.steps?.length
-        ? { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' }
-        : hasRuleBook
-          ? { handler: 'RULEBOOK_FLOW', dispatch: `${choice.id}_FLOW`, ruleBookId: choice.id, destinationId: choice.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' }
-          : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
-      task.capability = task.route.capability;
-      task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
-      delete session.pendingDestinationClarification;
-      await this.saveSession(waId, session);
-      return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
-    }
-    // A selected orchestration task carries a one-shot dispatch instruction.
-    // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
-    if (orchestrationDispatch) {
-      delete session.orchestrationDispatch;
-      await this.saveSession(waId, session);
-    }
-    if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
-      return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
-    }
-    if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
-      session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
-      if (guided?.text) {
-        await this.saveSession(waId, session);
-        return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
-      }
-      delete session.activeOrchestrationTaskId;
-    }
-    if (orchestrationDispatch?.dispatch === 'GUIDED_PREPARATION') {
-      const destination = INTENT_DESTINATIONS[orchestrationDispatch.intent] || 'Guided mrAI service';
-      return {
-        type: 'GUIDED_PREPARATION',
-        text: `🧭 *Task ${orchestrationDispatch.taskId}: ${destination}*\n\nI can guide you through this, gather the facts and documents, and prepare a checklist or draft using only information you provide.\n\nThe dedicated Rule Book or external provider connection is not registered yet, so I cannot submit, cancel, pay, book, lodge or confirm an outcome. Nothing has been actioned.\n\nTell me what outcome you need and share the relevant details. I’ll prepare the next safe step.`
-      };
-    }
-
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
@@ -3708,7 +4001,7 @@ export class WhatsAppSessionEngine {
         const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
         return { text: saved
           ? '✅ Restaurant Paystack payout account saved. Future food orders can route the restaurant share directly to this subaccount.'
-          : 'I could not save that payout account. Check the subaccount code and make sure you are messaging from the registered restaurant owner number.' };
+          : '🛡️ I have not changed the payout destination. Account binding is disabled until the Paystack recipient is independently verified and the exact change is approved.' };
       }
 
       const statusMatch = menuText.match(/^order status\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
@@ -3900,11 +4193,11 @@ export class WhatsAppSessionEngine {
       const backMatch = menuText.match(/^we have\s+(.+?)\s+again[.! ]*$/i) || menuText.match(/^(.+?) is back[.! ]*$/i);
       if (pauseMatch || resumeMatch) {
         const changed = await menuService.setRestaurantStatus(waId, pauseMatch ? 'PAUSED' : 'ACTIVE');
-        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : 'I could not find a restaurant menu linked to this WhatsApp number. Send *add my restaurant* to get started.' };
+        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
       }
       if (outMatch || backMatch) {
         const result = await menuService.updateItemAvailability(waId, (outMatch || backMatch)[1], !!backMatch);
-        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.') };
+        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.')) };
       }
     }
 
@@ -3922,7 +4215,7 @@ export class WhatsAppSessionEngine {
         }
         return { text: result.ambiguous
           ? 'I found more than one matching item. Please use the exact full menu item name.'
-          : 'I could not find that item on your restaurant menu. Please use its exact menu name.' };
+          : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
       }
     }
 
@@ -3935,6 +4228,8 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && session.restaurantMenuStep) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
+        const approval = session.restaurantMenuDraft?.approval;
+        if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
         session.restaurantMenuStep = null;
         session.restaurantMenuDraft = null;
         await this.saveSession(waId, session);
@@ -3976,30 +4271,74 @@ export class WhatsAppSessionEngine {
       if (step === 'ITEMS') {
         const items = parseRestaurantMenu(menuText);
         if (!items.length) return { text: 'I could not read any reliable item-and-price pairs. Please use one per line, like *Chicken burger - R65*. I will not guess missing prices.' };
-        session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), items };
+        if (!this.db?.prepare) return { text: '🛡️ Secure approval storage is unavailable. Your menu has not been published. Please try again later.' };
+        const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'restaurant-menu');
+        if (approvalConflict.blocked) return { text: `🛡️ Another approval is already pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Your menu has not been published. Resolve that action first.` };
+        const draft = { ...(session.restaurantMenuDraft || {}), items };
+        const approvalId = `restaurant-menu:${crypto.randomUUID()}`;
+        const payloadHash = await hashApprovalPayload({
+          ownerPhone: String(waId), restaurantName: draft.restaurantName,
+          pickupAddress: draft.pickupAddress || null, items
+        });
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+        const reserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId, domain: 'RESTAURANT_MENU',
+          action: 'PUBLISH_RESTAURANT_MENU', resourceId: approvalId,
+          payloadHash, expiresAt
+        });
+        if (!reserved) return { text: '🛡️ Another action is already awaiting your approval. Your menu has not been published. Resolve that approval first.' };
+        draft.approval = { id: approvalId, payloadHash, expiresAt };
+        session.restaurantMenuDraft = draft;
         session.restaurantMenuStep = 'REVIEW';
         await this.saveSession(waId, session);
-        return { text: renderMenuReview(session.restaurantMenuDraft.restaurantName, items) };
+        return { text: renderMenuReview(draft.restaurantName, items) + '\n\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
       }
       if (step === 'REVIEW') {
-        if (/^yes\b/i.test(menuText)) {
+        if (/^yes[.! ]*$/i.test(menuText)) {
           const draft = session.restaurantMenuDraft || {};
+          const approval = draft.approval;
+          if (!approval || !this.db?.prepare || !Number.isFinite(Number(approval.expiresAt)) || Number(approval.expiresAt) <= Date.now()) {
+            return { text: '🛡️ This menu approval is missing or expired. Nothing has been published. Please send the menu again for a fresh review.' };
+          }
+          const payloadHash = await hashApprovalPayload({
+            ownerPhone: String(waId), restaurantName: draft.restaurantName,
+            pickupAddress: draft.pickupAddress || null, items: draft.items || []
+          });
+          if (payloadHash !== approval.payloadHash) {
+            await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
+            return { text: '🛡️ The menu changed after your review. Nothing has been published. Please send it again for a fresh review.' };
+          }
           try {
-            const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [], pickupAddress: draft.pickupAddress || null });
+            const saved = await menuService.saveConfirmedMenuWithApproval({
+              ownerPhone: waId, restaurantName: draft.restaurantName,
+              items: draft.items || [], pickupAddress: draft.pickupAddress || null,
+              approvalId: approval.id, payloadHash, expiresAt: Number(approval.expiresAt)
+            });
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
             return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
           } catch (error) {
-            return { text: 'I could not save the menu yet because restaurant menu storage is not ready. Nothing has been published. Please try again later.' };
+            return { text: 'I could not confirm the menu publication transaction. I have not reported it as published. Please wait while the saved state is checked; do not send another approval for this menu yet.' };
           }
         }
+        if (/^no[.! ]*$/i.test(menuText)) {
+          const approval = session.restaurantMenuDraft?.approval;
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
+          session.restaurantMenuStep = null;
+          session.restaurantMenuDraft = null;
+          await this.saveSession(waId, session);
+          return { text: 'Cancelled. Your restaurant menu was not published.' };
+        }
         if (/^(?:update|change|correct)\b/i.test(menuText)) {
+          const approval = session.restaurantMenuDraft?.approval;
+          if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
+          delete session.restaurantMenuDraft?.approval;
           session.restaurantMenuStep = 'ITEMS';
           await this.saveSession(waId, session);
           return { text: 'Send the corrected full menu, one item and price per line.' };
         }
-        return { text: 'Please reply *YES* to publish these prices, or send the corrected full menu.' };
+        return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
     if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
@@ -4021,7 +4360,9 @@ export class WhatsAppSessionEngine {
     // A direct answer to mrAI's food-budget question belongs to that food conversation,
     // not to the money/payment intent classifier.
     if (!buttonPayload && session.foodRecommendationPending) {
-      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+      }
+
+    const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
       if (budgetMatch) {
         const budget = Number(budgetMatch[1].replace(',', '.'));
         if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
@@ -4064,7 +4405,7 @@ export class WhatsAppSessionEngine {
 
     // Candidate-reported external applications are tracked without pretending
     // that mrAI or the employer independently verified submission.
-    const reportedAppliedMatch = !buttonPayload && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
+    const reportedAppliedMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
     if (reportedAppliedMatch) {
       const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
@@ -4072,8 +4413,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    const approveMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
+    const declineMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
     if (approveMatch) {
       const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment', approveMatch[1]);
       if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
@@ -4125,7 +4466,7 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -4136,7 +4477,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && (hasIntent('CV_REQUEST') || orchestrationDispatch?.dispatch === 'CV_BUILDER') && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -4149,7 +4490,7 @@ export class WhatsAppSessionEngine {
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
@@ -4185,7 +4526,7 @@ export class WhatsAppSessionEngine {
 
     // 0b. Employer Legal Contracts Retrieval & Export Commands
     const upperText = text.toUpperCase().trim();
-    if (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS' || buttonPayload === 'view_my_contracts') {
+    if (buttonPayload === 'view_my_contracts' || (hasIntent('BUSINESS_HELP', 'WORK_ASSISTANT') && (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS'))) {
       const contracts = await this.contractEngine.getEmployerContracts(waId);
       if (contracts.length === 0) {
         return {
@@ -4223,7 +4564,7 @@ export class WhatsAppSessionEngine {
       };
     }
 
-    if (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')) {
+    if (buttonPayload === 'view_my_contracts' || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
       const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
@@ -4235,27 +4576,13 @@ export class WhatsAppSessionEngine {
       return { text: bundle.evidenceText };
     }
 
-    // Camera Evidence & Document Pipeline Handler
-    if (session.step === 'AWAITING_CAMERA_CAPTURE' || text.toLowerCase().includes('read photo') || text.toLowerCase().includes('process camera') || text.toLowerCase().includes('photo proof')) {
-      const cameraRecord = {
-        type: 'CAMERA_EVIDENCE_RECORD',
-        geoTagged: true,
-        hashStamped: `sha256_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        timestamp: Date.now(),
-        wormVaultKey: `vault/${waId}/cam_${Date.now()}.pdf`,
-        status: 'HASH_STAMPED_WORM_PERSISTED'
-      };
-
+    // Evidence capture is not available through this text-only handler.
+    // Never fabricate a photo, GPS coordinate, hash, timestamp or storage receipt.
+    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || (hasIntent('WORK_ASSISTANT') && /\b(read photo|process camera|photo proof)\b/i.test(text))) {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
-
       return {
-        text: `📷 *Camera Evidence Captured & Hash-Stamped*\n` +
-          `───────────────\n\n` +
-          `• *Geo-Tag:* -26.2041, 28.0473 (Johannesburg)\n` +
-          `• *SHA-256 Hash:* \`${cameraRecord.hashStamped}\`\n` +
-          `• *Storage:* WORM Encrypted Vault Key: \`${cameraRecord.wormVaultKey}\`\n\n` +
-          `✅ Photo proof secured and court-ready for your complaint or order!`
+        text: '📷 I can help organise photo evidence, but this chat handler has not received an actual image or a verified evidence-storage receipt. Please attach the original photo in WhatsApp. Nothing has been captured, geo-tagged, hashed, stored or certified yet.'
       };
     }
 
@@ -4291,7 +4618,7 @@ export class WhatsAppSessionEngine {
 
     // 2. Multi-Vertical Dispute Handler
     const lowerText = text.toLowerCase();
-    if (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered')) {
+    if (hasIntent('COMPLAINT_DISPUTE') && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
       let vertical = 'FLEET_FAULT_DELIVERY';
       let issueCode = 'DELIVERY_FAILURE';
 
@@ -4392,7 +4719,7 @@ export class WhatsAppSessionEngine {
     const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
     const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
     const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
+    if (session.pendingCompositeText && aiConfirmedJourneyAnswer && /^\d{13}$/.test(text.trim())) {
       const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
       if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
       userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
@@ -4418,7 +4745,7 @@ export class WhatsAppSessionEngine {
     const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
     // Resume a paused flow ("continue")
-    if (session.parkedFlow && !buttonPayload && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
+    if (session.parkedFlow && !buttonPayload && aiConfirmedJourneyAnswer && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
       session.flow = null;
       const prb = RULEBOOK_FLOWS[pf.rb];
@@ -4429,11 +4756,11 @@ export class WhatsAppSessionEngine {
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
-      const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const fexit = aiConfirmedJourneyAnswer && /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
-      const otherIntent = (JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
+      const otherIntent = Boolean(interpretationEnvelope?.tasks?.length);
       if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
@@ -4474,34 +4801,8 @@ export class WhatsAppSessionEngine {
         return { text: fres.text };
       }
     }
-    // Resolve tied standalone destinations before any legacy vertical can claim the message.
-    const earlyDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (earlyDestinationMatch?.ambiguous) {
-      const existingTasks = session.pendingOrchestration?.tasks || [];
-      if (existingTasks.some((item) => ['PENDING', 'ACTIVE', 'PAUSED'].includes(item.status))) {
-        return { text: 'You already have saved tasks. Finish or review those first, or use *add request: ...* to add this request without losing your list.' };
-      }
-      const clarificationTask = {
-        id: 1,
-        intent: 'OTHER',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: earlyDestinationMatch.alternatives || [],
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: { handler: 'DESTINATION_CLARIFICATION', dispatch: 'DESTINATION_CLARIFICATION', candidates: earlyDestinationMatch.alternatives || [], capability: 'clarification-required', availability: 'AWAITING_USER_CHOICE' },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = { version: 1, tasks: [clarificationTask], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-      await this.saveSession(waId, session);
-      return { text: `I found more than one possible destination for that request. I'll ask you to choose before starting anything.\n\n${formatOrchestrationPlan(session.pendingOrchestration)}`, type: 'DESTINATION_CLARIFICATION' };
-    }
-
-    const directDestination = resolveDestination(text);
-    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(directDestination?.id) ? directDestination.id : null);
+    // Destination routing comes only from the validated AI task envelope.
+    const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
       const fstart = startFlow(ruleBook, text, userProfile.name);
@@ -4509,7 +4810,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (/\bnsfas\b/i.test(text) || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
+    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (interpretedIntents.has('NSFAS') || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
       const fstart = startFlow(NSFAS, text, userProfile.name);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
@@ -4517,12 +4818,16 @@ export class WhatsAppSessionEngine {
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const isApprovalDecision = /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
+      const sentinelAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      const isApprovalDecision = aiConfirmedJourneyAnswer && ['yes', 'no'].includes(sentinelAnswer) &&
+        /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.!]?$/i.test(String(text || '').trim());
       if (isApprovalDecision) {
         const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'sentinel');
         if (approvalConflict.blocked) return { text: `🛡️ I have not sent or called anyone. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then reply YES or NO to this exact preview.` };
       }
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
+      const dec = aiConfirmedJourneyAnswer && ['yes', 'no'].includes(sentinelAnswer)
+        ? await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db })
+        : null;
       if (dec) {
         // This inbound message has been consumed by an explicit approval
         // decision; do not leave an older conversational offer armed.
@@ -4551,7 +4856,7 @@ export class WhatsAppSessionEngine {
         return { text: dec.text };
       }
       // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
+      const callRequest = hasIntent('WORK_ASSISTANT') ? String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i) : null;
       if (callRequest) {
         const localNumber = normaliseZaNumber(callRequest[1]);
         const purpose = String(callRequest[2] || '').trim();
@@ -4568,7 +4873,7 @@ export class WhatsAppSessionEngine {
           }, Date.now(), this.db)
         };
       }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      const sp = hasIntent('BUSINESS_HELP') ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
       if (sp) {
         const ledger = await loadLedger(this.kvUsers, waId);
         const doc = ledger.docs.find((x) => x.no === sp.no);
@@ -4583,14 +4888,14 @@ export class WhatsAppSessionEngine {
     // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
     if (session.offer && !buttonPayload && !this._offering) {
       const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
-      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
+      const yesLike = aiConfirmedJourneyAnswer && /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
       if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
         this._offering = true;
         try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
       const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
@@ -4607,7 +4912,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
@@ -4639,10 +4944,10 @@ export class WhatsAppSessionEngine {
     const qtext = fixQuoteWords(text);
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && (hasIntent('TRADES_HIRE', 'BUSINESS_HELP') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
       return await startBackOffice(TRADES, text);
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'TRADES_HIRE') && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
@@ -4714,10 +5019,10 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
-    if (session.cvAwaiting && !buttonPayload && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
+    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
       return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
     }
-    if (session.cvAwaiting && !buttonPayload) {
+    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer) {
       session.cvAwaiting = false;
       await this.saveSession(waId, session);
       if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
@@ -4728,7 +5033,7 @@ export class WhatsAppSessionEngine {
         return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
       }
     }
-    if (!buttonPayload && !session.jobOnboardingActive && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
+    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING') && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
@@ -4739,7 +5044,7 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChange = !buttonPayload && hasIntent('WORK_ASSISTANT') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
     if (nameChange) {
       const newName = cleanName(nameChange[2]);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
@@ -5163,41 +5468,40 @@ export class WhatsAppSessionEngine {
         });
       }
     }
-    // Business Agent Conversational Interview Steps
+    // Business-agent onboarding currently has no durable catalogue publisher or
+    // subscription/payment activation. Keep collected details as a draft only.
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
-      const bizName = text;
+      const bizName = String(text || '').trim();
+      if (!bizName || bizName.length > 120) return { text: 'Please send a business name between 1 and 120 characters.' };
       session.businessName = bizName;
       session.businessStep = 'AWAITING_BIZ_SERVICES';
       await this.saveSession(waId, session);
-
       return {
-        text: `💼 *${bizName}*\n\nWhat main products or services do you offer? (e.g. *Haircuts R150, Braids R350* or *Plumbing Repairs R450/hr*)`
+        text: `💼 *${bizName}*\\n\\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
       };
     }
 
     if (session.businessStep === 'AWAITING_BIZ_SERVICES') {
-      const servicesText = text;
+      const servicesText = String(text || '').trim();
+      if (!servicesText || servicesText.length > 3000) return { text: 'Please send a product/service list under 3,000 characters.' };
       const draftId = session.businessAgentDraftId;
-
+      if (!draftId) {
+        session.businessStep = null;
+        await this.saveSession(waId, session);
+        return { text: 'I could not recover the business draft safely. Nothing has been published. Please start the business-agent setup again.' };
+      }
       this.agentFactory.collectData(draftId, {
-        catalog: [{ name: servicesText, priceCents: 18000 }]
+        catalog: [{ name: servicesText }]
       });
-
-      const activeAgent = this.agentFactory.activate(draftId);
       session.businessStep = null;
       await this.saveSession(waId, session);
-
       return {
-        text: `🎉 *Your Business Agent is Live on myAI Network!*\n\n` +
-          `• *Business Name:* ${session.businessName}\n` +
-          `• *Agent ID:* ${activeAgent.id}\n` +
-          `• *Monetization:* R180.00/month Subscription (Invoicing, Bookkeeping & Customer Booking Included)\n\n` +
-          `Your Business Agent is now discoverable by thousands of Personal Agents looking for services across South Africa! 🚀`
+        text: `📝 *Business-agent draft captured*\\n\\n*Business:* ${session.businessName}\\n*Products/services supplied:* ${servicesText}\\n\\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
       };
     }
 
     // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae')) {
+    if (hasIntent('CV_DELIVERY', 'CV_REQUEST') && (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae'))) {
       const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
         employerPhone: waId,
         rawCvText: text,
@@ -5208,7 +5512,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Direct Flight Search Request Handler with multi-airline support & regional route parsing
-    if (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink')) {
+    if (hasIntent('TRAVEL_BOOKING') && (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink'))) {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       let destinationCode = 'CPT';
       if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
@@ -5341,98 +5645,6 @@ export class WhatsAppSessionEngine {
         return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\n\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
       } catch (_) {
         return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
-      }
-    }
-
-    // Universal orchestration controls. These are session commands, not inferred service actions.
-    const taskPlan = session.pendingOrchestration;
-    if (!buttonPayload && taskPlan?.tasks?.length) {
-      if (/^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
-        return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
-      }
-      if (/^(?:cancel plan|cancel tasks|clear plan)$/i.test(text)) {
-        session.pendingOrchestration = null;
-        await this.saveSession(waId, session);
-        return { text: 'Your mrAI task list has been cleared. No external action was taken by clearing it.' };
-      }
-      if (/^(?:pause task|pause current task)[.! ]*$/i.test(text)) {
-        const active = taskPlan.tasks.find((item) => item.id === taskPlan.activeTaskId);
-        if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
-        active.status = 'PAUSED'; active.updatedAt = Date.now();
-        taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
-        await this.saveSession(waId, session);
-        return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
-      }
-      const done = text.match(/^(?:mark )?task\s+(\d{1,2})\s+(?:done|complete|completed)[.! ]*$/i);
-      if (done) {
-        const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
-        if (!item) return { text: 'That task number is not on your list.' };
-        item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
-        if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
-        taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
-        await this.saveSession(waId, session);
-        return { text: `Noted. *Task ${item.id}* is marked complete based on your confirmation. I have not independently verified the outcome.\n\n${formatOrchestrationStatus(taskPlan)}` };
-      }
-      const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
-      const selectedId = nextCommand
-        ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
-        : parseTaskSelectionCommand(text);
-      if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
-      if (selectedId !== null) {
-        const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
-        if (!item) return { text: 'That task number is not on your list. Reply with one of the numbers shown.' };
-        if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
-        if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
-          const candidates = item.route.candidates || item.destinationOptions || [];
-          session.pendingDestinationClarification = { taskId: item.id, candidates };
-          await this.saveSession(waId, session);
-          const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-          return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
-        }
-        const restartSelected = /^restart\s+task\s+\d{1,2}[.! ]*$/i.test(text);
-        if (item.status === 'PREPARATION_READY' && !restartSelected && item.route?.dispatch === 'HEAVYWEIGHT_GUIDE') {
-          const guide = getHeavyweightGuide(item.destinationId || item.route.destinationId);
-          const answers = item.preparedAnswers || {};
-          const summary = guide?.steps?.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${answers[step.key] || 'Not provided'}`).join('\n') || item.preparedSummary || 'Your preparation answers are saved.';
-          return {
-            text: `*Task ${item.id}: ${item.summary} — preparation saved*\n\n${summary}\n\n${guide ? `*Next step:* ${guide.nextStep}` : 'Your preparation details are saved.'}\n\nReply *RESTART TASK ${item.id}* if you want to redo the questions, or *my tasks* to return to your list.`
-          };
-        }
-        if (restartSelected && item.status === 'PREPARATION_READY') {
-          delete item.preparedAnswers;
-          delete item.preparedSummary;
-          delete item.preparedAt;
-          item.status = 'PAUSED';
-        }
-        const previous = taskPlan.tasks.find((entry) => entry.id === taskPlan.activeTaskId && entry.id !== item.id);
-        if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
-        item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
-        taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
-        if (!item.route || !item.route.dispatch) {
-          item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
-          await this.saveSession(waId, session);
-          return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
-        }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
-        await this.saveSession(waId, session);
-        const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
-        return result && typeof result.text === 'string'
-          ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
-          : result;
-      }
-    }
-
-    // The front-door envelope is the sole source of new-task routing. Never
-    // reclassify the same free text later or let a second model call override it.
-    if (!buttonPayload && !taskPlan?.activeTaskId && interpretationEnvelope?.tasks?.length) {
-      const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
-      if (plan) {
-        if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
-          return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
-        }
-        session.pendingOrchestration = { ...plan, createdAt: Date.now() };
-        await this.saveSession(waId, session);
-        return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
       }
     }
 
@@ -5742,16 +5954,11 @@ export class WhatsAppSessionEngine {
     // EXPLICIT BUSINESS AGENT CREATION REQUEST:
     if (intentMode === INTENT_MODES.BUSINESS_AGENCY_REQUEST) {
       return {
-        text: `💼 *myAI™ Business AI Employee*\n` +
-          `───────────────\n\n` +
-          `I can build a dedicated *Business Agent* customized specifically for your business!\n\n` +
-          `*Your Business AI Employee includes:*\n` +
-          `• 📊 Basic Bookkeeping & Cash Flow summaries\n` +
-          `• 🧾 Instant PDF Invoice & Quote Generation on WhatsApp\n` +
-          `• 📋 Employer Records & CCMA-compliant employment contracts\n` +
-          `• 🛒 24/7 Customer Query & Booking Management\n\n` +
-          `*Subscription:* R180.00 / month (configurable)\n\n` +
-          `Would you like me to assemble your Business Agent now?`,
+        text: `💼 *Business-agent setup*\\n` +
+          `───────────────\\n\\n` +
+          `I can collect your business name and product/service list as a draft.\\n\\n` +
+          `Live publishing, customer bookings, bookkeeping, invoicing and subscription billing are not connected in this build. I will not quote a subscription price or claim those services are active.\\n\\n` +
+          `Would you like to prepare a business listing draft?`,
         buttons: [
           { type: 'reply', reply: { id: 'start_business_bot', title: '🚀 Build My Business Bot' } },
           { type: 'reply', reply: { id: 'tap_cancel_biz', title: '❌ Not Right Now' } }
@@ -5889,9 +6096,13 @@ export class WhatsAppSessionEngine {
             if (dispatch && executableDispatches.has(dispatch) && !orchestrationDispatch) {
               session.orchestrationDispatch = {
                 taskId: task.id,
+                actorId: String(waId),
                 intent: task.intent,
                 dispatch,
-                ruleBookId: task.route.ruleBookId || null
+                ruleBookId: task.route.ruleBookId || null,
+                evidence: text,
+                createdAt: Date.now(),
+                expiresAt: Date.now() + (2 * 60 * 1000)
               };
               await this.saveSession(waId, session);
               return await this.handleIncomingMessage(waId, text, null, null);

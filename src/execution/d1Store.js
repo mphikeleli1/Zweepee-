@@ -1,3 +1,4 @@
+import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { EXECUTION_STATES } from './index.js';
 
 const VALID_STATES = new Set(Object.values(EXECUTION_STATES));
@@ -72,24 +73,89 @@ export class D1ExecutionStore {
 
   async create(item) {
     if (!VALID_STATES.has(item.state)) throw new Error('INVALID_EXECUTION_STATE');
-    await this.db.prepare(`
-      INSERT INTO mrai_executions
-      (id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,
-       operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    `).bind(
-      item.id,item.userId,item.provider,item.domain,item.action,item.accountId,item.state,
-      item.previewVersion || 1,await encryptJson(item.preview,this.encryptionSecret),
-      await encryptJson(item.operation,this.encryptionSecret),
-      await encryptJson(item.submission,this.encryptionSecret),
-      await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
-      item.createdAt,item.updatedAt,item.expiresAt || null
-    ).run();
+    const expiresAt = Date.parse(item.expiresAt || '');
+    if (item.state !== 'PREPARED' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error('EXECUTION_APPROVAL_EXPIRY_INVALID');
+    }
+    const payloadHash = await hashApprovalPayload({
+      id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
+      action: item.action, accountId: item.accountId, previewVersion: item.previewVersion || 1,
+      preview: item.preview, operation: item.operation
+    });
+    const reserved = await reserveActionApproval(this.db, {
+      userId: item.userId, approvalId: item.id, domain: 'UNIVERSAL_EXECUTION',
+      action: item.action, resourceId: item.id, payloadHash, expiresAt
+    });
+    if (!reserved) throw new Error('ANOTHER_ACTION_APPROVAL_IS_PENDING');
+    try {
+      await this.db.prepare(`
+        INSERT INTO mrai_executions
+        (id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,
+         operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `).bind(
+        item.id,item.userId,item.provider,item.domain,item.action,item.accountId,item.state,
+        item.previewVersion || 1,await encryptJson(item.preview,this.encryptionSecret),
+        await encryptJson(item.operation,this.encryptionSecret),
+        await encryptJson(item.submission,this.encryptionSecret),
+        await encryptJson(item.evidence,this.encryptionSecret),item.errorCode,
+        item.createdAt,item.updatedAt,item.expiresAt
+      ).run();
+    } catch (error) {
+      await releaseActionApproval(this.db, { userId: item.userId, approvalId: item.id, domain: 'UNIVERSAL_EXECUTION', action: item.action, resourceId: item.id, payloadHash });
+      throw error;
+    }
   }
 
   async compareAndSet(id, expectedState, patch) {
     if (!VALID_STATES.has(expectedState) || !VALID_STATES.has(patch.state)) {
       throw new Error('INVALID_EXECUTION_STATE');
+    }
+    let approvalClaim = null;
+    if (expectedState === 'PREPARED' && patch.state === 'APPROVED') {
+      // Read the exact persisted row once. The subsequent UPDATE compares every
+      // approval-bearing column (including the encrypted payload blobs) against
+      // this snapshot, closing the read/hash/write race.
+      const row = await this.db.prepare(
+        'SELECT * FROM mrai_executions WHERE id = ?'
+      ).bind(id).first();
+      if (!row) return false;
+      const item = {
+        id: row.id, userId: row.user_id, provider: row.provider, domain: row.domain,
+        action: row.action, accountId: row.account_id, state: row.state,
+        previewVersion: row.preview_version,
+        preview: await decryptJson(row.preview_json, this.encryptionSecret, {}),
+        operation: await decryptJson(row.operation_json, this.encryptionSecret, {})
+      };
+      if (item.state !== 'PREPARED') return false;
+      const approvedAtMs = Date.parse(patch.approvedAt || '');
+      if (!Number.isFinite(approvedAtMs)) return false;
+      const currentPayloadHash = await hashApprovalPayload({
+        id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
+        action: item.action, accountId: item.accountId, previewVersion: item.previewVersion,
+        preview: item.preview, operation: item.operation
+      });
+      approvalClaim = {
+        item, row, approvedAtMs, payloadHash: currentPayloadHash
+      };
+      if (typeof this.db.batch !== 'function') {
+        // Never fall back to consuming an approval separately from the state
+        // transition: that would reintroduce a crash window.
+        return false;
+      }
+    } else if (expectedState === 'PREPARED' && patch.state === 'FAILED') {
+      const item = await this.get(id);
+      if (item) {
+        const payloadHash = await hashApprovalPayload({
+          id: item.id, userId: item.userId, provider: item.provider, domain: item.domain,
+          action: item.action, accountId: item.accountId, previewVersion: item.previewVersion || 1,
+          preview: item.preview, operation: item.operation
+        });
+        await releaseActionApproval(this.db, {
+          userId: item.userId, approvalId: id, domain: 'UNIVERSAL_EXECUTION',
+          action: item.action, resourceId: id, payloadHash
+        });
+      }
     }
     const columns = {
       state: 'state', approvedAt: 'approved_at', submittedAt: 'submitted_at',
@@ -116,9 +182,43 @@ export class D1ExecutionStore {
       where += ' AND expires_at IS NOT NULL AND expires_at > ?';
       values.push(patch.approvedAt);
     }
-    const result = await this.db.prepare(
-      `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`
-    ).bind(...values).run();
+    const updateSql = `UPDATE mrai_executions SET ${sets.join(', ')} WHERE ${where}`;
+    if (approvalClaim) {
+      const { item, row, approvedAtMs, payloadHash } = approvalClaim;
+      const guardedUpdate = this.db.prepare(`
+        UPDATE mrai_executions SET ${sets.join(', ')}
+        WHERE ${where}
+          AND user_id = ? AND provider = ? AND domain = ? AND action = ?
+          AND account_id IS ? AND preview_version = ?
+          AND preview_json IS ? AND operation_json IS ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_action_approval_locks
+            WHERE user_id = ? AND approval_id = ? AND domain = 'UNIVERSAL_EXECUTION'
+              AND action = ? AND resource_id = ? AND payload_hash = ? AND expires_at > ?
+          )
+      `).bind(
+        ...values,
+        item.userId, item.provider, item.domain, item.action,
+        item.accountId, item.previewVersion, row.preview_json, row.operation_json,
+        item.userId, id, item.action, id, payloadHash, approvedAtMs
+      );
+      const consumeExactLock = this.db.prepare(`
+        DELETE FROM mrai_action_approval_locks
+        WHERE user_id = ? AND approval_id = ? AND domain = 'UNIVERSAL_EXECUTION'
+          AND action = ? AND resource_id = ? AND payload_hash = ? AND expires_at > ?
+          AND EXISTS (
+            SELECT 1 FROM mrai_executions
+            WHERE id = ? AND user_id = ? AND state = 'APPROVED' AND approved_at = ?
+          )
+      `).bind(
+        item.userId, id, item.action, id, payloadHash, approvedAtMs,
+        id, item.userId, patch.approvedAt
+      );
+      const results = await this.db.batch([guardedUpdate, consumeExactLock]);
+      return Number(results?.[0]?.meta?.changes || 0) === 1 &&
+        Number(results?.[1]?.meta?.changes || 0) === 1;
+    }
+    const result = await this.db.prepare(updateSql).bind(...values).run();
     return Number(result.meta?.changes || 0) === 1;
   }
 }

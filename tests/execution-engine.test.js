@@ -31,7 +31,7 @@ test('universal execution requires explicit actor-bound approval and provider pr
   assert.ok(db.calls[0].sql.includes('INSERT INTO agent_executions'));
 });
 
-test('execution refuses approval for a different payload or actor', async () => {
+test('caller-supplied actor and payload claims cannot bypass the central approval ledger', async () => {
   const payload = { form: 'BI-9' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const hash = await hashExecutionPayload(payload);
@@ -44,11 +44,11 @@ test('execution refuses approval for a different payload or actor', async () => 
   const wrongActor = await engine.executeApproved('exec_1', {
     approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z'
   });
-  assert.equal(wrongActor.status, 'EXPLICIT_APPROVAL_REQUIRED');
+  assert.equal(wrongActor.status, 'EXACT_APPROVAL_REQUIRED');
   const wrongHash = await engine.executeApproved('exec_1', {
     approved: true, actorId: 'user_1', payloadHash: 'wrong', approvedAt: '2026-12-08T12:00:00.000Z'
   });
-  assert.equal(wrongHash.status, 'APPROVAL_PAYLOAD_MISMATCH');
+  assert.equal(wrongHash.status, 'EXACT_APPROVAL_REQUIRED');
 });
 
 test('missing adapter and unverified provider response never become completed', async () => {
@@ -62,29 +62,54 @@ test('missing adapter and unverified provider response never become completed', 
   };
   const noAdapter = new AgentExecutionEngine(fakeDb(row), { clock: () => '2026-12-08T12:00:00.000Z' });
   const approval = { approved: true, actorId: 'user_2', payloadHash: hash, approvedAt: '2026-12-08T12:00:00.000Z' };
-  assert.equal((await noAdapter.executeApproved('exec_2', approval)).status, 'PROVIDER_NOT_CONNECTED');
+  assert.equal((await noAdapter.executeApproved('exec_2', approval)).status, 'EXACT_APPROVAL_REQUIRED');
 
   const unverified = new AgentExecutionEngine(fakeDb(row), {
     clock: () => '2026-12-08T12:00:00.000Z',
     adapters: { SARS: { execute: async () => ({ success: true, completed: true }) } }
   });
-  assert.equal((await unverified.executeApproved('exec_2', approval)).status, 'UNVERIFIED_PROVIDER_RESPONSE');
+  let adapterCalled = false;
+  const guarded = new AgentExecutionEngine(fakeDb(row), {
+    clock: () => '2026-12-08T12:00:00.000Z',
+    adapters: { SARS: { execute: async () => { adapterCalled = true; return ({ success: true, completed: true }); } } }
+  });
+  assert.equal((await guarded.executeApproved('exec_2', approval)).status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(adapterCalled, false);
 });
 
 
-test('official portal handoff is actor-bound and creates a long-lived portal state', async () => {
-  const row = {
+test('official portal handoff requires prior approval and cannot renew or retarget an existing handoff', async () => {
+  const unapprovedDb = fakeDb({
     actor_id: 'user_3', status: 'AWAITING_APPROVAL',
-    expires_at: '2026-12-08T12:10:00.000Z'
-  };
-  const db = fakeDb(row);
-  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-08T12:00:00.000Z' });
-  const denied = await engine.beginPortalHandoff('exec_3', 'other_user', 'https://www.sars.gov.za/');
-  assert.equal(denied.status, 'EXECUTION_NOT_FOUND');
-  const allowed = await engine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+    expires_at: '2026-12-08T12:10:00.000Z', portal_url: null
+  });
+  const engine = new AgentExecutionEngine(unapprovedDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const wrongActor = await engine.beginPortalHandoff('exec_3', 'other_user', 'https://www.sars.gov.za/');
+  assert.equal(wrongActor.status, 'EXECUTION_NOT_FOUND');
+  const unapproved = await engine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+  assert.equal(unapproved.status, 'NOT_ELIGIBLE_FOR_PORTAL_HANDOFF');
+  assert.equal(unapprovedDb.calls.length, 0);
+
+  const approvedDb = fakeDb({
+    actor_id: 'user_3', status: 'APPROVED',
+    expires_at: '2026-12-08T12:10:00.000Z', portal_url: null
+  });
+  const approvedEngine = new AgentExecutionEngine(approvedDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const allowed = await approvedEngine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
   assert.equal(allowed.status, 'AWAITING_USER_PORTAL');
-  assert.ok(db.calls[0].sql.includes("status='AWAITING_USER_PORTAL'"));
-  assert.match(db.calls[0].args[1], /^2027-01-07/);
+  assert.ok(approvedDb.calls[0].sql.includes("status='APPROVED'"));
+  assert.match(approvedDb.calls[0].args[1], /^2027-01-07/);
+
+  const existingDb = fakeDb({
+    actor_id: 'user_3', status: 'AWAITING_USER_PORTAL',
+    expires_at: '2027-01-07T12:00:00.000Z', portal_url: 'https://www.sars.gov.za/'
+  });
+  const existingEngine = new AgentExecutionEngine(existingDb, { clock: () => '2026-12-08T12:00:00.000Z' });
+  const reused = await existingEngine.beginPortalHandoff('exec_3', 'user_3', 'https://www.sars.gov.za/');
+  assert.equal(reused.reused, true);
+  assert.equal(existingDb.calls.length, 0);
+  const retargeted = await existingEngine.beginPortalHandoff('exec_3', 'user_3', 'https://evil.example/');
+  assert.equal(retargeted.status, 'PORTAL_HANDOFF_ALREADY_BOUND');
 });
 
 test('user-reported reference is never marked as provider-confirmed completion', async () => {
@@ -142,7 +167,7 @@ test('only a signed, fresh provider callback upgrades a user report to verified 
 });
 
 
-test('ambiguous provider exception is marked uncertain and cannot be auto-retried', async () => {
+test('legacy caller approval cannot reach a provider adapter', async () => {
   const payload = { request: 'submit appeal' };
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const hash = await hashExecutionPayload(payload);
@@ -161,14 +186,13 @@ test('ambiguous provider exception is marked uncertain and cannot be auto-retrie
     payloadHash: hash,
     approvedAt: '2026-12-09T12:00:00.000Z'
   });
-  assert.equal(result.status, 'EXECUTION_UNCERTAIN');
-  assert.equal(result.executed, 'UNKNOWN');
-  assert.equal(result.retryAllowed, false);
-  assert.ok(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'));
+  assert.equal(result.status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(result.executed, false);
+  assert.equal(db.calls.some((call) => call.sql.includes('UPDATE agent_executions SET status=?') && call.args[0] === 'EXECUTION_UNCERTAIN'), false);
 });
 
 
-test('universal destinations feed verified, definite-failure and uncertain outcomes into self-awareness', async () => {
+test('universal destinations fail closed until their exact central approval integration exists', async () => {
   const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
   const payload = { form: 'application' };
   const hash = await hashExecutionPayload(payload);
@@ -197,26 +221,109 @@ test('universal destinations feed verified, definite-failure and uncertain outco
       }
     }) } }
   });
-  assert.equal((await verified.executeApproved('exec_outcome_1', approval('user_dha'))).status, 'COMPLETED');
+  assert.equal((await verified.executeApproved('exec_outcome_1', approval('user_dha'))).status, 'EXACT_APPROVAL_REQUIRED');
 
   const failed = new AgentExecutionEngine(fakeDb(baseRow('NSFAS', 'user_nsfas')), {
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
     adapters: { NSFAS: { execute: async () => ({ definiteFailure: true, status: 'APPLICATION_REJECTED' }) } }
   });
-  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'DEFINITE_PROVIDER_FAILURE');
+  assert.equal((await failed.executeApproved('exec_outcome_1', approval('user_nsfas'))).status, 'EXACT_APPROVAL_REQUIRED');
 
   const uncertain = new AgentExecutionEngine(fakeDb(baseRow('CCMA', 'user_ccma')), {
     selfAwareness, clock: () => '2026-12-09T12:00:00.000Z',
     adapters: { CCMA: { execute: async () => { throw new Error('connection lost'); } } }
   });
-  assert.equal((await uncertain.executeApproved('exec_outcome_1', approval('user_ccma'))).status, 'EXECUTION_UNCERTAIN');
+  assert.equal((await uncertain.executeApproved('exec_outcome_1', approval('user_ccma'))).status, 'EXACT_APPROVAL_REQUIRED');
 
-  assert.deepEqual(events.map((event) => event.outcome), [
-    'VERIFIED_COMPLETION', 'DEFINITE_FAILURE', 'OUTCOME_UNCERTAIN'
-  ]);
-  assert.equal(events[0].providerReference, 'DHA-REC-77');
-  assert.equal(events[0].verified, true);
-  assert.equal(events[1].providerReference, null);
-  assert.equal(events[2].providerReference, null);
-  assert.deepEqual(events.map((event) => event.destination), ['DHA', 'NSFAS', 'CCMA']);
+  assert.deepEqual(events, []);
+});
+
+
+test('official submission consumes its exact approval and claims execution in one D1 batch', async () => {
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const payload = { application: 'prepared-pack', version: 3 };
+  const payloadHash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_atomic_1', actor_id: '27820000001', destination: 'DHA',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: payloadHash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  };
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          first: async () => sql.includes('SELECT * FROM agent_executions') ? row : null,
+          run: async () => ({ meta: { changes: 1 } }),
+          sql, args
+        };
+      }};
+    },
+    async batch(statements) {
+      batches.push(statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const clock = () => '2026-12-12T08:00:00.000Z';
+  const engine = new AgentExecutionEngine(db, { clock });
+  const result = await engine.executeApproved('exec_atomic_1', {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: clock(),
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'PROVIDER_NOT_CONNECTED');
+  assert.equal(result.approved, true);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /EXISTS\s*\(\s*SELECT 1 FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][1].sql, /DELETE FROM mrai_action_approval_locks/i);
+  assert.match(batches[0][1].sql, /status=\?/i);
+  assert.equal(batches[0][0].args[16], Date.parse(clock()));
+  assert.equal(batches[0][1].args[6], Date.parse(clock()));
+});
+
+test('official submission refuses a missing or mismatched central approval without changing execution', async () => {
+  const { hashExecutionPayload } = await import('../src/lib/executionEngine.js');
+  const payload = { application: 'prepared-pack' };
+  const payloadHash = await hashExecutionPayload(payload);
+  const row = {
+    execution_id: 'exec_atomic_2', actor_id: '27820000001', destination: 'DHA',
+    action: 'SUBMIT_OR_LODGE', status: 'AWAITING_APPROVAL',
+    payload_json: JSON.stringify(payload), payload_hash: payloadHash,
+    expires_at: '2026-12-13T00:00:00.000Z'
+  };
+  let batchCalls = 0;
+  const db = {
+    prepare(sql) { return { bind() { return { first: async () => row, run: async () => ({ meta: { changes: 1 } }) }; } }; },
+    async batch() { batchCalls++; return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+  };
+  const engine = new AgentExecutionEngine(db, { clock: () => '2026-12-12T08:00:00.000Z' });
+  const wrongAction = await engine.executeApproved(row.execution_id, {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: '2026-12-12T08:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'DELETE_ACCOUNT',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(wrongAction.status, 'EXACT_APPROVAL_REQUIRED');
+  assert.equal(batchCalls, 0);
+
+  const result = await engine.executeApproved(row.execution_id, {
+    approved: true, actorId: row.actor_id, payloadHash,
+    approvedAt: '2026-12-12T08:00:00.000Z',
+    actionApprovalLock: {
+      domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+      resourceId: row.execution_id, payloadHash,
+      expiresAt: Date.parse('2026-12-12T08:10:00.000Z')
+    }
+  });
+  assert.equal(result.status, 'EXACT_APPROVAL_NOT_CLAIMED');
+  assert.equal(batchCalls, 1);
 });

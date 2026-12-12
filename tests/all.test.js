@@ -215,6 +215,7 @@ test('8. Agent Factory Draft Cleanup & Validation', async () => {
 
   const draft = factory.createDraft('usr_john', 'John Resto', 'Restaurant');
   assert.equal(draft.status, 'DRAFT');
+  assert.equal(draft.location, null, 'Business agents must not inherit fabricated Johannesburg coordinates');
 
   const validation = factory.validateConfig(draft);
   assert.equal(validation.valid, false);
@@ -406,29 +407,20 @@ test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   assert.ok(rateCheck.message.includes('break'));
 });
 
-test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
+test('18. P2P escrow fails closed until a real licensed provider is connected', () => {
   const p2pEngine = new P2PCommerceEngine();
-
   const escrowHold = p2pEngine.createP2PEscrowHold({
-    transactionId: 'tx_p2p_99',
-    buyerId: 'buyer_1',
-    sellerId: 'seller_1',
-    amountCents: 350000
+    transactionId: 'tx_p2p_99', buyerId: 'buyer_1', sellerId: 'seller_1', amountCents: 350000
   });
-
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-  assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
-
+  assert.equal(escrowHold.success, false);
+  assert.equal(escrowHold.status, 'ESCROW_NOT_CONNECTED');
+  assert.equal(escrowHold.fundsHeld, false);
+  assert.equal(p2pEngine.escrowHolds.size, 0);
+  assert.match(escrowHold.message, /No money has been received, held, or transferred/);
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
   assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-
-  for (let i = 0; i < 5; i++) {
-    p2pEngine.recordCompletedDeal('seller_trusted_1');
-  }
-
+  for (let i = 0; i < 5; i++) p2pEngine.recordCompletedDeal('seller_trusted_1');
   const profile = p2pEngine.getSellerTrustProfile('seller_trusted_1');
   assert.equal(profile.isVerifiedSeller, true);
   assert.ok(profile.badgeText.includes('VERIFIED TRUSTED SELLER'));
@@ -625,18 +617,20 @@ test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow relea
 
   const unauthorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_fake');
   assert.equal(unauthorizedRelease.success, false);
-
+  assert.equal(unauthorizedRelease.status, 'ESCROW_NOT_CONNECTED');
   const authorizedRelease = sessionEngine.p2pEngine.buyerReleaseEscrowEarly('tx_escrow_101', 'buyer_john');
-  assert.equal(authorizedRelease.success, true);
-  assert.equal(authorizedRelease.status, 'ESCROW_RELEASED_EARLY_BY_BUYER');
+  assert.equal(authorizedRelease.success, false);
+  assert.equal(authorizedRelease.fundsReleased, false);
+  assert.equal(sessionEngine.p2pEngine.escrowHolds.size, 0);
 
   // Re-create hold for session engine test
-  sessionEngine.p2pEngine.createP2PEscrowHold({
+  const unavailableHold = sessionEngine.p2pEngine.createP2PEscrowHold({
     transactionId: 'tx_escrow_102',
     buyerId: 'buyer_john',
     sellerId: 'seller_mary',
     amountCents: 200000
   });
+  assert.equal(unavailableHold.fundsHeld, false);
 
   // Seed session with tx
   const session = await sessionEngine.getSession('buyer_john');
@@ -751,18 +745,21 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
 
   // Explicit Business Management Intent launches consultative Agent Factory
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
-  assert.ok(bizPrompt.text.includes('Business AI Employee'));
-  assert.ok(bizPrompt.text.includes('R180.00 / month'));
+  assert.ok(bizPrompt.text.includes('Business-agent setup'));
+  assert.match(bizPrompt.text, /not connected in this build/i);
+  assert.doesNotMatch(bizPrompt.text, /R180\.00|Business AI Employee/);
 
   const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
   assert.ok(bizNamePrompt.text.includes('official name of your business'));
 
   const bizServicesPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Thabo Spaza');
-  assert.ok(bizServicesPrompt.text.includes('main products or services'));
+  assert.match(bizServicesPrompt.text, /products or services/i);
 
   const bizActiveConfirmation = await sessionEngine.handleIncomingMessage('27899999999', 'Bread R18, Milk R22, Eggs R35');
-  assert.ok(bizActiveConfirmation.text.includes('Business Agent is Live'));
+  assert.ok(bizActiveConfirmation.text.includes('Business-agent draft captured'));
   assert.ok(bizActiveConfirmation.text.includes('Thabo Spaza'));
+  assert.match(bizActiveConfirmation.text, /not been saved to the live business directory, published or activated/i);
+  assert.doesNotMatch(bizActiveConfirmation.text, /Business Agent is Live|R180\.00|discoverable by thousands/i);
 });
 
 test('31. Declared South African providers fail closed until real adapters are connected', async () => {

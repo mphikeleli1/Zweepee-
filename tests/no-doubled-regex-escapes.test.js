@@ -8,7 +8,8 @@ const cases = [
     String.raw`/[\\s\\u00a0]+/g`,
     String.raw`/^\\d{1,2}$/`,
     String.raw`/^for\\s+/i`,
-    String.raw`(?:gmail|email|inbox)\\s*`
+    String.raw`(?:gmail|email|inbox)\\s*`,
+    String.raw`/^(?:update|change|correct)\\b/i`
   ]],
   ['src/whatsapp/aiReply.js', [
     String.raw`/\\b(lunch|lunchtime)\\b/`,

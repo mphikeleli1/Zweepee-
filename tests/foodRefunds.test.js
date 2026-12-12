@@ -46,8 +46,13 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('paystack_refund_id=?, paystack_refund_reference=?')) {
+              const isInitialSubmission = sql.includes('paystack_refund_id IS NULL');
+              const suppliedProviderId = isInitialSubmission ? null : args[args.length - 1];
               if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED'].includes(refund.status) ||
-                  refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+                  (isInitialSubmission && refund.paystack_refund_id) ||
+                  (!isInitialSubmission && refund.paystack_refund_id != null &&
+                    Number(refund.paystack_refund_id) !== Number(suppliedProviderId)) ||
+                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
@@ -55,9 +60,19 @@ function makeDb(orderOverrides = {}) {
             }
             if (sql.includes('SET status=?, paystack_refund_id=COALESCE')) {
               const suppliedReference = args[7];
+              const suppliedProviderId = args[args.length - 1];
+              const allowedCurrentStatuses = {
+                PENDING: ['UNCERTAIN', 'PENDING'],
+                PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING'],
+                NEEDS_ATTENTION: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+                FAILED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
+                PROCESSED: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION']
+              }[args[0]] || [];
               if (args[5] !== refund.payment_reference || Number(args[6]) !== refund.amount_cents ||
                   suppliedReference !== refund.refund_reference ||
-                  !['PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN'].includes(refund.status)) {
+                  (refund.paystack_refund_id != null && suppliedProviderId != null &&
+                    Number(refund.paystack_refund_id) !== Number(suppliedProviderId)) ||
+                  !allowedCurrentStatuses.includes(refund.status)) {
                 return { meta: { changes: 0 } };
               }
               refund.status = args[0];
@@ -196,6 +211,73 @@ test('refund webhook may arrive before Paystack submission acknowledgement witho
   assert.equal(getRefund().paystack_refund_id, 98765);
 });
 
+test('out-of-order refund webhooks cannot move the refund status backwards', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+
+  const processing = await service.applyWebhook({
+    event: 'refund.processing', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(processing.updated, true);
+  assert.equal(getRefund().status, 'PROCESSING');
+
+  const latePending = await service.applyWebhook({
+    event: 'refund.pending', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(latePending.updated, false);
+  assert.equal(getRefund().status, 'PROCESSING');
+
+  const processed = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(processed.updated, true);
+  assert.equal(getRefund().status, 'PROCESSED');
+
+  const lateProcessing = await service.applyWebhook({
+    event: 'refund.processing', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98765,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(lateProcessing.updated, false);
+  assert.equal(getRefund().status, 'PROCESSED');
+});
+
+test('refund webhooks and reconciliation cannot replace a different provider refund ID', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.finishSubmission(approval.orderId, {
+    status: 'pending', refundId: 98765, refundReference: getRefund().refund_reference
+  });
+
+  const conflictingWebhook = await service.applyWebhook({
+    event: 'refund.processed', transactionReference: 'food-payment-123',
+    refundReference: getRefund().refund_reference, refundId: 98766,
+    amountCents: 12500, currency: 'ZAR'
+  });
+  assert.equal(conflictingWebhook.updated, false);
+  assert.equal(getRefund().paystack_refund_id, 98765);
+
+  const conflictingReconciliation = await service.reconcileSubmission(approval.orderId, {
+    refundId: 98766, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
+    amountCents: 12500, currency: 'ZAR', status: 'processing'
+  });
+  assert.equal(conflictingReconciliation.updated, false);
+  assert.equal(conflictingReconciliation.reason, 'PROVIDER_REFUND_ID_CONFLICT');
+  assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
 test('refund webhooks require the exact unique refund reference after pending', async () => {
   const { db, getRefund } = makeDb();
   const service = new FoodRefundService(db);
@@ -223,11 +305,28 @@ test('read-only reconciliation recovers an uncertain refund without resubmitting
   await service.markSubmissionUncertain(approval.orderId);
   const result = await service.reconcileSubmission(approval.orderId, {
     refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
     amountCents: 12500, currency: 'ZAR', status: 'processing'
   });
   assert.equal(result.updated, true);
   assert.equal(getRefund().status, 'PROCESSING');
   assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
+test('refund reconciliation rejects a matching refund ID attached to another payment', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.markSubmissionUncertain(approval.orderId);
+  const result = await service.reconcileSubmission(approval.orderId, {
+    refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'different-payment-999',
+    amountCents: 12500, currency: 'ZAR', status: 'processing'
+  });
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'REFUND_TRANSACTION_REFERENCE_MISMATCH');
+  assert.equal(getRefund().paystack_refund_id, null);
+  assert.equal(getRefund().status, 'UNCERTAIN');
 });
 
 test('refund reconciliation cannot revive a failed refund with an older pending status', async () => {
@@ -237,6 +336,7 @@ test('refund reconciliation cannot revive a failed refund with an older pending 
   getRefund().status = 'FAILED';
   const result = await service.reconcileSubmission(approval.orderId, {
     refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
     amountCents: 12500, currency: 'ZAR', status: 'pending'
   });
   assert.equal(result.updated, false);
@@ -317,6 +417,7 @@ test('Paystack refund reconciliation is read-only and matches the unique referen
       status: true,
       data: [{
         id: 98765, reference: 'MFR_food-order-123', amount: 12500,
+        transaction: { reference: 'food-payment-123' },
         currency: 'ZAR', status: 'processed'
       }]
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -328,6 +429,7 @@ test('Paystack refund reconciliation is read-only and matches the unique referen
     assert.equal(result.found, true);
     assert.equal(result.status, 'processed');
     assert.equal(result.refundId, 98765);
+    assert.equal(result.transactionReference, 'food-payment-123');
   } finally {
     globalThis.fetch = originalFetch;
   }

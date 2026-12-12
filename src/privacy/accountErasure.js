@@ -1,3 +1,44 @@
+import { hashApprovalPayload, consumeActionApproval } from '../lib/approvalLedger.js';
+
+function accountErasureActorId(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/^(\+?\d{10,15})(?:@(c\.us|s\.whatsapp\.net))?$/i);
+  return match ? match[1].replace(/^\+/, '') : '';
+}
+
+export const ACCOUNT_ERASURE_APPROVAL_TTL_MS = 10 * 60 * 1000;
+
+export async function createAccountErasureApproval(waId, now = Date.now()) {
+  const actorId = accountErasureActorId(waId);
+  if (!/^\d{10,15}$/.test(actorId)) throw new TypeError('INVALID_ERASURE_ACTOR');
+  const action = 'ERASE_PERSONAL_ACCOUNT';
+  const scopeVersion = 1;
+  const approvalId = crypto.randomUUID();
+  const payloadHash = await hashApprovalPayload({ actorId, action, resourceId: actorId, scopeVersion });
+  return {
+    action, scopeVersion, actorId, approvalId, payloadHash,
+    requestedAt: now, expiresAt: now + ACCOUNT_ERASURE_APPROVAL_TTL_MS
+  };
+}
+
+export async function isAccountErasureApprovalValid(approval, now = Date.now(), waId = null) {
+  const requestedAt = Number(approval?.requestedAt);
+  const expiresAt = Number(approval?.expiresAt);
+  const actorId = accountErasureActorId(waId ?? approval?.actorId ?? '');
+  if (approval?.action !== 'ERASE_PERSONAL_ACCOUNT' || approval.scopeVersion !== 1 ||
+      !/^\d{10,15}$/.test(actorId) || actorId !== approval.actorId ||
+      typeof approval.approvalId !== 'string' || !approval.approvalId ||
+      !/^[a-f0-9]{64}$/i.test(String(approval.payloadHash || '')) ||
+      !Number.isFinite(requestedAt) || requestedAt > now + 60 * 1000 ||
+      !Number.isFinite(expiresAt) || expiresAt <= now || expiresAt <= requestedAt ||
+      expiresAt - requestedAt > ACCOUNT_ERASURE_APPROVAL_TTL_MS) return false;
+  const expectedHash = await hashApprovalPayload({
+    actorId, action: approval.action, resourceId: actorId, scopeVersion: approval.scopeVersion
+  });
+  return expectedHash === approval.payloadHash;
+}
+
+
 const digitsOnly = (value) => String(value || '').replace(/[^0-9]/g, '');
 
 async function sha256Hex(value) {
@@ -29,13 +70,22 @@ async function deletePrefix(store, prefix) {
  * Financial/order evidence is retained only in anonymised form for reconciliation
  * and statutory recordkeeping. Business/employer records are not deleted.
  */
-export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
+export async function erasePersonalAccount({ env, waId, approval, googleOAuth = null }) {
   const rawId = String(waId || '').trim();
   const phone = digitsOnly(rawId);
   const identities = [...new Set([rawId, phone].filter(Boolean))];
   if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function') {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
   }
+  if (!(await isAccountErasureApprovalValid(approval, Date.now(), rawId))) {
+    return { success: false, status: 'ERASURE_APPROVAL_INVALID' };
+  }
+  const consumedApproval = await consumeActionApproval(env.DB, {
+    userId: rawId, approvalId: approval.approvalId, domain: 'PRIVACY',
+    action: 'ERASE_PERSONAL_ACCOUNT', resourceId: phone,
+    payloadHash: approval.payloadHash, now: Date.now()
+  });
+  if (!consumedApproval) return { success: false, status: 'ERASURE_APPROVAL_NOT_FOUND' };
 
   const profileKeys = identities.map(id => 'users:' + id);
   const profile = {};
@@ -86,6 +136,7 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare('DELETE FROM abuse_cooldowns WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM abuse_daily_listings WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM sentinel_approvals WHERE user_id IN (?, ?)').bind(rawId, phone),
+    env.DB.prepare('DELETE FROM mrai_action_approval_locks WHERE user_id IN (?, ?)').bind(rawId, phone),
     // Keep financial/order evidence, but remove the customer's direct identifiers
     // and delivery address. Do not erase amounts, item details or provider references.
     env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE replace(replace(customer_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),

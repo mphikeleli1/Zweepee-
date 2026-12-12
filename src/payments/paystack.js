@@ -344,15 +344,17 @@ export class PaystackPaymentGateway {
     if (matches.length !== 1) throw new Error('Paystack returned duplicate records for a supposedly unique refund reference.');
     const refund = matches[0];
     const status = String(refund.status || '').toLowerCase();
+    const transactionReference = String(refund?.transaction?.reference || refund?.transaction_reference || '');
     if (!Number.isSafeInteger(Number(refund.id)) || Number(refund.id) <= 0 ||
         !Number.isSafeInteger(Number(refund.amount)) || Number(refund.amount) <= 0 ||
         String(refund.currency || '').toUpperCase() !== 'ZAR' ||
+        !transactionReference ||
         !['pending', 'processing', 'needs-attention', 'failed', 'processed'].includes(status)) {
       throw new Error('Paystack returned an invalid refund reconciliation record.');
     }
     return {
       found: true, refundId: Number(refund.id), refundReference: reference,
-      amountCents: Number(refund.amount), currency: 'ZAR', status
+      transactionReference, amountCents: Number(refund.amount), currency: 'ZAR', status
     };
   }
 

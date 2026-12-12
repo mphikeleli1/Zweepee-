@@ -1,3 +1,4 @@
+import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 /**
  * Deterministic employment execution pipeline.
  *
@@ -52,6 +53,7 @@ export class EmploymentJourneyEngine {
       'pendingDestinationClarification',
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
+      'pendingAccountErasure',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
@@ -754,10 +756,31 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
-    const updated = await this.db.prepare(`
+    const approvalId = `employment:${row.application_id}`;
+    const approvalPayloadHash = await hashApprovalPayload({
+      applicationId: row.application_id, applicationRef: ref, candidateId: row.candidate_id,
+      title: row.title, companyName: row.company_name, applicationUrl: row.application_url || null
+    });
+    const reserved = await reserveActionApproval(this.db, {
+      userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
+      action: 'SUBMIT_JOB_APPLICATION', resourceId: row.application_id,
+      payloadHash: approvalPayloadHash, expiresAt: approvalExpiresAt, now: approvedAt
+    });
+    if (!reserved) return { success: false, status: 'ANOTHER_ACTION_APPROVAL_PENDING' };
+    if (typeof this.db.batch !== 'function') {
+      await releaseActionApproval(this.db, {
+        userId: phoneNumber, approvalId, domain: 'EMPLOYMENT_APPLICATION',
+        action: 'SUBMIT_JOB_APPLICATION', resourceId: row.application_id,
+        payloadHash: approvalPayloadHash
+      });
+      return { success: false, status: 'ATOMIC_APPROVAL_STORAGE_UNAVAILABLE' };
+    }
+    const action = 'SUBMIT_JOB_APPLICATION';
+    const approvalUpdate = this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
-      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
+      WHERE application_id=? AND application_ref=? AND candidate_id=?
+        AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
@@ -768,12 +791,66 @@ export class EmploymentJourneyEngine {
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
+            AND v.title=? AND v.company_name=?
+            AND COALESCE(v.application_url, '') = COALESCE(?, '')
         )
-    `).bind(approvedAt, approvedAt, row.application_id, approvedAt, phoneNumber, approvedAt).run();
-    if (Number(updated.meta?.changes || 0) !== 1) {
+        AND EXISTS (
+          SELECT 1 FROM mrai_action_approval_locks l
+          WHERE l.user_id=? AND l.approval_id=? AND l.domain='EMPLOYMENT_APPLICATION'
+            AND l.action=? AND l.resource_id=? AND l.payload_hash=? AND l.expires_at > ?
+        )
+    `).bind(
+      approvedAt, approvedAt, row.application_id, ref, row.candidate_id,
+      approvedAt, phoneNumber, approvedAt, row.title, row.company_name, row.application_url || null,
+      phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt
+    );
+    const consumeExactApproval = this.db.prepare(`
+      DELETE FROM mrai_action_approval_locks
+      WHERE user_id=? AND approval_id=? AND domain='EMPLOYMENT_APPLICATION'
+        AND action=? AND resource_id=? AND payload_hash=? AND expires_at > ?
+        AND EXISTS (
+          SELECT 1 FROM employment_applications
+          WHERE application_id=? AND candidate_id=?
+            AND status='QUEUED' AND approval_status='APPROVED' AND approved_at=?
+        )
+    `).bind(
+      phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, approvedAt,
+      row.application_id, row.candidate_id, approvedAt
+    );
+    const releaseIfNotApproved = this.db.prepare(`
+      DELETE FROM mrai_action_approval_locks
+      WHERE user_id=? AND approval_id=? AND domain='EMPLOYMENT_APPLICATION'
+        AND action=? AND resource_id=? AND payload_hash=?
+        AND EXISTS (
+          SELECT 1 FROM employment_applications
+          WHERE application_id=? AND NOT (status='QUEUED' AND approval_status='APPROVED')
+        )
+    `).bind(
+      phoneNumber, approvalId, action, row.application_id, approvalPayloadHash, row.application_id
+    );
+    const auditEventId = id('application_event');
+    const auditEvent = this.db.prepare(`
+      INSERT INTO employment_application_events
+        (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
+      SELECT ?, ?, 'APPROVED_BY_CANDIDATE', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM employment_applications
+        WHERE application_id=? AND candidate_id=?
+          AND status='QUEUED' AND approval_status='APPROVED' AND approved_at=?
+      )
+    `).bind(
+      auditEventId, row.application_id,
+      'Candidate explicitly approved this individual application in WhatsApp.',
+      ref, approvedAt, row.application_id, row.candidate_id, approvedAt
+    );
+    const approvalResults = await this.db.batch([
+      approvalUpdate, consumeExactApproval, releaseIfNotApproved, auditEvent
+    ]);
+    if (Number(approvalResults?.[0]?.meta?.changes || 0) !== 1 ||
+        Number(approvalResults?.[1]?.meta?.changes || 0) !== 1 ||
+        Number(approvalResults?.[3]?.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
-    await this.recordApplicationEvent(row.application_id, 'APPROVED_BY_CANDIDATE', 'Candidate explicitly approved this individual application in WhatsApp.', ref);
     return {
       success: true, status: 'APPROVED', applicationId: row.application_id,
       applicationRef: ref, title: row.title, companyName: row.company_name,

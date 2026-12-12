@@ -44,12 +44,10 @@ export class RestaurantMenuService {
     return { restaurantName: row.restaurant_name, items, status: row.status, pickupAddress: row.pickup_address || null };
   }
 
-  async setPaystackSubaccount(ownerPhone, subaccountCode) {
-    const code = clean(subaccountCode);
-    if (!this.db || !/^ACCT_[A-Za-z0-9]{6,}$/.test(code)) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET paystack_subaccount_code=?, updated_at=? WHERE owner_phone=?')
-      .bind(code, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  // Payout routing is disabled until the recipient account is independently
+  // verified and the exact account-binding action is centrally approved.
+  async setPaystackSubaccount() {
+    return false;
   }
 
   async getCustomerOrder(orderId, customerPhone) {
@@ -461,53 +459,19 @@ export class RestaurantMenuService {
     return { updated: Number(result?.meta?.changes || 0) === 1, orderId: row.order_id };
   }
 
-  async updatePickupAddress(ownerPhone, pickupAddress) {
-    const address = clean(pickupAddress);
-    if (!this.db || address.length < 8 || address.length > 240) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET pickup_address=?, updated_at=? WHERE owner_phone=?')
-      .bind(address, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  // Direct restaurant profile/menu mutations are disabled until each operation
+  // is wired to the central action-bound approval ledger. Owner identity alone
+  // is not authorisation for a consequential write.
+  async updatePickupAddress() {
+    return false;
   }
 
-  async setRestaurantStatus(ownerPhone, status) {
-    if (!this.db || !['ACTIVE', 'PAUSED'].includes(status)) return false;
-    const result = await this.db.prepare('UPDATE restaurant_menus SET status=?, updated_at=? WHERE owner_phone=?')
-      .bind(status, Date.now(), String(ownerPhone)).run();
-    return Number(result?.meta?.changes || 0) > 0;
+  async setRestaurantStatus() {
+    return false;
   }
 
-  async updateMenuItem(ownerPhone, itemQuery, mutate) {
-    if (!this.db) return { updated: false, itemName: null };
-    const owner = String(ownerPhone || '').trim();
-    const query = String(itemQuery || '').toLowerCase().trim();
-    if (!owner || !query) return { updated: false, ambiguous: false, itemName: null };
-    // Optimistic compare-and-set: never overwrite another owner's concurrent
-    // price/stock edit with a stale JSON snapshot.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const row = await this.db.prepare(
-        'SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1'
-      ).bind(owner).first();
-      if (!row) return { updated: false, itemName: null };
-      const original = String(row.items_json || '[]');
-      let items;
-      try { items = JSON.parse(original); } catch { return { updated: false, itemName: null }; }
-      if (!Array.isArray(items)) return { updated: false, itemName: null };
-      const exact = items.filter(entry => String(entry?.name || '').toLowerCase() === query);
-      const matches = exact.length ? exact : items.filter(entry =>
-        String(entry?.name || '').toLowerCase().includes(query) && query.length >= 3);
-      if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-      const item = matches[0];
-      const extra = mutate(item);
-      const updatedJson = JSON.stringify(items);
-      const now = Date.now();
-      const result = await this.db.prepare(
-        'UPDATE restaurant_menus SET items_json=?, confirmed_at=COALESCE(?, confirmed_at), updated_at=? WHERE owner_phone=? AND items_json=?'
-      ).bind(updatedJson, extra.confirmedAt ?? null, now, owner, original).run();
-      if (Number(result?.meta?.changes || 0) === 1) {
-        return { updated: true, ambiguous: false, itemName: item.name, ...extra };
-      }
-    }
-    return { updated: false, ambiguous: false, conflict: true, reason: 'CONCURRENT_MENU_UPDATE' };
+  async updateMenuItem() {
+    return { updated: false, itemName: null, reason: 'CENTRAL_ACTION_APPROVAL_REQUIRED' };
   }
 
   async updateItemAvailability(ownerPhone, itemQuery, available) {
@@ -528,22 +492,85 @@ export class RestaurantMenuService {
     });
   }
 
-  async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
-    if (!this.db) throw new Error('Restaurant menu storage is not configured.');
-    if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
-        !Array.isArray(items) || items.length === 0 ||
-        items.some(item => !String(item?.name || '').trim() || !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
-      throw new Error('A restaurant name and at least one valid, priced menu item are required.');
+  /**
+   * Publish a reviewed menu and consume its exact approval in one D1 batch.
+   * The menu write is conditional on the live action-bound reservation; the
+   * reservation is deleted only after the exact menu version exists. D1 batch
+   * runs transactionally, so a crash cannot commit only one half.
+   */
+  async saveConfirmedMenuWithApproval({
+    ownerPhone, restaurantName, items, pickupAddress = null,
+    approvalId, payloadHash, expiresAt
+  }) {
+    if (!this.db || typeof this.db.batch !== 'function') {
+      throw new Error('Atomic restaurant approval storage is unavailable.');
     }
+    const rawOwner = String(ownerPhone || '').trim();
+    const actorMatch = rawOwner.match(/^(\+?\d{10,15})(?:@(c\.us|s\.whatsapp\.net))?$/i);
+    if (!actorMatch || !String(approvalId || '').trim() ||
+        !/^[a-f0-9]{64}$/i.test(String(payloadHash || '')) ||
+        !Number.isFinite(Number(expiresAt)) || Number(expiresAt) <= Date.now() ||
+        !String(restaurantName || '').trim() || !Array.isArray(items) || items.length === 0 ||
+        items.some(item => !String(item?.name || '').trim() ||
+          !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
+      throw new Error('The reviewed menu or its approval is invalid or expired.');
+    }
+    const actorId = actorMatch[1].replace(/^\+/, '');
     const now = Date.now();
-    const id = `rest_${String(ownerPhone).replace(/\D/g, '')}`;
-    await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at, pickup_address)
-      VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
-      ON CONFLICT(owner_phone) DO UPDATE SET restaurant_name=excluded.restaurant_name, items_json=excluded.items_json,
-      pickup_address=COALESCE(excluded.pickup_address, restaurant_menus.pickup_address),
-      status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at`)
-      .bind(id, String(ownerPhone), restaurantName, JSON.stringify(items), now, now, pickupAddress).run();
+    const id = `rest_${actorId}`;
+    const itemsJson = JSON.stringify(items);
+    const address = pickupAddress || null;
+    const writeMenu = this.db.prepare(`
+      INSERT INTO restaurant_menus
+        (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at, pickup_address)
+      SELECT ?, ?, ?, ?, 'ACTIVE', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM mrai_action_approval_locks
+        WHERE user_id = ? AND approval_id = ? AND domain = 'RESTAURANT_MENU'
+          AND action = 'PUBLISH_RESTAURANT_MENU' AND resource_id = ?
+          AND payload_hash = ? AND expires_at > ?
+      )
+      ON CONFLICT(owner_phone) DO UPDATE SET
+        restaurant_name=excluded.restaurant_name,
+        items_json=excluded.items_json,
+        pickup_address=COALESCE(excluded.pickup_address, restaurant_menus.pickup_address),
+        status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at
+    `).bind(
+      id, rawOwner, restaurantName, itemsJson, now, now, address,
+      actorId, approvalId, approvalId, payloadHash, now
+    );
+    const consumeApproval = this.db.prepare(`
+      DELETE FROM mrai_action_approval_locks
+      WHERE user_id = ? AND approval_id = ? AND domain = 'RESTAURANT_MENU'
+        AND action = 'PUBLISH_RESTAURANT_MENU' AND resource_id = ?
+        AND payload_hash = ? AND expires_at > ?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_menus
+          WHERE owner_phone = ? AND restaurant_name = ? AND items_json = ?
+            AND status = 'ACTIVE' AND confirmed_at = ? AND updated_at = ?
+        )
+    `).bind(
+      actorId, approvalId, approvalId, payloadHash, now,
+      rawOwner, restaurantName, itemsJson, now, now
+    );
+    const results = await this.db.batch([writeMenu, consumeApproval]);
+    const written = Number(results?.[0]?.meta?.changes || 0) === 1;
+    const consumed = Number(results?.[1]?.meta?.changes || 0) === 1;
+    if (!written || !consumed) {
+      // A missing/mismatched reservation must never be reported as published.
+      // If D1 reports an impossible partial result, fail closed for operator
+      // reconciliation rather than retrying or claiming success.
+      throw new Error('MENU_APPROVAL_OR_ATOMIC_PUBLICATION_NOT_CONFIRMED');
+    }
     return { restaurantId: id, confirmedAt: now };
+  }
+
+  // Legacy publication is deliberately disabled. All menu publication must
+  // use saveConfirmedMenuWithApproval so the exact review and central approval
+  // are consumed atomically. Keeping this method fail-closed protects any
+  // forgotten or future caller from silently publishing without authorisation.
+  async saveConfirmedMenu() {
+    throw new Error('CENTRAL_ACTION_APPROVAL_REQUIRED: use saveConfirmedMenuWithApproval');
   }
 
 

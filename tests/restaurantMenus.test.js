@@ -43,19 +43,29 @@ test('includes the owner-confirmed restaurant pickup address in customer offers'
   assert.equal(results[0].pickupAddress, '12 Main Road, Sandton, Johannesburg');
 });
 
-test('restaurant owner can update pickup address', async () => {
-  let saved;
-  const db = {
-    prepare: () => ({
-      bind: (...args) => ({
-        run: async () => { saved = args; return { meta: { changes: 1 } }; }
-      })
-    })
-  };
+test('pickup address mutation fails closed without central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
   const updated = await new RestaurantMenuService(db).updatePickupAddress('owner', '12 Main Road, Sandton');
-  assert.equal(updated, true);
-  assert.equal(saved[0], '12 Main Road, Sandton');
-  assert.equal(saved[2], 'owner');
+  assert.equal(updated, false);
+  assert.equal(writes, 0);
+});
+
+test('restaurant pause and resume mutations fail closed without central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.setRestaurantStatus('owner', 'PAUSED'), false);
+  assert.equal(await service.setRestaurantStatus('owner', 'ACTIVE'), false);
+  assert.equal(writes, 0);
+});
+
+test('payout destination mutation fails closed until recipient verification and approval exist', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
+  const saved = await new RestaurantMenuService(db).setPaystackSubaccount('owner', 'ACCT_RESTAURANT123');
+  assert.equal(saved, false);
+  assert.equal(writes, 0);
 });
 
 test('does not return unrelated items or any item for an empty query', async () => {
@@ -107,79 +117,45 @@ test('does not show items from paused restaurants', async () => {
 });
 
 
-test('does not change stock when a partial name matches multiple menu items', async () => {
-  const items = [
-    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
-    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
-  ];
-  let saved;
-  const db = {
-    prepare: (sql) => ({
-      bind: (...args) => ({
-        first: async () => ({ items_json: JSON.stringify(items) }),
-        run: async () => { saved = JSON.parse(args[0]); return { meta: { changes: 1 } }; }
-      })
-    })
-  };
-  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'chicken', false);
+test('stock mutation fails closed until exact central approval is implemented', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
+  const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'Chicken burger', false);
   assert.equal(result.updated, false);
-  assert.equal(result.ambiguous, true);
-  assert.equal(saved, undefined);
+  assert.equal(result.reason, 'CENTRAL_ACTION_APPROVAL_REQUIRED');
+  assert.equal(writes, 0);
 });
 
 
-test('owner can update one exact menu item price and refresh confirmation time', async () => {
-  const items = [
-    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
-    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
-  ];
-  let savedItems;
-  let savedConfirmedAt;
-  const db = {
-    prepare: (sql) => ({
-      bind: (...args) => ({
-        first: async () => ({ items_json: JSON.stringify(items) }),
-        run: async () => {
-          savedItems = JSON.parse(args[0]);
-          savedConfirmedAt = args[1];
-          return { meta: { changes: 1 } };
-        }
-      })
-    })
-  };
+test('price mutation fails closed until exact central approval is implemented', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
   const result = await new RestaurantMenuService(db).updateItemPrice('owner', 'Chicken burger', 7500);
-  assert.equal(result.updated, true);
-  assert.equal(result.itemName, 'Chicken burger');
-  assert.equal(savedItems[0].priceCents, 7500);
-  assert.equal(savedItems[1].priceCents, 8500);
-  assert.ok(savedConfirmedAt > 0);
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'CENTRAL_ACTION_APPROVAL_REQUIRED');
+  assert.equal(writes, 0);
 });
 
-test('owner price update refuses ambiguous matches and invalid prices', async () => {
-  const items = [
-    { id: 'one', name: 'Chicken burger', priceCents: 6500 },
-    { id: 'two', name: 'Chicken burger meal', priceCents: 8500 }
-  ];
-  const db = {
-    prepare: () => ({
-      bind: () => ({
-        first: async () => ({ items_json: JSON.stringify(items) }),
-        run: async () => { throw new Error('Should not write an ambiguous item'); }
-      })
-    })
-  };
+test('price mutation remains fail-closed and rejects invalid values', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
   const service = new RestaurantMenuService(db);
-  const result = await service.updateItemPrice('owner', 'chicken', 7500);
+  const result = await service.updateItemPrice('owner', 'Chicken burger', 7500);
   assert.equal(result.updated, false);
-  assert.equal(result.ambiguous, true);
+  assert.equal(result.reason, 'CENTRAL_ACTION_APPROVAL_REQUIRED');
+  assert.equal(writes, 0);
   await assert.rejects(() => service.updateItemPrice('owner', 'Chicken burger', 0), /valid positive price/i);
 });
 
-test('requires a non-empty valid menu before publishing', async () => {
-  const db = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }) };
+test('legacy menu publication entry point is disabled and cannot bypass central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes += 1; return { bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }; } };
   const service = new RestaurantMenuService(db);
-  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [] }), /at least one valid/i);
-  await assert.rejects(() => service.saveConfirmedMenu({ ownerPhone: 'owner', restaurantName: 'Cafe', items: [{ name: 'Tea', priceCents: 0 }] }), /at least one valid/i);
+  await assert.rejects(() => service.saveConfirmedMenu({
+    ownerPhone: '27820000000', restaurantName: 'Cafe',
+    items: [{ name: 'Tea', priceCents: 2500 }]
+  }), /CENTRAL_ACTION_APPROVAL_REQUIRED/);
+  assert.equal(writes, 0);
 });
 
 
@@ -754,45 +730,22 @@ test('accepts a forward courier status transition once', async () => {
 });
 
 
-test('concurrent menu price edit retries against the latest snapshot and preserves another edit', async () => {
-  const first = [{ id: 'one', name: 'Chicken burger', priceCents: 6500 }];
-  const concurrent = [{ id: 'one', name: 'Chicken burger', priceCents: 6500, available: false }];
-  const writes = [];
-  let reads = 0;
-  const db = {
-    prepare: (sql) => ({
-      bind: (...args) => ({
-        first: async () => ({ items_json: JSON.stringify(reads++ === 0 ? first : concurrent) }),
-        run: async () => {
-          writes.push({ sql, args });
-          return { meta: { changes: writes.length === 1 ? 0 : 1 } };
-        }
-      })
-    })
-  };
+test('concurrent menu price edit cannot bypass the central approval gate', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
   const result = await new RestaurantMenuService(db).updateItemPrice('owner', 'Chicken burger', 7500);
-  assert.equal(result.updated, true);
-  assert.equal(writes.length, 2);
-  const saved = JSON.parse(writes[1].args[0]);
-  assert.equal(saved[0].priceCents, 7500);
-  assert.equal(saved[0].available, false);
-  assert.match(writes[1].sql, /items_json=\?/);
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'CENTRAL_ACTION_APPROVAL_REQUIRED');
+  assert.equal(writes, 0);
 });
 
-test('menu edit reports a conflict instead of overwriting after repeated concurrent changes', async () => {
-  const writes = [];
-  const db = {
-    prepare: () => ({
-      bind: (...args) => ({
-        first: async () => ({ items_json: JSON.stringify([{ id: 'one', name: 'Chicken burger', priceCents: 6500 }]) }),
-        run: async () => { writes.push(args); return { meta: { changes: 0 } }; }
-      })
-    })
-  };
+test('menu availability mutation cannot write without central approval', async () => {
+  let writes = 0;
+  const db = { prepare: () => { writes++; throw new Error('must not write'); } };
   const result = await new RestaurantMenuService(db).updateItemAvailability('owner', 'Chicken burger', false);
   assert.equal(result.updated, false);
-  assert.equal(result.conflict, true);
-  assert.equal(writes.length, 4);
+  assert.equal(result.reason, 'CENTRAL_ACTION_APPROVAL_REQUIRED');
+  assert.equal(writes, 0);
 });
 
 test('menu availability requires an explicit boolean', async () => {
@@ -872,4 +825,76 @@ test('restaurant decision after quote expiry queues durable notices for both cus
   assert.match(writes[0].sql, /status='EXPIRED'/);
   assert.match(writes[0].sql, /food_expiry_customer_notice_state='PENDING'/);
   assert.match(writes[0].sql, /food_expiry_owner_notice_state='PENDING'/);
+});
+
+
+test('publishes a restaurant menu and consumes its exact approval in one atomic D1 batch', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind: (...args) => {
+        const statement = { sql, args };
+        statements.push(statement);
+        return statement;
+      }};
+    },
+    async batch(batchStatements) {
+      assert.equal(batchStatements.length, 2);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const result = await service.saveConfirmedMenuWithApproval({
+    ownerPhone: '27820000000@s.whatsapp.net',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'menu-approval-1',
+    payloadHash: 'a'.repeat(64),
+    expiresAt: Date.now() + 60000
+  });
+  assert.equal(result.restaurantId, 'rest_27820000000');
+  assert.ok(statements[0].sql.includes('INSERT INTO restaurant_menus'));
+  assert.ok(statements[0].sql.includes('WHERE EXISTS'));
+  assert.ok(statements[0].sql.includes('mrai_action_approval_locks'));
+  assert.match(statements[0].sql, /action = 'PUBLISH_RESTAURANT_MENU'/);
+  assert.match(statements[1].sql, /DELETE FROM mrai_action_approval_locks/);
+  assert.ok(statements[1].sql.includes('items_json = ?'));
+  assert.equal(statements[0].args[7], '27820000000');
+  assert.equal(statements[0].args[8], 'menu-approval-1');
+});
+
+test('does not report restaurant menu publication when the exact approval is absent', async () => {
+  let batches = 0;
+  const db = {
+    prepare: () => ({ bind: (...args) => ({ sql: 'prepared', args }) }),
+    async batch() {
+      batches += 1;
+      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  await assert.rejects(() => service.saveConfirmedMenuWithApproval({
+    ownerPhone: '27820000000',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'wrong-or-expired',
+    payloadHash: 'b'.repeat(64),
+    expiresAt: Date.now() + 60000
+  }), /MENU_APPROVAL_OR_ATOMIC_PUBLICATION_NOT_CONFIRMED/);
+  assert.equal(batches, 1);
+});
+
+test('refuses malformed restaurant approval actor identifiers', async () => {
+  const service = new RestaurantMenuService({
+    prepare: () => ({ bind: () => ({}) }),
+    batch: async () => { throw new Error('Must not execute'); }
+  });
+  await assert.rejects(() => service.saveConfirmedMenuWithApproval({
+    ownerPhone: 'not-a-phone-27820000000',
+    restaurantName: 'Local Grill',
+    items: [{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }],
+    approvalId: 'menu-approval-1',
+    payloadHash: 'c'.repeat(64),
+    expiresAt: Date.now() + 60000
+  }), /reviewed menu or its approval is invalid/);
 });
