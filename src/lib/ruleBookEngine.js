@@ -17,8 +17,12 @@ export function classifyProblem(rb, text) {
 }
 
 /** `prefill` = answers already known (saved profile, or read from the person's first message). Those questions are skipped. */
-export function startFlow(rb, text, name = 'there', prefill = null) {
-  const problem = classifyProblem(rb, text);
+export function startFlow(rb, text, name = 'there', prefill = null, aiProblemId = null) {
+  // The AI selects the Rule Book problem. This engine only verifies that the
+  // selected ID exists in the registered Rule Book; it never keyword-routes text.
+  const problem = rb.problems.some((item) => item.id === String(aiProblemId || '').trim().toUpperCase())
+    ? String(aiProblemId).trim().toUpperCase()
+    : null;
   const context = typeof rb.contextFrom === 'function' ? rb.contextFrom(text) : {};
   const state = { rb: rb.id, problem, i: 0, stateVersion: 1, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now(), ctx: { ...(context || {}) } };
   if (!problem) {
@@ -43,12 +47,12 @@ function nextPrompt(rb, state, prefix = '') {
   return { state, text: `${prefix}${q.optional ? '(optional, say *skip* to skip) ' : ''}${prompt}\n\n_Question ${state.i + 1} of ${p.questions.length}. Say *cancel* to stop._` };
 }
 
-export function stepFlow(rb, state, input) {
+export function stepFlow(rb, state, input, aiProblemId = null) {
   state.at = Date.now();
   state.stateVersion = (Number(state.stateVersion) || 1) + 1;
   const text = clean(input);
   if (!state.problem) {
-    const problem = classifyProblem(rb, text) || (state.askedClarify ? rb.fallbackProblem : null);
+    const problem = rb.problems.find((item) => item.id === String(aiProblemId || '').trim().toUpperCase())?.id || null;
     if (!problem) {
       state.askedClarify = true;
       return { state, text: `I want to point you the right way. ${rb.clarifyQuestion}` };
