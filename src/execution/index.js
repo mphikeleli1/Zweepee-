@@ -2,6 +2,7 @@ export const EXECUTION_STATES = Object.freeze({
   PREPARED: 'PREPARED', APPROVED: 'APPROVED', SUBMITTED: 'SUBMITTED',
   SUCCEEDED: 'SUCCEEDED', FAILED: 'FAILED', UNKNOWN: 'UNKNOWN'
 });
+export const EXECUTION_APPROVAL_TTL_MS = 10 * 60 * 1000;
 export const EXECUTION_DOMAINS = Object.freeze([
   'email', 'calendar', 'documents', 'bookings', 'applications',
   'forms', 'commerce', 'travel', 'other'
@@ -74,7 +75,9 @@ export class ExecutionService {
     const item = {
       id: this.idFactory(), userId, provider, domain, action, accountId: accountId || prepared.accountId || input.email || null,
       state: EXECUTION_STATES.PREPARED, previewVersion: 1, preview, operation: prepared.operation,
-      createdAt: now, updatedAt: now, submission: null, evidence: null, errorCode: null
+      createdAt: now,
+      expiresAt: new Date(Date.parse(now) + EXECUTION_APPROVAL_TTL_MS).toISOString(),
+      updatedAt: now, submission: null, evidence: null, errorCode: null
     };
     await this.store.create(item);
     return this.#public(item);
@@ -88,6 +91,12 @@ export class ExecutionService {
     if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
     if (previewVersion !== item.previewVersion) throw new Error('APPROVAL_DOES_NOT_MATCH_PREVIEW');
     if (item.state !== EXECUTION_STATES.PREPARED) return this.#public(item);
+    if (!item.expiresAt || Date.parse(this.clock()) > Date.parse(item.expiresAt)) {
+      await this.store.compareAndSet(executionId, EXECUTION_STATES.PREPARED, {
+        state: EXECUTION_STATES.FAILED, errorCode: 'APPROVAL_EXPIRED', updatedAt: this.clock()
+      });
+      return this.#public(await this.store.get(executionId));
+    }
 
     const claimed = await this.store.compareAndSet(executionId, EXECUTION_STATES.PREPARED, {
       state: EXECUTION_STATES.APPROVED, approvedAt: this.clock(), updatedAt: this.clock()
