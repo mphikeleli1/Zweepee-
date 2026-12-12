@@ -191,7 +191,10 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
   assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 6);
+  assert.equal(approvalUpdateArgs.length, 11);
+  assert.ok(approvalUpdateSql.includes('v.title=?'));
+  assert.ok(approvalUpdateSql.includes('v.company_name=?'));
+  assert.ok(approvalUpdateSql.includes('v.application_url'));
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
