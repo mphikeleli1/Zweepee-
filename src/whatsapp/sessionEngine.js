@@ -194,6 +194,8 @@ export class WhatsAppSessionEngine {
         'pendingDestinationClarification',
         'activeOrchestrationTaskId',
         'lastCompletedHeavyweightJourney',
+      'pendingAccountErasure',
+        'pendingAccountErasure',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'universalEmailDraft',
