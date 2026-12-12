@@ -1205,6 +1205,14 @@ export default {
           savedWhatsAppSession?.universalEmailDraft && {
             draft: savedWhatsAppSession.universalEmailDraft, kind: 'gmail',
             question: 'Please answer the current email draft question.'
+          },
+          savedWhatsAppSession?.driveFileResults && {
+            draft: savedWhatsAppSession.driveFileResults, kind: 'drive-file-selection',
+            question: 'Choose the exact Drive file from the latest search results by replying with its number.'
+          },
+          savedWhatsAppSession?.gmailInboxResults && {
+            draft: savedWhatsAppSession.gmailInboxResults, kind: 'gmail-message-selection',
+            question: 'Choose the exact Gmail message from the latest inbox results by replying with its number.'
           }
         ].filter(Boolean);
         const activeGoogleDraft = googleDrafts[0] || null;
