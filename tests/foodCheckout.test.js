@@ -1004,3 +1004,18 @@ test('recovery payment exception ledger stores structured offer, transaction and
   assert.match(workerSource, /reviewed_by=\?/);
 });
 
+
+
+test('stale recovery quote claims repair live pending offers and quarantine only orders without one', () => {
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const repairAt = workerSource.indexOf("SET recovery_quote_state='OFFERED', recovery_quote_error=NULL");
+  const quarantineAt = workerSource.indexOf("SET recovery_quote_state='UNCERTAIN',\n            recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM'");
+  assert.ok(repairAt >= 0 && quarantineAt > repairAt);
+  const repair = workerSource.slice(repairAt, quarantineAt);
+  const quarantine = workerSource.slice(quarantineAt, quarantineAt + 1800);
+  assert.match(repair, /offer_state='PENDING_APPROVAL'/);
+  assert.match(repair, /quote_expires_at>\?/);
+  assert.match(repair, /approval_expires_at>\?/);
+  assert.match(quarantine, /NOT EXISTS/);
+  assert.match(quarantine, /offer_state='PENDING_APPROVAL'/);
+});
