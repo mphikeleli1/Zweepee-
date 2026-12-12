@@ -127,7 +127,19 @@ const inMessage = (message, quote) => { const q = compact(quote); return q.lengt
 /** Validate and clamp whatever the model produced. Anything off-whitelist becomes OTHER. */
 export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
-  const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
+  const allTasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+  const tasksIn = allTasks.slice(0, 6);
+  // A safety-critical advice classification must not be truncated behind six
+  // unrelated tasks. Preserve one overflow advice task within the bounded set.
+  const overflowAdvice = allTasks.slice(6).find((task) =>
+    str(task?.intent, 64).toUpperCase() === 'PROFESSIONAL_ADVICE'
+  );
+  if (overflowAdvice && !tasksIn.some((task) =>
+    str(task?.intent, 64).toUpperCase() === 'PROFESSIONAL_ADVICE'
+  )) {
+    if (tasksIn.length === 6) tasksIn[5] = overflowAdvice;
+    else tasksIn.push(overflowAdvice);
+  }
   const tasks = tasksIn.map((t) => {
     const normalizedIntent = str(t?.intent, 64).toUpperCase();
     const intent = INTENT_WHITELIST.includes(normalizedIntent) ? normalizedIntent : 'OTHER';
