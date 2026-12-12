@@ -1719,8 +1719,11 @@ export default {
                       '\nReply *APPROVE ' + item.application_ref + '* or *DECLINE ' + item.application_ref + '*.';
                   }).join('\n\n')
                 : pending.previewUnavailable > 0
-                  ? (pending.previewUnavailableStatuses?.some((status) => String(status).startsWith('LEVER_APPROVAL_FORM') || status === 'LEVER_APPROVAL_PREVIEW_TOO_LARGE')
-                    ? 'I found a potential job, but the employer application form could not be safely retrieved or displayed in full. Nothing was approved or submitted. I will not submit an unseen or changed application form.'
+                  ? (pending.previewUnavailableStatuses?.some((status) =>
+                    String(status).startsWith('LEVER_APPROVAL_FORM') ||
+                    status === 'LEVER_APPROVAL_PREVIEW_TOO_LARGE' ||
+                    status === 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL')
+                    ? 'I found a potential job, but its application form cannot be safely completed or displayed for approval in WhatsApp. Nothing was approved or submitted. Please use the employer’s own application portal for this vacancy.'
                     : 'I found a potential job application, but I could not verify the saved CV or supporting documents for a safe approval preview. Nothing was approved or submitted. Please check or re-upload the documents, then send *find jobs* again.')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
