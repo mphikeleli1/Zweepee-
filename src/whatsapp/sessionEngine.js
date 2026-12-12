@@ -5566,7 +5566,10 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload === 'proceed_delivery' || (aiConfirmedJourneyAnswer && /^checkout basket$/i.test(String(text || '').trim()))) {
+      const checkoutTextConfirmed = aiConfirmedJourneyAnswer &&
+        Number(interpretationEnvelope?.stateVersion) === (Number(session.stepVersion) || 1) &&
+        /^checkout basket$/i.test(String(text || '').trim());
+      if (buttonPayload === 'proceed_delivery' || checkoutTextConfirmed) {
         const cart = Array.isArray(session.cart) ? session.cart : [];
         const storeId = cart[0]?.storeId;
         if (!cart.length || cart.length > 20 || cart.some(item =>
