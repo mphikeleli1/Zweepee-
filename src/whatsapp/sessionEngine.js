@@ -2287,8 +2287,8 @@ export class WhatsAppSessionEngine {
     }
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const interpretedTask = (intent) => interpretationEnvelope?.tasks?.find(task => task.intent === intent) || null;
-    const googleWriteIntents = new Set(['GOOGLE_GMAIL_SEND', 'GOOGLE_CALENDAR_CREATE', 'GOOGLE_DOC_CREATE', 'GOOGLE_DRIVE_FILE_CREATE', 'GOOGLE_DRIVE_FOLDER_CREATE', 'GOOGLE_DRIVE_EDIT', 'GOOGLE_DRIVE_RENAME', 'GOOGLE_DRIVE_SHARE', 'GOOGLE_DRIVE_MOVE', 'GOOGLE_DRIVE_DELETE']);
-    if (interpretationEnvelope?.tasks?.length > 1 && interpretationEnvelope.tasks.some(task => googleWriteIntents.has(task.intent))) {
+    const googleIntents = new Set(['GOOGLE_CONNECT', 'GOOGLE_STATUS', 'GOOGLE_GMAIL_SEND', 'GOOGLE_GMAIL_SEARCH', 'GOOGLE_CALENDAR_CREATE', 'GOOGLE_CALENDAR_LIST', 'GOOGLE_DOC_CREATE', 'GOOGLE_DRIVE_SEARCH', 'GOOGLE_DRIVE_BROWSE', 'GOOGLE_DRIVE_FILE_CREATE', 'GOOGLE_DRIVE_FOLDER_CREATE', 'GOOGLE_DRIVE_EDIT', 'GOOGLE_DRIVE_RENAME', 'GOOGLE_DRIVE_SHARE', 'GOOGLE_DRIVE_MOVE', 'GOOGLE_DRIVE_DELETE']);
+    if (interpretationEnvelope?.tasks?.length > 1 && interpretationEnvelope.tasks.some(task => googleIntents.has(task.intent))) {
       return { text: 'I understood multiple requests, including a Google Workspace change. For safety, I have not prepared or changed anything. Please send the Google action separately.' };
     }
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
@@ -2335,6 +2335,15 @@ export class WhatsAppSessionEngine {
     // Handle Drive selections only after the front-door AI has confirmed the exact pending question.
     // Numeric choices are still validated against the current persisted option list.
     const earlyDriveSession = await this.getSession(waId);
+    const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.driveWriteDraft || earlyDriveSession.driveFolderDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
+    const hasNewGoogleTask = interpretationEnvelope?.tasks?.some(task => googleIntents.has(task.intent)) && !aiConfirmedJourneyAnswer;
+    const hasNewGoogleWriteTask = interpretationEnvelope?.tasks?.some(task => ['GOOGLE_GMAIL_SEND', 'GOOGLE_CALENDAR_CREATE', 'GOOGLE_DOC_CREATE', 'GOOGLE_DRIVE_FILE_CREATE', 'GOOGLE_DRIVE_FOLDER_CREATE', 'GOOGLE_DRIVE_EDIT', 'GOOGLE_DRIVE_RENAME', 'GOOGLE_DRIVE_SHARE', 'GOOGLE_DRIVE_MOVE', 'GOOGLE_DRIVE_DELETE'].includes(task.intent)) && !isAnswerForJourney('external_action_approval');
+    if (hasActiveGoogleDraft && hasNewGoogleTask) {
+      return { text: 'Your current Google Workspace task is saved and unchanged. Please finish or cancel it before starting another Google Workspace operation.' };
+    }
+    if (earlyDriveSession.pendingUniversalExecution && hasNewGoogleWriteTask) {
+      return { text: 'A Google Workspace action is already awaiting your approval. I have not replaced its preview. Please approve or cancel that exact action before preparing another Google write.' };
+    }
     const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.driveWriteDraft || earlyDriveSession.driveFolderDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
     const isHigherPriorityControlAnswer = aiConfirmedJourneyAnswer && ['account_erasure_confirmation', 'external_action_approval'].includes(activeJourneyType);
     if (hasActiveGoogleDraft && !isHigherPriorityControlAnswer && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
@@ -2454,7 +2463,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = String(interpretedTask('GOOGLE_DRIVE_SEARCH')?.entities?.query || '').trim();
+      const query = String(interpretedTask('GOOGLE_DRIVE_SEARCH')?.entities?.query || '').trim().slice(0, 200);
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
@@ -2517,7 +2526,8 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const inlineTitle = String(interpretedTask('GOOGLE_DOC_CREATE')?.entities?.title || '').trim() || null;
+      const titleCandidate = String(interpretedTask('GOOGLE_DOC_CREATE')?.entities?.title || '').trim();
+      const inlineTitle = titleCandidate.length > 0 && titleCandidate.length <= 180 ? titleCandidate : null;
       if (inlineTitle) {
         try {
           const prepared = await service.prepare({
@@ -2877,7 +2887,7 @@ export class WhatsAppSessionEngine {
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const query = String(interpretedTask('GOOGLE_GMAIL_SEARCH')?.entities?.query || '').trim();
+      const query = String(interpretedTask('GOOGLE_GMAIL_SEARCH')?.entities?.query || '').trim().slice(0, 200);
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
@@ -2992,7 +3002,8 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = String(interpretedTask('GOOGLE_GMAIL_SEND')?.entities?.recipient || '').trim() || null;
+      const recipientCandidate = String(interpretedTask('GOOGLE_GMAIL_SEND')?.entities?.recipient || '').trim();
+      const inlineRecipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientCandidate) ? recipientCandidate : null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
