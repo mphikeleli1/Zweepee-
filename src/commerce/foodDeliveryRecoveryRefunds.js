@@ -15,15 +15,20 @@ export class FoodDeliveryRecoveryRefundService {
     if (!this.db || id.length < 8 || id.length > 128 || approver.length < 2 ||
         note.length < 10 || note.length > 500 || evidence.length < 8 || evidence.length > 500 ||
         /[\r\n<>]/.test(evidence)) return { requested: false, reason: 'INVALID_REFUND_REQUEST' };
-    const offer = await this.db.prepare(`SELECT r.*, o.status AS order_status, o.delivery_status
+    const offer = await this.db.prepare(`SELECT r.*, o.status AS order_status, o.delivery_status, o.payment_status,
+        o.payment_split_state, o.courier_booking_state, o.courier_booking_id
       FROM restaurant_food_delivery_recovery_quotes r
       JOIN restaurant_orders o ON o.order_id=r.order_id
       WHERE r.approval_id=? LIMIT 1`).bind(id).first();
     if (!offer) return { requested: false, reason: 'RECOVERY_OFFER_NOT_FOUND' };
-    const eligible = offer.payment_state === 'VERIFIED' && offer.payment_reference &&
+    const orderPaymentVerified = offer.payment_status === 'PAID' && offer.payment_split_state === 'VERIFIED';
+    const rejectedUnbooked = offer.offer_state === 'REJECTED' && offer.order_status === 'PAID' &&
+      offer.courier_booking_state === 'REJECTED' && !offer.courier_booking_id;
+    const bookedDeliveryFailed = offer.offer_state === 'BOOKED' && offer.order_status === 'DELIVERY_FAILED' &&
+      offer.delivery_status === 'FAILED' && Boolean(offer.courier_booking_id);
+    const eligible = offer.payment_state === 'VERIFIED' && offer.payment_reference && orderPaymentVerified &&
       Number.isSafeInteger(Number(offer.paid_at)) && Number(offer.customer_total_cents) > 0 &&
-      (offer.offer_state === 'REJECTED' ||
-        (offer.offer_state === 'BOOKED' && offer.order_status === 'DELIVERY_FAILED' && offer.delivery_status === 'FAILED'));
+      (rejectedUnbooked || bookedDeliveryFailed);
     if (!eligible) return { requested: false, reason: 'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND' };
     const refundReference = await referenceFor(id), now = Date.now();
     const inserted = await this.db.prepare(`INSERT OR IGNORE INTO food_delivery_recovery_refunds
@@ -35,8 +40,11 @@ export class FoodDeliveryRecoveryRefundService {
         JOIN restaurant_orders o ON o.order_id=r.order_id
         WHERE r.approval_id=? AND r.payment_state='VERIFIED'
           AND r.payment_reference=? AND r.customer_total_cents=?
-          AND (r.offer_state='REJECTED' OR
-            (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'))
+          AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+          AND ((r.offer_state='REJECTED' AND o.status='PAID'
+              AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
+            OR (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED'
+              AND o.delivery_status='FAILED' AND o.courier_booking_id IS NOT NULL))
       )`).bind(id, offer.order_id, offer.payment_reference, refundReference,
         Number(offer.customer_total_cents), approver, note, evidence, now, now,
         id, offer.payment_reference, Number(offer.customer_total_cents)).run();
@@ -69,8 +77,11 @@ export class FoodDeliveryRecoveryRefundService {
             AND r.payment_state='VERIFIED'
             AND r.payment_reference=food_delivery_recovery_refunds.payment_reference
             AND r.customer_total_cents=food_delivery_recovery_refunds.amount_cents
-            AND (r.offer_state='REJECTED' OR
-              (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'))
+            AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
+            AND ((r.offer_state='REJECTED' AND o.status='PAID'
+                AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
+              OR (r.offer_state='BOOKED' AND o.status='DELIVERY_FAILED'
+                AND o.delivery_status='FAILED' AND o.courier_booking_id IS NOT NULL))
         )`).bind(reviewer,now,id,reviewer).run();
     if (Number(result?.meta?.changes||0)!==1) return { claimed:false, reason:'REFUND_ELIGIBILITY_CHANGED_OR_ALREADY_CLAIMED' };
     const saved=await this.getByApproval(id);
