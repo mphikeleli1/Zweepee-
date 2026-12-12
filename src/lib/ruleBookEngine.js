@@ -20,7 +20,7 @@ export function classifyProblem(rb, text) {
 export function startFlow(rb, text, name = 'there', prefill = null) {
   const problem = classifyProblem(rb, text);
   const context = typeof rb.contextFrom === 'function' ? rb.contextFrom(text) : {};
-  const state = { rb: rb.id, problem, i: 0, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now(), ctx: { ...(context || {}) } };
+  const state = { rb: rb.id, problem, i: 0, stateVersion: 1, answers: { ...(prefill || {}) }, prefilled: Object.keys(prefill || {}), askedClarify: false, at: Date.now(), ctx: { ...(context || {}) } };
   if (!problem) {
     return { state, text: `${rb.intro(name)}\n\n${rb.clarifyQuestion}` };
   }
@@ -45,6 +45,7 @@ function nextPrompt(rb, state, prefix = '') {
 
 export function stepFlow(rb, state, input) {
   state.at = Date.now();
+  state.stateVersion = (Number(state.stateVersion) || 1) + 1;
   const text = clean(input);
   if (!state.problem) {
     const problem = classifyProblem(rb, text) || (state.askedClarify ? rb.fallbackProblem : null);
