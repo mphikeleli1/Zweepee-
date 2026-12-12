@@ -3760,6 +3760,9 @@ export class WhatsAppSessionEngine {
     if (addRequest && typeof this.aiInterpreter === 'function') {
       try {
         const ai = await this.aiInterpreter(addRequest[1]);
+        if (ai?.ok && ai.interpretation?.tasks?.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
+          return { text: 'I cannot provide advice, recommendations or professional judgements. I can help locate the appropriate qualified professional or responsible authority and prepare your information and questions. Nothing has been added to your task list.' };
+        }
         const additions = ai?.ok ? buildOrchestrationTasks(ai.interpretation) : [];
         if (!additions.length) return { text: 'I could not identify a clear, grounded task in that request. Nothing has been added. Please describe the task more clearly.' };
         const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
@@ -4159,6 +4162,9 @@ export class WhatsAppSessionEngine {
         const ai = cached || await this.aiInterpreter(text);
         this._lastAiInterpretation = null;
         if (ai && ai.ok) {
+          if (ai.interpretation?.tasks?.some((task) => task.intent === 'PROFESSIONAL_ADVICE')) {
+            return { text: 'I cannot provide advice, recommendations or professional judgements. I can help locate the appropriate qualified professional or responsible authority and prepare your information and questions.' };
+          }
           if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
             const nsfasTask = ai.interpretation.tasks.find(task => task.intent === 'NSFAS');
             const fstart = startFlow(NSFAS, text, userProfile.name, null, nsfasTask?.entities?.problemId);
