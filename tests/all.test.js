@@ -16,6 +16,7 @@ import { AgentFactory } from '../src/agents/factory.js';
 import { ScamPreventionEngine } from '../src/trust/scamPrevention.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
 import { composeReply } from '../src/whatsapp/aiReply.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { PayFastPaymentGateway } from '../src/payments/payfast.js';
 import { PayShapPaymentGateway } from '../src/payments/payshap.js';
@@ -554,6 +555,41 @@ test('26. Foundational advice prohibition blocks medical, legal, financial, tax 
     assert.match(result.text, /qualified professional|licensed provider|responsible authority/i, request);
     assert.doesNotMatch(result.text, /you should take|you should sue|buy|sell|diagnosis|treatment recommendation/i, request);
   }
+});
+
+test('26B. Advice request cannot be hidden as an active-journey answer', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const message = 'what should I do about my health?';
+  const initial = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: message, answer_value: 'yes' }
+      }
+    },
+    messageId: 'journey-message-1',
+    actorId: '27888888888',
+    rawText: message,
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
+  });
+  assert.equal(initial.ok, true);
+  engine.aiStandaloneInterpreter = async () => ({
+    ok: true,
+    interpretation: {
+      tasks: [{
+        intent: 'PROFESSIONAL_ADVICE',
+        evidence: message,
+        confidence: 0.99,
+        entities: {},
+        missing: []
+      }]
+    }
+  });
+  const result = await engine.handleIncomingMessage(
+    '27888888888', message, null, null, initial.envelope, 'journey-message-1'
+  );
+  assert.match(result.text, /cannot provide advice, recommendations or professional judgements/i);
 });
 
 test('26A. Food discovery reports factual listings without recommending or choosing', async () => {
