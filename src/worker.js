@@ -41,7 +41,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
@@ -1210,7 +1210,7 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL', 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
@@ -1230,10 +1230,18 @@ export default {
           // to the current profile question, even if a previous resume already cleared isPaused.
           const jobSearchControl = frontDoorTasks.find(task => task.intent === 'JOB_SEARCH_CONTROL');
           const jobSearchControlAction = String(jobSearchControl?.entities?.action || '').toUpperCase();
+          const cvApprovalDecision = String(frontDoorTasks.find(task => task.intent === 'CV_APPROVAL')?.entities?.decision || '').toUpperCase();
+          const mandateControlAction = String(frontDoorTasks.find(task => task.intent === 'EMPLOYMENT_MANDATE_CONTROL')?.entities?.action || '').toUpperCase();
+          const applicationDecisionTask = frontDoorTasks.find(task => task.intent === 'JOB_APPLICATION_DECISION');
+          const applicationDecision = String(applicationDecisionTask?.entities?.decision || '').toUpperCase();
+          const applicationRef = String(applicationDecisionTask?.entities?.applicationRef || '').trim().toUpperCase();
+          const applicationStatusRequested = frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_STATUS' && task.entities?.action === 'LIST');
           const resumeJobSearch = hasSavedJobState && jobSearchControlAction === 'RESUME';
           const cancelJobSearch = hasSavedJobState && ['CANCEL', 'PAUSE'].includes(jobSearchControlAction);
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
+          const consequentialEmploymentIntents = new Set(['CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS', 'JOB_SEARCH_CONTROL']);
+          const mixedConsequentialRequest = frontDoorTasks.length > 1 && frontDoorTasks.some(task => consequentialEmploymentIntents.has(task.intent));
 
           const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
           // Repair profile-lookup / RESUME commands that earlier versions accidentally
@@ -1258,7 +1266,9 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          if (savedJobTitleQuery && hasSavedJobState) {
+          if (mixedConsequentialRequest) {
+            employmentReply = 'I understood more than one request, including an approval or permission change. For safety, I have not changed anything. Please send the approval or permission decision in a separate message.';
+          } else if (savedJobTitleQuery && hasSavedJobState) {
             // A profile question previously swallowed as an education answer is not valid profile data.
             const savedEducation = String(onboardingState.data?.highestEducation || '');
             if (/\b(?:what|wat)\b.*\b(job title|profile)\b/i.test(savedEducation)) {
@@ -1475,9 +1485,11 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
-          } else if (/^cv approved$/i.test(incoming)) {
+          } else if (cvApprovalDecision === 'APPROVE') {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else if (onboardingState.data?.cvApproval !== 'PENDING_REVIEW') {
+              employmentReply = 'There is no CV awaiting approval. I have not changed your CV status.';
             } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'APPROVED';
@@ -1485,15 +1497,17 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
-          } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
-            if (hasSavedJobState) {
+          } else if (cvApprovalDecision === 'REJECT') {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED' || onboardingState.data?.cvApproval !== 'PENDING_REVIEW') {
+              employmentReply = 'There is no CV awaiting review. I have not changed your CV status.';
+            } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
-          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+          } else if (mandateControlAction === 'REVOKE') {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
               if (hasSavedJobState) {
@@ -1509,7 +1523,7 @@ export default {
                 ? 'I could not find a registered job profile to revoke.'
                 : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
             }
-          } else if (/^enable job applications$/i.test(incoming)) {
+          } else if (mandateControlAction === 'ENABLE') {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
             } else {
@@ -1519,10 +1533,10 @@ export default {
               employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
             }
           } else {
-            const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
-            const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            if (approveMatch) {
-              const result = await employment.approveApplication(sender, approveMatch[2]);
+            if (applicationDecisionTask && !/^MR-[A-Z0-9-]{4,64}$/.test(applicationRef)) {
+              employmentReply = 'I need the exact application reference before I can record a decision. Please send the reference shown beside the vacancy.';
+            } else if (applicationDecision === 'APPROVE' && applicationRef) {
+              const result = await employment.approveApplication(sender, applicationRef);
               employmentReply = result.success
                 ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                 : result.status === 'VACANCY_STALE'
@@ -1530,10 +1544,10 @@ export default {
                   : result.status === 'APPLICATION_NOT_FOUND'
                     ? 'I could not find that application reference on your account. Please check the reference and try again.'
                     : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
-            } else if (declineMatch) {
-              const result = await employment.declineApplication(sender, declineMatch[2]);
+            } else if (applicationDecision === 'DECLINE' && applicationRef) {
+              const result = await employment.declineApplication(sender, applicationRef);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
-            } else if (/^my job applications$/i.test(incoming)) {
+            } else if (applicationStatusRequested) {
               const journey = await employment.getCandidateJourney(sender);
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')

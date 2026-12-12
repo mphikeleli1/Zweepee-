@@ -9,6 +9,14 @@ const MAX_TASKS = 6;
 const MAX_TEXT = 12000;
 const MAX_EVIDENCE = 200;
 
+const CONTROL_ENTITY_SCHEMAS = Object.freeze({
+  JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
+  CV_APPROVAL: Object.freeze({ decision: ['APPROVE', 'REJECT'] }),
+  EMPLOYMENT_MANDATE_CONTROL: Object.freeze({ action: ['ENABLE', 'REVOKE'] }),
+  JOB_APPLICATION_DECISION: Object.freeze({ decision: ['APPROVE', 'DECLINE'], applicationRef: null }),
+  JOB_APPLICATION_STATUS: Object.freeze({ action: ['LIST'] })
+});
+
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -50,10 +58,19 @@ export function createInterpretationEnvelope({
       for (const [key, value] of Object.entries(task.entities).slice(0, 8)) {
         const name = clean(key, 40);
         const entity = clean(value, 120);
-        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && name === 'action' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase());
-        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction)) entities[name] = allowedControlAction ? entity.toUpperCase() : entity;
+        const controlSchema = CONTROL_ENTITY_SCHEMAS[intent];
+        const allowedControlEntity = !!controlSchema && Array.isArray(controlSchema[name]) && controlSchema[name].includes(entity.toUpperCase());
+        if (name && entity && (!controlSchema || Object.prototype.hasOwnProperty.call(controlSchema, name)) &&
+            (sourceCompact.includes(compact(entity)) || allowedControlEntity)) {
+          entities[name] = allowedControlEntity ? entity.toUpperCase() : entity;
+        }
       }
     }
+    const controlSchema = CONTROL_ENTITY_SCHEMAS[intent];
+    if (controlSchema && Object.entries(controlSchema).some(([name, values]) =>
+      Array.isArray(values) && !Object.prototype.hasOwnProperty.call(entities, name))) continue;
+    if (intent === 'JOB_APPLICATION_DECISION' && entities.applicationRef && !/^MR-[A-Z0-9-]{4,64}$/i.test(entities.applicationRef)) delete entities.applicationRef;
+
     validatedTasks.push(Object.freeze({
       intent,
       evidence,
@@ -111,9 +128,20 @@ export function validateInterpretationEnvelope(envelope, {
     return { ok: false, code: 'STALE_INTERPRETATION_ENVELOPE' };
   }
   if (!Array.isArray(envelope.tasks) || envelope.tasks.length > MAX_TASKS ||
-      envelope.tasks.some(task => !allowedIntents.includes(task.intent) ||
-        task.intent === 'OTHER' || typeof task.evidence !== 'string' ||
-        !Number.isFinite(task.confidence) || task.confidence < 0.6 || task.confidence > 1)) {
+      envelope.tasks.some(task => {
+        if (!task || typeof task !== 'object' || !allowedIntents.includes(task.intent) ||
+            task.intent === 'OTHER' || typeof task.evidence !== 'string' ||
+            !Number.isFinite(task.confidence) || task.confidence < 0.6 || task.confidence > 1 ||
+            !task.entities || typeof task.entities !== 'object' || Array.isArray(task.entities)) return true;
+        const schema = CONTROL_ENTITY_SCHEMAS[task.intent];
+        if (!schema) return false;
+        if (Object.entries(schema).some(([key, values]) => Array.isArray(values) && !Object.prototype.hasOwnProperty.call(task.entities, key))) return true;
+        return Object.entries(task.entities).some(([key, value]) => {
+          if (!Object.prototype.hasOwnProperty.call(schema, key) || typeof value !== 'string') return true;
+          if (Array.isArray(schema[key])) return !schema[key].includes(value.toUpperCase());
+          return key === 'applicationRef' && !/^MR-[A-Z0-9-]{4,64}$/i.test(value);
+        });
+      })) {
     return { ok: false, code: 'INVALID_INTERPRETATION_TASKS' };
   }
   if (envelope.activeJourneyResponse?.isAnswer && envelope.tasks.length) {
