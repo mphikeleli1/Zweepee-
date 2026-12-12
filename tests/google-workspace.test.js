@@ -207,6 +207,9 @@ function whatsappEmailHarness() {
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
     const isNewRequest = /\bjoke\b/i.test(String(text));
+    if (context?.activeJourney && !values.length && !isNewRequest) {
+      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:text } } };
+    }
     return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
