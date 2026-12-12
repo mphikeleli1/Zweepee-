@@ -17,6 +17,9 @@ import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
+import { calculateFoodDeliveryPrice } from './commerce/foodPricing.js';
+import { buildFoodDeliveryRecoveryApprovalPayload } from './commerce/restaurantMenus.js';
+import { hashApprovalPayload } from './lib/approvalLedger.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -3624,6 +3627,106 @@ export default {
           AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
             OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
         ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+      
+      // Request one fresh Picup quote only after the restaurant has confirmed
+      // READY and the paid order's original courier quote has expired. The
+      // expected provider ID is an explicit deployment setting; no alternate
+      // courier is silently accepted.
+      const expectedCourierProviderId = String(env.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+      if (expectedCourierProviderId) {
+        const recoveryCandidates = await env.DB.prepare("SELECT order_id, customer_phone, restaurant_id, item_name, items_json, item_price_cents, pickup_address, delivery_address, quote_expires_at FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED' AND prep_status='READY' AND courier_booking_id IS NULL AND courier_booking_state='REJECTED' AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED' AND NOT EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r WHERE r.order_id=restaurant_orders.order_id AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')) ORDER BY quote_expires_at ASC LIMIT 10").bind(now).all();
+        for (const order of recoveryCandidates.results || []) {
+          if (!await menuService.claimFoodDeliveryRecoveryQuote(order.order_id, now)) continue;
+          const goodsSubtotalCents = Number(order.item_price_cents);
+          const items = getFoodOrderItems(order);
+          if (!Number.isSafeInteger(goodsSubtotalCents) || goodsSubtotalCents <= 0 ||
+              !items.length || !order.pickup_address || !order.delivery_address) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'RECOVERY_ORDER_DATA_INVALID');
+            continue;
+          }
+          const quoteResult = await courier.getLiveQuotes({
+            pickupLocation: order.pickup_address, dropoffLocation: order.delivery_address,
+            items, totalWeightKg: 1, requiredVehicleClass: 'BIKE'
+          });
+          const quote = quoteResult?.cheapestQuote;
+          if (!quote || String(quote.providerId) !== expectedCourierProviderId) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED',
+              quote ? 'UNEXPECTED_COURIER_PROVIDER' : (quoteResult?.errorCode || 'NO_FRESH_PICUP_QUOTE'));
+            continue;
+          }
+          const quoteExpiresAt = Date.parse(quote.expiresAt);
+          if (!Number.isSafeInteger(quoteExpiresAt) || quoteExpiresAt <= Date.now()) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'FRESH_COURIER_QUOTE_INVALID');
+            continue;
+          }
+          let pricing;
+          try {
+            pricing = calculateFoodDeliveryPrice({
+              foodSubtotalCents: goodsSubtotalCents,
+              courierQuoteCents: Number(quote.rawQuoteCents)
+            });
+          } catch {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED', 'FRESH_COURIER_PRICE_INVALID');
+            continue;
+          }
+          const approvalId = 'food_recovery_' + crypto.randomUUID().replace(/-/g, '');
+          const offer = {
+            approvalId, orderId: order.order_id, customerPhone: order.customer_phone,
+            providerId: quote.providerId, providerQuoteId: quote.providerQuoteId,
+            providerName: quote.providerName, goodsSubtotalCents,
+            courierCostCents: pricing.courierCostCents,
+            courierMarginCents: pricing.courierMarginCents,
+            customerTotalCents: pricing.courierCostCents + pricing.courierMarginCents,
+            currency: 'ZAR', etaMinutes: quote.etaMinutes, quoteExpiresAt
+          };
+          offer.payloadHash = await hashApprovalPayload(buildFoodDeliveryRecoveryApprovalPayload(offer));
+          const created = await menuService.createFoodDeliveryRecoveryOffer(offer);
+          if (!created.created) {
+            await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'REJECTED',
+              created.reason || 'RECOVERY_OFFER_NOT_CREATED');
+            continue;
+          }
+          await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'OFFERED');
+        }
+      }
+
+      const pendingRecoveryNotices = await menuService.listPendingFoodDeliveryRecoveryNotices(20);
+      for (const offer of pendingRecoveryNotices) {
+        const expiry = new Date(Number(offer.quote_expires_at)).toLocaleString('en-ZA');
+        const amount = (Number(offer.customer_total_cents) / 100).toFixed(2);
+        if (offer.customer_notice_state === 'PENDING' &&
+            await menuService.claimFoodDeliveryRecoveryNotice(offer.approval_id, 'customer')) {
+          try {
+            await whatsapp.sendMessage(offer.customer_phone, { text:
+              '🚚 *A new delivery quote is available for your paid food order*\n\nOrder: *' + offer.order_id +
+              '*\nCourier: *' + offer.provider_name + '*\nAdditional delivery payment: *R' + amount +
+              '*\nETA: *' + offer.eta_minutes + ' minutes*\nQuote expires: *' + expiry +
+              '*\n\nYour food payment is already recorded. This is a separate delivery-only payment; your food will not be charged again. Nothing will be charged or booked unless you approve.\n\nReply exactly:\n*APPROVE DELIVERY ' +
+              offer.approval_id + '*\nor\n*DECLINE DELIVERY ' + offer.approval_id + '*' });
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-recovery-notice] customer send uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (offer.owner_notice_state === 'PENDING' &&
+            await menuService.claimFoodDeliveryRecoveryNotice(offer.approval_id, 'owner')) {
+          if (!offer.owner_phone) {
+            await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+          } else {
+            try {
+              await whatsapp.sendMessage(offer.owner_phone, { text:
+                '⚠️ *Replacement delivery quote awaiting customer approval*\n\nOrder: *' + offer.order_id +
+                '*\nA fresh ' + offer.provider_name + ' quote is available. The customer has been asked to approve the separate delivery payment. Do not hand over the food until mrAI confirms payment and courier booking.' });
+              await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'SENT');
+            } catch (error) {
+              await menuService.finishFoodDeliveryRecoveryNotice(offer.approval_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-recovery-notice] owner send uncertain:', error?.message || 'unknown');
+            }
+          }
+        }
+      }
+
       // A successful courier booking is persisted before WhatsApp confirmation.
       // Claims make each recipient notice one-attempt; stale sends become
       // UNCERTAIN instead of being duplicated after an ambiguous provider result.
