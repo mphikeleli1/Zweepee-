@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid, ACCOUNT_ERASURE_APPROVAL_TTL_MS } from '../src/privacy/accountErasure.js';
+import { reserveActionApproval } from '../src/lib/approvalLedger.js';
 
 function kv(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -23,34 +24,69 @@ function database() {
   const calls = [];
   const db = {
     calls,
+    approvalLock: null,
     prepare(sql) {
-      return { sql, args: [], bind(...args) { this.args = args; return this; },
+      const statement = {
+        sql, args: [],
+        bind(...args) { this.args = args; return this; },
         async first() {
           if (this.sql.includes('SELECT candidate_id, profile_json')) {
             return { candidate_id: 'candidate_27820000000', profile_json: JSON.stringify({ resumeObjectKey: 'legacy-cv-key' }) };
           }
+          if (this.sql.includes('DELETE FROM mrai_action_approval_locks')) {
+            const [userId, approvalId, domain, action, resourceId, now, payloadHash] = this.args;
+            const lock = db.approvalLock;
+            if (lock && lock.userId === userId && lock.approvalId === approvalId &&
+                lock.domain === domain && lock.action === action && lock.resourceId === resourceId &&
+                lock.expiresAt > now && (!payloadHash || lock.payloadHash === payloadHash)) {
+              db.approvalLock = null;
+              return { approval_id: lock.approvalId, domain: lock.domain, action: lock.action,
+                resource_id: lock.resourceId, payload_hash: lock.payloadHash, expires_at: lock.expiresAt };
+            }
+          }
           return null;
         },
         async all() { return { results: [{ user_id: '27820000000', email: 'person@example.com' }] }; },
-        async run() { calls.push({ sql: this.sql, args: this.args }); return { success: true }; }
+        async run() {
+          if (this.sql.includes('INSERT INTO mrai_action_approval_locks')) {
+            const [userId, approvalId, domain, action, resourceId, payloadHash, expiresAt] = this.args;
+            db.approvalLock = { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt };
+            return { meta: { changes: 1 } };
+          }
+          calls.push({ sql: this.sql, args: this.args });
+          return { success: true, meta: { changes: 1 } };
+        }
       };
+      return statement;
     },
     async batch(statements) { calls.push(...statements.map(s => ({ sql: s.sql, args: s.args }))); return []; }
   };
   return db;
 }
 
-test('account erasure confirmation is action-bound, versioned and expires after ten minutes', () => {
+async function reserveErasure(db, waId) {
+  const approval = await createAccountErasureApproval(waId);
+  const reserved = await reserveActionApproval(db, {
+    userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+    action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+    payloadHash: approval.payloadHash, expiresAt: approval.expiresAt
+  });
+  assert.equal(reserved, true);
+  return approval;
+}
+
+test('account erasure confirmation is action-bound, actor-bound, versioned and expires after ten minutes', async () => {
   const now = 1_800_000_000_000;
-  const approval = createAccountErasureApproval(now);
+  const approval = await createAccountErasureApproval('27820000000', now);
   assert.equal(approval.action, 'ERASE_PERSONAL_ACCOUNT');
   assert.equal(approval.scopeVersion, 1);
   assert.equal(approval.expiresAt, now + ACCOUNT_ERASURE_APPROVAL_TTL_MS);
-  assert.equal(isAccountErasureApprovalValid(approval, now), true);
-  assert.equal(isAccountErasureApprovalValid(approval, approval.expiresAt), false);
-  assert.equal(isAccountErasureApprovalValid({ ...approval, action: 'SUBMIT_JOB_APPLICATION' }, now), false);
-  assert.equal(isAccountErasureApprovalValid({ ...approval, expiresAt: now + ACCOUNT_ERASURE_APPROVAL_TTL_MS + 1 }, now), false);
-  assert.equal(isAccountErasureApprovalValid(true, now), false);
+  assert.equal(await isAccountErasureApprovalValid(approval, now, '27820000000'), true);
+  assert.equal(await isAccountErasureApprovalValid(approval, approval.expiresAt, '27820000000'), false);
+  assert.equal(await isAccountErasureApprovalValid(approval, now, '27820000001'), false);
+  assert.equal(await isAccountErasureApprovalValid({ ...approval, action: 'SUBMIT_JOB_APPLICATION' }, now), false);
+  assert.equal(await isAccountErasureApprovalValid({ ...approval, expiresAt: now + ACCOUNT_ERASURE_APPROVAL_TTL_MS + 1 }, now), false);
+  assert.equal(await isAccountErasureApprovalValid(true, now), false);
 });
 
 test('account erasure removes profile/session/business keys, CV objects, employment and execution data', async () => {
@@ -65,10 +101,12 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   const ownerHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   const resumes = kv({ ['job-resumes/' + ownerHash + '/one.pdf']: 'one', 'job-resumes/hash-two/two.pdf': 'two' });
   const db = database();
+  const approval = await reserveErasure(db, '27820000000');
   const revoked = [];
   const result = await erasePersonalAccount({
     env: { DB: db, USERS_KV: users, SESSIONS_KV: sessions, RESUMES_KV: resumes },
-    waId: '+27 82 000 0000',
+    waId: '27820000000',
+    approval,
     googleOAuth: {
       async revoke(input) { revoked.push(input.email); }
     }
@@ -93,9 +131,11 @@ test('account erasure removes profile/session/business keys, CV objects, employm
 
 test('account erasure reports unconfirmed Google revocation while deleting local credentials', async () => {
   const db = database();
+  const approval = await reserveErasure(db, '27820000000');
   const result = await erasePersonalAccount({
     env: { DB: db, USERS_KV: kv(), SESSIONS_KV: kv() },
     waId: '27820000000',
+    approval,
     googleOAuth: {
       async revoke() { throw new Error('Google unavailable'); }
     }
