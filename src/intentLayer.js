@@ -380,7 +380,8 @@ export function buildOrchestrationTasks(interpretation) {
     .map((task, index) => {
       const evidence = str(task.evidence, 200);
       const summary = str(task.summary, 160) || task.intent;
-      // AI-generated summaries are display-only and must never select a destination.\n      const matchedDestination = resolveDestination(evidence);
+      // AI-generated summaries are display-only and must never select a destination.
+      const matchedDestination = resolveDestination(evidence);
       const route = resolveOrchestrationRoute(task.intent, evidence);
       const destinationId = route?.destinationId || matchedDestination?.id || null;
       const destination = getDestination(destinationId) || (matchedDestination?.ambiguous ? null : matchedDestination);
