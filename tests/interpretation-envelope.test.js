@@ -34,6 +34,7 @@ test('professional-advice classification cannot be truncated after six other int
   assert.equal(interpretation.tasks.length, 6);
   assert.ok(interpretation.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE'));
   assert.equal(isProfessionalAdviceRequest(interpretation), true);
+  assert.equal(isProfessionalAdviceRequest({ ok: true, interpretation }), true);
 });
 
 test('professional-advice intent matching is case- and whitespace-insensitive', () => {
