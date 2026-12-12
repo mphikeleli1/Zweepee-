@@ -11,6 +11,37 @@ WhatsAppSessionEngine.prototype.aiStandaloneInterpreter = async () => ({ ok: tru
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
+test('restaurant payout and order payment routes require structured actions and exact entities', () => {
+  const payout = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'BUSINESS_HELP',
+      evidence: 'set payout account ACCT_ABC12345',
+      confidence: 0.95,
+      entities: { action: 'SET_RESTAURANT_PAYOUT_ACCOUNT', subaccountCode: 'ACCT_ABC12345' }
+    }] } },
+    messageId: 'payout-action-1', actorId: '27820000000',
+    rawText: 'set payout account ACCT_ABC12345', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(payout.ok, true);
+  assert.equal(payout.envelope.tasks[0].entities.action, 'SET_RESTAURANT_PAYOUT_ACCOUNT');
+  assert.equal(payout.envelope.tasks[0].entities.subaccountCode, 'ACCT_ABC12345');
+
+  const payment = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'FOOD_GROCERY_ORDER',
+      evidence: 'pay order ORD_123456 customer@example.com',
+      confidence: 0.95,
+      entities: { action: 'PAY_ORDER', orderId: 'ORD_123456', email: 'customer@example.com' }
+    }] } },
+    messageId: 'payment-action-1', actorId: '27820000000',
+    rawText: 'pay order ORD_123456 customer@example.com', allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(payment.ok, true);
+  assert.equal(payment.envelope.tasks[0].entities.action, 'PAY_ORDER');
+  assert.equal(payment.envelope.tasks[0].entities.orderId, 'ORD_123456');
+  assert.equal(payment.envelope.tasks[0].entities.email, 'customer@example.com');
+});
+
 test('business ledger operations require a validated action and exact invoice reference', () => {
   const result = createInterpretationEnvelope({
     interpretationResult: {
