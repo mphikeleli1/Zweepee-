@@ -368,7 +368,7 @@ export class WhatsAppSessionEngine {
     }
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
-    if (!buttonPayload && !locationObj && rawInboundText) {
+    if (!buttonPayload && rawInboundText) {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
@@ -413,7 +413,7 @@ export class WhatsAppSessionEngine {
     // A valid envelope is not enough: free text with no AI-confirmed task and no
     // exact active-journey answer must never fall through to legacy phrase handlers.
     // This front-door stop protects every downstream raw-text parser.
-    if (!buttonPayload && !locationObj && rawInboundText &&
+    if (!buttonPayload && rawInboundText &&
         (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
         interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
       if (frontDoorSession.pendingUniversalExecution) {
