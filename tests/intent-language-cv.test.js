@@ -30,3 +30,22 @@ test('CV intent output retains grounded operation and missing information for de
   assert.equal(result.tasks[0].entities.change, 'new job at Shoprite');
   assert.deepEqual(result.tasks[0].missing, ['job title', 'dates', 'main duties']);
 });
+
+
+test('Google account actions receive dedicated AI intents, not phrase-based command parsing', () => {
+  const prompt = buildMessages('Please check which Google accounts are connected')[0].content;
+  assert.match(prompt, /GOOGLE_STATUS/);
+  assert.match(prompt, /GOOGLE_CONNECT/);
+  assert.ok(INTENT_WHITELIST.includes('GOOGLE_STATUS'));
+  assert.ok(INTENT_WHITELIST.includes('GOOGLE_CONNECT'));
+  const connected = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'GOOGLE_STATUS', summary: 'check connected accounts', evidence: 'check which Google accounts are connected', confidence: 0.96 }]
+  }, 'Please check which Google accounts are connected');
+  assert.equal(connected.tasks[0].intent, 'GOOGLE_STATUS');
+  const connect = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'GOOGLE_CONNECT', summary: 'connect Google', evidence: 'link my Google account', confidence: 0.96 }]
+  }, 'Could you link my Google account?');
+  assert.equal(connect.tasks[0].intent, 'GOOGLE_CONNECT');
+});
