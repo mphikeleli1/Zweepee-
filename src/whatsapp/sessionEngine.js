@@ -361,24 +361,10 @@ export class WhatsAppSessionEngine {
     const rawInboundText = String(incomingText || '').trim();
     const text = String(incomingText || buttonPayload || '').trim();
     const session = await this.getSession(waId);
+    // Free text must arrive with the worker's canonical, message-bound AI envelope.
+    // Never create a second classification authority inside the session engine.
     if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
-      if (typeof this.aiInterpreter !== 'function') {
-        return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
-      }
-      const internalMessageId = 'internal:' + crypto.randomUUID();
-      const interpretationResult = await this.aiInterpreter(rawInboundText);
-      const generated = createInterpretationEnvelope({
-        interpretationResult,
-        messageId: internalMessageId,
-        actorId: waId,
-        rawText: rawInboundText,
-        allowedIntents: INTENT_WHITELIST
-      });
-      if (!generated.ok) {
-        return { text: 'I could not confidently classify that request. Nothing has been executed. Please rephrase it.' };
-      }
-      interpretationEnvelope = generated.envelope;
-      expectedMessageId = internalMessageId;
+      return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
     }
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
@@ -3103,7 +3089,28 @@ export class WhatsAppSessionEngine {
       const yesLike = aiConfirmedJourneyAnswer && /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
       if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
         this._offering = true;
-        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
+        try {
+          const command = String(offer.command || '').trim().toLowerCase();
+          const offeredTask = command === 'make my cv'
+            ? { intent: 'CV_REQUEST', evidence: offer.command, confidence: 1, entities: { action: 'BUILD_CV' } }
+            : null;
+          if (!offeredTask) {
+            return { text: 'That offer is no longer available. Tell me what you would like me to prepare.' };
+          }
+          const offerMessageId = 'internal-offer:' + crypto.randomUUID();
+          const offerEnvelope = createInterpretationEnvelope({
+            interpretationResult: { ok: true, interpretation: { tasks: [offeredTask] } },
+            messageId: offerMessageId, actorId: waId,
+            rawText: offer.command, allowedIntents: INTENT_WHITELIST
+          });
+          if (!offerEnvelope.ok || !offerEnvelope.envelope.tasks.length) {
+            return { text: 'I could not safely revalidate that offer. Nothing has been started.' };
+          }
+          return await this.handleIncomingMessage(
+            waId, offer.command, null, locationObj,
+            offerEnvelope.envelope, offerMessageId
+          );
+        } finally { this._offering = false; }
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
