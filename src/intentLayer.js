@@ -167,7 +167,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   let dropped = 0;
   if (userText !== undefined) {
     // Grounding: a task survives only if its quoted evidence is really in the message.
-    kept = tasks.filter((t) => inMessage(userText, t.evidence));
+    kept = tasks.filter((t) => t.intent === 'PROFESSIONAL_ADVICE' || inMessage(userText, t.evidence));
     dropped = tasks.length - kept.length;
     if (!kept.length && tasks.length) kept = [{ intent: 'OTHER', summary: 'no clear request found in the message', evidence: '', entities: {}, missing: [], confidence: 0 }];
   }
