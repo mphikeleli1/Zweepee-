@@ -3195,7 +3195,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.payment_status,
           o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3255,7 +3255,16 @@ export default {
             OR (a.status='PROCESSING' AND a.updated_at<?)
             OR e.status='UNCERTAIN'
             OR (e.status='PROCESSING' AND e.updated_at<?)
-          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all()
+          ORDER BY a.updated_at ASC LIMIT 500`).bind(staleBefore,staleBefore).all(),
+        env.DB.prepare(`SELECT f.approval_id, f.order_id, f.payment_reference,
+          f.refund_reference, f.amount_cents, f.currency, f.status,
+          f.approved_by, f.reviewed_by, f.approval_reason, f.evidence_reference,
+          f.paystack_refund_id, f.error_code, f.created_at, f.updated_at,
+          r.offer_state AS recovery_offer_state, r.payment_state AS recovery_payment_state
+          FROM food_delivery_recovery_refunds f
+          JOIN restaurant_food_delivery_recovery_quotes r ON r.approval_id=f.approval_id
+          WHERE f.status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
+          ORDER BY f.updated_at ASC LIMIT 100`).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
@@ -3264,13 +3273,23 @@ export default {
         configuredCourierProviderId: String(env?.COURIER_EXPECTED_PROVIDER_ID || '') || null,
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
+        recoveryDeliveryRefunds: recoveryRefunds.results || [],
+        recoveryDeliveryRefundWorkflow: {
+          requestEndpoint: '/api/v25/food/recovery-refunds/request',
+          independentReviewEndpoint: '/api/v25/food/recovery-refunds/execute',
+          reconciliationEndpoint: '/api/v25/food/recovery-refunds/reconcile',
+          separateFromOriginalFoodPayment: true,
+          automaticRefunds: false,
+          requiresDistinctApproverAndReviewer: true,
+          uncertainSubmissionMayNotBeResubmitted: true
+        },
         courierReconciliation: {
           endpoint: '/api/v25/food/courier-bookings/reconcile',
           requiredEvidence: ['provider booking ID', 'provider-confirmed ETA', 'independent provider record reference'],
           requiresConfiguredProviderMatch: true,
           performsBookingOrRetry: false
         },
-        message: 'This endpoint only lists unresolved work. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds. Courier reconciliation requires independent provider evidence and an authenticated operator POST.'
+        message: 'This endpoint only lists unresolved work, including separately tracked replacement-delivery refunds. It does not resend WhatsApp messages, replay inbound events, book couriers, or issue refunds. Courier reconciliation requires independent provider evidence and an authenticated operator POST. Refund execution requires separate approval and review; uncertain submissions must be reconciled, never blindly resubmitted.'
       }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
