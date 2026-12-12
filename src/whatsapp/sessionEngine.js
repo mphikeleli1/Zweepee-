@@ -337,6 +337,13 @@ export class WhatsAppSessionEngine {
   }
 
   processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
+    // Permanently quarantine the historical phrase router. It is retained below
+    // only as migration reference; no production caller may interpret raw text
+    // or mutate a preparation journey through this legacy entry point.
+    return {
+      type: 'HEAVYWEIGHT_GUIDE',
+      text: 'The legacy phrase-based preparation router is disabled. A validated AI destination route is required before a preparation journey can start or advance.'
+    };
     const incoming = String(rawText || '').trim();
     const activeJourney = session?.heavyweightJourney;
     if (activeJourney?.destinationId) {
