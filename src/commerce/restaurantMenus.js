@@ -1620,13 +1620,23 @@ export class RestaurantMenuService {
           Number(current?.priceCents) === Number(item.priceCents) &&
           current?.available !== false));
       if (!menuStillMatches) {
-        await this.db.prepare("UPDATE restaurant_orders SET status='REJECTED_BY_RESTAURANT', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?")
-          .bind(Date.now(), String(orderId), Date.now()).run();
-        return { updated: false, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
+        const now = Date.now();
+        const rejected = await this.db.batch([
+          this.db.prepare("UPDATE restaurant_orders SET status='REJECTED_BY_RESTAURANT', updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?")
+            .bind(now, String(orderId), now),
+          this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_customer_notifications
+            (event_id, order_id, recipient_phone, notification_type, message_text, notification_state, created_at, updated_at)
+            SELECT ?, order_id, customer_phone, 'ORDER_REJECTED',
+              ?, 'PENDING', ?, ? FROM restaurant_orders
+            WHERE order_id=? AND status='REJECTED_BY_RESTAURANT'`)
+            .bind(`${String(orderId)}:ORDER_REJECTED`, `❌ *Restaurant could not confirm your order*\n\nOrder: *${String(orderId)}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`, now, now, String(orderId))
+        ]);
+        return { updated: Number(rejected?.[0]?.meta?.changes || 0) === 1, reason: 'MENU_CHANGED', customerPhone: row.customer_phone };
       }
     }
-    const result = decision === 'ACCEPTED_BY_RESTAURANT'
-      ? await this.db.prepare(`UPDATE restaurant_orders SET status=?,
+    const now = Date.now();
+    const updateStatement = decision === 'ACCEPTED_BY_RESTAURANT'
+      ? this.db.prepare(`UPDATE restaurant_orders SET status=?,
           restaurant_accepted_at=?, prep_target_minutes=?,
           prep_status='NOT_STARTED', updated_at=?
           WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?
@@ -1636,16 +1646,30 @@ export class RestaurantMenuService {
                 AND m.status='ACTIVE' AND m.items_json=? AND m.confirmed_at=?
                 AND m.pickup_address=?
             )`)
-          .bind(decision, Date.now(),
+          .bind(decision, now,
             Math.max(10, Math.min(180, Number(row.restaurant_prep_time_minutes) || 30)),
-            Date.now(), String(orderId), Date.now(),
+            now, String(orderId), now,
             String(row.current_items_json), Number(row.menu_confirmed_at),
-            String(row.current_pickup_address || '')).run()
-      : await this.db.prepare(
+            String(row.current_pickup_address || ''))
+      : this.db.prepare(
           "UPDATE restaurant_orders SET status=?, updated_at=? WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?"
-        ).bind(decision, Date.now(), String(orderId), Date.now()).run();
-    if (Number(result?.meta?.changes || 0) !== 1) return { updated: false, reason: 'ALREADY_DECIDED' };
-    return { updated: true, order: row, customerPhone: row.customer_phone, status: decision };
+        ).bind(decision, now, String(orderId), now);
+    const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
+    const noticeText = accepted
+      ? `🍽️ *Restaurant accepted your order*\\n\\n${row.restaurant_name} accepted order *${row.order_id}*. To continue, reply:\\n*PAY ORDER ${row.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
+      : `❌ *Restaurant could not accept your order*\\n\\n${row.restaurant_name} declined order *${row.order_id}*. No payment was taken. You can choose another restaurant.`;
+    const result = await this.db.batch([
+      updateStatement,
+      this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_customer_notifications
+        (event_id, order_id, recipient_phone, notification_type, message_text, notification_state, created_at, updated_at)
+        SELECT ?, order_id, customer_phone, ?, ?, 'PENDING', ?, ?
+        FROM restaurant_orders WHERE order_id=? AND status=?`)
+        .bind(`${String(orderId)}:${accepted ? 'ORDER_ACCEPTED' : 'ORDER_REJECTED'}`,
+          accepted ? 'ORDER_ACCEPTED' : 'ORDER_REJECTED', noticeText, now, now,
+          String(orderId), decision)
+    ]);
+    if (Number(result?.[0]?.meta?.changes || 0) !== 1) return { updated: false, reason: 'ALREADY_DECIDED' };
+    return { updated: true, order: row, customerPhone: row.customer_phone, status: decision, notificationQueued: true };
   }
 
   async confirmOrderReady(ownerPhone, orderId) {
@@ -1653,24 +1677,34 @@ export class RestaurantMenuService {
         !/^[A-Za-z0-9_-]{6,100}$/.test(String(orderId || ''))) {
       return { updated: false, reason: 'INVALID_REQUEST' };
     }
-    const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET prep_status='READY', updated_at=?
-      WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-        AND payment_split_state='VERIFIED'
-        AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
-        AND courier_booking_id IS NULL
-        AND EXISTS (
-          SELECT 1 FROM restaurant_menus m
-          WHERE m.restaurant_id=restaurant_orders.restaurant_id
-            AND m.owner_phone=? AND m.status='ACTIVE'
-        )`).bind(Date.now(), String(orderId), String(ownerPhone)).run();
-    if (Number(result?.meta?.changes || 0) !== 1) {
+    const now = Date.now();
+    const result = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_orders
+        SET prep_status='READY', updated_at=?
+        WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED'
+          AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
+          AND courier_booking_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM restaurant_menus m
+            WHERE m.restaurant_id=restaurant_orders.restaurant_id
+              AND m.owner_phone=? AND m.status='ACTIVE'
+          )`).bind(now, String(orderId), String(ownerPhone)),
+      this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_customer_notifications
+        (event_id, order_id, recipient_phone, notification_type, message_text, notification_state, created_at, updated_at)
+        SELECT ?, order_id, customer_phone, 'FOOD_READY',
+          '🍽️ *Your food is ready*\\n\\n' || restaurant_name || ' has confirmed order *' || order_id || '* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.',
+          'PENDING', ?, ? FROM restaurant_orders
+        WHERE order_id=? AND prep_status='READY' AND status='PAID' AND payment_split_state='VERIFIED'`)
+        .bind(`${String(orderId)}:FOOD_READY`, now, now, String(orderId))
+    ]);
+    if (Number(result?.[0]?.meta?.changes || 0) !== 1) {
       return { updated: false, reason: 'ORDER_NOT_READY_FOR_CONFIRMATION' };
     }
     const order = await this.db.prepare(
       'SELECT order_id, customer_phone, restaurant_name FROM restaurant_orders WHERE order_id=? LIMIT 1'
     ).bind(String(orderId)).first();
-    return { updated: true, order };
+    return { updated: true, order, notificationQueued: true };
   }
 
   async reportPreparationDelay(ownerPhone, orderId, additionalMinutes) {
