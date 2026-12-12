@@ -166,6 +166,15 @@ export async function claimWhatsAppInboundEvent(db, provider, messageId, payload
 
 export function getWhatsAppDuplicateInboundResponse(lock) {
   const status = String(lock?.record?.status || 'PROCESSING').toUpperCase();
+  if (lock?.reason === 'MISSING_EVENT_ID' || lock?.reason === 'INVALID_EVENT_ID') {
+    return new Response(JSON.stringify({
+      success: false, retry: false, duplicate: false,
+      error: 'INBOUND_EVENT_ID_REQUIRED'
+    }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
   if (status === 'COMPLETED') {
     return new Response(JSON.stringify({ success: true, duplicate: true, completed: true }), {
       status: 200, headers: { 'Content-Type': 'application/json' }
@@ -994,7 +1003,9 @@ export default {
             try {
         // Claim the provider's stable message ID before transcription, state changes,
         // or outbound sends. This is one atomic D1 insert, not a sender/session lock.
-        if (sender && inboundMessageId) {
+        if (sender) {
+          // Stable provider identity is mandatory for every replyable event.
+          // Missing IDs must never fall through to a fresh random nonce and execution.
           inboundProvider = providerType;
           inboundMessageIdForOutcome = inboundMessageId;
           inboundEventClaim = await claimWhatsAppInboundEvent(env?.DB, providerType, inboundMessageId, {
