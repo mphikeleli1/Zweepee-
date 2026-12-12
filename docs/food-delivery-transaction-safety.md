@@ -107,3 +107,8 @@ Apply migrations 0027_food_courier_booking_safety.sql through 0044_execution_ope
 - Payment received after quote expiry is recorded as verified-but-uncertain and sent to reconciliation. No courier booking is attempted. A rejected or ambiguous replacement booking is quarantined; no blind retry occurs. Customer and restaurant receive an explicit support notice.
 - Expired approval/quote offers are terminalized and notified. Stale payment, quote, notice and booking claims become UNCERTAIN and are never blindly replayed.
 - This remains a generic authenticated courier-adapter boundary, not a live Picup integration. The Picup API contract, credentials, provider ID and sandbox evidence are still required before production activation.
+
+
+## Scheduled execution cadence
+
+The Worker has a dedicated every-minute cron for food delivery operations (preparation reminders, quote expiry, recovery offers, courier booking, delivery-status and customer/restaurant notifications). The existing six-hour cron remains responsible for employment feeds, draft cleanup and Sentinel health. Both cron paths share a minute-bucketed durable claim for courier work so coincident triggers cannot run the food dispatcher twice in the same minute.
