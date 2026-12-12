@@ -2186,8 +2186,14 @@ test('restaurant cancellation notification is a one-attempt outbox with terminal
   let writeCount = 0;
   const db = {
     prepare(sql) {
-      return { sql, bind(...args) { const statement = { sql, args }; statements.push(statement); return statement; },
-        run: async () => ({ meta: { changes: ++writeCount < 3 ? 1 : 0 } }) };
+      return {
+        sql,
+        bind(...args) {
+          const statement = { sql, args, run: async () => ({ meta: { changes: ++writeCount < 3 ? 1 : 0 } }) };
+          statements.push(statement);
+          return statement;
+        }
+      };
     }
   };
   const service = new RestaurantMenuService(db);
