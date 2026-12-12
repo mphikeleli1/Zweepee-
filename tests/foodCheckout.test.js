@@ -619,3 +619,18 @@ test('courier fulfilment receives the exact quantity saved in the customer order
     { name: 'Chips', quantity: 2 }
   ]);
 });
+
+
+test('food courier quote validity is judged against verified payment time, not webhook arrival', async () => {
+  const { isFoodPaymentWithinCourierQuote } = await import('../src/worker.js');
+  const quoteExpiresAt = Date.now() - 60_000;
+  assert.equal(isFoodPaymentWithinCourierQuote({
+    paid_at: quoteExpiresAt - 1, quote_expires_at: quoteExpiresAt
+  }), true);
+  assert.equal(isFoodPaymentWithinCourierQuote({
+    paid_at: quoteExpiresAt + 1, quote_expires_at: quoteExpiresAt
+  }), false);
+  assert.equal(isFoodPaymentWithinCourierQuote({
+    paid_at: null, quote_expires_at: quoteExpiresAt
+  }), false);
+});
