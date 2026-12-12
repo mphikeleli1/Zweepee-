@@ -2646,9 +2646,15 @@ export class WhatsAppSessionEngine {
         return { text: 'Choose access: reply VIEW for reader, COMMENT for commenter, or EDIT for writer.' };
       }
       if (draft.step === 'role') {
+        const roleChoice = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').toUpperCase();
+        if (roleChoice === 'CANCEL') {
+          delete intakeSession.driveManagementDraft;
+          await this.saveSession(waId, intakeSession);
+          return { text: 'Google Drive sharing cancelled. No access has been granted.' };
+        }
         const roleMap = { VIEW: 'reader', COMMENT: 'commenter', EDIT: 'writer' };
-        const role = roleMap[normalisedMessage.trim().toUpperCase()];
-        if (!role) return { text: 'Reply VIEW, COMMENT, or EDIT. No access has been granted yet.' };
+        const role = roleMap[roleChoice];
+        if (!role) return { text: 'I could not confirm the requested access level. No access has been granted. Please answer the access question again.' };
         try {
           const prepared = await this.universalExecution.service.prepare({
             userId: waId, provider: 'google-workspace', domain: 'documents',
