@@ -9,7 +9,7 @@ ALTER TABLE restaurant_food_delivery_recovery_quotes
     CHECK (payment_initialization_state IN ('NOT_STARTED','PROCESSING','READY','UNCERTAIN','REJECTED'));
 ALTER TABLE restaurant_food_delivery_recovery_quotes
   ADD COLUMN payment_state TEXT NOT NULL DEFAULT 'NOT_STARTED'
-    CHECK (payment_state IN ('NOT_STARTED','PENDING','PAID','MISMATCH','FAILED'));
+    CHECK (payment_state IN ('NOT_STARTED','PENDING','VERIFIED','UNCERTAIN','FAILED'));
 ALTER TABLE restaurant_food_delivery_recovery_quotes
   ADD COLUMN expected_courier_share_cents INTEGER;
 ALTER TABLE restaurant_food_delivery_recovery_quotes
