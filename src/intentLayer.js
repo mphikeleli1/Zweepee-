@@ -1,6 +1,6 @@
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
 import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
-import { DESTINATION_REGISTRY, getDestination, resolveDestination } from './lib/destinationRegistry.js';
+import { DESTINATION_REGISTRY, getDestination } from './lib/destinationRegistry.js';
 /**
  * Authoritative AI intent interpretation boundary.
  *
