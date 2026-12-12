@@ -413,3 +413,23 @@ test('Rule Book problem selection requires an AI-mapped registered problem ID', 
   assert.equal(selected.state.problem, 'APPEAL');
   assert.match(selected.text, /Which academic year/i);
 });
+
+
+test('interpretation envelope retains only a registered AI-selected Rule Book problem', () => {
+  const valid = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'NSFAS', evidence: 'my NSFAS application was rejected', confidence: 0.95, entities: { problemId: 'APPEAL' } }
+    ] } },
+    messageId: 'nsfas-problem-1', actorId: 'user-nsfas', rawText: 'my NSFAS application was rejected',
+    allowedIntents: [...allowedIntents, 'NSFAS']
+  });
+  assert.equal(valid.envelope.tasks[0].entities.problemId, 'APPEAL');
+
+  const invalid = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'FOOD_GROCERY_ORDER', evidence: 'order food', confidence: 0.95, entities: { problemId: 'APPEAL' } }
+    ] } },
+    messageId: 'nsfas-problem-2', actorId: 'user-food', rawText: 'order food', allowedIntents
+  });
+  assert.equal(invalid.envelope.tasks[0].entities.problemId, undefined);
+});
