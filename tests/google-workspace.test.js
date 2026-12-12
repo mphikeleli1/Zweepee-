@@ -213,7 +213,7 @@ function whatsappEmailHarness() {
       engine.session.gmailInboxResults || engine.session.universalEmailDraft ||
       engine.session.workspaceDraft || engine.session.offer
     );
-    const isWorkspaceRequest = /\\b(drive|gmail|inbox|calendar|email|document|file|folder|google workspace)\\b/i.test(value);
+    const isWorkspaceRequest = /\b(drive|gmail|inbox|calendar|email|document|file|folder|google workspace)\b/i.test(value);
     return {
       ok: true,
       interpretation: {
