@@ -68,7 +68,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     if (/\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\b/i.test(rawText)) testIntents.push('TRADES_HIRE');
     if (/\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order|zinger|streetwise)\b/i.test(rawText)) testIntents.push('FOOD_GROCERY_ORDER');
     if (/\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license|death certificate|marriage certificate)\b/i.test(rawText)) testIntents.push('GOV_APPLICATION');
-    if (/\b(cancel|complaint|dispute|refund|landlord|fibre|unfair dismissal)\b/i.test(rawText)) testIntents.push('COMPLAINT_DISPUTE');
+    if (/\b(complaint|dispute|refund|landlord|fibre|unfair dismissal)\b/i.test(rawText) || (!hasWorkspaceJourney && /\bcancel\b/i.test(rawText))) testIntents.push('COMPLAINT_DISPUTE');
     if (/\b(pay|payment|paid|invoice|quote|business|stokvel|business agent|create a business)\b/i.test(rawText)) testIntents.push('BUSINESS_HELP');
     if (/\b(at work|at home|switch location|change location|work address|home address)\b/i.test(rawText)) testIntents.push('WORK_ASSISTANT');
     const startsNewRequest = /^(?:please|can you|could you|i need|i want|i'm|im|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
@@ -83,7 +83,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
         ...(recipientEmail ? { recipientEmail } : {})
       }, missing: []
     }] : (!shouldConfirmAnswer ? (testIntents.length ? testIntents : ['SMALL_TALK_GREETING']).map(intent => {
-      const submittedReference = rawText.match(/^\\s*(?:i\\s+)?submitted\\s*:\\s*(.+)$/i)?.[1]?.trim();
+      const submittedReference = rawText.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i)?.[1]?.trim();
       return {
         intent, summary: 'test-only downstream handler classification', evidence: rawText,
         confidence: 0.99,
