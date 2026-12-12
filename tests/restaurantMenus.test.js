@@ -151,6 +151,41 @@ test('stock approval rejects a snapshot that changes price or other menu data', 
   assert.equal(batches, 0);
 });
 
+test('stock change commits only with an exact hashed one-use approval reservation', async () => {
+  const expectedItemsJson = JSON.stringify([
+    { id: 'menu_1', name: 'Chicken burger', priceCents: 6500 },
+    { id: 'menu_2', name: 'Chips', priceCents: 2500 }
+  ]);
+  const nextItemsJson = JSON.stringify([
+    { id: 'menu_1', name: 'Chicken burger', priceCents: 6500, available: false },
+    { id: 'menu_2', name: 'Chips', priceCents: 2500 }
+  ]);
+  const payloadHash = await hashApprovalPayload({
+    ownerPhone: '+27820000000', restaurantId: 'rest_1', itemId: 'menu_1',
+    expectedItemsJson, nextItemsJson, available: false
+  });
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { const statement = { sql, args }; statements.push(statement); return statement; } };
+    },
+    async batch(batch) {
+      assert.equal(batch.length, 3);
+      return batch.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await new RestaurantMenuService(db).updateItemAvailabilityWithApproval({
+    ownerPhone: '+27820000000', restaurantId: 'rest_1', itemId: 'menu_1',
+    available: false, expectedItemsJson, nextItemsJson,
+    approvalId: 'restaurant-stock:single-use', payloadHash, expiresAt: Date.now() + 60000
+  });
+  assert.deepEqual(result, { updated: true });
+  assert.match(statements[0].sql, /mrai_action_approval_locks/);
+  assert.match(statements[0].sql, /mrai_action_approval_tombstones/);
+  assert.match(statements[1].sql, /terminal_state/);
+  assert.match(statements[2].sql, /DELETE FROM mrai_action_approval_locks/);
+});
+
 test('stock approval hash must bind the exact item, snapshots and availability', async () => {
   let batches = 0;
   const db = { batch: async () => { batches++; return []; }, prepare: () => ({ bind: () => ({}) }) };
