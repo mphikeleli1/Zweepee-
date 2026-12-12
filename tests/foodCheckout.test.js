@@ -668,3 +668,22 @@ test('food basket review provides removal controls and keeps checkout available'
   assert.equal(screen.buttons.some(button => button.reply?.id === 'proceed_delivery'), true);
   assert.match(screen.text, /Chicken burger.*× 2/);
 });
+
+
+test('food courier quote expiry is deferred until restaurant confirms preparation is ready', async () => {
+  const { isFoodCourierQuoteExpiredWhenReady } = await import('../src/worker.js');
+  const now = 1800000000000;
+  const expiredQuote = now - 60_000;
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'PREPARING', quote_expires_at: expiredQuote
+  }, now), false);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'DELAYED', quote_expires_at: expiredQuote
+  }, now), false);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'READY', quote_expires_at: expiredQuote
+  }, now), true);
+  assert.equal(isFoodCourierQuoteExpiredWhenReady({
+    prep_status: 'READY', quote_expires_at: now + 60_000
+  }, now), false);
+});
