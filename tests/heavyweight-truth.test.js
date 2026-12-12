@@ -1,3 +1,4 @@
+import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
@@ -219,7 +220,7 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
       return {
         bind() {
           return {
-            first: async () => row,
+            first: async () => (String(sql).includes('sentinel_approvals') || String(sql).includes('employment_applications') || String(sql).includes('mrai_executions') ? null : row),
             run: async () => ({ meta: { changes: 1 } })
           };
         }

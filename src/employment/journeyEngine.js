@@ -688,16 +688,18 @@ export class EmploymentJourneyEngine {
     for (const vacancy of matches.vacancies || []) {
       const result = await this.db.prepare(`
         INSERT INTO employment_applications
-          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
-        SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
+          (application_id, application_ref, candidate_id, vacancy_id, status, approval_status,
+           approval_expires_at, created_at, updated_at)
+        SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?, ?
         FROM employment_candidates
         WHERE candidate_id = ? AND application_mandate = 1
         ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
           application_ref=excluded.application_ref,
           status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
+          approval_expires_at=excluded.approval_expires_at,
           updated_at=excluded.updated_at
         WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
-      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
+      `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now() + 24 * 60 * 60 * 1000, now(), now(), candidateId).run();
       queued += Number(result.meta?.changes || 0);
     }
     return { success: true, status: queued ? 'QUEUED' : 'NO_MATCHING_VACANCIES', queued, vacancies: matches.vacancies || [] };
@@ -714,10 +716,11 @@ export class EmploymentJourneyEngine {
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL'
-        AND a.approval_status = 'PENDING' AND v.status = 'ACTIVE'
-        AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND a.approval_status = 'PENDING' AND a.approval_expires_at > ?
+        AND v.status = 'ACTIVE' AND v.source_verified = 1
+        AND (v.expires_at IS NULL OR v.expires_at > ?)
       ORDER BY a.created_at DESC LIMIT ?
-    `).bind(phoneNumber, now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
+    `).bind(phoneNumber, now(), now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
     return { success: true, applications: result.results || [] };
   }
 
@@ -726,7 +729,7 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+      SELECT a.application_id, a.status, a.application_ref, a.approval_expires_at, c.candidate_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url
       FROM employment_applications a
@@ -744,10 +747,17 @@ export class EmploymentJourneyEngine {
       return { success: false, status: 'VACANCY_STALE' };
     }
     const approvedAt = now();
+    const approvalExpiresAt = Number(row.approval_expires_at || 0);
+    if (!approvalExpiresAt || approvalExpiresAt <= approvedAt) {
+      await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND (approval_expires_at IS NULL OR approval_expires_at <= ?)`)
+        .bind(approvedAt, row.application_id, approvedAt).run();
+      await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
+      return { success: false, status: 'APPROVAL_EXPIRED' };
+    }
     const updated = await this.db.prepare(`
       UPDATE employment_applications
       SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
-      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING' AND approval_expires_at > ?
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
@@ -759,7 +769,7 @@ export class EmploymentJourneyEngine {
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
+    `).bind(approvedAt, approvedAt, row.application_id, approvedAt, phoneNumber, approvedAt).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }

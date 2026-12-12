@@ -41,9 +41,11 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { INTENT_WHITELIST } from './intentLayer.js';
+import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1035,55 +1037,6 @@ export default {
 
         const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB, env);
         const transportAdapter = new WhatsAppTransportAdapter(providerType, env);
-        inboundPhase = 'SIDE_EFFECT';
-        if (!buttonPayload && /^(google|gmail)\s+(status|accounts)|^(my )?connected accounts[.! ]*$/i.test(String(messageText || '').trim())) {
-          try {
-            const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google account linking is not configured yet.' });
-            } else {
-              const accounts = await oauth.listAccounts(sender);
-              await transportAdapter.sendMessage(sender, {
-                text: accounts.length
-                  ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
-                  : 'No Google account is connected yet. Send *CONNECT GOOGLE* to link one.'
-              });
-            }
-          } catch (error) {
-            console.error('[google-oauth] status failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
-          }
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-
-        // A user can link their own Google account directly from WhatsApp.
-        // OAuth consent happens at Google; no password or token is requested in chat.
-        inboundPhase = 'SIDE_EFFECT';
-        if (!buttonPayload && /^(connect|link)\s+(my\s+)?(google|gmail|personal\s+gmail|google\s+account|google\s+workspace)(\s+account)?[.! ]*$/i.test(String(messageText || '').trim())) {
-          try {
-            const oauth = sessionEngine.universalExecution?.googleOAuth;
-            if (!oauth) {
-              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. The Google OAuth client, encryption secret and D1 setup must be completed first. No account access has been requested.' });
-            } else {
-              console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
-                userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
-                  Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')),
-                providerType, dbBindingPresent: !!env?.DB?.prepare,
-                runtimeOAuthPresent: !!oauth,
-                timestamp: Math.floor(Date.now() / 1000)
-              }));
-              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
-              await transportAdapter.sendMessage(sender, {
-                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
-              });
-            }
-          } catch (error) {
-            console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
-            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. The connection setup may still need its database migration or Google credentials. Nothing has been connected.' });
-          }
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        inboundPhase = 'SIDE_EFFECT';
         if (greenMessage?.media?.kind === 'document') {
           const fileName = String(greenMessage.media.fileName || 'document').slice(0, 120);
           if (!/\.(pdf|doc|docx)$/i.test(fileName)) {
@@ -1166,14 +1119,73 @@ export default {
             frontDoorAiFailure = 'AI binding not configured';
           }
         }
-        const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
-          : [];
+        // Convert raw model output into the one bounded contract accepted by routing.
+        // Provider message IDs bind the envelope to the deduplicated inbound event;
+        // a per-delivery nonce is used only for providers that supply no message ID.
+        const interpretationMessageId = inboundMessageId || crypto.randomUUID();
+        const interpretationEnvelopeResult = createInterpretationEnvelope({
+          interpretationResult: frontDoorInterpretation,
+          messageId: interpretationMessageId,
+          actorId: sender,
+          rawText: incomingForIntent,
+          allowedIntents: INTENT_WHITELIST
+        });
+        const interpretationEnvelope = interpretationEnvelopeResult.ok
+          ? interpretationEnvelopeResult.envelope
+          : null;
+        const frontDoorTasks = interpretationEnvelope?.tasks || [];
         const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Google account actions are dispatched only after AI has classified the
+        // user's message into a dedicated capability intent. Natural-language
+        // wording is interpreted by AI; these branches do not parse user phrases.
+        inboundPhase = 'SIDE_EFFECT';
+        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'GOOGLE_STATUS')) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google account status is not available because the connection is not configured yet.' });
+            } else {
+              const accounts = await oauth.listAccounts(sender);
+              await transportAdapter.sendMessage(sender, {
+                text: accounts.length
+                  ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
+                  : 'No Google account is connected yet. Ask me to connect your Google account when you are ready.'
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] status failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not check Google account status right now.' });
+          }
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-status' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!buttonPayload && frontDoorTasks.some(task => task.intent === 'GOOGLE_CONNECT')) {
+          try {
+            const oauth = sessionEngine.universalExecution?.googleOAuth;
+            if (!oauth) {
+              await transportAdapter.sendMessage(sender, { text: 'Google connection is not configured yet. No account access has been requested.' });
+            } else {
+              console.log('[google-oauth] whatsapp-connect-request', JSON.stringify({
+                userFingerprint: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(sender))).then(bytes =>
+                  Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('')),
+                providerType, dbBindingPresent: !!env?.DB?.prepare,
+                runtimeOAuthPresent: !!oauth,
+                timestamp: Math.floor(Date.now() / 1000)
+              }));
+              const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
+              await transportAdapter.sendMessage(sender, {
+                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+              });
+            }
+          } catch (error) {
+            console.error('[google-oauth] connect start failed:', error?.message || 'unknown');
+            await transportAdapter.sendMessage(sender, { text: 'I could not start Google account linking yet. Nothing has been connected.' });
+          }
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Consent is a deterministic WhatsApp control, not a general-assistant intent.
         // Handle it from KV before database-dependent job matching so YES cannot be
@@ -1183,12 +1195,12 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
-          if (affirmativeConsent && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
             await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1198,26 +1210,28 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
+          
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
           const startJobSearch = isJobSearchRequest;
-          const sendCvCommand = isCvDeliveryCommand(incoming);
+          const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
-          const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
-          const cancelJobSearch = /^(cancel|pause|stop|exit)( my)? job search$/i.test(incoming) || /^(cancel|pause|stop|exit) jobs$/i.test(incoming);
+          const jobSearchControl = frontDoorTasks.find(task => task.intent === 'JOB_SEARCH_CONTROL');
+          const jobSearchControlAction = String(jobSearchControl?.entities?.action || '').toUpperCase();
+          const resumeJobSearch = hasSavedJobState && jobSearchControlAction === 'RESUME';
+          const cancelJobSearch = hasSavedJobState && ['CANCEL', 'PAUSE'].includes(jobSearchControlAction);
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
 
@@ -1328,8 +1342,8 @@ export default {
                 const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\n' +
+                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
                     : 'Your job-search permission is already saved. No applications are waiting for approval.';
@@ -1337,7 +1351,7 @@ export default {
                 employmentStage = 'find-matching-vacancies';
                 const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                   : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
               }
             }
@@ -1360,15 +1374,15 @@ export default {
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — your decision is required for each one:*\\n' +
-                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                ? '*Current verified job matches — your decision is required for each one:*\n' +
+                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
                   : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
-                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
@@ -1384,7 +1398,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && interpretationEnvelope.activeJourneyResponse.answerValue ? interpretationEnvelope.activeJourneyResponse.answerValue : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1560,14 +1574,14 @@ export default {
           }
         }
         const innerHandle = sessionEngine.handleIncomingMessage.bind(sessionEngine);
-        sessionEngine.handleIncomingMessage = async (id, text, btn, loc) => {
+        sessionEngine.handleIncomingMessage = async (id, text, btn, loc, envelope, expectedMessageId) => {
           let incoming = text;
           if (!btn && /^[1-9]$/.test(String(text || '').trim())) {
             const s1 = await sessionEngine.getSession(id);
             const mapped = s1.lastOptions?.[Number(String(text).trim()) - 1];
             if (mapped) { btn = mapped; incoming = ''; }
           }
-          const res = await innerHandle(id, incoming, btn, loc);
+          const res = await innerHandle(id, incoming, btn, loc, envelope, expectedMessageId);
           const s2 = await sessionEngine.getSession(id);
           s2.lastOptions = (res?.buttons || []).map((b) => b?.reply?.id || b?.id).filter(Boolean);
           await sessionEngine.saveSession(id, s2);
@@ -1594,7 +1608,7 @@ export default {
         }
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
-        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, interpretationEnvelope, interpretationMessageId);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
@@ -2176,7 +2190,7 @@ export default {
       const reviewer = String(body.reviewer || '').trim();
       const evidence = String(body.evidenceReference || '').trim();
       if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
-          evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence)) {
+          evidence.length < 8 || evidence.length > 500 || /[\\r\n<>]/.test(evidence)) {
         return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });

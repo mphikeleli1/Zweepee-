@@ -33,6 +33,11 @@ export async function audit(kv, waId, entry) {
 }
 
 export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now(), db = null) {
+  // KV has no atomic compare-and-consume primitive. Never authorize an external
+  // side effect from a KV-only approval record in a deployed Worker.
+  if (!db?.prepare && kv) {
+    return '🛡️ Approval is temporarily unavailable because secure single-use approval storage is not connected. Nothing has been sent or called. Please try again later.';
+  }
   const payload = { action, ref, to, text, ...(action === 'PLACE_PHONE_CALL' ? { actionId: crypto.randomUUID() } : {}) };
   const rec = { payload, hash: await hashPayload(payload), expires: now + APPROVAL_TTL_MS };
   if (db?.prepare) {
@@ -64,6 +69,11 @@ export const isNo = (t) => /^\s*(no|n|nope|cancel|stop|don'?t send|do not send)\
 export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(), db = null } = {}) {
   const yes = isYes(text); const no = isNo(text);
   if (!yes && !no) return null;
+  // Preserve the in-memory fallback for isolated unit tests, but fail closed
+  // whenever a real KV binding is present without atomic D1 storage.
+  if (!db?.prepare && kv) {
+    return { text: '🛡️ I cannot safely verify or consume that approval right now because secure single-use approval storage is unavailable. No action has been performed. Please try again later.' };
+  }
   let rec = null;
   if (db?.prepare) {
     if (yes && viaVoice) {
@@ -81,7 +91,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   if (!rec) return null;
   if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
   if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
-  if (now > rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
+  if (now >= rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
   if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }
   await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
   return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
