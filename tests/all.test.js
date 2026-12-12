@@ -595,7 +595,7 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   assert.equal(jobPricingSenior.jobMatchingFeeCents, 360000, 'Senior executive must be 12% placement fee = R3,600');
 });
 
-test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Override', async () => {
+test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow release block', async () => {
   // 1. Dynamic Per-Affiliate Referral Commission
   const defaultRef = calculatePricing({
     intentMode: 'SERVICE_REFERRAL',
@@ -644,7 +644,7 @@ test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Ov
   await sessionEngine.saveSession('buyer_john', session);
 
   const response = await sessionEngine.handleIncomingMessage('buyer_john', 'Release escrow now');
-  assert.ok(response.text.includes('Escrow Funds Released'));
+  assert.doesNotMatch(response.text, /Escrow Funds Released|approved early release/i);
 });
 
 test('28. Multi-Stop Tour Splitting (>3 Pickups) & Partial Fulfillment Refunds', async () => {
