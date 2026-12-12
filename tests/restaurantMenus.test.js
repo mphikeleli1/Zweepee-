@@ -654,8 +654,9 @@ test('only the registered restaurant owner can accept a pending order once', asy
   const accepted = await service.decideOrder('+27820000000', 'food-12345678', 'ACCEPTED_BY_RESTAURANT');
   assert.equal(accepted.updated, true);
   assert.equal(accepted.customerPhone, '+27821111111');
-  assert.equal(updates.length, 1);
+  assert.equal(updates.length, 2);
   assert.match(updates[0].sql, /status='PENDING_RESTAURANT'/);
+  assert.match(updates[1].sql, /restaurant_order_customer_notifications/);
   assert.match(updates[0].sql, /EXISTS\s*\(/);
   assert.match(updates[0].sql, /m\.items_json=\?/);
 });
@@ -692,8 +693,9 @@ test('restaurant cannot accept an order after its menu price or availability cha
   assert.equal(result.updated, false);
   assert.equal(result.reason, 'MENU_CHANGED');
   assert.equal(result.customerPhone, '+27821111111');
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
   assert.match(writes[0].sql, /REJECTED_BY_RESTAURANT/);
+  assert.match(writes[1].sql, /restaurant_order_customer_notifications/);
 });
 
 
