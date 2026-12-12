@@ -334,6 +334,12 @@ export class LeverApplicationAdapter {
       formData.personalInformation = Array.isArray(formData.personalInformation) ? formData.personalInformation : [];
       formData.customQuestions = Array.isArray(formData.customQuestions) ? formData.customQuestions : [];
       formData.urls = Array.isArray(formData.urls) ? formData.urls : [];
+      const requiredEeo = Object.entries(formData.eeoQuestions || {})
+        .filter(([, question]) => question?.required === true)
+        .map(([key, question]) => clean(question.text || question.prompt || key));
+      if (requiredEeo.length) {
+        return { success: false, status: 'LEVER_EEO_FIELDS_REQUIRE_EMPLOYER_PORTAL', missing: requiredEeo };
+      }
       const formJson = stableJson(formData);
       if (formJson.length > 256 * 1024) {
         return { success: false, status: 'LEVER_APPROVAL_FORM_TOO_LARGE' };
