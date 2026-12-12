@@ -47,6 +47,16 @@ export function getGoogleWorkspaceJourneyContext(session = {}) {
       currentQuestion: questions[draft.step] || 'Please provide the requested detail.',
       answerContract: { type: 'free_text' } };
   }
+  if (session?.driveFolderDraft?.step) {
+    return { type: 'google_drive_folder_draft', step: session.driveFolderDraft.step,
+      currentQuestion: 'What should the new Google Drive folder be called?',
+      answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveWriteDraft?.step) {
+    return { type: 'google_drive_file_draft', step: session.driveWriteDraft.step,
+      currentQuestion: session.driveWriteDraft.step === 'name' ? 'What should the new Drive file be called?' : 'What exact text should be saved in the file?',
+      answerContract: { type: 'free_text' } };
+  }
   if (session?.googleDocDraft?.step) {
     return { type: 'google_docs_draft', step: session.googleDocDraft.step,
       currentQuestion: session.googleDocDraft.step === 'title' ? 'What should the document be called?' : 'What should the document contain?',
@@ -88,6 +98,8 @@ export function buildJourneyStateSnapshot(session = {}, employment = null) {
       universalEmailDraft: session?.universalEmailDraft ? { step: session.universalEmailDraft.step || null, accountEmail: session.universalEmailDraft.accountEmail || null } : null,
       workspaceDraft: session?.workspaceDraft ? { kind: session.workspaceDraft.kind || null, step: session.workspaceDraft.step || null, accountEmail: session.workspaceDraft.accountEmail || null } : null,
       googleDocDraft: session?.googleDocDraft ? { step: session.googleDocDraft.step || null, accountEmail: session.googleDocDraft.accountEmail || null } : null,
+      driveFolderDraft: session?.driveFolderDraft ? { step: session.driveFolderDraft.step || null, accountEmail: session.driveFolderDraft.accountEmail || null } : null,
+      driveWriteDraft: session?.driveWriteDraft ? { step: session.driveWriteDraft.step || null, accountEmail: session.driveWriteDraft.accountEmail || null } : null,
       driveManagementDraft: session?.driveManagementDraft ? { mode: session.driveManagementDraft.mode || null, step: session.driveManagementDraft.step || null, accountEmail: session.driveManagementDraft.accountEmail || null } : null,
       driveBrowseDraft: session?.driveBrowseDraft ? { step: session.driveBrowseDraft.step || null, accountEmail: session.driveBrowseDraft.accountEmail || null } : null,
       driveFileResults: session?.driveFileResults ? { fileIds: (session.driveFileResults.files || []).map(file => file.id).slice(0, 20) } : null,
