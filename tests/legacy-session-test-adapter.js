@@ -35,7 +35,8 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       : '';
     const submissionAnswer = pendingSubmission && /^(submit|cancel)[.! ]*$/i.test(rawText)
       ? normalised.replace(/[.! ]+$/g, '')
-      : '';
+      : pendingSubmission && /^\s*(?:i\s+)?submitted\s*:\s*.+$/i.test(rawText)
+        ? rawText.trim() : '';
     const sentinelAnswer = session.offer && /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop)[.! ]*$/i.test(rawText)
       ? (/^(yes|y|yes send|yes please|confirm|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
       : '';
