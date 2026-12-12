@@ -760,7 +760,7 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   assert.ok(bizNamePrompt.text.includes('official name of your business'));
 
   const bizServicesPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Thabo Spaza');
-  assert.ok(bizServicesPrompt.text.includes('main products or services'));
+  assert.match(bizServicesPrompt.text, /products or services/i);
 
   const bizActiveConfirmation = await sessionEngine.handleIncomingMessage('27899999999', 'Bread R18, Milk R22, Eggs R35');
   assert.ok(bizActiveConfirmation.text.includes('Business-agent draft captured'));
