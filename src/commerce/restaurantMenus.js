@@ -91,10 +91,16 @@ export class RestaurantMenuService {
   async finishFoodDeliveryRecoveryQuote(orderId, state, reason = null, now = Date.now()) {
     if (!this.db || !['OFFERED','UNCERTAIN','REJECTED'].includes(state) ||
         !String(orderId || '').trim()) return false;
+    const safeReason = reason ? String(reason).slice(0, 90) : 'UNKNOWN';
     const result = await this.db.prepare(`UPDATE restaurant_orders
-      SET recovery_quote_state=?, recovery_quote_error=?, updated_at=?
+      SET recovery_quote_state=?, recovery_quote_error=?,
+          courier_booking_error=CASE WHEN ?='REJECTED' THEN ? ELSE courier_booking_error END,
+          courier_failure_customer_notice_state=CASE WHEN ? IN ('REJECTED','UNCERTAIN') THEN 'PENDING' ELSE courier_failure_customer_notice_state END,
+          courier_failure_owner_notice_state=CASE WHEN ? IN ('REJECTED','UNCERTAIN') THEN 'PENDING' ELSE courier_failure_owner_notice_state END,
+          updated_at=?
       WHERE order_id=? AND recovery_quote_state='PROCESSING'`)
-      .bind(state, reason ? String(reason).slice(0, 120) : null, Number(now), String(orderId)).run();
+      .bind(state, safeReason, state, 'RECOVERY_QUOTE_FAILED:' + safeReason,
+        state, state, Number(now), String(orderId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
