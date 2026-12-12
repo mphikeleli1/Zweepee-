@@ -53,7 +53,7 @@ export class FoodRefundService {
       SELECT ?, ?, ?, ?, 'ZAR', 'AWAITING_REVIEW', ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM restaurant_orders
-        WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+        WHERE order_id=? AND status IN ('PAID','DELIVERY_FAILED') AND payment_status='PAID'
           AND payment_split_state='VERIFIED'
           AND (
             (status='PAID' AND courier_booking_state='REJECTED' AND courier_booking_id IS NULL)
@@ -125,7 +125,7 @@ export class FoodRefundService {
         AND EXISTS (
           SELECT 1 FROM restaurant_orders o
           WHERE o.order_id=food_refunds.order_id
-            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.status IN ('PAID','DELIVERY_FAILED') AND o.payment_status='PAID'
             AND o.payment_split_state='VERIFIED'
             AND (
               (o.status='PAID' AND o.courier_booking_state='REJECTED' AND o.courier_booking_id IS NULL)
