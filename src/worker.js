@@ -46,6 +46,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { RULEBOOK_FLOW_REGISTRY } from './lib/ruleBookRegistry.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1107,6 +1108,22 @@ export default {
         // Google Workspace drafts answerable only when the whole message
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedRuleBookFlow = savedWhatsAppSession?.flow;
+        const activeRuleBook = savedRuleBookFlow?.rb ? RULEBOOK_FLOW_REGISTRY[savedRuleBookFlow.rb] : null;
+        const activeRuleBookProblem = activeRuleBook?.problems?.find(problem => problem.id === savedRuleBookFlow?.problem);
+        const activeRuleBookQuestion = activeRuleBookProblem?.questions?.[Number(savedRuleBookFlow?.i) || 0];
+        const activeRuleBookPrompt = activeRuleBookQuestion
+          ? (typeof activeRuleBookQuestion.prompt === 'function' ? activeRuleBookQuestion.prompt(savedRuleBookFlow) : activeRuleBookQuestion.prompt)
+          : (savedRuleBookFlow && activeRuleBook ? activeRuleBook.clarifyQuestion : null);
+        const activeRuleBookJourney = savedRuleBookFlow && activeRuleBook
+          ? {
+              type: 'rulebook',
+              step: `${savedRuleBookFlow.rb}:${savedRuleBookFlow.problem || 'CLARIFY'}:${Number(savedRuleBookFlow.i) || 0}`,
+              currentQuestion: String(activeRuleBookPrompt || 'Please clarify which issue you need help with.'),
+              answerContract: { type: 'text' },
+              knownFields: Object.keys(savedRuleBookFlow.answers || {})
+            }
+          : null;
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1162,7 +1179,7 @@ export default {
           };
           return null;
         })();
-        const activeJourneyContext = whatsappJourney ||
+        const activeJourneyContext = whatsappJourney || activeRuleBookJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
             ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
