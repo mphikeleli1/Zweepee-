@@ -3567,7 +3567,7 @@ export class WhatsAppSessionEngine {
               transactionId: txId,
               customerPhone: waId,
               restaurantId: item.storeId,
-              itemName: cart.map(entry => entry.name).join(', '),
+              itemName: cart.map(entry => `${entry.name} x${entry.quantity || 1}`).join(', '),
               itemPriceCents: goodsSubtotalCents,
               items: cart.map(entry => ({ id: entry.id, name: entry.name, priceCents: entry.priceCents, quantity: entry.quantity || 1 })),
               deliveryAddress: session.activeAddress,
@@ -3590,7 +3590,7 @@ export class WhatsAppSessionEngine {
                 foodOrderId: order.order_id,
                 to: order.ownerPhone,
                 ref: order.order_id,
-                text: `🍽️ *New mrAI order request*\n\nOrder: *${order.order_id}*\nCustomer: ${waId}\nItem: ${item.name}\nItem price: R${(item.priceCents / 100).toFixed(2)}\nDelivery: ${session.activeAddress}\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\n\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
+                text: `🍽️ *New mrAI order request*\n\nOrder: *${order.order_id}*\nCustomer: ${waId}\nItems:\n${cart.map(entry => `• ${entry.name} × ${entry.quantity || 1} — R${((entry.priceCents * (entry.quantity || 1)) / 100).toFixed(2)}`).join('\n')}\nFood subtotal: R${(goodsSubtotalCents / 100).toFixed(2)}\nDelivery: ${session.activeAddress}\nCustomer total: R${(session.pricing.customerTotalCents / 100).toFixed(2)}\n\nCourier quote expires: ${new Date(quoteExpiry).toLocaleString('en-ZA')}\n\nReply *ACCEPT ORDER ${order.order_id}* or *REJECT ORDER ${order.order_id}*. Do not prepare the order until payment and courier booking are separately confirmed.`
               }]
             };
           } catch (error) {
