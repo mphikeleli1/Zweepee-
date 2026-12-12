@@ -3207,10 +3207,10 @@ export default {
         }
         try {
           const message = notice.delivery_status === 'DELIVERED'
-            ? `🎉 *Order delivered*\\n\\nYour restaurant order *${notice.order_id}* has been marked delivered by the courier.`
+            ? `🎉 *Order delivered*\n\nYour restaurant order *${notice.order_id}* has been marked delivered by the courier.`
             : notice.delivery_status === 'FAILED'
-              ? `⚠️ *Delivery failed*\\n\\nThe courier has reported a delivery failure for order *${notice.order_id}*. Your payment and refund status require review; mrAI will not claim a refund has been issued.`
-              : `🚚 *Delivery update*\\n\\nYour order *${notice.order_id}* status: *${notice.delivery_status}*.`;
+              ? `⚠️ *Delivery failed*\n\nThe courier has reported a delivery failure for order *${notice.order_id}*. Your payment and refund status require review; mrAI will not claim a refund has been issued.`
+              : `🚚 *Delivery update*\n\nYour order *${notice.order_id}* status: *${notice.delivery_status}*.`;
           await whatsapp.sendMessage(notice.customer_phone, { text: message });
           await menuService.finishDeliveryStatusNotification(notice.event_id, 'SENT');
         } catch (error) {
@@ -3307,7 +3307,7 @@ export default {
         if (Number(claim?.meta?.changes || 0) !== 1) continue;
         try {
           const eta = new Date(Number(order.prep_revised_deadline_at)).toLocaleString('en-ZA');
-          await whatsapp.sendMessage(order.customer_phone, { text: `⏱️ *Preparation update — order ${order.order_id}*\\n\\nThe restaurant has reported a delay. Its revised preparation ETA is ${eta}. This is an estimate from the restaurant, not a courier ETA. We will arrange collection only after the restaurant confirms the food is ready.` });
+          await whatsapp.sendMessage(order.customer_phone, { text: `⏱️ *Preparation update — order ${order.order_id}*\n\nThe restaurant has reported a delay. Its revised preparation ETA is ${eta}. This is an estimate from the restaurant, not a courier ETA. We will arrange collection only after the restaurant confirms the food is ready.` });
           await env.DB.prepare(`UPDATE restaurant_orders SET prep_delay_customer_notice_state='SENT',
             prep_delay_customer_notice_error=NULL, updated_at=?
             WHERE order_id=? AND prep_delay_customer_notice_state='PROCESSING'`)
@@ -3343,7 +3343,7 @@ export default {
         }
         try {
           const prepTarget = Math.max(10, Math.min(180, Number(order.prep_target_minutes) || 30));
-          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\\n\\nPayment is confirmed. Please start preparing the food now. Your preparation target is ${prepTarget} minutes. When the food is physically ready for collection, reply exactly:\\n*READY ORDER ${order.order_id}*\\n\\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
+          await whatsapp.sendMessage(order.owner_phone, { text: `💳 *Payment verified — begin preparing order ${order.order_id}*\n\nPayment is confirmed. Please start preparing the food now. Your preparation target is ${prepTarget} minutes. When the food is physically ready for collection, reply exactly:\n*READY ORDER ${order.order_id}*\n\nDo not hand the order to anyone until mrAI confirms the courier booking.` });
           await env.DB.prepare(`UPDATE restaurant_orders SET prep_start_owner_notice_state='SENT',
             prep_start_owner_notice_error=NULL, updated_at=? WHERE order_id=? AND prep_start_owner_notice_state='PROCESSING'`)
             .bind(Date.now(), order.order_id).run();
@@ -3440,7 +3440,7 @@ export default {
             continue;
           }
           try {
-            await whatsapp.sendMessage(phone, { text: `🍽️ *Order ${notice.order_id}*\n\n${prepText[column]}` });
+            await whatsapp.sendMessage(phone, { text: `🍽️ *Order ${notice.order_id}*\n\n${stageMessage || prepText[column] || 'Please contact restaurant support for an update.'}` });
             await env.DB.prepare(`UPDATE restaurant_orders SET ${column}='SENT', updated_at=? WHERE order_id=? AND ${column}='PROCESSING'`)
               .bind(Date.now(), notice.order_id).run();
           } catch (error) {
