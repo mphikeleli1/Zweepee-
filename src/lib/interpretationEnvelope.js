@@ -11,6 +11,18 @@ const MAX_EVIDENCE = 200;
 
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+const exactPhoneInSource = (source, value) => {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) return false;
+  const candidates = String(source || '').match(/\+?\d[\d\s().-]{7,}\d/g) || [];
+  return candidates.some(candidate => candidate.replace(/\D/g, '') === digits);
+};
+const exactNumberTokenInSource = (source, value) => {
+  const digits = String(value || '');
+  return /^\d{1,6}$/.test(digits) &&
+    new RegExp('(?:^|\\D)' + digits + '(?:\\D|$)').test(String(source || ''));
+};
 import { getDestinationForIntent } from './destinationRegistry.js';
 import { getRuleBookFlow } from './ruleBookRegistry.js';
 
@@ -71,7 +83,12 @@ export function createInterpretationEnvelope({
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
         );
-        if (name && entity && !(name === 'action' && !allowedControlAction) && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
+        const groundedInSource =
+          (['phoneNumber', 'recipientPhone'].includes(name) && exactPhoneInSource(sourceText, entity)) ||
+          (name === 'documentNumber' && exactNumberTokenInSource(sourceText, entity)) ||
+          (name === 'purpose' && sourceText.toLowerCase().includes(entity.toLowerCase())) ||
+          (!['phoneNumber', 'recipientPhone', 'documentNumber', 'purpose'].includes(name) && sourceCompact.includes(compact(entity)));
+        if (name && entity && !(name === 'action' && !allowedControlAction) && (groundedInSource || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
       }
     }
     validatedTasks.push(Object.freeze({
