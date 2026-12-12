@@ -85,13 +85,13 @@ export class AgentExecutionEngine {
       return { success: false, status: 'NOT_AWAITING_APPROVAL', currentStatus: row.status };
     }
     if (Date.parse(row.expires_at) <= Date.parse(this.clock())) {
-      await this.#setStatus(executionId, 'EXPIRED');
+      await this.#setStatus(executionId, 'EXPIRED', 'AWAITING_APPROVAL');
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
     const payload = (() => { try { return JSON.parse(row.payload_json); } catch { return null; } })();
     const actualHash = await hashExecutionPayload(payload);
     if (!payload || actualHash !== row.payload_hash || approval.payloadHash !== row.payload_hash) {
-      await this.#setStatus(executionId, 'REJECTED');
+      await this.#setStatus(executionId, 'REJECTED', 'AWAITING_APPROVAL');
       return { success: false, status: 'APPROVAL_PAYLOAD_MISMATCH' };
     }
     if (approval.approved !== true || !approval.actorId || approval.actorId !== row.actor_id ||
@@ -170,7 +170,7 @@ export class AgentExecutionEngine {
     } catch (_) {
       // A timeout/exception can happen after the provider accepted the request.
       // Never tell the caller it definitely did not execute, and never auto-retry.
-      await this.#setStatus(executionId, 'EXECUTION_UNCERTAIN');
+      await this.#setStatus(executionId, 'EXECUTION_UNCERTAIN', 'EXECUTING');
       await this.reflectOutcome(row, 'OUTCOME_UNCERTAIN', { status: 'EXECUTION_UNCERTAIN' });
       return {
         success: false,
@@ -190,7 +190,7 @@ export class AgentExecutionEngine {
     if (!validEvidence) {
       const definiteFailure = result?.definiteFailure === true;
       const failureStatus = String(result?.status || 'PROVIDER_RESPONSE_UNVERIFIED').slice(0, 80);
-      await this.#setStatus(executionId, definiteFailure ? 'FAILED' : 'UNVERIFIED_RESPONSE');
+      await this.#setStatus(executionId, definiteFailure ? 'FAILED' : 'UNVERIFIED_RESPONSE', 'EXECUTING');
       await this.reflectOutcome(row, definiteFailure ? 'DEFINITE_FAILURE' : 'OUTCOME_UNCERTAIN', { status: failureStatus });
       return { success: false, status: definiteFailure ? 'DEFINITE_PROVIDER_FAILURE' : 'UNVERIFIED_PROVIDER_RESPONSE', executed: false, executionId };
     }
@@ -228,7 +228,7 @@ export class AgentExecutionEngine {
     const now = this.clock();
     const nowMs = Date.parse(now);
     if (!Number.isFinite(nowMs) || Date.parse(row.expires_at) <= nowMs) {
-      await this.#setStatus(executionId, 'EXPIRED');
+      await this.#setStatus(executionId, 'EXPIRED', 'APPROVED');
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
     if (typeof portalUrl !== 'string' || !/^https:\/\//i.test(portalUrl)) {
@@ -338,9 +338,12 @@ export class AgentExecutionEngine {
     return { success: true, execution: { ...row, evidence } };
   }
 
-  async #setStatus(executionId, status) {
-    await this.db.prepare(
-      'UPDATE agent_executions SET status=?, updated_at=? WHERE execution_id=?'
-    ).bind(status, this.clock(), executionId).run();
+  async #setStatus(executionId, status, expectedStatus) {
+    // A late failure/expiry path must never overwrite a newer concurrent claim
+    // (for example EXECUTING or COMPLETED) with a stale terminal status.
+    if (!expectedStatus) throw new TypeError('EXPECTED_EXECUTION_STATUS_REQUIRED');
+    return this.db.prepare(
+      'UPDATE agent_executions SET status=?, updated_at=? WHERE execution_id=? AND status=?'
+    ).bind(status, this.clock(), executionId, expectedStatus).run();
   }
 }
