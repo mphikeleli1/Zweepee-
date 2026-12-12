@@ -91,7 +91,8 @@ export class ExecutionService {
     if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
     if (previewVersion !== item.previewVersion) throw new Error('APPROVAL_DOES_NOT_MATCH_PREVIEW');
     if (item.state !== EXECUTION_STATES.PREPARED) return this.#public(item);
-    if (!item.expiresAt || Date.parse(this.clock()) >= Date.parse(item.expiresAt)) {
+    const approvalDeadline = Date.parse(item.expiresAt || '');
+    if (!Number.isFinite(approvalDeadline) || Date.parse(this.clock()) >= approvalDeadline) {
       await this.store.compareAndSet(executionId, EXECUTION_STATES.PREPARED, {
         state: EXECUTION_STATES.FAILED, errorCode: 'APPROVAL_EXPIRED', updatedAt: this.clock()
       });
