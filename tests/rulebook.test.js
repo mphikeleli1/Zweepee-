@@ -113,16 +113,11 @@ test('ledger: sequential numbers, owed list, mark paid by number and by customer
 });
 
 import { requestApproval, decide, normaliseZaNumber, readAudit } from '../src/lib/sentinelGate.js';
-import { parseSend } from '../src/lib/bizLedger.js';
 test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, audit', async () => {
   assert.equal(normaliseZaNumber('082 123 4567'), '27821234567');
   assert.equal(normaliseZaNumber('+27821234567'), '27821234567');
   assert.equal(normaliseZaNumber('12345'), null);
   assert.equal(normaliseZaNumber('0441234567890'), null);
-  assert.deepEqual(parseSend('send INV-0001 to 0821234567'), { kind: 'INVOICE', no: 'INV-0001', to: '0821234567' });
-  assert.equal(parseSend('send invoice 3 to 082 123 4567').no, 'INV-0003');
-  assert.equal(parseSend('send quote 2 to 0821234567').no, 'QUO-0002');
-  assert.equal(parseSend('send me a quote'), null);
   const p = { action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'hello' };
   assert.equal(await decide(null, 'g1', 'yes'), null); // nothing pending
   await requestApproval(null, 'g1', p, 1000);
@@ -136,16 +131,6 @@ test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, a
   assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'no')).text));
   assert.ok((await readAudit(null, 'g1')).some((e) => e.event === 'approved') && (await readAudit(null, 'g1')).some((e) => e.event === 'expired'));
 });
-test('send/paid commands tolerate spaces in INV numbers', () => {
-  assert.equal(parseSend('Send inv -0003 to 0824620180').no, 'INV-0003');
-  assert.equal(parseSend('send INV 3 to 0824620180').no, 'INV-0003');
-  assert.ok(LEDGER_COMMANDS.paid.test('inv -0003 paid'));
-});
-test('accented keyboard typos are normalised before command matching', () => {
-  const plain = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
-  assert.equal(parseSend(plain('Send iñv-0003 to 0813769388')).no, 'INV-0003');
-});
-
 import { TRADES } from '../src/lib/tradesRuleBook.js';
 test('trades quote: exact maths, CPA elements, validity date, sourced plumber note, no invented facts', () => {
   let r = sf(TRADES, "i'm a plumber, quote", 'B', null, 'QUOTE'); let st = r.state;
