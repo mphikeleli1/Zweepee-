@@ -2634,7 +2634,7 @@ export class WhatsAppSessionEngine {
         session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
         session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
         session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
-        session.employerRegistrationDraft || session.restaurantMenuDraft ||
+        session.employerRegistrationDraft || session.restaurantMenuDraft || session.heavyweightJourney ||
         session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
       );
       const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
@@ -2659,6 +2659,11 @@ export class WhatsAppSessionEngine {
         if (session.jobOnboardingActive) {
           session.parkedJobOnboarding = true;
           session.jobOnboardingActive = false;
+        }
+        if (session.heavyweightJourney) {
+          session.heavyweightJourney.status = 'PAUSED';
+          session.heavyweightJourney.pausedAt = Date.now();
+          session.heavyweightJourney.stateVersion = (Number(session.heavyweightJourney.stateVersion) || 0) + 1;
         }
         delete session.pendingDestinationClarification;
         let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
@@ -2724,6 +2729,60 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
+    if (session.heavyweightJourney?.destinationId && session.heavyweightJourney.status !== 'PAUSED') {
+      const journey = session.heavyweightJourney;
+      const expectedVersion = Number(journey.stateVersion);
+      const suppliedVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1 || suppliedVersion !== expectedVersion) {
+        return { text: 'Your saved preparation question has changed, so I have not attached this message to it. Nothing was saved. Please send *my tasks* and resume the task to continue safely.' };
+      }
+      if (!aiConfirmedJourneyAnswer || interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\\s+/g, ' ').trim().toLowerCase()) {
+        return { text: 'I still need an answer to the current preparation question. I have not saved this message as an answer. You can send a new request separately, or pause this task first.' };
+      }
+      const guide = getHeavyweightGuide(journey.destinationId);
+      const steps = guide?.steps || [];
+      const currentStep = steps[Number(journey.stepIndex) || 0];
+      if (!currentStep || currentStep.key !== journey.questionKey) {
+        return { text: 'The saved preparation step no longer matches the registered guide. I have not changed your answers. Please resume the task from *my tasks*.' };
+      }
+      if (/\\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\\b/i.test(rawInboundText) || /\\b\\d{13}\\b/.test(rawInboundText)) {
+        return { text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. I have not stored that message. Please answer in general terms.' };
+      }
+      if (!rawInboundText || rawInboundText.length > 600) {
+        return { text: 'Please send a short answer (up to 600 characters), without private numbers or login details. Nothing was saved.' };
+      }
+      journey.answers = journey.answers || {};
+      journey.answers[currentStep.key] = rawInboundText;
+      journey.stepIndex = (Number(journey.stepIndex) || 0) + 1;
+      journey.stateVersion = expectedVersion + 1;
+      const nextStep = steps[journey.stepIndex];
+      if (nextStep) {
+        journey.questionKey = nextStep.key;
+        await this.saveSession(waId, session);
+        return { type: 'HEAVYWEIGHT_GUIDE', text: `Thanks. I have saved that answer for this preparation step.\\n\\n${nextStep.question}\\n\\nPlease do not send ID numbers, passwords, OTPs or bank details.` };
+      }
+      const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, letter => ' ' + letter).replace(/^./, letter => letter.toUpperCase())}:* ${journey.answers[step.key] || 'Not provided'}`).join('\\n');
+      const taskId = journey.orchestrationTaskId;
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find(item => item.id === taskId);
+      if (task) {
+        task.status = 'PREPARATION_READY';
+        task.preparedAt = Date.now();
+        task.preparedAnswers = { ...journey.answers };
+        task.preparedSummary = summary;
+        task.updatedAt = Date.now();
+        if (plan.activeTaskId === taskId) plan.activeTaskId = null;
+        plan.status = plan.tasks.some(item => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
+      }
+      session.lastCompletedHeavyweightJourney = { ...journey, answers: { ...journey.answers }, status: 'COMPLETED' };
+      session.heavyweightJourney = null;
+      await this.saveSession(waId, session);
+      return {
+        type: 'HEAVYWEIGHT_GUIDE',
+        text: `*Your ${journey.destinationLabel || journey.destinationId} preparation summary*\\n\\n${summary}\\n\\n*Preparation checklist*\\n• ${guide.checklist.join('\\n• ')}\\n\\n*Official starting point:* ${guide.officialUrl}\\n${guide.nextStep}\\n\\nThis is preparation only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
+      };
+    }
+
     if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
     if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
