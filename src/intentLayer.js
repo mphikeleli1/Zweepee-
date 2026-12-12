@@ -146,7 +146,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(String(v).toUpperCase()))
         );
-        if (!allowedControlAction && !allowedDestination && !allowedProblem && !inMessage(userText, v)) delete entities[k];
+        if ((k === 'action' && !allowedControlAction) || (!allowedControlAction && !allowedDestination && !allowedProblem && !inMessage(userText, v))) delete entities[k];
         else if (allowedControlAction || allowedProblem) entities[k] = String(v).toUpperCase();
         else if (allowedDestination) entities[k] = getDestinationForIntent(intent, val).id;
       }
@@ -384,7 +384,7 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
   const aiDestination = getDestinationForIntent(intent, entities?.destinationId);
   const intentDestinationId = ({
     SASSA: 'SASSA', TAX_SARS: 'SARS', BUSINESS_REGISTRATION: 'CIPC',
-    LEGAL_HELP: 'LEGAL', HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS',
+    HEALTH_REFERRAL: 'HEALTH', INSURANCE: 'FINANCIAL_REFERRALS',
     TRAVEL_BOOKING: 'TRAVEL', MOVING_TRANSPORT: 'TRANSPORT',
     FOOD_GROCERY_ORDER: 'GROCERY', RETAIL_SHOPPING: 'RETAIL',
     SELL_ITEM: 'RETAIL', BUY_USED_ITEM: 'RETAIL',
@@ -402,11 +402,11 @@ export function resolveOrchestrationRoute(intent, evidence = '', entities = {}) 
     };
   }
   if (matchedDestination && getRuleBookFlow(matchedDestination.id)) {
-    return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+    return { handler: 'RULEBOOK_FLOW', dispatch: matchedDestination.id === 'TRADES' ? 'TRADES_QUOTE_FLOW' : `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
   }
   if (matchedDestination && getHeavyweightGuide(matchedDestination.id)?.steps?.length) {
     if (['HOME_AFFAIRS', 'ACCOMMODATION'].includes(matchedDestination.id) && getRuleBookFlow(matchedDestination.id)) {
-      return { handler: 'RULEBOOK_FLOW', dispatch: `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
+      return { handler: 'RULEBOOK_FLOW', dispatch: matchedDestination.id === 'TRADES' ? 'TRADES_QUOTE_FLOW' : `${matchedDestination.id}_FLOW`, ruleBookId: matchedDestination.id, destinationId: matchedDestination.id, capability: 'guided-preparation-rulebook', availability: 'CONNECTED' };
     }
     return { handler: 'HEAVYWEIGHT_GUIDE', dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: matchedDestination.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
   }
