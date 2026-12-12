@@ -504,6 +504,8 @@ test('D1 execution store encrypts previews, operations and evidence at rest', as
         bind(...args) {
           return {
             async run() {
+              if (sql.includes('INSERT INTO mrai_action_approval_locks')) return {meta:{changes:1}};
+              if (sql.includes('DELETE FROM mrai_action_approval_locks')) return {meta:{changes:1}};
               if (sql.includes('INSERT INTO mrai_executions')) {
                 const [id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at] = args;
                 rows.set(id,{id,user_id,provider,domain,action,account_id,state,preview_version,preview_json,operation_json,submission_json,evidence_json,error_code,created_at,updated_at,expires_at});
