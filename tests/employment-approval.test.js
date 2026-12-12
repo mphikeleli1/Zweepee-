@@ -209,8 +209,12 @@ test('application approval atomically rechecks vacancy freshness and exact actio
   assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
   assert.ok(approvalUpdateSql.includes('mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes("l.action=?"));
-  assert.equal(approvalUpdateArgs.length, 17);
-  assert.equal(approvalUpdateArgs[13], 'SUBMIT_JOB_APPLICATION');
+  assert.equal(approvalUpdateArgs.length, 27);
+  assert.equal(approvalUpdateArgs[23], 'SUBMIT_JOB_APPLICATION');
+  assert.ok(approvalUpdateSql.includes('approved_submission_json=?'));
+  assert.ok(approvalUpdateSql.includes('approved_submission_hash=?'));
+  assert.ok(approvalUpdateSql.includes('c.profile_json=?'));
+  assert.ok(approvalUpdateSql.includes('v.raw_json'));
   assert.ok(batchStatementsSafe(statements, 'DELETE FROM mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes('v.title=?'));
   assert.ok(approvalUpdateSql.includes('v.company_name=?'));
@@ -345,7 +349,9 @@ test('vacancy matching recognises common South African job-title equivalents and
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
-  const snapshot = await approvedSnapshot('Candidate', '27820000006', {});
+  let receivedCandidate = null;
+  let receivedVacancy = null;
+  const snapshot = await approvedSnapshot('Candidate', '27820000006', { email: 'approved@example.com' });
   const db = {
     prepare(sql) {
       return {
@@ -357,7 +363,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_race', candidate_id: 'candidate_1',
                   full_name: 'Candidate', phone_number: '27820000006',
-                  profile_json: '{}', title: 'Cashier', company_name: 'Example',
+                  profile_json: '{"email":"changed-after-approval@example.com"}', title: 'Changed live title', company_name: 'Changed live employer',
                   ...snapshot, application_mandate: 1
                 }] : [] };
               }
@@ -384,8 +390,10 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
   const reflections = [];
   const engine = new EmploymentJourneyEngine(db, {
     application: {
-      submitApplication: async () => {
+      submitApplication: async ({ candidate, vacancy }) => {
         adapterCalls++;
+        receivedCandidate = candidate;
+        receivedVacancy = vacancy;
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
     },
@@ -396,6 +404,8 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
     engine.dispatchQueuedWork({ limit: 1 })
   ]);
   assert.equal(adapterCalls, 1);
+  assert.equal(receivedCandidate.profile.email, 'approved@example.com');
+  assert.equal(receivedVacancy.title, 'Cashier');
   assert.equal(status, 'SUBMITTED');
   assert.equal(reflections.length, 1);
   assert.equal(reflections[0].actorId, '27820000006');
