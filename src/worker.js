@@ -720,7 +720,7 @@ export default {
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
         if (contractId) {
-          const bundle = await contractEngine.getContractEvidenceBundle(contractId);
+          const bundle = await contractEngine.getContractEvidenceBundle(contractId, employerId);
           return new Response(JSON.stringify(bundle), {
             headers: { 'Content-Type': 'application/json' }
           });
