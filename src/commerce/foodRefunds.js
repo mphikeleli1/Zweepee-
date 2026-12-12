@@ -28,7 +28,7 @@ export class FoodRefundService {
       EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
         WHERE r.order_id=o.order_id AND (
           r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
-          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN')
         )) AS has_recovery_exposure
       FROM restaurant_orders o WHERE o.order_id=? LIMIT 1`)
       .bind(id).first();
@@ -73,7 +73,7 @@ export class FoodRefundService {
             SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
             WHERE r.order_id=restaurant_orders.order_id AND (
               r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
-              r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+              r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN')
             )
           )
           AND payment_reference=? AND customer_total_cents=? AND paid_at>=? AND paid_at<=?
@@ -128,7 +128,7 @@ export class FoodRefundService {
       EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
         WHERE r.order_id=o.order_id AND (
           r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
-          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+          r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN')
         )) AS has_recovery_exposure
       FROM restaurant_orders o WHERE o.order_id=? LIMIT 1`)
       .bind(id).first();
@@ -165,7 +165,7 @@ export class FoodRefundService {
               SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
               WHERE r.order_id=o.order_id AND (
                 r.payment_state IN ('PENDING','VERIFIED','UNCERTAIN') OR
-                r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN','REJECTED')
+                r.offer_state IN ('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','BOOKED','UNCERTAIN')
               )
             )
             AND o.payment_reference=food_refunds.payment_reference
