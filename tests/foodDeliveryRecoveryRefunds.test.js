@@ -9,7 +9,7 @@ function makeDb(offerOverrides = {}) {
     paid_at: Date.now(), customer_total_cents: 2400, offer_state: 'REJECTED',
     order_status: 'PAID', delivery_status: null, payment_status: 'PAID',
     payment_split_state: 'VERIFIED', courier_booking_state: 'REJECTED',
-    courier_booking_id: null, ...offerOverrides
+    courier_booking_id: null, order_courier_booking_id: null, ...offerOverrides
   };
   let row = null;
   const db = {
@@ -94,9 +94,19 @@ test('rejected recovery refund is blocked if the original order is no longer saf
 
 test('replacement delivery refund after a booked failed delivery requires explicit delivery failure', async () => {
   const {db}=makeDb({offer_state:'BOOKED',order_status:'DELIVERY_FAILED',delivery_status:'FAILED',
-    courier_booking_state:'BOOKED',courier_booking_id:'replacement-booking-123'});
+    courier_booking_state:'BOOKED',courier_booking_id:'replacement-booking-123',
+    order_courier_booking_id:'replacement-booking-123'});
   const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);
   assert.equal(result.requested,true);
+});
+
+test('booked recovery refund requires the exact failed booking recorded on the parent order', async () => {
+  const {db}=makeDb({offer_state:'BOOKED',order_status:'DELIVERY_FAILED',delivery_status:'FAILED',
+    courier_booking_state:'BOOKED',courier_booking_id:'recovery-booking-123',
+    order_courier_booking_id:'different-booking-456'});
+  const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);
+  assert.equal(result.requested,false);
+  assert.equal(result.reason,'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
 });
 
 test('replacement delivery refund requires two distinct reviewers and a single execution claim', async () => {
