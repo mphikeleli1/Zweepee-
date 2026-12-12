@@ -1426,3 +1426,64 @@ test('replacement quote WhatsApp notices use durable one-attempt recipient claim
   assert.equal(await service.finishFoodDeliveryRecoveryNotice('recovery-approval-0001', 'customer', 'SENT'), true);
   assert.match(statements[3].sql, /customer_notice_state='PROCESSING'/);
 });
+
+
+test('replacement courier booking claim requires verified recovery payment and READY paid order', async () => {
+  const statements = [];
+  const offer = {
+    approval_id: 'food_recovery_0123456789abcdef0123456789abcdef',
+    order_id: 'food_order_123', provider_id: 'picup', provider_quote_id: 'quote-123',
+    quote_expires_at: 500000, payment_state: 'VERIFIED', offer_state: 'BOOKING_PROCESSING',
+    item_name: 'Meal', items_json: null, pickup_address: 'Restaurant address',
+    delivery_address: 'Customer address'
+  };
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.run = async () => ({ meta: { changes: 1 } });
+      statement.first = async () => offer;
+      return statement;
+    }
+  };
+  const result = await new RestaurantMenuService(db).claimFoodDeliveryRecoveryBooking(
+    offer.approval_id, 200000
+  );
+  assert.equal(result.claimed, true);
+  assert.equal(statements.length, 2);
+  assert.match(statements[0].sql, /offer_state='PAYMENT_VERIFIED'/);
+  assert.match(statements[0].sql, /payment_state='VERIFIED'/);
+  assert.match(statements[0].sql, /quote_expires_at>\?/);
+  assert.match(statements[1].sql, /prep_status='READY'/);
+  assert.match(statements[1].sql, /courier_booking_state='REJECTED'/);
+  assert.match(statements[1].sql, /courier_booking_attempt_count<3/);
+});
+
+test('replacement courier booking persistence writes exact provider booking to order and offer', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.first = async () => ({ order_id: 'food_order_123' });
+      return statement;
+    },
+    batch: async (items) => items.map((statement) => {
+      statements.push(statement);
+      return { meta: { changes: 1 } };
+    })
+  };
+  const result = await new RestaurantMenuService(db).recordFoodDeliveryRecoveryBooking({
+    approvalId: 'food_recovery_0123456789abcdef0123456789abcdef',
+    bookingId: 'picup-booking-123', trackingUrl: 'https://track.picup.co.za/123',
+    etaMinutes: 35, bookedAt: 200000
+  });
+  assert.equal(result.updated, true);
+  const orderUpdate = statements.find(x => x.sql.includes("status='COURIER_BOOKED'"));
+  const offerUpdate = statements.find(x => x.sql.includes("offer_state='BOOKED'"));
+  assert.ok(orderUpdate);
+  assert.ok(offerUpdate);
+  assert.match(orderUpdate.sql, /courier_booking_customer_notice_state='PENDING'/);
+  assert.match(offerUpdate.sql, /courier_booking_id=\?/);
+  assert.match(offerUpdate.sql, /courier_booking_state='BOOKED'/);
+});
