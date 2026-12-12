@@ -544,9 +544,11 @@ export class RestaurantMenuService {
       WHERE owner_phone=? AND restaurant_id=? AND status='ACTIVE' AND items_json=?
         AND EXISTS (SELECT 1 FROM mrai_action_approval_locks
           WHERE user_id=? AND approval_id=? AND domain='RESTAURANT_MENU'
-            AND action='UPDATE_ITEM_AVAILABILITY' AND resource_id=? AND payload_hash=? AND expires_at>?)`)
+            AND action='UPDATE_ITEM_AVAILABILITY' AND resource_id=? AND payload_hash=? AND expires_at>?)
+        AND NOT EXISTS (SELECT 1 FROM mrai_action_approval_tombstones
+          WHERE approval_id=?))`)
       .bind(nextItemsJson, now, rawOwner, restaurantId, expectedItemsJson,
-        actorId, approvalId, approvalId, payloadHash, now);
+        actorId, approvalId, approvalId, payloadHash, now, approvalId);
     const tombstone = this.db.prepare(`INSERT INTO mrai_action_approval_tombstones
       (approval_id,user_id,domain,action,resource_id,payload_hash,expires_at,terminal_state,terminal_at)
       SELECT approval_id,user_id,domain,action,resource_id,payload_hash,expires_at,'CONSUMED',?
