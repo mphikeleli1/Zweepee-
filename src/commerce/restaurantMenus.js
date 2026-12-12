@@ -475,37 +475,6 @@ export class RestaurantMenuService {
   async updateMenuItem() {
     return { updated: false, itemName: null, reason: 'CENTRAL_ACTION_APPROVAL_REQUIRED' };
   }
-    const owner = String(ownerPhone || '').trim();
-    const query = String(itemQuery || '').toLowerCase().trim();
-    if (!owner || !query) return { updated: false, ambiguous: false, itemName: null };
-    // Optimistic compare-and-set: never overwrite another owner's concurrent
-    // price/stock edit with a stale JSON snapshot.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const row = await this.db.prepare(
-        'SELECT items_json FROM restaurant_menus WHERE owner_phone=? LIMIT 1'
-      ).bind(owner).first();
-      if (!row) return { updated: false, itemName: null };
-      const original = String(row.items_json || '[]');
-      let items;
-      try { items = JSON.parse(original); } catch { return { updated: false, itemName: null }; }
-      if (!Array.isArray(items)) return { updated: false, itemName: null };
-      const exact = items.filter(entry => String(entry?.name || '').toLowerCase() === query);
-      const matches = exact.length ? exact : items.filter(entry =>
-        String(entry?.name || '').toLowerCase().includes(query) && query.length >= 3);
-      if (matches.length !== 1) return { updated: false, ambiguous: matches.length > 1, itemName: null };
-      const item = matches[0];
-      const extra = mutate(item);
-      const updatedJson = JSON.stringify(items);
-      const now = Date.now();
-      const result = await this.db.prepare(
-        'UPDATE restaurant_menus SET items_json=?, confirmed_at=COALESCE(?, confirmed_at), updated_at=? WHERE owner_phone=? AND items_json=?'
-      ).bind(updatedJson, extra.confirmedAt ?? null, now, owner, original).run();
-      if (Number(result?.meta?.changes || 0) === 1) {
-        return { updated: true, ambiguous: false, itemName: item.name, ...extra };
-      }
-    }
-    return { updated: false, ambiguous: false, conflict: true, reason: 'CONCURRENT_MENU_UPDATE' };
-  }
 
   async updateItemAvailability(ownerPhone, itemQuery, available) {
     if (typeof available !== 'boolean') throw new TypeError('Availability must be an explicit boolean.');
