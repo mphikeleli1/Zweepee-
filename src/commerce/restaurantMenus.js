@@ -1408,7 +1408,7 @@ export class RestaurantMenuService {
     if (!this.db || !String(eventId || '').trim()) return false;
     const result = await this.db.prepare(`UPDATE restaurant_delivery_status_notifications
       SET owner_notification_state='PROCESSING', owner_notification_error=NULL, updated_at=?
-      WHERE event_id=? AND owner_notification_state='PENDING' AND owner_phone IS NOT NULL`)
+      WHERE event_id=? AND owner_notification_state='PENDING' AND owner_phone IS NOT NULL AND TRIM(owner_phone)<>''`)
       .bind(Date.now(), String(eventId)).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
