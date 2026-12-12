@@ -1177,8 +1177,8 @@ export default {
             return {
               type: 'universal-task-plan',
               step: 'AWAITING_TASK_SELECTION',
-              currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task or next task. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
-              answerContract: { type: 'choice', values: [...waiting.map((item) => String(item.id)), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
+              currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task, next task, restart task plus its number, or mark a task done. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
+              answerContract: { type: 'choice', values: [...waiting.flatMap((item) => [String(item.id), 'restart task ' + item.id, 'mark task ' + item.id + ' done']), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
             };
           }
