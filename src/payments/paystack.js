@@ -335,6 +335,7 @@ export class PaystackPaymentGateway {
       transactionId: normalizePaystackTransactionId(data.id),
       // Keep Paystack's actual split evidence intact for deterministic validation.
       split: data.split && typeof data.split === 'object' ? data.split : null,
+      metadata: data.metadata && typeof data.metadata === 'object' ? data.metadata : null,
       feeCents: Number.isSafeInteger(data.fees) && data.fees >= 0 ? data.fees : null,
       paidAt: data.paid_at || null
     };
