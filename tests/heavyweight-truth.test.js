@@ -234,7 +234,8 @@ test('WhatsApp SUBMIT approval fails closed when the destination provider is not
       pendingAgentExecution: {
         executionId: 'exec_whatsapp_test',
         payloadHash,
-        destinationId: 'SARS'
+        destinationId: 'SARS',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
       }
     }),
     put: async (_key, value) => { saved = JSON.parse(value); }
