@@ -2307,6 +2307,7 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
+    const text = String(incomingText || buttonPayload || '').trim();
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
@@ -2787,7 +2788,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not search Google Drive. Your files have not been changed. If Google reports missing access, we can upgrade permissions without deleting the existing connection.' };
       }
     }
-    const text = (incomingText || buttonPayload || '').trim();
+
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
