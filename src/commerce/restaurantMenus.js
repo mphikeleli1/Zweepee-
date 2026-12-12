@@ -978,7 +978,7 @@ export class RestaurantMenuService {
         !/^[A-Za-z0-9._:-]{1,160}$/.test(booking) ||
         !/^[A-Za-z0-9._-]{1,100}$/.test(provider) ||
         reviewerName.length < 2 || reviewerName.length > 120 ||
-        evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence) ||
+        evidence.length < 8 || evidence.length > 500 || /[\r\n<>]/.test(evidence) ||
         !Number.isSafeInteger(eta) || eta <= 0 || eta > 10080 ||
         !Number.isSafeInteger(Number(now)) || Number(now) <= 0) {
       return { updated: false, reason: 'INVALID_COURIER_RECONCILIATION_EVIDENCE' };
