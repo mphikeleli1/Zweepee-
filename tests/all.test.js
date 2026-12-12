@@ -215,6 +215,7 @@ test('8. Agent Factory Draft Cleanup & Validation', async () => {
 
   const draft = factory.createDraft('usr_john', 'John Resto', 'Restaurant');
   assert.equal(draft.status, 'DRAFT');
+  assert.equal(draft.location, null, 'Business agents must not inherit fabricated Johannesburg coordinates');
 
   const validation = factory.validateConfig(draft);
   assert.equal(validation.valid, false);
