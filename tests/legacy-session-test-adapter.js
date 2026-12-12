@@ -60,16 +60,20 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
     const activeFlow = Boolean(session?.flow || session?.heavyweightJourney ||
       session?.pendingDocumentIntake || session?.employerRegistrationDraft ||
       session?.pendingOrchestration?.tasks?.length);
-    const shouldConfirmAnswer = Boolean(answerValue || hasWorkspaceJourney || activeStep || activeFlow);
-    const testIntent = /\b(delete my account|erase my account)\b/i.test(rawText) ? 'ACCOUNT_ERASURE'
-      : /\b(cv|resume|curriculum vitae)\b/i.test(rawText) ? 'CV_REQUEST'
-      : /\b(job|work|employment|vacancy|learnership)\b/i.test(rawText) ? 'JOB_SEEKING'
-      : /\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\b/i.test(rawText) ? 'TRADES_HIRE'
-      : /\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order)\b/i.test(rawText) ? 'FOOD_GROCERY_ORDER'
-      : /\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license)\b/i.test(rawText) ? 'GOV_APPLICATION'
-      : /\b(cancel|complaint|dispute|refund|landlord|fibre)\b/i.test(rawText) ? 'COMPLAINT_DISPUTE'
-      : /\b(pay|payment|paid|invoice|quote|business|stokvel)\b/i.test(rawText) ? 'BUSINESS_HELP'
-      : null;
+    const testIntents = [];
+    if (/\b(delete my account|erase my account)\b/i.test(rawText)) testIntents.push('ACCOUNT_ERASURE');
+    else if (/\b(application status|job applications status|submission status|reference number|portal reference|status of my application)\b/i.test(rawText)) testIntents.push('JOB_APPLICATIONS_STATUS');
+    else if (/\b(cv|resume|curriculum vitae)\b/i.test(rawText)) testIntents.push('CV_REQUEST');
+    if (/\b(job|work|employment|vacancy|learnership|find me a job)\b/i.test(rawText) && !testIntents.includes('CV_REQUEST')) testIntents.push('JOB_SEEKING');
+    if (/\b(plumber|plumbing|electrician|builder|handyman|geyser quote)\b/i.test(rawText)) testIntents.push('TRADES_HIRE');
+    if (/\b(restaurant|food|kfc|burger|grocery|takeaway|menu|delivery|order|zinger|streetwise)\b/i.test(rawText)) testIntents.push('FOOD_GROCERY_ORDER');
+    if (/\b(passport|home affairs|sassa|nsfas|grant|municipal|licence|license|death certificate|marriage certificate)\b/i.test(rawText)) testIntents.push('GOV_APPLICATION');
+    if (/\b(cancel|complaint|dispute|refund|landlord|fibre|unfair dismissal)\b/i.test(rawText)) testIntents.push('COMPLAINT_DISPUTE');
+    if (/\b(pay|payment|paid|invoice|quote|business|stokvel|business agent|create a business)\b/i.test(rawText)) testIntents.push('BUSINESS_HELP');
+    if (/\b(at work|at home|switch location|change location|work address|home address)\b/i.test(rawText)) testIntents.push('WORK_ASSISTANT');
+    const startsNewRequest = /^(?:please|can you|could you|i need|i want|find|book|order|create|make|send|show|check|change|switch|update|cancel|help me|look for|search|tell me about)\b/i.test(rawText);
+    const shouldConfirmAnswer = Boolean(answerValue || ((hasWorkspaceJourney || activeStep || activeFlow) &&
+      !(testIntents.length && startsNewRequest)));
     const tasks = workspaceAction ? [{
       intent: 'WORKSPACE_ACTION', summary: 'Google Workspace action', evidence: rawText,
       confidence: 0.99, entities: {
@@ -78,10 +82,10 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
         ...(workspaceTitle ? { title: workspaceTitle } : {}),
         ...(recipientEmail ? { recipientEmail } : {})
       }, missing: []
-    }] : (!shouldConfirmAnswer ? [{
-      intent: testIntent || 'SMALL_TALK_GREETING', summary: 'test-only downstream handler classification',
-      evidence: rawText, confidence: 0.99, entities: {}, missing: []
-    }] : []);
+    }] : (!shouldConfirmAnswer ? (testIntents.length ? testIntents : ['SMALL_TALK_GREETING']).map(intent => ({
+      intent, summary: 'test-only downstream handler classification', evidence: rawText,
+      confidence: 0.99, entities: {}, missing: []
+    })) : []);
     const stateVersion = session?.heavyweightJourney?.stateVersion ??
       (session?.pendingDocumentIntake ? Number(session.pendingDocumentIntake.stateVersion) || 1 : null) ??
       (session?.employerRegistrationDraft ? Number(session.employerRegistrationDraft.stateVersion) || 1 : null) ??
