@@ -2145,6 +2145,8 @@ test('paid UNRESOLVED food cancellation is customer-owned, one-shot and does not
   assert.match(writes[0].sql, /NOT EXISTS[\s\S]*restaurant_food_delivery_recovery_quotes/);
   assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
   assert.match(writes[1].args[1], /no refund has been submitted yet/i);
+  assert.match(writes[1].args[1], /agreed preparation target and escalation window/i);
+  assert.doesNotMatch(writes[1].args[1], /45-minute preparation escalation/i);
 });
 
 test('courier status callback rejects malformed or oversized booking identifiers before database access', async () => {
