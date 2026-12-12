@@ -76,6 +76,35 @@ export function resolveDestination(input) {
   };
 }
 
+const INTENT_DESTINATION_CATEGORIES = Object.freeze({
+  GOV_APPLICATION: ['GOVERNMENT', 'EDUCATION', 'BUSINESS', 'TRANSPORT', 'AGRICULTURE', 'HOUSING', 'EMPLOYMENT', 'LEGAL', 'HEALTH', 'FINANCE'],
+  LEGAL_HELP: ['LEGAL', 'HOUSING', 'EMPLOYMENT'],
+  HEALTH_REFERRAL: ['HEALTH'],
+  INSURANCE: ['FINANCE'],
+  TAX_SARS: ['GOVERNMENT'],
+  BUSINESS_REGISTRATION: ['BUSINESS'],
+  BUSINESS_HELP: ['BUSINESS', 'PROPERTY', 'TRADES'],
+  TRADES_HIRE: ['TRADES'],
+  JOB_SEEKING: ['EMPLOYMENT'],
+  CV_REQUEST: ['EMPLOYMENT'],
+  CV_DELIVERY: ['EMPLOYMENT'],
+  TRAVEL_BOOKING: ['TRAVEL'],
+  MOVING_TRANSPORT: ['TRANSPORT', 'LOGISTICS'],
+  FOOD_GROCERY_ORDER: ['COMMERCE'],
+  RETAIL_SHOPPING: ['COMMERCE'],
+  SELL_ITEM: ['COMMERCE'],
+  BUY_USED_ITEM: ['COMMERCE'],
+  GIFT_OR_DELIVERY_TO_OTHER: ['COMMERCE', 'LOGISTICS'],
+  MONEY_PAYMENTS: ['PAYMENTS', 'FINANCE'],
+  COMPLAINT_DISPUTE: ['CONSUMER_SERVICES', 'HOUSING', 'GOVERNMENT', 'EMPLOYMENT', 'FINANCE', 'COMMERCE', 'LOGISTICS']
+});
+
+export function isDestinationAllowedForIntent(intent, destinationId) {
+  const destination = DESTINATION_REGISTRY.find(item => item.id === String(destinationId || '').toUpperCase());
+  const categories = INTENT_DESTINATION_CATEGORIES[intent];
+  return !!destination && Array.isArray(categories) && categories.includes(destination.category);
+}
+
 export function getDestination(id) {
   const destination = DESTINATION_REGISTRY.find((item) => item.id === id);
   if (!destination) return null;
