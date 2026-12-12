@@ -2287,10 +2287,11 @@ export default {
         });
         const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
           Number(recoveryOffer.expected_platform_share_cents);
-        const paidAt = payload.data.paid_at ? Date.parse(payload.data.paid_at) : Date.now();
+        const paidAt = typeof payload.data.paid_at === 'string' && payload.data.paid_at.trim()
+          ? Date.parse(payload.data.paid_at) : NaN;
         if (String(payload.data.currency).toUpperCase() !== 'ZAR' ||
             amountCents !== recoveryExpectedAmount || !recoveryEvidence.splitVerified ||
-            !Number.isFinite(paidAt) || paidAt <= 0) {
+            !Number.isFinite(paidAt) || paidAt <= 0 || paidAt > Date.now()) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
             (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
             VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
