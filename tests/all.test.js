@@ -1426,277 +1426,31 @@ test('48. Flight booking and check-in require real provider receipts', async () 
   assert.equal(disruption.success, false);
   assert.equal(disruption.autoRebooked, false);
 });
-test('49. Verification of the 15 Heavyweight Request Render Shapes', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 1: Import 500 phone cases from China', input: 'Import 500 phone cases from China' },
-    { name: 'Request 2: Landlord/geyser/deposit/legal', input: 'Landlord refusing to fix geyser and threatening deposit' },
-    { name: 'Request 3: SASSA/water bill/indigent', input: 'SASSA SRD grant status and water bill indigent relief' },
-    { name: 'Request 4: CIPC + VAT201 + bank + invoicing', input: 'CIPC company registration, VAT201, bank account, and invoicing' },
-    { name: 'Request 5: Medical aid PMB rejection + HPCSA + CMS', input: 'Medical aid PMB rejection appeal to CMS and HPCSA' },
-    { name: 'Request 6: Code 14 job + CV + Z83', input: 'Code 14 driver job with ATS CV and Z83 form' },
-    { name: 'Request 7: Rooibos export to Germany', input: 'Rooibos export to Germany phytosanitary permit' },
-    { name: 'Request 8: CASP grant + borehole + offtake', input: 'CASP grant application for borehole and offtake agreement' },
-    { name: 'Request 9: Flight + hotel + car hire + check-in', input: 'Flight, hotel, car hire, and check-in bundle' },
-    { name: 'Request 10: Unfair dismissal + CCMA + UIF', input: 'Unfair dismissal CCMA LRA 7.11 and UIF claim' },
-    { name: 'Request 11: Used iPhone + escrow + courier + PIN', input: 'Used iPhone purchase with escrow hold and PIN' },
-    { name: 'Request 12: Tshwane rates dispute + valuation + fines', input: 'Tshwane rates dispute valuation objection and fines' },
-    { name: 'Request 13: 10-member stokvel + 1:1 payouts', input: '10-member stokvel rotation payouts' },
-    { name: 'Request 14: Slack + HR email + eFiling download', input: 'Slack notification, HR email, and eFiling download' },
-    { name: 'Request 15: Facebook + R45k FNB invoice + 500 suppliers', input: 'Facebook post R45k FNB invoice to 500 suppliers' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(req.input, /[,;]/, `${req.name} should be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const testPhrases = [
-    // Category 1
-    'Import 500 phone cases from China with customs tariff code and landed cost',
-    'Export 20 tons of macadamia nuts to Rotterdam with EUR.1 certificate and phytosanitary permit',
-    'Clear 10 containers of solar panels at Durban Port with SARS EDI customs declaration',
-    'Cross-border road transport SAD 500 for mining machinery to Zambia',
-    'SARS Customs rebate registration for manufacturing textiles under Schedule 3',
-
-    // Category 2
-    'File CCMA LRA 7.11 case within 30 days for unfair dismissal with proof of service affidavit',
-    'Rental Housing Tribunal complaint against landlord withholding deposit and geyser repair',
-    'Municipal rates valuation objection to City of Tshwane under Section 49',
-    'High Court eviction defense under PIE Act Section 4 with Notice of Intention to Defend',
-    'Building plan objection to City of Joburg under Town Planning Scheme',
-
-    // Category 3
-    'SASSA SRD R370 grant appeal to ITSAA tribunal for stopped grant and back-pay',
-    'Application for municipal indigent water and electricity subsidy in Joburg',
-    'Apply for SASSA Child Support Grant and Foster Care Grant with Childrens Court order',
-    'Apply for SASSA Old Age Pension with means test verification',
-    'NSFAS financial aid appeal for university student with SASA Section 39 school fee exemption',
-
-    // Category 4
-    'Register Pty Ltd on CIPC BizPortal, open FNB business account, setup invoicing',
-    'File CIPC annual returns CoR30.1 and financial accountability supplement FAS',
-    'CIPC external company registration CoR17.1 for foreign business',
-    'Voluntary liquidation and winding-up CoR40.1 for solvent company',
-    'NPO registration with Department of Social Development and Section 18A PBO tax exemption',
-
-    // Category 5
-    'Appeal medical aid PMB rejection to Council for Medical Schemes CMS under Section 47',
-    'HPCSA specialist referral for second medical opinion on chronic condition',
-    'Register traditional health practitioner with THPCA and get flora harvesting permit from DFFE',
-    'CMS healthcare broker accreditation Form BR1 under Section 65',
-    'SABS fire safety compliance certificate for commercial building under SANS 10400-T',
-
-    // Category 6
-    'Apply for CASP agricultural infrastructure grant, borehole WULA, and retail offtake',
-    'Rooibos tea export phytosanitary certificate and EUR.1 to Germany',
-    'Commercial Water Use License Application e-WULAAS Section 21 for farm abstraction',
-    'NEMA Environmental Impact Assessment EIA Basic Assessment Report BAR for commercial site',
-    'Register livestock identification brand mark with DALRRD and SAPS Stock Theft Unit',
-
-    // Category 7
-    'Multi-store KFC and Shoprite groceries in single courier delivery in Sandton',
-    'Pre-owned iPhone P2P purchase with Paystack escrow hold and 6-digit PIN',
-    'Spaza shop bulk FMCG wholesale order from Trade Depot with 1-ton bakkie delivery',
-    'Turnkey travel bundle: JNB to CPT flight, Sea Point hotel, Polo car hire, 1Checkin',
-    'E-hailing vehicle operating license OLTT application and passenger liability',
-
-    // Category 8
-    'Outward integration: post to Slack webhook, send email to HR, download tax clearance from eFiling',
-    'Sentinel Security Gate: post my product to Facebook and send email to 500 suppliers with R45k invoice',
-    'Solar PV net-metering SSEG grid connection request to City Power with CoC',
-    'Cross-border Mukuru cash remittance to Zimbabwe with SADC FinSurv reporting',
-    'Government tender bid preparation SBD 4 and CSD verification for Public Works',
-
-    // Category 9
-    'Deceased estate reporting to Master of High Court J192 and Letters of Executorship',
-    'Rescission of default judgment in High Court and TransUnion credit bureau removal',
-    'Antenuptial Contract ANC with Accrual before Notary Public and Deeds Office registration',
-    'Property transfer duty clearance certificate TDI on SARS eFiling',
-    'SAPS Firearm license renewal SAPS 518a and competency certificate',
-
-    // Category 10
-    'Permanent job Code 14 driver in Ekurhuleni with ATS CV builder and Z83 form',
-    'SETA Workplace Skills Plan WSP/ATR and learnership grant for 10 learners',
-    'Red Seal Electrician trade test ARPL portfolio to QCTO INDLELA center',
-    'SACAA commercial drone remote pilot license RPL and ROC operator certificate',
-    'PSIRA security business registration S1 form and Grade A clearance'
-  ];
-
-  for (let idx = 0; idx < testPhrases.length; idx++) {
-    const phrase = testPhrases[idx];
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, phrase, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(phrase, /[,;]/, `Request ${idx + 1} compound request must be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `Request ${idx + 1} must report loaded rule books`);
-    assert.ok(res.compilerCard.COMPLAINT === phrase, `Request ${idx + 1} compiler card complaint must match input`);
-    assert.ok(res.fourVerbs.understand, `Request ${idx + 1} four verbs understand step must exist`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `Request ${idx + 1} sentinel pause must be declared`);
-    assert.ok(res.fetcherOutputOrGap, `Request ${idx + 1} fetcher output or gap must be declared`);
-    assert.ok(res.finalRenderText, `Request ${idx + 1} final render text must be populated`);
-    assert.equal(res.matchesDeclaredShape, true, `Request ${idx + 1} must match declared render shape`);
-    assert.equal(res.defaultCartFallback, 'N', `Request ${idx + 1} must not fall back to default shopping cart`);
-  }
-});
-
-test('52. Verification of 15 Additional Complex Request Flows (Requests 61-75)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 61: CCMA Section 189 Retrenchment Consultation & Severance Dispute', input: 'Section 189 retrenchment consultation severance dispute' },
-    { name: 'Request 62: CIPC Annual Return Submission & Deregistration Penalty Relief', input: 'CIPC annual return deregistration reinstatement FAS' },
-    { name: 'Request 63: Municipal Property Rates Clearance Certificate (RCC) for Transfer', input: 'Municipal property rates clearance certificate RCC transfer' },
-    { name: 'Request 64: SAPS Firearm License Renewal & Competency Certificate', input: 'SAPS firearm license renewal competency certificate' },
-    { name: 'Request 65: SARS Provisional Tax IRP6 Submission & Penalty Relief', input: 'SARS IRP6 provisional tax return period 2' },
-    { name: 'Request 66: Estate Agency Affairs Board (EAAB/PPRA) Fidelity Fund Certificate', input: 'PPRA fidelity fund certificate renewal FFC' },
-    { name: 'Request 67: Department of Home Affairs Critical Skills Work Visa', input: 'DHA critical skills work visa SAQA' },
-    { name: 'Request 68: Driving License Renewal Slot Booking & Eye Test Certificate', input: 'NaTIS driving license renewal slot eye test' },
-    { name: 'Request 69: National Bargaining Council Dispute & Main Agreement Compliance', input: 'Bargaining council dispute main agreement exemption' },
-    { name: 'Request 70: Home Affairs Birth Certificate Amendment & Paternity Rectification', input: 'DHA birth certificate amendment paternity DNA' },
-    { name: 'Request 71: Corporate Insolvency Liquidation & Voluntary Winding-Up (CoR40.1)', input: 'Insolvency voluntary liquidation CoR40.1 winding-up' },
-    { name: 'Request 72: SASSA Primary Caregiver Grant Transfer', input: 'SASSA caregiver transfer primary caregiver' },
-    { name: 'Request 73: Municipal Building Fire Safety Certificate & Emergency Plan', input: 'Municipal fire safety certificate SANS 10400-T' },
-    { name: 'Request 74: Department of Agriculture Animal Identification Brand Registration', input: 'DALRRD animal brand livestock registration' },
-    { name: 'Request 75: SARS EMP501 Employer Paye Reconciled Declaration', input: 'SARS EMP501 employer PAYE reconciliation' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('51. Verification of 30 Additional Complex Request Flows (Requests 31-60)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 31: Government Tender Submission & CSD Verification', input: 'Government tender bid submission CSD verification' },
-    { name: 'Request 32: Prospecting Right & Mining Permit Application', input: 'DMRE section 27 mining permit prospecting right' },
-    { name: 'Request 33: CIDB Contractor Registration & Grading Upgrade', input: 'CIDB contractor grading upgrade 4GB CE' },
-    { name: 'Request 34: SARS Tax Audit Defense & Voluntary Disclosure Program (VDP)', input: 'SARS tax audit response VDP affidavit' },
-    { name: 'Request 35: Liquor License Application & Provincial Board Hearing', input: 'Provincial liquor license board application' },
-    { name: 'Request 36: Estate Late Deceased Estate & Master of High Court Reporting', input: 'Estate late deceased estate reporting master of the high court' },
-    { name: 'Request 37: CCMA Arbitration & Formal Rescission Application', input: 'CCMA arbitration rule 31 rescission application' },
-    { name: 'Request 38: SASSA Disability Grant Medical Assessment Appeal', input: 'SASSA disability grant medical assessment appeal' },
-    { name: 'Request 39: Municipal Water Connection & Excessive Billing Dispute', input: 'Municipal water connection high water bill dispute' },
-    { name: 'Request 40: SARS Import/Export Customs Trader Registration', input: 'SARS customs trader DA 185 exporter code' },
-    { name: 'Request 41: Property Transfer Duty Clearance & SARS eFiling TDI', input: 'Property transfer duty clearance SARS TDI' },
-    { name: 'Request 42: Artisan QCTO Red Seal Trade Test Registration', input: 'Artisan QCTO red seal trade test ARPL' },
-    { name: 'Request 43: Commercial Agribusiness Crop Offtake & Harvest Insurance', input: 'Agribusiness crop offtake harvest insurance' },
-    { name: 'Request 44: SACAA Commercial Drone Remote Pilot License (RPL) & ROC', input: 'SACAA commercial drone license RPL ROC' },
-    { name: 'Request 45: Private Security Industry (PSIRA) Business Registration', input: 'PSIRA security company registration' },
-    { name: 'Request 46: Cross-Border Transit Permit & SADC Freight Customs Clearance', input: 'SADC cross-border freight transit permit C-BRTA' },
-    { name: 'Request 47: SASSA Foster Child & Child Support Grant Application', input: 'SASSA foster child grant child support grant' },
-    { name: 'Request 48: NPO / NPC Non-Profit Organization Registration & Section 18A Tax', input: 'NPO registration section 18a tax exemption' },
-    { name: 'Request 49: Commercial Water Use License Application (WULA) & DWS Permit', input: 'Commercial water use license WULA DWS permit' },
-    { name: 'Request 50: Environmental Impact Assessment (EIA) & NEMA Clearance', input: 'NEMA environmental impact assessment EIA BAR' },
-    { name: 'Request 51: Municipal Zoning & Land Use Town Planning Scheme', input: 'Municipal SPLUMA zoning town planning scheme' },
-    { name: 'Request 52: National Credit Regulator (NCR) Credit Provider Registration', input: 'NCR credit provider registration section 40' },
-    { name: 'Request 53: Medical Scheme Registration & CMS Broker Accreditation', input: 'CMS broker accreditation medical scheme section 65' },
-    { name: 'Request 54: SASSA Old Age Pension & War Veterans Grant', input: 'SASSA old age pension grant means test' },
-    { name: 'Request 55: High Court Antenuptial Contract (ANC) & Notarial Execution', input: 'High Court antenuptial ANC contract notarial' },
-    { name: 'Request 56: Export Credit Insurance & ECIC Guarantee', input: 'ECIC export credit insurance risk cover' },
-    { name: 'Request 57: SASSA Care Dependency Grant Application', input: 'SASSA care dependency grant child disability' },
-    { name: 'Request 58: SARS Secondary Tax Exemption & Double Taxation Agreement (DTA)', input: 'SARS double taxation DTA exemption declaration' },
-    { name: 'Request 59: Municipal Electrical Substation Connection & Bulk Supply', input: 'Municipal bulk electrical connection substation 3-phase' },
-    { name: 'Request 60: High Court Motion for Rescission of Judgment & Credit Bureau Removal', input: 'High Court rescission of judgment credit judgment removal' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 16: Home Renovation CAD & Municipal Plan Approval', input: 'Home renovation architectural CAD drafting and plan approval' },
-    { name: 'Request 17: One-Tap Commercial Insurance Policy & Claim', input: 'Commercial property insurance policy schedule and claim' },
-    { name: 'Request 18: Foreign Business Formation in SA & FinSurv Direct Investment', input: 'Foreign business formation and FinSurv direct investment clearance' },
-    { name: 'Request 19: Creator Content Licensing, SAMRO & Copyright', input: 'Creator content licensing SAMRO registration and copyright' },
-    { name: 'Request 20: Corporate Compliance Calendar, COIDA & BBBEE Certificate', input: 'Corporate compliance calendar COIDA return of earnings and BBBEE' },
-    { name: 'Request 21: SETA Learnership Grant & Work Experience Coordination', input: 'SETA learnership grant application and WSP' },
-    { name: 'Request 22: Traditional Health Practitioner Registration & Plant Conservation Permit', input: 'Traditional practitioner registration and herbal plant permit' },
-    { name: 'Request 23: Public Transport Commuter Subsidy & Taxi Rank Route Association', input: 'Public transport taxi rank route operating license' },
-    { name: 'Request 24: Vehicle Finance Approval, TransUnion Credit Score & Dealer Licensing', input: 'Vehicle finance pre-approval TransUnion credit score' },
-    { name: 'Request 25: Spaza Shop Bulk FMCG Consortium Sourcing & Direct Delivery', input: 'Spaza shop bulk FMCG consortium order' },
-    { name: 'Request 26: Solar PV Net-Metering Registration & Municipal Grid Feed-In', input: 'Solar PV net-metering grid feed-in application' },
-    { name: 'Request 27: High Court Civil Summons & Eviction Order Defense', input: 'High Court summons unlawful eviction defense' },
-    { name: 'Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal', input: 'NSFAS appeal and school exemption subsidy' },
-    { name: 'Request 29: Cross-Border Remittance, SADC Customs & Mukuru Transfer', input: 'Cross-border Mukuru cash remittance' },
-    { name: 'Request 30: E-Hailing Fleet Vehicle Operator License & OLTT Permit Application', input: 'E-hailing Bolt permit operating license' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
-  const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
+test('retired heavyweight phrase acceptance matrices cannot select a destination or claim execution', () => {
   const engine = new WhatsAppSessionEngine();
-  const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
-  assert.ok(match, 'NSFAS must match a rule book');
-  const text = renderRuleBook(match);
-  assert.ok(text && text.includes('NSFAS'), 'renders real text');
-  assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
-  assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
-  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' });
-  assert.equal(ccma.type, 'HEAVYWEIGHT_GUIDE');
-  assert.ok(ccma.finalRenderText.includes('official provider connection is not live yet'));
-  assert.doesNotMatch(ccma.finalRenderText, /referred|lodged|submitted/i);
+  const phrases = [
+    'Import 500 phone cases from China with customs tariff code and landed cost',
+    'Landlord refusing to fix geyser and threatening deposit',
+    'SASSA SRD grant status and municipal water bill dispute',
+    'CIPC company registration and VAT return',
+    'Medical aid PMB rejection appeal',
+    'Code 14 driver job with ATS CV and Z83 form',
+    'Rooibos export to Germany',
+    'Flight, hotel, car hire and check-in bundle',
+    'Unfair dismissal CCMA referral',
+    'Tshwane rates valuation objection',
+    'SARS VAT return',
+    'Government tender bid preparation',
+    'Renew my passport',
+    'Register my company on CIPC',
+    'Find me a job'
+  ];
+  for (const phrase of phrases) {
+    const session = {};
+    assert.equal(engine.processHeavyweightRuleBookRequest('27829990000', phrase, session, { name: 'Test User' }), null);
+    assert.equal(session.heavyweightJourney, undefined);
+  }
 });
-
 
 test('Configured provider adapters are not marked active before a verified response', () => {
   const configured = new SAApiStackManager({ adapters: { flash: { queryPrepaid: async () => ({ status: 'QUOTE', verified: false, priceCents: 1234 }) } } });
