@@ -1226,6 +1226,7 @@ export class WhatsAppSessionEngine {
       }
     }
     if (hasWorkspaceAction('LIST_DRIVE', 'SEARCH_DRIVE')) {
+      if (workspaceAction === 'SEARCH_DRIVE' && !workspaceQuery) return { text: 'What exact file name or search phrase should I look for in Google Drive?' };
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
