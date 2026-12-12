@@ -2566,7 +2566,7 @@ export class WhatsAppSessionEngine {
     // The exact customer command is parsed deterministically; cancellation must
     // not depend on an AI intent classifier recognising the user's own order ID.
     const explicitCancelOrderCommand = String(text || '').trim()
-      .match(/^CANCEL\\s+ORDER\\s+([A-Za-z0-9_-]{6,100})$/i);
+      .match(/^CANCEL\s+ORDER\s+([A-Za-z0-9_-]{6,100})$/i);
     if (!buttonPayload && (foodAction === 'CANCEL_ORDER' || explicitCancelOrderCommand)) {
       const orderId = explicitCancelOrderCommand?.[1] || String(foodTask?.entities?.orderId || '').trim();
       if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
