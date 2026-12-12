@@ -3748,7 +3748,7 @@ export class WhatsAppSessionEngine {
         const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
         return { text: saved
           ? '✅ Restaurant Paystack payout account saved. Future food orders can route the restaurant share directly to this subaccount.'
-          : 'I could not save that payout account. Check the subaccount code and make sure you are messaging from the registered restaurant owner number.' };
+          : '🛡️ I have not changed the payout destination. Account binding is disabled until the Paystack recipient is independently verified and the exact change is approved.' };
       }
 
       const statusMatch = menuText.match(/^order status\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
