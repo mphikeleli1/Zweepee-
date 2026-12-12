@@ -4463,15 +4463,6 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: fstart.text };
     }
-    // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
-    if (session.offer && !buttonPayload && !this._offering) {
-      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
-      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
-      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
-        this._offering = true;
-        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
-      }
-    }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
       const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
@@ -4523,6 +4514,16 @@ export class WhatsAppSessionEngine {
         const to = normaliseZaNumber(sp.to);
         if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
         return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+      }
+    }
+    // Explicit pending approvals take precedence over conversational offers.
+    // "Yes" to something the bot just offered (e.g. "Want me to build your CV now?"). An offer only applies to the very next message.
+    if (session.offer && !buttonPayload && !this._offering) {
+      const offer = session.offer; session.offer = null; await this.saveSession(waId, session);
+      const yesLike = /^\s*(yes|yes please|y|yep|yeah|ok|okay|sure|please do|go ahead)\s*[.!]?\s*$/i.test(text);
+      if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
+        this._offering = true;
+        try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
