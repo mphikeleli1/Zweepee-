@@ -1,3 +1,25 @@
+export const ACCOUNT_ERASURE_APPROVAL_TTL_MS = 10 * 60 * 1000;
+
+export function createAccountErasureApproval(now = Date.now()) {
+  return {
+    action: 'ERASE_PERSONAL_ACCOUNT',
+    scopeVersion: 1,
+    requestedAt: now,
+    expiresAt: now + ACCOUNT_ERASURE_APPROVAL_TTL_MS
+  };
+}
+
+export function isAccountErasureApprovalValid(approval, now = Date.now()) {
+  const requestedAt = Number(approval?.requestedAt);
+  const expiresAt = Number(approval?.expiresAt);
+  return approval?.action === 'ERASE_PERSONAL_ACCOUNT' &&
+    approval.scopeVersion === 1 &&
+    Number.isFinite(requestedAt) && requestedAt <= now + 60 * 1000 &&
+    Number.isFinite(expiresAt) && expiresAt > now &&
+    expiresAt > requestedAt &&
+    expiresAt - requestedAt <= ACCOUNT_ERASURE_APPROVAL_TTL_MS;
+}
+
 const digitsOnly = (value) => String(value || '').replace(/[^0-9]/g, '');
 
 async function sha256Hex(value) {
