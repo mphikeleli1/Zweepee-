@@ -1069,6 +1069,20 @@ export class WhatsAppSessionEngine {
     const workspaceAction = String(workspaceTask?.entities?.action || '').toUpperCase();
     const hasWorkspaceAction = (...actions) => actions.includes(workspaceAction);
     const workspaceQuery = String(workspaceTask?.entities?.query || '').trim();
+    const activeGoogleDraft = Boolean(
+      earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveFolderDraft ||
+      earlyDriveSession.driveManagementDraft || earlyDriveSession.driveWriteDraft ||
+      earlyDriveSession.googleDocDraft || earlyDriveSession.workspaceDraft ||
+      earlyDriveSession.universalEmailDraft || earlyDriveSession.gmailInboxResults ||
+      earlyDriveSession.driveFileResults
+    );
+    const exactGoogleJourneyAnswer = aiConfirmedJourneyAnswer &&
+      String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() ===
+      String(rawInboundText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const explicitGoogleDraftCancel = /^(?:CANCEL|STOP|NO)[.! ]*$/i.test(String(rawInboundText || '').trim());
+    if (activeGoogleDraft && rawInboundText && !exactGoogleJourneyAnswer && !explicitGoogleDraftCancel && !buttonPayload) {
+      return { text: 'Your Google Workspace draft or result list is unchanged. I have not used this message as draft content or selected a file. Reply to the current Google question, or send CANCEL before starting a different request.' };
+    }
 
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
