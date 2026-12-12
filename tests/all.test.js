@@ -428,6 +428,7 @@ test('18. P2P escrow fails closed until a real licensed provider is connected', 
 
 test('19. Food requests are queued for explicit task selection and never claim checkout', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27844444444', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
   assert.match(response.text, /FOOD_GROCERY_ORDER/);
   assert.match(response.text, /queued|task list/i);
@@ -461,6 +462,7 @@ test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', 
 
 test('22. Item changes cannot bypass the task queue or fabricate an order', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27866666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const phone = '27866666666';
   const first = await engine.handleIncomingMessage(phone, 'Zinger Burger Meal');
   assert.match(first.text, /FOOD_GROCERY_ORDER|queued|task list/i);
@@ -539,6 +541,7 @@ test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', (
 
 test('26. Advice prohibition routes medical questions to a professional referral', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27888888888', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const queued = await engine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
   assert.match(queued.text, /HEALTH_REFERRAL|queued|task list/i);
   const medicalQuery = await engine.handleIncomingMessage('27888888888', '1');
@@ -697,6 +700,7 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
 
 test('30. Business-agent setup stays isolated from retail ordering', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27899999999', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const retail = await engine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
   assert.match(retail.text, /FOOD_GROCERY_ORDER|queued|task list/i);
   assert.doesNotMatch(retail.text, /R180\.00|Business AI Employee|ORDER CONFIRMED/i);
@@ -802,6 +806,7 @@ test('33. Multi-vertical disputes remain preparation-only and require explicit t
   assert.equal(result.record.resolutionAction, 'PREPARATION_ONLY');
   assert.ok(result.customerMessage.includes('No provider has been contacted'));
   const sessionEngine = new WhatsAppSessionEngine();
+  await sessionEngine.onboardingEngine.saveUserProfile('27826666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
   const response = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
   assert.match(response.text, /COMPLAINT_DISPUTE|queued|task list/i);
   assert.doesNotMatch(response.text, /refund issued|provider contacted|dispute resolved/i);
@@ -875,6 +880,7 @@ test('36. ATS CV and Z83 preparation never fabricate documents or bypass task se
   assert.ok(pack.coverLetter.includes('Dear Hiring Manager'));
   assert.ok(pack.interviewGuide.includes('INTERVIEW PREPARATION'));
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27831111111', { name: 'Sipho', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
   assert.match(response.text, /CV_REQUEST|GOV_APPLICATION|queued|task list/i);
   assert.doesNotMatch(response.text, /official Z83 completed|submitted successfully|cdn\.myai\.co\.za/i);
@@ -992,6 +998,7 @@ test('39. Job aggregation and CV forwarding preserve evidence limits and AI task
   const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
   assert.equal(rep2.reputationScore, 50);
   const sessionEngine = new WhatsAppSessionEngine();
+  await sessionEngine.onboardingEngine.saveUserProfile('27829998888', { name: 'Manager', location: 'Sandton, Johannesburg' });
   const forward = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
   assert.match(forward.text, /CV_REQUEST|JOB_SEEKING|queued|task list/i);
   assert.doesNotMatch(forward.text, /independently validated ATS score|recommended candidate/i);
@@ -1083,6 +1090,7 @@ test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention E
 
 test('42. Retail sourcing requests are AI-classified and queued without invented offers', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27842222222', { name: 'John', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
   assert.match(response.text, /RETAIL_SHOPPING|queued|task list/i);
   assert.doesNotMatch(response.text, /PROACTIVE_CLARIFICATION_SCREEN|Instant Checkout|Pay Now|CONFIRMED/i);
@@ -1090,6 +1098,7 @@ test('42. Retail sourcing requests are AI-classified and queued without invented
 
 test('43. Composite requests remain separated and no age-sensitive action occurs before selection', async () => {
   const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27843333333', { name: 'Kagiso', location: 'Sandton, Johannesburg' });
   const response = await engine.handleIncomingMessage(
     '27843333333',
     'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27'
