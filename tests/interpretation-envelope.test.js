@@ -341,3 +341,28 @@ test('P2P listing intake never invents a default price or category', async () =>
   assert.match(result.text, /explicit asking price/i);
   assert.equal(session.step, 'AWAITING_P2P_LISTING_DETAILS');
 });
+
+
+test('a new AI-classified task pauses an active commerce step without discarding it', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    waId: 'user-step-interrupt', step: 'AWAITING_NEW_ADDRESS', stepVersion: 3,
+    _lastSavedStep: 'AWAITING_NEW_ADDRESS', cart: [{ id: 'item-1', name: 'Meal' }]
+  };
+  engine.inMemorySessions.set('session:user-step-interrupt', session);
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'WORKSPACE_ACTION', summary: 'search Drive invoices',
+      evidence: 'find invoices in Google Drive', confidence: 0.97,
+      entities: { action: 'SEARCH_DRIVE', query: 'invoices' }
+    }] } },
+    messageId: 'step-interrupt-1', actorId: 'user-step-interrupt',
+    rawText: 'find invoices in Google Drive', stateVersion: 3,
+    allowedIntents: [...allowedIntents, 'WORKSPACE_ACTION']
+  });
+  const result = await engine.handleIncomingMessage('user-step-interrupt', 'find invoices in Google Drive', null, null, built.envelope, 'step-interrupt-1');
+  assert.equal(result.type, 'UNIVERSAL_TASK_PLAN');
+  assert.equal(session.step, 'STATE_IDLE');
+  assert.equal(session.pausedStep.step, 'AWAITING_NEW_ADDRESS');
+  assert.equal(session.cart.length, 1);
+});
