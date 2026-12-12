@@ -56,7 +56,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session?.driveWriteDraft || session?.driveRenameDraft || session?.driveManagementDraft || session?.driveBrowseDraft ||
       session?.driveFileResults || session?.gmailInboxResults || session?.universalEmailDraft ||
       session?.calendarDraft || session?.googleDocDraft || session?.workspaceDraft);
-    const activeStep = Boolean(session?.step && this.session.step !== 'STATE_IDLE');
+    const activeStep = Boolean(session?.step && session.step !== 'STATE_IDLE');
     const activeFlow = Boolean(session?.flow || session?.heavyweightJourney ||
       session?.pendingDocumentIntake || session?.employerRegistrationDraft ||
       session?.pendingOrchestration?.tasks?.length);
