@@ -83,8 +83,8 @@ async function findApprovalConflicts(db, waId, session, except = null, exceptApp
     try {
       if (except !== 'sentinel') {
         const sentinel = await db.prepare(
-          'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? LIMIT 1'
-        ).bind(String(waId)).first();
+          'SELECT 1 AS pending FROM sentinel_approvals WHERE user_id = ? AND expires_at > ? LIMIT 1'
+        ).bind(String(waId), Date.now()).first();
         if (sentinel) conflicts.push('message/call');
       }
       {
