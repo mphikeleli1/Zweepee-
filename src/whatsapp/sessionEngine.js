@@ -417,8 +417,8 @@ export class WhatsAppSessionEngine {
       if (!standalone.ok) {
         return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
       }
-      if (standalone.envelope.tasks.some(task => task.intent === 'PROFESSIONAL_ADVICE')) {
-        return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. If someone is in immediate danger or needs urgent assistance, contact local emergency services now.' };
+      if (isProfessionalAdviceRequest(standalone.envelope)) {
+        return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
       }
     }
     const frontDoorSession = await this.getSession(waId);
