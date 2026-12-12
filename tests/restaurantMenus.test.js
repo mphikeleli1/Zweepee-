@@ -626,10 +626,12 @@ test('only the registered restaurant owner can accept a pending order once', asy
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
+        sql, args,
         first: async () => sql.includes('FROM restaurant_orders')
           ? {
               order_id: 'food-12345678', restaurant_id: 'rest_1',
-              customer_phone: '+27821111111', quote_expires_at: Date.now() + 60000,
+              customer_phone: '+27821111111', restaurant_name: 'Local Grill',
+              quote_expires_at: Date.now() + 60000,
               status: 'PENDING_RESTAURANT', items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500 }]),
               restaurant_status: 'ACTIVE', current_items_json: JSON.stringify([{ id: 'burger', name: 'Chicken burger', priceCents: 6500, available: true }]),
               menu_confirmed_at: Date.now(), pickup_address: '12 Main Road, Sandton',
@@ -638,7 +640,11 @@ test('only the registered restaurant owner can accept a pending order once', asy
           : { owner_phone: '+27820000000' },
         run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
       })
-    })
+    }),
+    batch: async statements => {
+      updates.push(...statements);
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
   };
   const service = new RestaurantMenuService(db);
   const denied = await service.decideOrder('+27829999999', 'food-12345678', 'ACCEPTED_BY_RESTAURANT');
@@ -660,6 +666,7 @@ test('restaurant cannot accept an order after its menu price or availability cha
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
+        sql, args,
         first: async () => sql.includes('FROM restaurant_orders')
           ? {
               order_id: 'food-menu-change', restaurant_id: 'rest_1',
@@ -674,7 +681,11 @@ test('restaurant cannot accept an order after its menu price or availability cha
           : { owner_phone: '+27820000000' },
         run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
       })
-    })
+    }),
+    batch: async statements => {
+      writes.push(...statements);
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
   };
   const service = new RestaurantMenuService(db);
   const result = await service.decideOrder('+27820000000', 'food-menu-change', 'ACCEPTED_BY_RESTAURANT');
@@ -831,10 +842,15 @@ test('only the registered restaurant owner can confirm a verified paid order rea
   const db = {
     prepare: sql => ({
       bind: (...args) => ({
+        sql, args,
         run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; },
         first: async () => ({ order_id: 'paid-order-1', customer_phone: '+27821111111', restaurant_name: 'Local Grill' })
       })
-    })
+    }),
+    batch: async statements => {
+      write = statements[0];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
   };
   const result = await new RestaurantMenuService(db).confirmOrderReady('+27820000000', 'paid-order-1');
   assert.equal(result.updated, true);
