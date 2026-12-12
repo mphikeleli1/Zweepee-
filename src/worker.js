@@ -1897,18 +1897,20 @@ export default {
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
         let aiUsedForReply = false;
-        if (env?.AI && env?.USERS_KV) {
-          sessionEngine.aiInterpreter = async (txt) => {
+        // This safety classifier is available whenever the AI binding exists;
+        // it does not depend on the user-profile KV being configured.
+        if (env?.AI) {
+          sessionEngine.aiStandaloneInterpreter = async (txt) => {
             aiUsedForReply = true;
-            if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
             const result = await interpretMessage(env, txt);
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
           };
-          // A standalone, context-free pass is reserved for validating messages
-          // that the primary classifier claims are active-journey answers.
-          sessionEngine.aiStandaloneInterpreter = async (txt) => {
+        }
+        if (env?.AI && env?.USERS_KV) {
+          sessionEngine.aiInterpreter = async (txt) => {
             aiUsedForReply = true;
+            if (frontDoorInterpretation && String(txt) === incomingForIntent) return frontDoorInterpretation;
             const result = await interpretMessage(env, txt);
             try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
             return result;
