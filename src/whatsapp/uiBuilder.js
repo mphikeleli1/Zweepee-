@@ -389,7 +389,8 @@ export class WhatsAppUIBuilder {
       `Review your selection\n\n`;
 
     items.forEach((item) => {
-      text += `• *${item.name}* — ${centsToRandsFormatted(item.priceCents)}\n`;
+      const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+      text += `• *${item.name}* × ${quantity} — ${centsToRandsFormatted(item.priceCents * quantity)}\n`;
     });
 
     text += `\n━━━━━━━━━━━━━━\n` +
