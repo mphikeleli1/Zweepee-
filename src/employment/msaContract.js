@@ -48,17 +48,22 @@ export class RecruitmentContractEngine {
   }
 
   async getEmployerContracts(employerId) {
+    const owner = String(employerId || '').trim();
+    if (!owner) return [];
     const contracts = [];
     for (const record of this.acceptedContracts.values()) {
-      if (record.employerId === employerId) contracts.push(this._publicRecord(record));
+      if (String(record.employerId || '') === owner) contracts.push(this._publicRecord(record));
     }
 
     if (contracts.length === 0 && this.kv) {
       try {
-        const list = await this.kv.list({ prefix: `employer_contracts:${employerId}:` });
+        const list = await this.kv.list({ prefix: `employer_contracts:${owner}:` });
         for (const key of list.keys) {
           const data = await this.kv.get(key.name);
-          if (data) contracts.push(this._publicRecord(JSON.parse(data)));
+          if (data) {
+            const record = JSON.parse(data);
+            if (String(record.employerId || '') === owner) contracts.push(this._publicRecord(record));
+          }
         }
       } catch (err) {
         console.error('Error fetching legacy contract metadata from KV:', err.message);
@@ -67,7 +72,9 @@ export class RecruitmentContractEngine {
     return contracts;
   }
 
-  async getContractEvidenceBundle(contractId) {
+  async getContractEvidenceBundle(contractId, employerId) {
+    const owner = String(employerId || '').trim();
+    if (!owner) return { success: false, error: 'Contract record not found' };
     let record = this.acceptedContracts.get(contractId);
     if (!record && this.kv) {
       try {
@@ -77,7 +84,7 @@ export class RecruitmentContractEngine {
         console.error('Error reading legacy contract metadata from KV:', err.message);
       }
     }
-    if (!record) return { success: false, error: 'Contract reference not found' };
+    if (!record || String(record.employerId || '') !== owner) return { success: false, error: 'Contract record not found' };
 
     const publicRecord = this._publicRecord(record);
     const evidenceText =
