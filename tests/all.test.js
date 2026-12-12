@@ -1180,13 +1180,15 @@ test('44. Legacy contract retrieval exposes metadata without legal-validity clai
   assert.equal(contracts.length, 1);
   assert.equal(contracts[0].status, 'LEGACY_RECORD_REQUIRES_LEGAL_REVIEW');
   assert.equal('contractText' in contracts[0], false);
-  const bundle = await contractEngine.getContractEvidenceBundle(legacyRecord.contractId);
+  const bundle = await contractEngine.getContractEvidenceBundle(legacyRecord.contractId, 'emp_woolies_sandton');
   assert.equal(bundle.success, true);
   assert.match(bundle.evidenceText, /Stored Contract Record — Metadata Only/);
   assert.match(bundle.evidenceText, /does not establish legal validity, enforceability, statutory compliance, or court admissibility/i);
   assert.doesNotMatch(bundle.evidenceText, /COURT-ADMISSIBLE|ECTA Act|ACCEPTED_LEGAL_BINDING/);
   assert.match(bundle.evidenceText, new RegExp(legacyRecord.sha256DigitalSignature));
   assert.equal('contractText' in bundle.record, false);
+  assert.equal((await contractEngine.getContractEvidenceBundle(legacyRecord.contractId, 'emp_another_company')).success, false);
+  assert.equal((await contractEngine.getContractEvidenceBundle(legacyRecord.contractId)).success, false);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
