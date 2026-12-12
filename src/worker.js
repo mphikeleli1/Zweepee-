@@ -3189,6 +3189,36 @@ export default {
       const courier = new TransportAggregator({ env });
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env);
 
+      // Courier webhook state changes are acknowledged only after their
+      // notification has been durably queued. Send once; ambiguous outcomes
+      // are quarantined instead of blindly duplicated.
+      await env.DB.prepare(`UPDATE restaurant_delivery_status_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingDeliveryStatusNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        customer_phone, delivery_status FROM restaurant_delivery_status_notifications
+        WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
+      for (const notice of pendingDeliveryStatusNotices.results || []) {
+        if (!await menuService.claimDeliveryStatusNotification(notice.event_id)) continue;
+        if (!notice.customer_phone) {
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'REJECTED', 'CUSTOMER_CONTACT_MISSING');
+          continue;
+        }
+        try {
+          const message = notice.delivery_status === 'DELIVERED'
+            ? `🎉 *Order delivered*\\n\\nYour restaurant order *${notice.order_id}* has been marked delivered by the courier.`
+            : notice.delivery_status === 'FAILED'
+              ? `⚠️ *Delivery failed*\\n\\nThe courier has reported a delivery failure for order *${notice.order_id}*. Your payment and refund status require review; mrAI will not claim a refund has been issued.`
+              : `🚚 *Delivery update*\\n\\nYour order *${notice.order_id}* status: *${notice.delivery_status}*.`;
+          await whatsapp.sendMessage(notice.customer_phone, { text: message });
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishDeliveryStatusNotification(notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+          console.error('[courier-status-notification] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       // Expire only unpaid orders for which no Paystack initialization is in
       // flight or uncertain. A possibly-created checkout is never invalidated
       // locally because the customer may still complete payment remotely.
