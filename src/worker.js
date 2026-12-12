@@ -3204,7 +3204,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, foodRefunds] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
           o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3321,6 +3321,15 @@ export default {
           WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
             OR (notification_state='PROCESSING' AND updated_at<?)
           ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT approval_id, order_id, customer_phone, offer_state,
+          customer_notice_state, customer_notice_error,
+          owner_notice_state, owner_notice_error, created_at, updated_at
+          FROM restaurant_food_delivery_recovery_quotes
+          WHERE customer_notice_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR owner_notice_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (customer_notice_state='PROCESSING' AND updated_at<?)
+            OR (owner_notice_state='PROCESSING' AND updated_at<?)
+          ORDER BY updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT order_id, payment_reference, refund_reference, amount_cents,
           currency, status, approved_by, reviewed_by, approval_reason,
           split_recovery_reference, paystack_refund_id, error_code, created_at, updated_at
@@ -3337,6 +3346,7 @@ export default {
         inboundEvents: inbound.results || [],
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
+        recoveryOfferNotifications: recoveryOfferNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
         failedDeliveryReviewWorkflow: {
           failedPaidOrdersRemainVisibleWhileAnyPaymentLegNeedsReview: true,
@@ -4013,6 +4023,7 @@ export default {
         }
       }
 
+      await menuService.quarantineStaleFoodDeliveryRecoveryNotices(now);
       await menuService.expireFoodDeliveryRecoveryOffers(now);
       const pendingRecoveryNotices = await menuService.listPendingFoodDeliveryRecoveryNotices(20);
       for (const offer of pendingRecoveryNotices) {
