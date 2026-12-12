@@ -87,7 +87,7 @@ async function findApprovalConflicts(db, waId, session, except = null, exceptApp
         ).bind(String(waId)).first();
         if (sentinel) conflicts.push('message/call');
       }
-      if (except !== 'employment') {
+      {
         const phone = String(waId || '').replace(/[^0-9]/g, '');
         const employment = await db.prepare(
           "SELECT 1 AS pending FROM employment_applications a JOIN employment_candidates c ON c.candidate_id = a.candidate_id WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL' AND a.approval_status = 'PENDING' AND a.approval_expires_at > ? AND (? IS NULL OR a.application_ref != ?) LIMIT 1"
