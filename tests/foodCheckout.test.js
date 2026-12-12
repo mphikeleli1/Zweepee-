@@ -381,6 +381,10 @@ test('food order status explains paid courier quote expiry and uncertain booking
   assert.match(statusFlow, /Do not pay again/);
   assert.match(statusFlow, /order\.courier_booking_state === 'UNCERTAIN'/);
   assert.match(statusFlow, /until support verifies the courier record/);
+  assert.match(statusFlow, /getLatestFoodDeliveryRecoveryForOrder\(orderId, waId\)/);
+  assert.match(statusFlow, /The separate delivery-only payment is still pending/);
+  assert.match(statusFlow, /both verified/);
+  assert.match(statusFlow, /No further payment is required/);
 });
 
 test('courier booking adapter rejects an expired quote before making a provider request', async () => {
