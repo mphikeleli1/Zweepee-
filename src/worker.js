@@ -4273,12 +4273,12 @@ export default {
           String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
         const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
         const customerMessage = recoveryBookingFailed
-          ? `⚠️ *Your replacement delivery needs support*\\n\\nOrder: *${order.order_id}*\\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
+          ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
           : recoveryQuoteFailed
-            ? `⚠️ *A replacement delivery quote could not be obtained*\\n\\nOrder: *${order.order_id}*\\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
+            ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
             : quoteExpired
-              ? `⚠️ *Delivery needs attention — payment received*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-              : `⚠️ *Courier booking needs reconciliation*\\n\\nOrder: *${order.order_id}*\\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+              ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
+              : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
         if (order.courier_failure_customer_notice_state === 'PENDING' &&
             await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
           try {
