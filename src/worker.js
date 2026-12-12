@@ -3284,7 +3284,7 @@ export default {
         WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
           AND prep_status='PREPARING'
           AND restaurant_accepted_at<=?`)
-        .bind(now, now - 20 * 60 * 1000).run();
+        .bind(now, now + 10 * 60 * 1000).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET prep_status=CASE WHEN prep_status IN ('PREPARING','DELAYED','OVERDUE') THEN 'OVERDUE' ELSE prep_status END,
             prep_customer_30_notice_state='PENDING',
@@ -3293,13 +3293,13 @@ export default {
         WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
           AND prep_status='DELAYED'
           AND restaurant_accepted_at<=?`)
-        .bind(now, now - 30 * 60 * 1000).run();
+        .bind(now, now).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET prep_status='ESCALATED', prep_owner_40_notice_state='PENDING', updated_at=?
         WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
           AND prep_status='OVERDUE'
           AND restaurant_accepted_at<=?`)
-        .bind(now, now - 40 * 60 * 1000).run();
+        .bind(now, now - 10 * 60 * 1000).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET prep_status='UNRESOLVED',
             prep_customer_45_notice_state='PENDING',
@@ -3308,7 +3308,7 @@ export default {
         WHERE status='ACCEPTED_BY_RESTAURANT' AND payment_status='NOT_STARTED'
           AND prep_status='ESCALATED'
           AND restaurant_accepted_at<=?`)
-        .bind(now, now - 45 * 60 * 1000).run();
+        .bind(now, now - 15 * 60 * 1000).run();
 
       const prepNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
         o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
