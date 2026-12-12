@@ -1999,7 +1999,7 @@ export class RestaurantMenuService {
     }
     const now = Date.now();
     const eventId = `${String(orderId)}:PAID_PREP_UNRESOLVED_CANCEL_REQUESTED`;
-    const message = `⚠️ *Customer requested cancellation of an unresolved paid order*\\n\\nOrder: *${String(orderId)}*\\nThe customer has requested cancellation after the 45-minute preparation escalation. Do not dispatch or hand over food. A full original-payment refund is subject to the independent two-person review process; no refund has been submitted yet.`;
+    const message = `⚠️ *Customer requested cancellation of an unresolved paid order*\\n\\nOrder: *${String(orderId)}*\\nThe customer has requested cancellation after the agreed preparation target and escalation window. Do not dispatch or hand over food. A full original-payment refund is subject to the independent two-person review process; no refund has been submitted yet.`;
     const results = await this.db.batch([
       this.db.prepare(`UPDATE restaurant_orders
         SET customer_cancel_requested_at=?, updated_at=?
