@@ -932,12 +932,33 @@ test('courier failure notice completion only advances a claimed notice', async (
   assert.equal(await service.finishCourierFailureNotice('paid-order-1', 'owner', 'PENDING'), false);
 });
 
+test('a courier booking ID shared by multiple orders is rejected without changing either order', async () => {
+  let batchCalls = 0;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        sql, args,
+        first: async () => ({
+          order_id: 'order-ambiguous', customer_phone: '+27820000000',
+          delivery_status: 'PICKED_UP', booking_count: 2
+        })
+      })
+    }),
+    batch: async () => { batchCalls++; throw new Error('ambiguous booking must never write'); }
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'shared-picup-booking', status: 'DELIVERED'
+  });
+  assert.deepEqual(result, { updated: false, reason: 'BOOKING_ID_NOT_UNIQUE' });
+  assert.equal(batchCalls, 0);
+});
+
 test('does not reapply duplicate courier status webhooks', async () => {
   const writes = [];
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP' }),
+        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP', booking_count: 1 }),
         sql, args
       })
     }),
@@ -956,7 +977,7 @@ test('accepts a forward courier status transition once', async () => {
   const db = {
     prepare: (sql) => ({
       bind: (...args) => ({
-        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP' }),
+        first: async () => ({ order_id: 'order-1', customer_phone: '+27820000000', delivery_status: 'PICKED_UP', booking_count: 1 }),
         sql, args
       })
     }),
@@ -1734,7 +1755,7 @@ test('courier booking is not collection: only a provider PICKED_UP event advance
           const statement = { sql, args };
           statement.first = async () => ({
             order_id: 'paid-order-1', customer_phone: '+27820000000',
-            delivery_status: 'BOOKED'
+            delivery_status: 'BOOKED', booking_count: 1
           });
           statement.run = async () => ({ meta: { changes: 1 } });
           writes.push(statement);
@@ -1774,7 +1795,7 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
         bind(...args) { this.args = args; return this; },
         first: async () => ({
           order_id: 'paid-order-2', customer_phone: '+27820000000',
-          delivery_status: state.delivery_status
+          delivery_status: state.delivery_status, booking_count: 1
         })
       };
     },
