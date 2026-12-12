@@ -140,17 +140,24 @@ export class FoodRefundService {
 
   async finishSubmission(orderId, provider) {
     const status = String(provider?.status || '').toUpperCase().replace('-', '_');
+    const amountCents = Number(provider?.amountCents);
+    const transactionReference = clean(provider?.transactionReference);
     if (!this.db || !REFUND_STATUSES.has(status) ||
         !Number.isSafeInteger(Number(provider?.refundId)) || Number(provider.refundId) <= 0 ||
-        !clean(provider?.refundReference)) return false;
+        !clean(provider?.refundReference) ||
+        !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+        String(provider?.currency || '').toUpperCase() !== 'ZAR' ||
+        !transactionReference) return false;
     const result = await this.db.prepare(`UPDATE food_refunds
       SET status=CASE WHEN status IN ('PROCESSING','UNCERTAIN') THEN ? ELSE status END,
           paystack_refund_id=?, paystack_refund_reference=?, provider_updated_at=?,
           error_code=NULL, updated_at=?
-      WHERE order_id=? AND refund_reference=? AND paystack_refund_id IS NULL
+      WHERE order_id=? AND refund_reference=? AND amount_cents=? AND payment_reference=?
+        AND paystack_refund_id IS NULL
         AND status IN ('PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED')`)
       .bind(status, Number(provider.refundId), clean(provider.refundReference), Date.now(),
-        Date.now(), clean(orderId), clean(provider.refundReference)).run();
+        Date.now(), clean(orderId), clean(provider.refundReference), amountCents,
+        transactionReference).run();
     return Number(result?.meta?.changes || 0) === 1;
   }
 
