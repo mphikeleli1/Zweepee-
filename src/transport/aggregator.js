@@ -145,7 +145,7 @@ export class TransportAggregator {
    * Live booking contract. This is deliberately separate from quoting:
    * a quote is not a reservation. Call only after payment is verified.
    */
-  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items }) {
+  async bookLiveDelivery({ orderId, providerId, providerQuoteId, pickupLocation, dropoffLocation, items, quoteExpiresAt }) {
     const endpoint = String(this.env?.COURIER_BOOKINGS_URL || '').trim();
     const token = String(this.env?.COURIER_BOOKINGS_TOKEN || '').trim();
     if (!endpoint || !token) {
@@ -155,6 +155,14 @@ export class TransportAggregator {
         !String(providerQuoteId || '').trim() || !String(pickupLocation || '').trim() ||
         !String(dropoffLocation || '').trim() || !Array.isArray(items) || items.length === 0) {
       return { success: false, errorCode: 'COURIER_BOOKING_INPUT_INVALID' };
+    }
+    // The quote must still be live at the adapter boundary, immediately before
+    // the provider request. Callers must pass the exact persisted quote expiry.
+    if (quoteExpiresAt !== undefined) {
+      const expiry = typeof quoteExpiresAt === 'string' ? Date.parse(quoteExpiresAt) : Number(quoteExpiresAt);
+      if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+        return { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
+      }
     }
 
     let url;
