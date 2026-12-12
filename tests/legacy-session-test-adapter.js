@@ -83,11 +83,11 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       evidence: rawText, confidence: 0.99, entities: {}, missing: []
     }] : []);
     const stateVersion = session?.heavyweightJourney?.stateVersion ??
-      (session?.pendingDocumentIntake ? Number(this.session.pendingDocumentIntake.stateVersion) || 1 : null) ??
-      (session?.employerRegistrationDraft ? Number(this.session.employerRegistrationDraft.stateVersion) || 1 : null) ??
-      (session?.flow ? Number(this.session.flow.stateVersion) || 1 : null) ??
-      (session?.pendingOrchestration ? Number(this.session.pendingOrchestration.version) || 1 : null) ??
-      (activeStep ? Number(this.session.stepVersion) || 1 : null);
+      (session?.pendingDocumentIntake ? Number(session.pendingDocumentIntake.stateVersion) || 1 : null) ??
+      (session?.employerRegistrationDraft ? Number(session.employerRegistrationDraft.stateVersion) || 1 : null) ??
+      (session?.flow ? Number(session.flow.stateVersion) || 1 : null) ??
+      (session?.pendingOrchestration ? Number(session.pendingOrchestration.version) || 1 : null) ??
+      (activeStep ? Number(session.stepVersion) || 1 : null);
     const built = createInterpretationEnvelope({
       interpretationResult: {
         ok: true,
