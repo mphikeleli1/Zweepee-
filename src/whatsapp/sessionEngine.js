@@ -2599,6 +2599,7 @@ export class WhatsAppSessionEngine {
         }
       }
     }
+    }
 
     // Only an AI-confirmed answer to the active food question may drive catalogue lookup.
     if (!buttonPayload && aiConfirmedJourneyAnswer && session.foodRecommendationAwaitingFoodType && text.trim()) {
