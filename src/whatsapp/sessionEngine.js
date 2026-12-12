@@ -4121,7 +4121,7 @@ export class WhatsAppSessionEngine {
 
     // Public restaurant click-and-collect discovery. Natural customer language is
     // parsed deterministically; an unanswered area is retained for the next message.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER')) {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
@@ -4154,7 +4154,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'BUSINESS_HELP')) {
       const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
       if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
         const query = anyBusinessMatch[1].trim();
@@ -4183,7 +4183,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION')) {
       const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
       if (payoutMatch) {
         const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
@@ -4310,7 +4310,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
       const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (orderDecision) {
         const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
@@ -4350,7 +4350,7 @@ export class WhatsAppSessionEngine {
         };
       }
     }
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('FOOD_GROCERY_ORDER')) {
       const customerCancel = menuText.match(/^cancel order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
       if (customerCancel) {
         const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
@@ -4374,7 +4374,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
       const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
       const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
       const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
@@ -4389,7 +4389,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
       const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
         || menuText.match(/^(.+?) price is now \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
       if (priceMatch) {
@@ -4407,7 +4407,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION', 'BUSINESS_HELP') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
@@ -4529,14 +4529,14 @@ export class WhatsAppSessionEngine {
         return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
-    if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
-    if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP') && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
@@ -4654,7 +4654,7 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && hasIntent('JOB_SEEKING', 'JOB_APPLICATIONS_STATUS') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
