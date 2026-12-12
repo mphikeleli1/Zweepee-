@@ -526,9 +526,11 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.match(insert, /status='PAID'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
   assert.match(claim, /o\.status='PAID'[\s\S]*o\.courier_booking_state='REJECTED'[\s\S]*o\.courier_booking_id IS NULL/);
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
-  assert.match(insert, /prep_status='UNRESOLVED'[\\s\\S]*customer_cancel_requested_at IS NOT NULL[\\s\\S]*courier_booking_state='NOT_STARTED'/);
-  assert.match(claim, /o\\.prep_status='UNRESOLVED'[\\s\\S]*o\\.customer_cancel_requested_at IS NOT NULL[\\s\\S]*o\\.courier_booking_state='NOT_STARTED'/);
-  assert.match(insert, /NOT EXISTS[\\s\\S]*restaurant_food_delivery_recovery_quotes/);
-  assert.match(claim, /NOT EXISTS[\\s\\S]*restaurant_food_delivery_recovery_quotes/);
+  assert.ok(insert.indexOf("prep_status='UNRESOLVED'") < insert.indexOf('customer_cancel_requested_at IS NOT NULL'));
+  assert.ok(insert.includes("courier_booking_state='NOT_STARTED'"));
+  assert.ok(claim.indexOf("o.prep_status='UNRESOLVED'") < claim.indexOf('o.customer_cancel_requested_at IS NOT NULL'));
+  assert.ok(claim.includes("o.courier_booking_state='NOT_STARTED'"));
+  assert.ok(insert.includes('NOT EXISTS') && insert.includes('restaurant_food_delivery_recovery_quotes'));
+  assert.ok(claim.includes('NOT EXISTS') && claim.includes('restaurant_food_delivery_recovery_quotes'));
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });
