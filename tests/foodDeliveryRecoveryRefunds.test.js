@@ -13,10 +13,12 @@ function makeDb(offerOverrides = {}) {
   };
   let row = null;
   const statements = [];
+  const bindings = [];
   const db = {
     prepare(sql) {
       statements.push(sql);
       return { bind(...args) {
+        bindings.push({ sql, args });
         return {
           first: async () => sql.includes('restaurant_food_delivery_recovery_quotes') ? offer : row,
           run: async () => {
@@ -54,7 +56,7 @@ function makeDb(offerOverrides = {}) {
       }};
     }
   };
-  return { db, getRow: () => row, getStatements: () => statements };
+  return { db, getRow: () => row, getStatements: () => statements, getBindings: () => bindings };
 }
 
 const request = {
@@ -71,6 +73,10 @@ test('replacement delivery refund uses its own verified payment and exact delive
   assert.equal(getRow().payment_reference,'delivery-payment-456');
   assert.equal(getRow().amount_cents,2400);
   assert.match(getRow().refund_reference,/^MFRD_[a-f0-9]{56}$/);
+  const insert = getBindings().find(item => item.sql.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
+  assert.match(insert.sql,/r\\.paid_at>=\\? AND r\\.paid_at<=\\?/);
+  assert.equal((insert.sql.match(/\\?/g) || []).length, insert.args.length);
+  assert.equal(insert.args.at(-2) <= Date.now(), true);
 });
 
 test('replacement delivery refund is blocked outside Paystack one-year window', async () => {
