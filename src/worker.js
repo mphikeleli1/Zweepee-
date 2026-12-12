@@ -3276,6 +3276,8 @@ export default {
             OR (o.restaurant_notification_state='PROCESSING' AND o.restaurant_notification_attempted_at<?)
             OR (o.courier_booking_customer_notice_state='PROCESSING' AND o.updated_at<?)
             OR (o.courier_booking_owner_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?)
             OR o.prep_start_owner_notice_state='UNCERTAIN'
             OR o.prep_delay_customer_notice_state='UNCERTAIN'
             OR o.prep_customer_20_notice_state='UNCERTAIN' OR o.prep_owner_20_notice_state='UNCERTAIN'
@@ -3291,7 +3293,7 @@ export default {
             OR (o.prep_owner_40_notice_state='PROCESSING' AND o.updated_at<?)
             OR (o.prep_customer_45_notice_state='PROCESSING' AND o.updated_at<?)
             OR (o.prep_owner_45_notice_state='PROCESSING' AND o.updated_at<?)
-          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore).all(),
+          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
