@@ -3001,9 +3001,10 @@ export class WhatsAppSessionEngine {
 
     // Universal email action: collect details, prepare an immutable preview,
     // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution) {
+    if (intakeSession.pendingUniversalExecution && !interpretationEnvelope?.tasks?.length) {
       const pending = intakeSession.pendingUniversalExecution;
-      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+      const approvedAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      if (aiConfirmedJourneyAnswer && approvedAnswer === 'yes' && /^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
         const approvalConflict = await findApprovalConflicts(this.db, waId, intakeSession, 'universal');
         if (approvalConflict.blocked) return { text: `🛡️ I have not executed anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then review this exact preview again.` };
         try {
@@ -3029,7 +3030,7 @@ export class WhatsAppSessionEngine {
           return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
         }
       }
-      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+      if (aiConfirmedJourneyAnswer && approvedAnswer === 'no' && /^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
         delete intakeSession.pendingUniversalExecution;
         await this.saveSession(waId, intakeSession);
         return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
@@ -3401,12 +3402,16 @@ export class WhatsAppSessionEngine {
         }
         return { text: 'I could not retrieve that execution record. Please try again.' };
       }
-      if (pending && /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
+          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
         delete pendingSession.pendingAgentExecution;
         await this.saveSession(waId, pendingSession);
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
-      if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
+          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
         // Reconcile durable execution state before creating another approval lock.
         // This prevents a retry after an ambiguous D1 response from minting a
         // fresh approval for an execution that may already have been claimed.
