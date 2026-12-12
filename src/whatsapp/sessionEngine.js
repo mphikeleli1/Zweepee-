@@ -398,6 +398,11 @@ export class WhatsAppSessionEngine {
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
     const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
+    const taskForIntent = (intent) => interpretationEnvelope?.tasks?.find(task => task.intent === intent) || null;
+    const businessTask = taskForIntent('BUSINESS_HELP');
+    const businessAction = String(businessTask?.entities?.action || '').toUpperCase();
+    const foodTask = taskForIntent('FOOD_GROCERY_ORDER');
+    const foodAction = String(foodTask?.entities?.action || '').toUpperCase();
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureTasks = interpretationEnvelope?.tasks || [];
       if (erasureTasks.length !== 1) {
@@ -2285,102 +2290,93 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
-    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
-      const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (orderDecision) {
-        const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
-        const result = await menuService.decideOrder(waId, orderDecision[2], decision);
-        if (!result.updated) {
-          const messages = {
-            NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
-            NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
-            QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
-            MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
-            ALREADY_DECIDED: 'That order has already been actioned.'
+    // Restaurant order and menu operations are dispatched only by bounded AI action enums.
+    if (!buttonPayload && ['ACCEPT_RESTAURANT_ORDER', 'REJECT_RESTAURANT_ORDER'].includes(businessAction)) {
+      const orderId = String(businessTask?.entities?.orderId || '').trim();
+      if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
+        return { text: 'I could not verify the exact restaurant order reference. No order was changed.' };
+      }
+      const decision = businessAction === 'ACCEPT_RESTAURANT_ORDER' ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
+      const result = await menuService.decideOrder(waId, orderId, decision);
+      if (!result.updated) {
+        const messages = {
+          NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
+          NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
+          QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
+          MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
+          ALREADY_DECIDED: 'That order has already been actioned.'
+        };
+        if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
+          return {
+            text: messages[result.reason],
+            outbound: [{
+              to: result.customerPhone, ref: orderId,
+              text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderId}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
+            }]
           };
-          if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
-            return {
-              text: messages[result.reason] || 'I could not update that order.',
-              outbound: [{
-                to: result.customerPhone,
-                ref: orderDecision[2],
-                text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderDecision[2]}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
-              }]
-            };
-          }
-          return { text: messages[result.reason] || 'I could not update that order.' };
         }
-        const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
-        return {
+        return { text: messages[result.reason] || 'I could not update that order.' };
+      }
+      const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
+      return {
+        text: accepted
+          ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
+          : 'Order rejected. The customer has been notified. No payment was taken.',
+        outbound: [{
+          to: result.customerPhone, ref: result.order.order_id,
           text: accepted
-            ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
-            : 'Order rejected. The customer has been notified. No payment was taken.',
-          outbound: [{
-            to: result.customerPhone,
-            ref: result.order.order_id,
-            text: accepted
-              ? `🍽️ *Restaurant accepted your order*\n\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\n*PAY ORDER ${result.order.order_id} your@email.com*\n\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
-              : `❌ *Restaurant could not accept your order*\n\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
-          }]
+            ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\\n*PAY ORDER ${result.order.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
+            : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
+        }]
+      };
+    }
+    if (!buttonPayload && foodAction === 'CANCEL_ORDER') {
+      const orderId = String(foodTask?.entities?.orderId || '').trim();
+      if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
+        return { text: 'I could not verify the exact order reference. No order was cancelled.' };
+      }
+      const result = await menuService.cancelPendingOrder(waId, orderId);
+      if (!result.updated) {
+        const messages = {
+          NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
+          NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
+          QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
+          ALREADY_DECIDED: 'The restaurant has already actioned that order.'
         };
+        return { text: messages[result.reason] || 'I could not safely cancel that order.' };
       }
+      return {
+        text: `❌ Order *${orderId}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
+        outbound: result.ownerPhone ? [{
+          to: result.ownerPhone, ref: orderId,
+          text: `❌ *Customer cancelled order request*\\n\\nOrder: *${orderId}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+        }] : []
+      };
     }
-    if (!buttonPayload && hasIntent('FOOD_GROCERY_ORDER')) {
-      const customerCancel = menuText.match(/^cancel order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (customerCancel) {
-        const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
-        if (!result.updated) {
-          const messages = {
-            NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
-            NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
-            QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
-            ALREADY_DECIDED: 'The restaurant has already actioned that order.'
-          };
-          return { text: messages[result.reason] || 'I could not safely cancel that order.' };
-        }
-        return {
-          text: `❌ Order *${customerCancel[1]}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
-          outbound: result.ownerPhone ? [{
-            to: result.ownerPhone,
-            ref: customerCancel[1],
-            text: `❌ *Customer cancelled order request*\n\nOrder: *${customerCancel[1]}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
-          }] : []
-        };
-      }
+    if (!buttonPayload && ['PAUSE_RESTAURANT', 'RESUME_RESTAURANT'].includes(businessAction)) {
+      const pause = businessAction === 'PAUSE_RESTAURANT';
+      const changed = await menuService.setRestaurantStatus(waId, pause ? 'PAUSED' : 'ACTIVE');
+      return { text: changed ? (pause ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
     }
-
-    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
-      const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
-      const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
-      const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
-      const backMatch = menuText.match(/^we have\s+(.+?)\s+again[.! ]*$/i) || menuText.match(/^(.+?) is back[.! ]*$/i);
-      if (pauseMatch || resumeMatch) {
-        const changed = await menuService.setRestaurantStatus(waId, pauseMatch ? 'PAUSED' : 'ACTIVE');
-        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
-      }
-      if (outMatch || backMatch) {
-        const result = await menuService.updateItemAvailability(waId, (outMatch || backMatch)[1], !!backMatch);
-        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.')) };
-      }
+    if (!buttonPayload && ['MARK_ITEM_UNAVAILABLE', 'MARK_ITEM_AVAILABLE'].includes(businessAction)) {
+      const itemName = String(businessTask?.entities?.itemName || '').trim();
+      if (!itemName) return { text: 'I could not identify the exact menu item. Nothing was changed.' };
+      const back = businessAction === 'MARK_ITEM_AVAILABLE';
+      const result = await menuService.updateItemAvailability(waId, itemName, back);
+      return { text: result.updated ? (back ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.')) };
     }
-
-    if (!buttonPayload && hasIntent('BUSINESS_HELP')) {
-      const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
-        || menuText.match(/^(.+?) price is now \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
-      if (priceMatch) {
-        const amount = Number(priceMatch[2].replace(',', '.'));
-        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
-          return { text: 'Please give a valid price, for example: *change price of Chicken burger to R75*.' };
-        }
-        const result = await menuService.updateItemPrice(waId, priceMatch[1], Math.round(amount * 100));
-        if (result.updated) {
-          return { text: `✅ Updated *${result.itemName}* to *R${amount.toFixed(2)}*. This owner-confirmed price refreshes your menu's 30-day verification period. Customers will see the new price.` };
-        }
-        return { text: result.ambiguous
-          ? 'I found more than one matching item. Please use the exact full menu item name.'
-          : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
+    if (!buttonPayload && businessAction === 'UPDATE_MENU_ITEM_PRICE') {
+      const itemName = String(businessTask?.entities?.itemName || '').trim();
+      const priceText = String(businessTask?.entities?.price || businessTask?.entities?.amount || '').replace(/[^0-9.,]/g, '');
+      const amount = Number(priceText.replace(',', '.'));
+      if (!itemName || !Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+        return { text: 'I could not verify the exact menu item and price. Nothing was changed.' };
       }
+      const result = await menuService.updateItemPrice(waId, itemName, Math.round(amount * 100));
+      if (result.updated) return { text: `✅ Updated *${result.itemName}* to *R${amount.toFixed(2)}*. This owner-confirmed price refreshes your menu's 30-day verification period. Customers will see the new price.` };
+      return { text: result.ambiguous
+        ? 'I found more than one matching item. Please use the exact full menu item name.'
+        : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
     }
 
     if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => ['BUSINESS_REGISTRATION', 'BUSINESS_HELP'].includes(task.intent) && String(task.entities?.action || '').toUpperCase() === 'ADD_RESTAURANT_MENU')) {
