@@ -253,15 +253,20 @@ export function isRetryableCourierBookingFailure(booking) {
 }
 
 export function getFoodOrderItems(order) {
-  try {
-    const parsed = JSON.parse(String(order?.items_json || '[]'));
-    if (Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 20 && parsed.every(item =>
+  const rawItems = String(order?.items_json || '').trim();
+  if (rawItems) {
+    let parsed;
+    try { parsed = JSON.parse(rawItems); } catch { return []; }
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 20 || !parsed.every(item =>
       typeof item?.name === 'string' && item.name.trim() &&
       Number.isSafeInteger(item.priceCents) && item.priceCents > 0 &&
-      Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 20)) {
-      return parsed.map(item => ({ name: item.name, quantity: item.quantity, category: 'Food' }));
+      (item.quantity === undefined || (Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 20)))) {
+      return [];
     }
-  } catch {}
+    return parsed.map(item => ({
+      name: item.name, quantity: item.quantity === undefined ? 1 : item.quantity, category: 'Food'
+    }));
+  }
   if (typeof order?.item_name === 'string' && order.item_name.trim()) {
     return [{ name: order.item_name, quantity: 1, category: 'Food' }];
   }
