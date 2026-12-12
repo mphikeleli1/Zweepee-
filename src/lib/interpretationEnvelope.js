@@ -12,6 +12,7 @@ const MAX_EVIDENCE = 200;
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const compact = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 import { getDestinationForIntent } from './destinationRegistry.js';
+import { getRuleBookFlow } from './ruleBookRegistry.js';
 
 export function createInterpretationEnvelope({
   interpretationResult,
@@ -52,6 +53,9 @@ export function createInterpretationEnvelope({
         const name = clean(key, 40);
         const entity = clean(value, 120);
         const allowedDestination = name === 'destinationId' && Boolean(getDestinationForIntent(intent, entity));
+        const selectedDestinationId = getDestinationForIntent(intent, task.entities?.destinationId)?.id || ({ NSFAS: 'NSFAS', TRADES_HIRE: 'TRADES' })[intent] || null;
+        const selectedRuleBook = selectedDestinationId ? getRuleBookFlow(selectedDestinationId) : null;
+        const allowedProblem = name === 'problemId' && Boolean(selectedRuleBook?.problems?.some(problem => problem.id === entity.toUpperCase()));
         const allowedControlAction = name === 'action' && (
           (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(entity.toUpperCase())) ||
@@ -60,7 +64,7 @@ export function createInterpretationEnvelope({
           (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(entity.toUpperCase())) ||
           (intent === 'WORKSPACE_ACTION' && ['LIST_DRIVE', 'SEARCH_DRIVE', 'CREATE_DRIVE_FILE', 'EDIT_DRIVE_FILE', 'RENAME_DRIVE_FILE', 'BROWSE_DRIVE_FOLDER', 'CREATE_DRIVE_FOLDER', 'SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE', 'LIST_CALENDAR', 'SEARCH_GMAIL', 'READ_GMAIL', 'SEND_GMAIL', 'CREATE_GOOGLE_DOC', 'CREATE_CALENDAR_EVENT'].includes(entity.toUpperCase()))
         );
-        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination)) entities[name] = allowedControlAction ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
+        if (name && entity && (sourceCompact.includes(compact(entity)) || allowedControlAction || allowedDestination || allowedProblem)) entities[name] = allowedControlAction || allowedProblem ? entity.toUpperCase() : (allowedDestination ? getDestinationForIntent(intent, entity).id : entity);
       }
     }
     validatedTasks.push(Object.freeze({
