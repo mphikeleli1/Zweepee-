@@ -1680,7 +1680,7 @@ export class RestaurantMenuService {
     const now = Date.now();
     const result = await this.db.batch([
       this.db.prepare(`UPDATE restaurant_orders
-        SET prep_status='READY', updated_at=?
+        SET prep_status='READY', prep_ready_at=?, updated_at=?
         WHERE order_id=? AND status='PAID' AND payment_status='PAID'
           AND payment_split_state='VERIFIED'
           AND prep_status IN ('PREPARING','DELAYED','OVERDUE','ESCALATED','UNRESOLVED')
@@ -1689,14 +1689,15 @@ export class RestaurantMenuService {
             SELECT 1 FROM restaurant_menus m
             WHERE m.restaurant_id=restaurant_orders.restaurant_id
               AND m.owner_phone=? AND m.status='ACTIVE'
-          )`).bind(now, String(orderId), String(ownerPhone)),
+          )`).bind(now, now, String(orderId), String(ownerPhone)),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_order_customer_notifications
         (event_id, order_id, recipient_phone, notification_type, message_text, notification_state, created_at, updated_at)
         SELECT ?, order_id, customer_phone, 'FOOD_READY',
           '🍽️ *Your food is ready*\\n\\n' || restaurant_name || ' has confirmed order *' || order_id || '* is ready. mrAI is now arranging the courier. We will confirm once the courier booking is accepted.',
           'PENDING', ?, ? FROM restaurant_orders
-        WHERE order_id=? AND prep_status='READY' AND status='PAID' AND payment_split_state='VERIFIED'`)
-        .bind(`${String(orderId)}:FOOD_READY`, now, now, String(orderId))
+        WHERE order_id=? AND prep_status='READY' AND prep_ready_at=?
+          AND status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'`)
+        .bind(`${String(orderId)}:FOOD_READY`, now, now, String(orderId), now)
     ]);
     if (Number(result?.[0]?.meta?.changes || 0) !== 1) {
       return { updated: false, reason: 'ORDER_NOT_READY_FOR_CONFIRMATION' };
