@@ -384,6 +384,32 @@ test('WhatsApp can browse files inside a selected Drive folder read-only', async
   assert.equal(calls.execute,0);
 });
 
+test('Google Drive search requires an AI-classified exact query', async () => {
+  const { engine } = whatsappEmailHarness();
+  const phone = '27820000000';
+  const message = 'search drive';
+  const built = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'WORKSPACE_ACTION',
+          evidence: message,
+          confidence: 0.99,
+          entities: { action: 'SEARCH_DRIVE' }
+        }]
+      }
+    },
+    messageId: 'drive-search-no-query',
+    actorId: phone,
+    rawText: message,
+    allowedIntents: INTENT_WHITELIST
+  });
+  assert.equal(built.ok, true);
+  const result = await engine.handleIncomingMessage(phone, message, null, null, built.envelope, 'drive-search-no-query');
+  assert.match(result.text, /What exact file name or search phrase should I look for/i);
+});
+
 test('WhatsApp Drive search lists professional files and retrieves a selected file read-only', async () => {
   const { engine, calls } = whatsappEmailHarness();
   const result = await engine.handleIncomingMessage('27820000000','search drive project proposal');
