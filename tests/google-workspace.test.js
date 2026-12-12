@@ -207,6 +207,9 @@ function whatsappEmailHarness() {
       const values = contract.values || [];
       const value = /^(yes|y|approve|send it)$/i.test(message) ? (values.includes('yes') ? 'yes' : values[0])
         : /^(no|n|cancel|stop)$/i.test(message) ? (values.includes('no') ? 'no' : values[values.length - 1])
+        : /view/i.test(message) && values.includes('view') ? 'view'
+        : /comment/i.test(message) && values.includes('comment') ? 'comment'
+        : /edit/i.test(message) && values.includes('edit') ? 'edit'
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
@@ -316,6 +319,8 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
   const context = getGoogleWorkspaceJourneyContext(session);
   assert.equal(context.type,'google_workspace_draft');
   assert.equal(context.step,'title');
+  const roleContext = getGoogleWorkspaceJourneyContext({driveManagementDraft:{mode:'share',step:'role'}});
+  assert.deepEqual(roleContext.answerContract.values,['view','comment','edit','cancel']);
   assert.equal(getGoogleWorkspaceJourneyContext({driveFileResults:{files:[{id:'d1'}]},gmailInboxResults:{messages:[{id:'m1'}]}}),null);
   const snapshotA = buildJourneyStateSnapshot(session);
   const snapshotB = buildJourneyStateSnapshot({...session,workspaceDraft:{...session.workspaceDraft,step:'start'}});
