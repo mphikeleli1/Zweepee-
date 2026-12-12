@@ -87,6 +87,7 @@ export class RecruitmentContractEngine {
     if (!record || String(record.employerId || '') !== owner) return { success: false, error: 'Contract record not found' };
 
     const publicRecord = this._publicRecord(record);
+    const fingerprint = publicRecord.sha256DigitalSignature ? '\n`' + publicRecord.sha256DigitalSignature + '`' : 'not available';
     const evidenceText =
       `*Stored Contract Record — Metadata Only*\n` +
       `───────────────────────────────\n` +
@@ -94,7 +95,7 @@ export class RecruitmentContractEngine {
       `• Employer: *${publicRecord.companyName}*\n` +
       `• Stored status: *${publicRecord.status}*\n` +
       `• Recorded date: *${publicRecord.isoDate || 'not available'}*\n` +
-      `• SHA-256 fingerprint: ${publicRecord.sha256DigitalSignature ? `\n\\`${publicRecord.sha256DigitalSignature}\\`` : 'not available'}\n\n` +
+      `• SHA-256 fingerprint: ${fingerprint}\n\n` +
       `This is a metadata record only. A hash and timestamp do not establish legal validity, enforceability, statutory compliance, or court admissibility. mrAI does not assess those matters. Please refer the document and its terms to a qualified legal practitioner. The legacy contract text is not reproduced here.`;
 
     return { success: true, contractId, record: publicRecord, evidenceText };
