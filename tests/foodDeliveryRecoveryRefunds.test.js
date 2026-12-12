@@ -12,8 +12,10 @@ function makeDb(offerOverrides = {}) {
     courier_booking_id: null, order_courier_booking_id: null, ...offerOverrides
   };
   let row = null;
+  const statements = [];
   const db = {
     prepare(sql) {
+      statements.push(sql);
       return { bind(...args) {
         return {
           first: async () => sql.includes('restaurant_food_delivery_recovery_quotes') ? offer : row,
@@ -52,7 +54,7 @@ function makeDb(offerOverrides = {}) {
       }};
     }
   };
-  return { db, getRow: () => row };
+  return { db, getRow: () => row, getStatements: () => statements };
 }
 
 const request = {
@@ -107,6 +109,29 @@ test('booked recovery refund requires the exact failed booking recorded on the p
   const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);
   assert.equal(result.requested,false);
   assert.equal(result.reason,'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
+});
+
+
+test('replacement delivery refund rechecks exact failed booking and payment leg atomically at request and execution', async () => {
+  const {db,getStatements}=makeDb({
+    offer_state:'BOOKED', order_status:'DELIVERY_FAILED', delivery_status:'FAILED',
+    courier_booking_state:'BOOKED', courier_booking_id:'replacement-booking-123',
+    order_courier_booking_id:'replacement-booking-123'
+  });
+  const service=new FoodDeliveryRecoveryRefundService(db);
+  const requested=await service.requestRefund(request);
+  assert.equal(requested.requested,true);
+  const claimed=await service.claimApprovedRefund({
+    approvalId:request.approvalId, reviewedBy:'finance-admin-b'
+  });
+  assert.equal(claimed.claimed,true);
+  const sql=getStatements();
+  const insert=sql.find(statement=>statement.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
+  const claim=sql.find(statement=>statement.includes("SET status='PROCESSING'"));
+  assert.match(insert,/o\.status='DELIVERY_FAILED'[\s\S]*o\.delivery_status='FAILED'[\s\S]*r\.courier_booking_id=o\.courier_booking_id/);
+  assert.match(claim,/o\.status='DELIVERY_FAILED'[\s\S]*o\.delivery_status='FAILED'[\s\S]*r\.courier_booking_id=o\.courier_booking_id/);
+  assert.match(claim,/r\.payment_reference=food_delivery_recovery_refunds\.payment_reference/);
+  assert.match(claim,/r\.customer_total_cents=food_delivery_recovery_refunds\.amount_cents/);
 });
 
 test('replacement delivery refund requires two distinct reviewers and a single execution claim', async () => {
