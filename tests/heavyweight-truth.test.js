@@ -10,7 +10,16 @@ import { INTENT_WHITELIST } from '../src/intentLayer.js';
 test('compound AI tasks are queued before legacy handlers and park an active Rule Book flow', async () => {
   let stored = JSON.stringify({
     flow: { rb: 'QUOTE', problem: 'QUOTE', stepIndex: 1, answers: { service: 'plumbing' } },
-    step: 'STATE_IDLE'
+    step: 'STATE_IDLE',
+    pendingOrchestration: {
+      version: 1, activeTaskId: 1, status: 'IN_PROGRESS',
+      tasks: [{ id: 1, intent: 'JOB_SEEKING', evidence: 'find me a job', summary: 'Find a job', status: 'ACTIVE', route: { dispatch: 'JOB_SEEKER_ONBOARDING' } }]
+    },
+    orchestrationDispatch: {
+      taskId: 1, actorId: '27820000000', intent: 'JOB_SEEKING',
+      dispatch: 'JOB_SEEKER_ONBOARDING', evidence: 'find me a job',
+      createdAt: Date.now(), expiresAt: Date.now() + 120000
+    }
   });
   const kv = {
     async get() { return stored; },
@@ -41,8 +50,10 @@ test('compound AI tasks are queued before legacy handlers and park an active Rul
   const saved = JSON.parse(stored);
   assert.equal(saved.flow, null);
   assert.equal(saved.parkedFlow.answers.service, 'plumbing');
-  assert.equal(saved.pendingOrchestration.tasks.length, 2);
-  assert.deepEqual(saved.pendingOrchestration.tasks.map((task) => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+  assert.equal(saved.pendingOrchestration.tasks.length, 3);
+  assert.equal(saved.pendingOrchestration.tasks[0].status, 'PAUSED');
+  assert.deepEqual(saved.pendingOrchestration.tasks.slice(1).map((task) => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
+  assert.equal(saved.orchestrationDispatch, undefined);
 });
 
 test('housing intake never claims a filing or invented attorney match', () => {
