@@ -338,16 +338,21 @@ export class EmploymentJourneyEngine {
       return { success: true, status: 'ANSWERS_SAVED_MORE_REQUIRED' };
     }
     const resumedAt = now();
+    // New employer-required answers change the application payload. The old
+    // approval is consumed and cannot authorise these additions. Require a
+    // fresh, individual candidate approval with a new expiry-bound approval ID.
     const resumed = await this.db.prepare(`
       UPDATE employment_applications
-      SET status='QUEUED', updated_at=?
+      SET status='AWAITING_APPROVAL', approval_status='PENDING',
+          approval_expires_at=?, approved_at=NULL,
+          approved_submission_json=NULL, approved_submission_hash=NULL,
+          updated_at=?
       WHERE application_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
         AND approval_status='APPROVED'
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
-            AND c.full_name=? AND c.profile_json=?
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -355,7 +360,7 @@ export class EmploymentJourneyEngine {
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
         )
-    `).bind(resumedAt, applicationId, phoneNumber, resumedAt).run();
+    `).bind(resumedAt + 24 * 60 * 60 * 1000, resumedAt, applicationId, phoneNumber, resumedAt).run();
     if (Number(resumed.meta?.changes || 0) !== 1) {
       return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
     }
@@ -367,11 +372,11 @@ export class EmploymentJourneyEngine {
     ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
     await this.recordApplicationEvent(
       applicationId,
-      'CANDIDATE_ANSWERS_COMPLETED',
-      'All required employer-form answers were supplied. The previously approved application returned to the submission queue.',
+      'CANDIDATE_ANSWERS_COMPLETED_REAPPROVAL_REQUIRED',
+      'Employer-required answers changed the application payload. Previous approval was not reused; fresh candidate approval is required.',
       null
     );
-    return { success: true, status: 'APPLICATION_RESUMED' };
+    return { success: true, status: 'AWAITING_FRESH_APPROVAL' };
   }
 
   async savePendingLeverQuestions(phone, pending) {
@@ -828,6 +833,7 @@ export class EmploymentJourneyEngine {
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
+            AND c.full_name=? AND c.profile_json=?
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
