@@ -345,6 +345,7 @@ test('vacancy matching recognises common South African job-title equivalents and
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
+  const snapshot = await approvedSnapshot('Candidate', '27820000006', {});
   const db = {
     prepare(sql) {
       return {
@@ -357,7 +358,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                   application_id: 'app_race', candidate_id: 'candidate_1',
                   full_name: 'Candidate', phone_number: '27820000006',
                   profile_json: '{}', title: 'Cashier', company_name: 'Example',
-                  application_mandate: 1
+                  ...snapshot, application_mandate: 1
                 }] : [] };
               }
               return { results: [] };
@@ -405,6 +406,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
 
 test('an unexpected adapter exception is marked uncertain and is never left queued for retry', async () => {
   let status = 'QUEUED';
+  const snapshot = await approvedSnapshot('Candidate', '27820000007', {}, 'Driver');
   const db = {
     prepare(sql) {
       return {
@@ -416,7 +418,7 @@ test('an unexpected adapter exception is marked uncertain and is never left queu
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_unknown', candidate_id: 'candidate_2',
                   full_name: 'Candidate', phone_number: '27820000007',
-                  profile_json: '{}', title: 'Driver', company_name: 'Example'
+                  profile_json: '{}', title: 'Driver', company_name: 'Example', ...snapshot
                 }] : [] };
               }
               return { results: [] };
@@ -488,6 +490,7 @@ test('unfinished Lever questions survive a fresh journey engine and WhatsApp ses
 
 test('Lever missing answers pause an approved application outside the dispatch queue', async () => {
   let status = 'QUEUED';
+  const snapshot = await approvedSnapshot('Candidate', '27820000010', {}, 'Administrator', 'Example Ltd');
   let adapterCalls = 0;
   let candidateNoticeSql = '';
   const db = {
@@ -497,7 +500,7 @@ test('Lever missing answers pause an approved application outside the dispatch q
         bind() {
         return {
           all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
-            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd' }] }
+            ? { results: [{ application_id: 'app_answers', candidate_id: 'candidate_10', full_name: 'Candidate', phone_number: '27820000010', profile_json: '{}', title: 'Administrator', company_name: 'Example Ltd', ...snapshot }] }
             : { results: [] },
           first: async () => ({ application_id: 'app_answers' }),
           run: async () => {
