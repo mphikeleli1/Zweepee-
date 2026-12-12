@@ -2146,3 +2146,16 @@ test('paid UNRESOLVED food cancellation is customer-owned, one-shot and does not
   assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
   assert.match(writes[1].args[1], /no refund has been submitted yet/i);
 });
+
+test('courier status callback rejects malformed or oversized booking identifiers before database access', async () => {
+  let calls = 0;
+  const service = new RestaurantMenuService({
+    prepare() { calls++; throw new Error('database must not be queried'); },
+    batch() { calls++; throw new Error('database must not be written'); }
+  });
+  for (const bookingId of ['bad/id', 'contains spaces', 'x'.repeat(161), '']) {
+    const result = await service.updateCourierStatus({ bookingId, status: 'IN_TRANSIT' });
+    assert.deepEqual(result, { updated: false, reason: 'INVALID_STATUS' });
+  }
+  assert.equal(calls, 0);
+});
