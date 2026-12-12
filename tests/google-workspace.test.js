@@ -264,6 +264,29 @@ test('pending Sentinel approval takes priority over a conversational yes-offer',
   assert.equal(engine.session.offer,null);
 });
 
+
+test('Google Workspace YES fails closed when a Sentinel approval is also pending', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return { async first() {
+            return String(sql).includes('sentinel_approvals') ? { pending: 1 } : null;
+          }};
+        }
+      };
+    }
+  };
+  engine.session.pendingUniversalExecution = {
+    id: 'execution-1', previewVersion: 1, service: 'Google Drive', action: 'create file'
+  };
+  const result = await engine.handleIncomingMessage('27820000000', 'YES');
+  assert.match(result.text, /Another approval may also be pending/);
+  assert.equal(calls.execute, 0);
+  assert.ok(engine.session.pendingUniversalExecution);
+});
+
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
   const start = await engine.handleIncomingMessage('27820000000','create a folder in my Google Drive');
