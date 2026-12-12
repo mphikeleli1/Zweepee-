@@ -1346,6 +1346,41 @@ test('recovery payment evidence is recorded only against the exact pending deliv
   assert.match(update.sql, /expected_platform_share_cents/);
 });
 
+test('recovery payment evidence rejects a future provider paid-at timestamp', async () => {
+  const offer = {
+    approval_id: 'recovery-approval-0001',
+    order_id: 'food_order_123',
+    payment_reference: 'mrai-food-recovery-00000001',
+    payment_initialization_state: 'READY',
+    payment_state: 'PENDING',
+    offer_state: 'PAYMENT_PENDING',
+    expected_courier_share_cents: 5000,
+    expected_platform_share_cents: 1000,
+    quote_expires_at: 500000
+  };
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.first = async () => offer;
+      statement.run = async () => ({ meta: { changes: 1 } });
+      return statement;
+    }
+  };
+  const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
+    paymentReference: offer.payment_reference,
+    transactionId: '987654323',
+    eventId: 'CHARGE_987654323',
+    amountCents: 6000,
+    paidAt: 220000,
+    actualCourierShareCents: 5000,
+    actualIntegrationShareCents: 700,
+    actualPaystackShareCents: 300,
+    now: 210000
+  });
+  assert.deepEqual(result, { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' });
+});
+
 test('recovery payment received after quote expiry is recorded but quarantined', async () => {
   const statements = [];
   const offer = {
