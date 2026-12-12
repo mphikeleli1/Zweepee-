@@ -874,7 +874,7 @@ test('a reported preparation delay grants one extension capped at 30 minutes', a
 test('preparation delay requests over 30 minutes are rejected without a database write', async () => {
   let writes = 0;
   const db = {
-    prepare: () => ({ bind: () => ({ run: async () => { writes++; return { meta: { changes: 1 }; } } }) })
+    prepare: () => ({ bind: () => ({ run: async () => { writes++; return { meta: { changes: 1 } }; } }) })
   };
   const result = await new RestaurantMenuService(db).reportPreparationDelay(
     '+27820000000', 'paid-order-1', 31
