@@ -424,34 +424,70 @@ export class RestaurantMenuService {
     const integration = Number(actualIntegrationShareCents);
     const paystack = Number(actualPaystackShareCents);
     const fee = paystackFeeCents === null || paystackFeeCents === undefined ? null : Number(paystackFeeCents);
-    if (!this.db || !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference) ||
-        !/^[1-9][0-9]{0,19}$/.test(tx) || BigInt(tx) > 18446744073709551615n ||
-        !/^CHARGE_[1-9][0-9]{0,19}$/.test(event) ||
-        !Number.isSafeInteger(amount) || amount <= 0 ||
-        !Number.isSafeInteger(paid) || paid <= 0 || paid > Number(now) ||
-        !Number.isSafeInteger(courier) || courier <= 0 ||
-        !Number.isSafeInteger(integration) || integration < 0 ||
-        !Number.isSafeInteger(paystack) || paystack < 0 ||
-        (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))) {
-      return { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' };
+    if (!this.db || !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference)) {
+      return { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_REFERENCE' };
     }
     const offer = await this.getFoodDeliveryRecoveryByPaymentReference(reference);
-    if (!offer || offer.payment_initialization_state !== 'READY' ||
-        offer.payment_state !== 'PENDING' || offer.offer_state !== 'PAYMENT_PENDING' ||
-        Number(offer.expected_courier_share_cents) !== courier ||
-        Number(offer.expected_platform_share_cents) !== integration + paystack ||
-        amount !== courier + integration + paystack) {
-      if (offer && offer.paystack_transaction_id === tx && offer.payment_event_id === event &&
-          offer.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer };
+    if (!offer) return { updated: false, reason: 'RECOVERY_PAYMENT_REFERENCE_NOT_FOUND' };
+    if (offer.paystack_transaction_id === tx && offer.payment_event_id === event &&
+        offer.payment_state === 'VERIFIED') return { updated: false, duplicate: true, offer };
+
+    const validIdentity = /^[1-9][0-9]{0,19}$/.test(tx) &&
+      BigInt(tx || '0') <= 18446744073709551615n &&
+      /^CHARGE_[1-9][0-9]{0,19}$/.test(event);
+    const validEvidence = validIdentity &&
+      Number.isSafeInteger(amount) && amount > 0 &&
+      Number.isSafeInteger(paid) && paid > 0 && paid <= Number(now) &&
+      Number.isSafeInteger(courier) && courier > 0 &&
+      Number.isSafeInteger(integration) && integration >= 0 &&
+      Number.isSafeInteger(paystack) && paystack >= 0 &&
+      (fee === null || (Number.isSafeInteger(fee) && fee >= 0)) &&
+      Number(offer.expected_courier_share_cents) === courier &&
+      Number(offer.expected_platform_share_cents) === integration + paystack &&
+      amount === courier + integration + paystack;
+    const payableState = ['READY','UNCERTAIN'].includes(offer.payment_initialization_state) &&
+      offer.payment_state === 'PENDING' && offer.offer_state === 'PAYMENT_PENDING';
+
+    if (!validEvidence || !payableState) {
+      // A signed charge-success event tied to this exact durable reference
+      // must not leave the offer looking payable when its evidence conflicts.
+      // Quarantine both records atomically; do not mark the charge verified.
+      if (payableState) {
+        const quarantined = await this.db.batch([
+          this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+            SET payment_state='UNCERTAIN', offer_state='UNCERTAIN',
+                payment_initialization_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH', updated_at=?
+            WHERE approval_id=? AND payment_reference=? AND payment_state='PENDING'
+              AND offer_state='PAYMENT_PENDING'
+              AND payment_initialization_state IN ('READY','UNCERTAIN')`)
+            .bind(Number(now), String(offer.approval_id), reference),
+          this.db.prepare(`UPDATE restaurant_orders
+            SET courier_booking_state='UNCERTAIN',
+                courier_booking_error='RECOVERY_PAYMENT_EVIDENCE_MISMATCH',
+                courier_failure_customer_notice_state='PENDING',
+                courier_failure_owner_notice_state='PENDING', updated_at=?
+            WHERE order_id=? AND status='PAID' AND payment_status='PAID'
+              AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+              AND courier_booking_state IN ('REJECTED','NOT_STARTED')`)
+            .bind(Number(now), String(offer.order_id))
+        ]);
+        return {
+          updated: false,
+          quarantined: Number(quarantined?.[0]?.meta?.changes || 0) === 1,
+          reason: 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH'
+        };
+      }
       return { updated: false, reason: 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH' };
     }
-    const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > now
+
+    const nextOfferState = Number(offer.quote_expires_at) > paid && Number(offer.quote_expires_at) > Number(now)
       ? 'PAYMENT_VERIFIED' : 'UNCERTAIN';
     const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
+      SET payment_initialization_state='READY', payment_initialization_error=NULL,
+          payment_state='VERIFIED', offer_state=?, paystack_transaction_id=?, payment_event_id=?,
           paid_at=?, actual_courier_share_cents=?, actual_integration_share_cents=?,
           actual_paystack_share_cents=?, paystack_fee_cents=?, updated_at=?
-      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='READY'
+      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state IN ('READY','UNCERTAIN')
         AND payment_state='PENDING' AND offer_state='PAYMENT_PENDING'
         AND expected_courier_share_cents=? AND expected_platform_share_cents=?`)
       .bind(nextOfferState, tx, event, paid, courier, integration, paystack, fee, now,
@@ -464,7 +500,8 @@ export class RestaurantMenuService {
               courier_failure_customer_notice_state='PENDING',
               courier_failure_owner_notice_state='PENDING', updated_at=?
           WHERE order_id=? AND status='PAID' AND payment_status='PAID'
-            AND courier_booking_id IS NULL AND courier_booking_state='REJECTED'`)
+            AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+            AND courier_booking_state IN ('REJECTED','NOT_STARTED')`)
           .bind(now, String(offer.order_id)).run();
       }
       return { updated: true, quoteStillValid: nextOfferState === 'PAYMENT_VERIFIED' };
