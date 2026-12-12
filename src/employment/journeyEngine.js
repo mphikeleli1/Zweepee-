@@ -771,12 +771,28 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Candidate approval window expired before the application was approved.', ref);
       return { success: false, status: 'APPROVAL_EXPIRED' };
     }
+    let approvedCandidate = {
+      fullName: row.full_name,
+      phone: row.phone_number || phoneNumber,
+      profile: parseJson(row.profile_json, {})
+    };
+    if (this.applicationAdapter?.prepareApprovalSnapshot) {
+      let prepared;
+      try {
+        prepared = await this.applicationAdapter.prepareApprovalSnapshot({
+          candidate: approvedCandidate,
+          vacancy: row
+        });
+      } catch (_) {
+        return { success: false, status: 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+      }
+      if (prepared?.success !== true || !prepared.candidate) {
+        return { success: false, status: prepared?.status || 'APPROVED_APPLICATION_DATA_UNAVAILABLE' };
+      }
+      approvedCandidate = prepared.candidate;
+    }
     const approvedSubmission = {
-      candidate: {
-        fullName: row.full_name,
-        phone: row.phone_number || phoneNumber,
-        profile: parseJson(row.profile_json, {})
-      },
+      candidate: approvedCandidate,
       vacancy: {
         vacancy_id: row.vacancy_id,
         employer_id: row.employer_id,
