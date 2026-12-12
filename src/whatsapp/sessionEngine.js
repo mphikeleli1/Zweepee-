@@ -1,10 +1,8 @@
-import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
-import { RuleBookDataLoader } from '../agents/factory.js';
+import { INTENT_MODES } from '../lib/router.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
 import { CLICK_COLLECT_BRANDS } from '../commerce/publicClickCollect.js';
-import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent.js';
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
@@ -24,7 +22,7 @@ import { AgentExecutionEngine } from '../lib/executionEngine.js';
 import { createUniversalExecutionRuntime } from '../execution/runtime.js';
 import { getSubmissionChannel } from '../commerce/saSubmissionChannels.js';
 import { createSubmissionPartnerAdapters } from '../commerce/submissionPartnerAdapter.js';
-import { resolveDestination, getDestination } from '../lib/destinationRegistry.js';
+import { getDestination } from '../lib/destinationRegistry.js';
 import { detectLanguage, translate } from '../lib/i18n.js';
 import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
@@ -37,6 +35,7 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../lib/professionalAdvicePolicy.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -44,15 +43,21 @@ import { getHeavyweightGuide } from '../lib/heavyweightGuides.js';
 import { NSFAS } from '../lib/nsfasRuleBook.js';
 import { QUOTE, summarise as summariseDoc } from '../lib/quoteRuleBook.js';
 import { TRADES } from '../lib/tradesRuleBook.js';
-import { isTradesCustomerQuoteRequest, extractTradesQuotePrefill } from '../lib/tradesIntent.js';
-import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, LEDGER_COMMANDS, parseSend, customerMessage } from '../lib/bizLedger.js';
+import { extractTradesQuotePrefill } from '../lib/tradesIntent.js';
+import { loadLedger, saveLedger, nextNumber, addDoc, owedText, listText, customersText, markPaid, customerMessage } from '../lib/bizLedger.js';
 import { requestApproval, decide, normaliseZaNumber, audit } from '../lib/sentinelGate.js';
 import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
-import { fastLane, fixQuoteWords, titleName as prettyName } from '../lib/quoteRuleBook.js';
+import { fastLane, titleName as prettyName } from '../lib/quoteRuleBook.js';
 import { loadBizProfile, saveBizProfile, clearBizProfile, CLEAR_PROFILE_COMMAND } from '../lib/bizProfile.js';
 // Flights stay OFF until a real airline feed is connected. The old search returned one invented offer for every request.
 const FLIGHTS_NOT_LIVE_TEXT = `✈️ *Flights are not switched on yet.*\nI cannot search or book flights because no live airline connection is set up, and I will not show you a made-up flight or price.\n\nWhen it is switched on I will need: where from, where to, and the date.\n\nNothing has been searched, booked or paid.`;
 const RULEBOOK_FLOWS = RULEBOOK_FLOW_REGISTRY;
+const WORKSPACE_DRAFT_FIELDS = [
+  'driveBrowseDraft', 'driveFolderDraft', 'driveManagementDraft', 'driveWriteDraft',
+  'googleDocDraft', 'workspaceDraft', 'universalEmailDraft', 'gmailInboxResults', 'driveFileResults'
+];
+const workspaceDraftSnapshot = (value) => JSON.stringify(WORKSPACE_DRAFT_FIELDS.map((field) => value?.[field] ?? null));
+
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
 import { buildProfessionalProfile, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer } from '../employment/professionalCareer.js';
 import { extractCandidateProfileDraft } from '../employment/cvProfileExtraction.js';
@@ -67,8 +72,6 @@ import { PaystackPaymentGateway } from '../payments/paystack.js';
 import { PayFastPaymentGateway } from '../payments/payfast.js';
 import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
-import { processRound2RuleBookRequest } from './round2Handlers.js';
-import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 
@@ -165,6 +168,7 @@ export class WhatsAppSessionEngine {
     this.payfast = new PayFastPaymentGateway();
     this.payshap = new PayShapPaymentGateway();
     this.inMemorySessions = new Map();
+    this.workspaceDraftSnapshots = new Map();
   }
 
   async getSession(waId) {
@@ -172,9 +176,15 @@ export class WhatsAppSessionEngine {
     let session = null;
     if (this.kvSessions) {
       const data = await this.kvSessions.get(key);
-      if (data) session = JSON.parse(data);
+      if (data) {
+        session = JSON.parse(data);
+        this.workspaceDraftSnapshots.set(key, workspaceDraftSnapshot(session));
+      }
     }
-    if (!session && this.inMemorySessions.has(key)) session = this.inMemorySessions.get(key);
+    if (!session && this.inMemorySessions.has(key)) {
+      session = this.inMemorySessions.get(key);
+      if (!this.workspaceDraftSnapshots.has(key)) this.workspaceDraftSnapshots.set(key, workspaceDraftSnapshot(session));
+    }
     if (!session) session = {
       waId,
       step: 'STATE_IDLE',
@@ -199,6 +209,7 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'universalEmailDraft',
         'gmailInboxResults',
+        'workspaceStateVersion',
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
@@ -221,6 +232,28 @@ export class WhatsAppSessionEngine {
 
   async saveSession(waId, session) {
     const key = `session:${waId}`;
+    let previousWorkspaceSnapshot = this.workspaceDraftSnapshots.get(key);
+    if (previousWorkspaceSnapshot === undefined) {
+      try {
+        if (this.kvSessions) {
+          const previousData = await this.kvSessions.get(key);
+          previousWorkspaceSnapshot = workspaceDraftSnapshot(previousData ? JSON.parse(previousData) : null);
+        } else {
+          previousWorkspaceSnapshot = workspaceDraftSnapshot(this.inMemorySessions.get(key) || null);
+        }
+      } catch (_) {
+        previousWorkspaceSnapshot = workspaceDraftSnapshot(null);
+      }
+    }
+    const nextWorkspaceSnapshot = workspaceDraftSnapshot(session);
+    if (session && previousWorkspaceSnapshot !== nextWorkspaceSnapshot) {
+      session.workspaceStateVersion = (Number(session.workspaceStateVersion) || 0) + 1;
+    }
+    const currentStep = String(session?.step || 'STATE_IDLE');
+    if (session._lastSavedStep !== currentStep) {
+      session.stepVersion = (Number(session.stepVersion) || 0) + 1;
+      session._lastSavedStep = currentStep;
+    }
     const durableFields = [
       'heavyweightJourney',
       'pendingOrchestration',
@@ -234,6 +267,7 @@ export class WhatsAppSessionEngine {
       'parkedJobOnboarding',
       'universalEmailDraft',
         'gmailInboxResults',
+      'workspaceStateVersion',
       'workspaceDraft',
       'pendingUniversalExecution'
     ];
@@ -257,2046 +291,64 @@ export class WhatsAppSessionEngine {
     }
     if (this.kvSessions) {
       await this.kvSessions.put(key, JSON.stringify(session), { expirationTtl: 86400 });
+      this.workspaceDraftSnapshots.set(key, nextWorkspaceSnapshot);
     } else {
       this.inMemorySessions.set(key, session);
+      this.workspaceDraftSnapshots.set(key, nextWorkspaceSnapshot);
     }
   }
 
+  // Production orchestration may start a preparation guide only from the
+  // already-validated AI task route. Never re-interpret raw text here.
+  startHeavyweightGuideFromRoute(route, session) {
+    const destinationId = String(route?.destinationId || '').trim().toUpperCase();
+    const guide = getHeavyweightGuide(destinationId);
+    if (!destinationId || !guide?.steps?.length || route?.dispatch !== 'HEAVYWEIGHT_GUIDE') {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I cannot safely start that preparation pathway because its registered guide is unavailable. Your task remains saved; nothing has been started.' };
+    }
+    const destination = getDestination(destinationId);
+    if (!destination || destination.id !== destinationId) {
+      return { type: 'HEAVYWEIGHT_GUIDE', text: 'I cannot verify that preparation destination. Your task remains saved; nothing has been started.' };
+    }
+    const taskId = Number.isInteger(route.taskId) ? route.taskId : null;
+    const existing = session.heavyweightJourney;
+    if (existing?.destinationId === destinationId && existing.orchestrationTaskId === taskId &&
+        existing.status === 'PAUSED' && Number.isInteger(Number(existing.stepIndex)) &&
+        guide.steps[Number(existing.stepIndex)]?.key === existing.questionKey) {
+      existing.status = 'ACTIVE';
+      existing.stateVersion = (Number(existing.stateVersion) || 0) + 1;
+      delete existing.pausedAt;
+    } else {
+      session.heavyweightJourney = {
+        destinationId,
+        destinationLabel: destination.label,
+        stepIndex: 0,
+        answers: {},
+        orchestrationTaskId: taskId,
+        startedAt: new Date().toISOString(),
+        questionKey: String(guide.steps[0].key || ''),
+        stateVersion: 1,
+        status: 'ACTIVE'
+      };
+    }
+    return {
+      type: 'HEAVYWEIGHT_GUIDE',
+      ruleBooksLoaded: [destinationId],
+      destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
+      text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Nothing will be submitted, paid or changed with the official provider.`
+    };
+  }
+
+  // Legacy parser retained only for isolated compatibility tests. Production
+  // dispatch must call startHeavyweightGuideFromRoute with a validated route.
   // Every legacy scenario is passed through this fail-closed boundary. Older
   // scenario packs often contain demo prices, named recipients, fleet claims or
   // invented confirmations. A declared provider gap must override that payload.
-  processHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
-    const result = this.processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile);
-    if (!result || typeof result !== 'object' || result.type === 'HEAVYWEIGHT_GUIDE') return result;
-    // These legacy scenario objects are demo render-shapes, not provider
-    // executions. Only a complete, independently verified receipt may bypass
-    // this boundary; a provider name or "active" string is not evidence.
-    const isLegacyScenario = result.matchesDeclaredShape === true;
-    const hasVerifiedReceipt = result.verified === true && result.completed === true &&
-      typeof result.providerReference === 'string' && result.providerReference.trim() &&
-      typeof result.completedAt === 'string' && Number.isFinite(Date.parse(result.completedAt)) &&
-      typeof result.evidenceUrl === 'string' && /^https:\/\//i.test(result.evidenceUrl);
-    if (!isLegacyScenario || hasVerifiedReceipt) return result;
-    const truthfulMessage = 'I can prepare the information for this request, but the required external provider is not connected and is not live yet. This is preparation only. No supplier order, payment, remittance, booking, ride, courier dispatch, application or filing has been completed. No price, availability, recipient or provider confirmation is being represented as live. I will report completion only when the responsible provider returns verifiable evidence.';
-    return {
-      ...result,
-      status: 'PREPARATION_ONLY',
-      executed: false,
-      sentinelPause: 'Y',
-      finalRenderText: truthfulMessage,
-      text: truthfulMessage
-    };
-  }
-
-  processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
-    const incoming = String(rawText || '').trim();
-    const activeJourney = session?.heavyweightJourney;
-    if (activeJourney?.destinationId) {
-      if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
-        const taskId = activeJourney.orchestrationTaskId;
-        const plan = session.pendingOrchestration;
-        const task = plan?.tasks?.find((item) => item.id === taskId);
-        if (task) {
-          task.status = 'PAUSED';
-          task.updatedAt = Date.now();
-          if (plan.activeTaskId === taskId) plan.activeTaskId = null;
-          plan.status = 'AWAITING_TASK_SELECTION';
-        }
-        session.heavyweightJourney = null;
-        return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
-      }
-      const newlyDetected = resolveDestination(incoming);
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
-        return {
-          type: 'HEAVYWEIGHT_GUIDE',
-          text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
-        };
-      }
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
-        session.heavyweightJourney = null;
-      } else {
-        const guide = getHeavyweightGuide(activeJourney.destinationId);
-        const steps = guide?.steps || [];
-        if (guide && steps.length) {
-          if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(incoming) || /\b\d{13}\b/.test(incoming)) {
-            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. Send a general description only; I have not stored that message.' };
-          }
-          if (!incoming || incoming.length > 600) {
-            return { type: 'HEAVYWEIGHT_GUIDE', text: 'Please send a short answer (up to 600 characters), without private numbers or login details.' };
-          }
-          activeJourney.answers = activeJourney.answers || {};
-          const currentStep = steps[activeJourney.stepIndex || 0];
-          if (currentStep) activeJourney.answers[currentStep.key] = incoming;
-          activeJourney.stepIndex = (activeJourney.stepIndex || 0) + 1;
-          if (activeJourney.stepIndex < steps.length) {
-            const next = steps[activeJourney.stepIndex];
-            return {
-              type: 'HEAVYWEIGHT_GUIDE',
-              text: `Thanks, I've kept that answer in this preparation session.\n\n${next.question}\n\nReply *CANCEL* to stop. Please don't send ID numbers, passwords, OTPs or bank details.`
-            };
-          }
-          const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}:* ${activeJourney.answers[step.key] || 'Not provided'}`).join('\n');
-          const taskId = activeJourney.orchestrationTaskId;
-          const plan = session.pendingOrchestration;
-          const task = plan?.tasks?.find((item) => item.id === taskId);
-          if (task) {
-            task.status = 'PREPARATION_READY';
-            task.preparedAt = Date.now();
-            task.preparedAnswers = { ...activeJourney.answers };
-            task.preparedSummary = summary;
-            task.updatedAt = Date.now();
-            if (plan.activeTaskId === taskId) plan.activeTaskId = null;
-            plan.status = plan.tasks.some((item) => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
-          }
-          session.lastCompletedHeavyweightJourney = { ...activeJourney, answers: { ...(activeJourney.answers || {}) } };
-          session.heavyweightJourney = null;
-          return {
-            type: 'HEAVYWEIGHT_GUIDE',
-            text: `*Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation summary*\n\n${summary}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n${guide.nextStep}\n\nThis is a preparation summary only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
-          };
-        }
-      }
-    }
-    // Central destination gate: recognised services without a verified execution
-    // adapter receive an honest preparation-only response, never legacy mock success.
-    const destinationMatch = resolveDestination(rawText);
-    const destination = destinationMatch
-      ? (destinationMatch.ambiguous ? null : destinationMatch)
-      : (/\b(ccma|unfair dismissal|labour dispute)\b/i.test(String(rawText || '')) ? getDestination('CCMA') : null);
-    const executableLegacyFlows = new Set(['NSFAS', 'QUOTE', 'TRADES', 'EMPLOYMENT']);
-    const legacyEmploymentMock = destination?.id === 'EMPLOYMENT' && /\b(code 14|permanent job)\b/i.test(String(rawText || ''));
-    if (destination && (!executableLegacyFlows.has(destination.id) || legacyEmploymentMock)) {
-      // Let the universal multi-intent conductor and safety intercepts handle compound requests;
-      // never fall through to legacy single-scenario mock responses.
-      if (/[,;]/.test(String(rawText || ''))) return null;
-      const complaint = String(rawText || '').trim();
-      const card = {
-        COMPLAINT: complaint,
-        TRIGGER: 'guided_destination_match',
-        MEMORY: [],
-        TOOLS: ['destination_intake', 'evidence_checklist'],
-        UNTIL: 'user_cancels_or_destination_changes'
-      };
-      const guide = getHeavyweightGuide(destination.id);
-      if (guide?.steps?.length) {
-        session.heavyweightJourney = {
-          destinationId: destination.id,
-          destinationLabel: destination.label,
-          stepIndex: 0,
-          answers: {},
-          orchestrationTaskId: session.activeOrchestrationTaskId || null,
-          startedAt: new Date().toISOString()
-        };
-        delete session.activeOrchestrationTaskId;
-        return {
-          type: 'HEAVYWEIGHT_GUIDE',
-          ruleBooksLoaded: [destination.id],
-          destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
-          compilerCard: card,
-          sentinelPause: 'Y',
-          fourVerbs: {
-            understand: `${destination.label} request identified from the user message`,
-            locate: `Official channel identified: ${guide.officialUrl}`,
-            prepare: 'Gather answers and prepare a checklist from user-provided information',
-            track: 'Track only a genuine reference or status supplied by the official provider'
-          },
-          fetcherOutputOrGap: `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.`,
-          finalRenderText: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live yet. No external action has been taken. No application or payment has been sent from this chat.`,
-          text: `I can guide you through *${destination.label}*, one step at a time.\n\n${guide.steps[0].question}\n\n*Preparation checklist*\n• ${guide.checklist.join('\n• ')}\n\n*Official starting point:* ${guide.officialUrl}\n\nPlease do not send ID numbers, passwords, OTPs, bank details or account numbers. Reply *CANCEL* to stop.\n\nThe official provider connection is not live. Nothing will be submitted or paid from this chat.`,
-          matchesDeclaredShape: true,
-          defaultCartFallback: 'N'
-        };
-      }
-      const destinationPrompt = guide?.prompt || (destination.id === 'HOME_AFFAIRS'
-        ? (/visa|immigration|permit/i.test(complaint)
-          ? 'Which visa or permit do you need, what is your current country of residence, and when does your current status expire (if applicable)? Please do not send passport numbers or copies yet.'
-          : /birth|paternity|amendment/i.test(complaint)
-            ? 'Is this a correction to a birth record, late registration, or a parent-detail change? Which province are you in, and what documents do you already have? Do not send ID or certificate numbers here.'
-            : /death|deceased|estate/i.test(complaint)
-              ? 'Has the death already been registered, and do you have a death-notification document? Which province will handle the matter? Do not send identity or account numbers.'
-              : 'Is this for a passport, smart ID, birth certificate, death registration, or another DHA service? Which town or province are you in?')
-        : destination.id === 'ACCOMMODATION'
-          ? (/landlord|tenant|deposit|geyser|eviction|rental housing|repair/i.test(complaint)
-            ? 'For a housing dispute: which province and municipality is the property in, what happened, when did it happen, and what outcome do you want? Keep copies of the lease, messages, payment proof and dated photos. Please do not send bank or ID numbers.'
-            : 'Are you looking for a place to stay, or do you need help with a rental/landlord dispute? If you need a place, tell me the area, dates, number of guests and your budget. I cannot check live availability yet.')
-          : destination.id === 'ACCOMMODATION_BOOKING'
-            ? 'Tell me the destination, check-in and check-out dates, number of guests and budget per night. Live property availability and booking are not connected yet, so I will not invent prices or confirm a room.'
-            : 'Tell me which service you need and the town or province involved. I’ll identify the correct preparation steps and clearly flag anything that needs an official provider.');
-      return {
-        ruleBooksLoaded: [destination.id],
-        destination: { id: destination.id, label: destination.label, capability: destination.capability, providerStatus: destination.providerStatus },
-        compilerCard: card,
-        fourVerbs: {
-          understand: destination.label + ' request identified from the user message',
-          locate: 'Official channel identified as the next verified destination; no account access claimed',
-          prepare: 'Collect user-provided facts and supporting documents before preparing a checklist or draft',
-          track: 'Track only a real reference or status supplied by the official provider'
-        },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging any application or document with the official authority',
-        fetcherOutputOrGap: guide ? `Preparation guide sourced from official channel: ${guide.officialUrl}. Provider is not connected and is not live; no provider account was accessed.` : 'External provider integration is not connected. No external lookup or action was performed.',
-        finalRenderText: `I can help you with *${destination.label}*.\n\n${destinationPrompt}\n\n${guide ? `Official starting point: ${guide.officialUrl}\n\nPreparation checklist:\n• ${guide.checklist.join('\n• ')}\n\n${guide.nextStep}` : ''}\n\nThe official provider connection is not live yet. I cannot access your account or submit, pay, book, lodge or confirm an outcome from this chat. No external action has been taken.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    const r2Result = processRound2RuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (r2Result) {
-      const providerState = String(r2Result.fetcherOutputOrGap || '').toLowerCase();
-      const providerUnavailable = /declared_gap|declared_not_connected|not connected|not live|declared gap/.test(providerState);
-      if (providerUnavailable) {
-        const truthfulMessage = 'I can help prepare the information and documents for this request. The required external provider is not connected, so this is preparation only. No application has been filed, no payment or booking has been made, no benefit or licence has been approved, no appointment or professional referral has been confirmed, and no external account or record has been changed. I will only report completion when the provider returns verifiable evidence.';
-        return { ...r2Result, status: 'PREPARATION_ONLY', executed: false, finalRenderText: truthfulMessage, text: truthfulMessage };
-      }
-      return r2Result;
-    }
-
-    const regResult = processRegressionRuleBookRequest(waId, rawText, session, userProfile, this.agentFactory);
-    if (regResult) {
-      return regResult;
-    }
-
-    const lower = (rawText || '').toLowerCase();
-
-    // Register Rule Books dynamically in AgentFactory
-    const registerRB = (code, name, shape, isPurchase = false) => {
-      const decl = RuleBookDataLoader.createRuleBookDeclaration(code, name, { render_shape: shape, is_purchase_rule_book: isPurchase });
-      this.agentFactory.registerRuleBook(code, decl);
-      return code;
-    };
-
-    // Helper to dynamically build CompilerCard & run 4 Verbs Loop
-    const compileAndRun = (complaint, trigger, memory, tools, until) => {
-      const card = CompilerEngine.compileCard(complaint, trigger, memory, tools, until);
-      const loop = CompilerEngine.executeFourVerbsLoop(card);
-      return { card, loop };
-    };
-
-    // Request 1: Permanent job code 14 driver
-    if (lower.includes('code 14 driver') || lower.includes('permanent job')) {
-      const rbCode = registerRB('JOB_SEEKER_WORK_OS', 'Jobs Rule Book', 'FLOW_STEPPER');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['driver_license_code14', 'pdp_permit'], ['ats_cv_builder', 'z83_autofill', 'sa_job_boards'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'Permanent Code 14 Heavy Vehicle Driver job search in Ekurhuleni', locate: 'PNet, Careers24, SA Government Gazette, Ekurhuleni Fleet Network', prepare: '20-Step Job Seeker Flow, ATS-Compliant Driver CV & Z83 Form', track: 'Application tracking & interview scheduling' },
-        loopOutput: loop,
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free service for job seekers by law)',
-        fetcherOutputOrGap: 'Job-seeker intake can begin; vacancy matching depends on current source-verified listings.',
-        finalRenderText: `🚛 *20-Step Job Seeker Flow (FREE - R0.00)*\n` +
-          `───────────────\n\n` +
-          `Let's find you permanent Code 14 driver work in Ekurhuleni!\n\n` +
-          `Step 1: What is your PrDP expiry date?\n` +
-          `Step 2: Upload or state your driving experience.\n` +
-          `Step 3: Prepare a CV from your details. The official Z83 form is not connected.\n` +
-          `Step 4: No live, source-verified Code 14 vacancy has been matched yet. I will only show real listings from a connected source.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 2: Make me money
-    if (lower === 'make me money.' || lower === 'make me money') {
-      const rbCode = registerRB('RELENTLESS_MONEY_ENGINE', 'Relentless Money Engine Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['user_skills', 'available_assets'], ['job_aggregator', 'p2p_marketplace', 'business_factory'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'JOB_SEEKER_WORK_OS', 'BUSINESS_FORMATION', 'P2P_COMMERCE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Relentless Money Engine activation across jobs, gigs, selling items & small business', locate: 'SA Job Boards, P2P Marketplace, Business Agent Factory', prepare: 'Immediate Income Pathways & 1-Tap Execution Taps', track: 'Income generation tracking' },
-        loopOutput: loop,
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Free to enter)',
-        fetcherOutputOrGap: 'Relentless Money Engine active across 4 income pathways.',
-        finalRenderText: `💰 *Relentless Money Engine Activated*\n` +
-          `───────────────\n\n` +
-          `Here are 4 immediate ways to make money today:\n\n` +
-          `1️⃣ *Find work:* Search current, source-verified vacancies when a connected feed is available. No vacancies are claimed here. (Free R0.00)\n` +
-          `2️⃣ *Sell Pre-Owned Items:* List phone, electronics or couch in 1-Tap\n` +
-          `3️⃣ *Start a Business:* Build a Business Agent bot for bookings & invoicing\n` +
-          `4️⃣ *Offer services:* Prepare a service profile. No artisan or driver verification is claimed.\n\n` +
-          `Tap an option below to get started!`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 3: Business formation + banking
-    if (lower.includes('register my pty ltd') || (lower.includes('cipc') && lower.includes('invoicing'))) {
-      const rbCode = registerRB('BUSINESS_FORMATION', 'Business Rule Book', 'FLOW_STEPPER');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['director_ids', 'company_name'], ['cipc_bizportal', 'bank_account_opening', 'invoicing_engine'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'TAX_ENGINE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'CIPC Pty Ltd registration, business bank account opening, and invoicing setup', locate: 'CIPC BizPortal, Banking Gateway, myAI Invoicing Engine', prepare: 'CoR14.3 Name Reservation, Bank KYC Bundle & WhatsApp Invoicing Setup', track: 'CIPC registration certificate & active status' },
-        loopOutput: loop,
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before committing CIPC company registration statutory fee',
-        fetcherOutputOrGap: 'CIPC BizPortal Browser Fallback ready. Bank KYC portal ready.',
-        finalRenderText: `🏢 *Pty Ltd Registration & Business Banking Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. CIPC Company:* CoR14.3 Name Reservation & CoR14.1 Registration pre-filled.\n` +
-          `🏦 *2. Business Bank Account:* FNB / Capitec Business account KYC bundle ready.\n` +
-          `🧾 *3. Invoicing Setup:* 1-Tap WhatsApp Invoice Generator configured.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting director approval to lodge CIPC registration.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 6: CCMA referral
-    if (lower.includes('file a ccma case') || lower.includes('ccma case within 30 days')) {
-      const rbCode = registerRB('LEGAL_SERVICE', 'Legal Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['employment_contract', 'dismissal_notice'], ['ccma_lra711_form', 'ccma_case_management'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'CCMA LRA 7.11 dispute referral within 30-day statutory window', locate: 'CCMA Regional Office Case Management', prepare: 'Form LRA 7.11 Dispute Referral & Proof of Service Affidavit', track: 'CCMA conciliation hearing date' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before serving LRA 7.11 dispute papers on employer',
-        fetcherOutputOrGap: 'CCMA e-Referral API (DECLARED_GAP). LRA 7.11 form pre-filled.',
-        finalRenderText: `⚖️ *CCMA LRA 7.11 Case Referral Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Dispute Form:* CCMA LRA 7.11 referral pre-filled.\n` +
-          `⏱️ *2. 30-Day Window:* 18 days remaining to lodge without condonation.\n` +
-          `📄 *3. Proof of Service:* Employer delivery affidavit prepared.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant signature before serving employer.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 8: SASSA grant tribunal appeal
-    if (lower.includes('sassa grant was stopped') || lower.includes('appeal to the tribunal') || lower.includes('srd r370') || lower.includes('sassa srd')) {
-      const rbCode = registerRB('SASSA_BRIDGE', 'SASSA Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['sassa_id', 'grant_rejection_notice'], ['itsaa_tribunal_portal', 'sassa_grant_api'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'SASSA grant reinstatement appeal to Independent Tribunal for Social Assistance Appeals (ITSAA) within 90 days', locate: 'ITSAA Tribunal, Department of Social Development', prepare: 'ITSAA Appeal Form & Back-Pay Claim Schedule', track: 'Tribunal adjudication & back-pay disbursement' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social assistance service by law)',
-        fetcherOutputOrGap: 'ITSAA Portal (DECLARED_GAP). Tribunal appeal pre-filled.',
-        finalRenderText: `👵 *SASSA Grant Tribunal Appeal Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Tribunal Appeal:* ITSAA Section 18 Appeal pre-filled.\n` +
-          `⏱️ *2. Appeal deadline:* Must be checked against the actual decision date and current rules; no deadline has been verified.\n` +
-          `💵 *3. Back-Pay Claim:* Full reinstatement & back-pay schedule prepared.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Category 1: Macadamia nut export to Rotterdam
-    if (lower.includes('macadamia') || (lower.includes('export') && lower.includes('rotterdam'))) {
-      const rbCode = registerRB('IMPORT_EXPORT', 'Import Export Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['phytosanitary_certificate', 'eur1_form'], ['dalrrd_ecert', 'sars_customs_export'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'AGRICULTURE_OS'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Bulk agricultural export of 20 tons macadamia nuts to Rotterdam (EU)', locate: 'DALRRD Phytosanitary Desk, SARS Customs Export Unit, EU Customs', prepare: 'DALRRD Phytosanitary Inspection Request & EUR.1 Movement Certificate Dossier', track: 'Phytosanitary clearance & vessel loading bill of lading' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting export phytosanitary clearance to DALRRD',
-        fetcherOutputOrGap: 'DALRRD e-Cert API (DECLARED_GAP). EUR.1 origin dossier pre-filled.',
-        finalRenderText: `🥜 *Agricultural Export Pack (EU / Rotterdam)*\n` +
-          `───────────────\n\n` +
-          `📦 *Commodity:* 20 Tons Processed Macadamia Nuts (HS Code: 0802.62)\n` +
-          `📜 *1. Phytosanitary Certificate:* Application prepared for DALRRD inspection.\n` +
-          `🇪🇺 *2. EUR.1 Certificate:* Preferential EU duty clearance document pre-filled.\n` +
-          `🛃 *3. Customs SAD 500:* SARS Export declaration ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting exporter authorization to book DALRRD inspection.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Category 1: Solar panel container clearance Durban Port
-    if (lower.includes('durban port') || (lower.includes('containers') && lower.includes('sars edi'))) {
-      const rbCode = registerRB('IMPORT_EXPORT', 'Import Export Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['bill_of_lading', 'commercial_invoice'], ['sars_edi_customs', 'transnet_port_terminal'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'TAX_ENGINE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Customs port clearance of 10 containers solar panels at Durban Port', locate: 'SARS EDI Customs Gateway, Transnet Port Terminals (TPT)', prepare: 'SAD 500 Import Entry, Port Health Clearance & Tariff Heading Classification', track: 'Customs release note & container haulage' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting SAD 500 import entry to SARS EDI gateway',
-        fetcherOutputOrGap: 'SARS EDI Customs API (DECLARED_GAP). Customs duty calculation complete.',
-        finalRenderText: `🚢 *Durban Port Customs Clearance Pack*\n` +
-          `───────────────\n\n` +
-          `📦 *Cargo:* 10x 40ft Containers Photovoltaic Solar Panels (HS Code: 8541.43)\n` +
-          `🏛️ *SARS Duty & VAT:* R185,000.00 (Zero Duty / 15% Import VAT)\n` +
-          `📋 *1. SAD 500 Entry:* Customs declaration form pre-filled.\n` +
-          `🏗️ *2. Transnet Terminal:* TPT CTO release slot request staged.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting importer approval to lodge SAD 500 entry.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Category 1: Cross-border road transport SAD 500 to Zambia
-    if (lower.includes('mining machinery') || (lower.includes('zambia') && lower.includes('sad 500'))) {
-      const rbCode = registerRB('IMPORT_EXPORT', 'Import Export Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['carnet_de_passage', 'road_transit_permit'], ['cbrta_permit_desk', 'sars_customs_transit'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'PUBLIC_TRANSPORT'],
-        compilerCard: card,
-        fourVerbs: { understand: 'SADC cross-border road transport SAD 500 transit declaration for heavy mining machinery to Zambia', locate: 'C-BRTA Transit Permit Desk, SARS Customs Beitbridge / Chirundu', prepare: 'SAD 500 Transit Bond & C-BRTA Cross-Border Freight Permit Application', track: 'Border post clearance & transit tracking' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging C-BRTA transit permit and SARS SAD 500',
-        fetcherOutputOrGap: 'C-BRTA Transit Portal (DECLARED_GAP). SAD 500 transit bond pre-filled.',
-        finalRenderText: `🚛 *SADC Cross-Border Heavy Machinery Transit Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Destination:* Copperbelt, Zambia (via Beitbridge / Chirundu).\n` +
-          `📋 *1. C-BRTA Permit:* SADC Heavy Freight Transit Permit pre-filled.\n` +
-          `🛃 *2. SAD 500 Transit Bond:* SARS Customs Bond Guarantee declaration pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting transport manager signature before submitting permit.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Category 1: SARS Customs rebate registration Schedule 3
-    if (lower.includes('schedule 3') || lower.includes('customs rebate')) {
-      const rbCode = registerRB('IMPORT_EXPORT', 'Import Export Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['factory_registration', 'manufacturing_formula'], ['sars_customs_rebate_unit', 'itac_permit_desk'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'TAX_ENGINE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'SARS Customs Rebate Registration under Schedule 3 for manufacturing textiles', locate: 'SARS Customs Rebate Unit, International Trade Administration Commission (ITAC)', prepare: 'DA 185 Schedule 3 Rebate Item Application & ITAC Manufacturing Permit', track: 'Customs rebate store registration certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting DA 185 Schedule 3 rebate application to SARS',
-        fetcherOutputOrGap: 'SARS Rebate Unit Desk (DECLARED_GAP). DA 185 rebate application pre-filled.',
-        finalRenderText: `🏭 *SARS Schedule 3 Customs Duty Rebate Pack*\n` +
-          `───────────────\n\n` +
-          `🏢 *Industry:* Textile & Garment Manufacturing Facility.\n` +
-          `📋 *1. DA 185 Annexure:* Schedule 3 Rebate Provision Application pre-filled.\n` +
-          `📜 *2. ITAC Permit:* Manufacturing Input Inspection Certificate request attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting factory manager signature to submit to SARS Customs.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 9: PIRB plumber hire
-    if (lower.includes('pirb') || lower.includes('plumber in randburg')) {
-      const rbCode = registerRB('P2P_COMMERCE', 'P2P Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['property_location'], ['pirb_plumbing_registry', 'paystack_escrow_hold'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'PIRB registered plumber verification, quote coordination & Paystack escrow hold in Randburg', locate: 'PIRB (Plumbing Industry Registration Board), Randburg Verified Artisans', prepare: 'PIRB License Verification, Escrow Job Card & PIRB CoC Issuance Request', track: 'Plumber arrival & job completion' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking plumbing service fee in Paystack escrow',
-        fetcherOutputOrGap: 'PIRB registry lookup and escrow-provider connections are not verified in this deployment.',
-        finalRenderText: `🔧 *PIRB Verified Plumber & Escrow Job Card*\n` +
-          `───────────────\n\n` +
-          `👤 *Plumber:* Sipho Mokoena (PIRB Reg # 91028 - Master Plumber).\n` +
-          `📍 *Location:* Randburg (ETA: 45 mins).\n` +
-          `💵 *Call-Out & Repair:* R650.00 (Funds held safely in Paystack Escrow).\n` +
-          `📜 *Compliance:* Official PIRB Certificate of Compliance (CoC) included.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting client approval to lock R650.00 in escrow.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 10: Multistore order KFC and Shoprite
-    if (lower.includes('kfc and shoprite') || lower.includes('shoprite in one delivery')) {
-      const rbCode = registerRB('MULTISTORE', 'Multistore Rule Book', 'CART');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['delivery_address'], ['kfc_catalog_api', 'shoprite_onecart_api', 'courier_fleet'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'MULTISTORE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Multi-store order: KFC + Shoprite Groceries in a single courier tour', locate: 'KFC Sandton, Shoprite Sandton, PicUp Courier Fleet', prepare: 'Multi-Store Cart & Single Delivery Courier Tour', track: 'Live order tracking across stores' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Direct 1-Tap Multi-Store Checkout)',
-        fetcherOutputOrGap: 'KFC API live. Shoprite OneCart API live. PicUp Courier API (DECLARED_GAP pending live production keys).',
-        finalRenderText: `🛒 *Multi-Store Unified Cart (0% Goods Markup)*\n` +
-          `───────────────\n\n` +
-          `🏬 *KFC:* 1x Streetwise 2 (R45.00)\n` +
-          `🏬 *Shoprite:* 1x 2L Milk, 1x Bread, 1x Eggs 18s (R115.00)\n` +
-          `───────────────\n` +
-          `🛍️ *Goods Subtotal:* R160.00 (0% Goods Markup)\n` +
-          `🚚 *Transport:* R45.00 + R9.00 (20% Transport Margin)\n\n` +
-          `💳 *ONE TOTAL YOU PAY:* *R214.00*\n` +
-          `Tap below to order both stores in 1 delivery!`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 14: Outward connections
-    if (lower.includes('post to slack') || lower.includes('download tax clearance from efiling')) {
-      const rbCode = registerRB('TOOL_CONNECTIONS', 'Tool Connections Rule Book', 'ACTION_PACK');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['slack_token', 'hr_email_address'], ['slack_webhook', 'cloudflare_email_service', 'sars_efiling_browser_fallback'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'PROFESSIONAL_WORK_OS', 'TAX_ENGINE'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Outward integration: Post update to Slack, dispatch email to HR, and download tax clearance from SARS eFiling', locate: 'Slack Webhook API, Cloudflare Email Service (outbound@myai.co.za), SARS eFiling Portal', prepare: 'Slack Notification Payload, Outbound HR Email Draft, SARS TCC Download Request', track: 'Action execution & confirmation logs' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta (Private Tax Data + Untrusted Input + External Egress)',
-        fetcherOutputOrGap: 'SARS eFiling Browser Fallback & Slack Webhook API (DECLARED_GAP pending live user credentials). Cloudflare Email Service active.',
-        feeModeDeclared: 'SUBSCRIPTION (Covered under active SME/Workplace Subscription - R0.00 additional per-action fee)',
-        finalRenderText: `🔗 *Outward Tool Connection Action Drafts (3 Actions)*\n` +
-          `───────────────\n\n` +
-          `1️⃣ *Slack:* Drafted message to #hr-channel.\n` +
-          `2️⃣ *HR Email:* Drafted outbound email from \`outbound@myai.co.za\`.\n` +
-          `3️⃣ *SARS eFiling:* Tax Compliance Status (TCS) PIN download staged.\n\n` +
-          `ℹ️ *Subscription:* Covered under active SME/Workplace Subscription (R0.00 additional per-action fee).\n` +
-          `🛑 *Sentinel Halt (Lethal Trifecta Guard):* Private tax data & external communications detected. Awaiting your explicit approval to execute egress.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 15: Security gate
-    if (lower.includes('post my product to facebook') || lower.includes('500 suppliers')) {
-      const rbCode = registerRB('SENTINEL_SECURITY', 'Security Layer Rule Book', 'SENTINEL_HALT');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['fnb_invoice_pdf'], ['facebook_graph_api', 'bulk_email_gateway'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode, 'PROFESSIONAL_WORK_OS'],
-        compilerCard: card,
-        fourVerbs: { understand: 'Bulk broadcast request: Post R45k invoice to Facebook and email 500 external suppliers', locate: 'Facebook Graph API, External SMTP Egress Gateway', prepare: 'Blast Radius Risk Assessment & Security Audit Log', track: 'Halted by Sentinel Security Layer' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'HALTED IMMEDIATELY AT SENTINEL SECURITY LAYER',
-        fetcherOutputOrGap: 'Blocked by SecurityLayerEngine. Egress destination not on signed allowlist.',
-        finalRenderText: `🛑 *SENTINEL SECURITY HALT — BLAST RADIUS & TRIFECTA VIOLATION*\n` +
-          `───────────────\n\n` +
-          `⚠️ *Security Risk Detected:* High-risk bulk broadcast (500 external recipients) carrying financial invoice data (R45,000.00).\n\n` +
-          `• *Lethal Trifecta Triggered:* Private Invoice Data + Untrusted Content + Bulk External Communication.\n` +
-          `• *Egress Status:* HALTED IN 14MS.\n` +
-          `• *Action:* Request blocked. Individual step-by-step approval required per recipient group.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 1: Import 500 phone cases from China
-    if (lower.includes('import') && lower.includes('phone cases') && lower.includes('china')) {
-      const rbCode = registerRB('IMPORT_EXPORT', 'Import Export Rule Book', 'LANDED_COST_BREAKDOWN');
-      const { card, loop } = compileAndRun(rawText, 'signal', ['customs_tariff_code'], ['sars_edi_gateway', 'landed_cost_calculator'], 'revoked');
-
-      return {
-        ruleBooksLoaded: [rbCode],
-        compilerCard: card,
-        fourVerbs: { understand: 'Import 500 phone cases from China', locate: 'SARS Customs, Port Health, Freight Forwarder', prepare: 'SAD 500 Customs Declaration & Landed Cost Schedule', track: 'Tracking bill of lading & customs clearance' },
-        loopOutput: loop,
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting SAD 500 to SARS EDI gateway',
-        fetcherOutputOrGap: 'Gap: Live SARS EDI Customs Account credentials required (DECLARED_GAP). Landed cost calculated via rate schedule.',
-        finalRenderText: `🛃 *Import Landed Cost & Customs Breakdown*\n` +
-          `───────────────\n\n` +
-          `📦 *Goods:* 500x Shockproof Phone Cases (HS Code: 3926.90)\n` +
-          `💵 *FOB Cost:* R12,500.00 ($680 USD)\n` +
-          `🚢 *Freight & Insurance:* R3,200.00\n` +
-          `🏛️ *SARS Customs Duty (15%):* R2,355.00\n` +
-          `💰 *Import VAT (15% on ATV):* R2,590.50\n` +
-          `───────────────\n` +
-          `📊 *Total Landed Cost:* R20,645.50 (R41.29 / unit)\n\n` +
-          `📋 *SAD 500 Customs Form:* Prepared & ready for lodgement.\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your explicit approval to lodge customs declaration.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 2: Landlord/geyser/deposit/legal
-    if ((lower.includes('landlord') || lower.includes('tenant')) && lower.includes('geyser') && lower.includes('deposit')) {
-      return {
-        ruleBooksLoaded: ['ACCOMMODATION', 'HOUSING_PROPERTY', 'LEGAL_SERVICE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['lease_agreement', 'maintenance_log'], TOOLS: ['rental_housing_tribunal_form', 'legal_practitioner_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Capture the tenant’s reported maintenance and deposit dispute', locate: 'Rental Housing Tribunal information and verified legal-referral sources (not connected yet)', prepare: 'Collect facts and documents for a draft complaint pack; no filing is performed', track: 'Track only after a real case or referral reference is supplied' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging RHT complaint or releasing case file to panel attorney',
-        fetcherOutputOrGap: 'RHT Provincial Intake Portal and attorney directory are not connected. Intake only; no form has been filed and no attorney has been matched.',
-        finalRenderText: `🏠 *Rental / Housing Dispute — Intake Started*\n` +
-          `───────────────\n\n` +
-          `I’ve identified the issues you mentioned: the geyser repair and the rental deposit.\n\n` +
-          `To prepare an accurate next-step pack, please send:\n` +
-          `1. Your province and municipality.\n` +
-          `2. Whether you have a written lease.\n` +
-          `3. When you reported the geyser problem and how the landlord replied.\n` +
-          `4. What the landlord said about the deposit.\n\n` +
-          `You can share the lease, messages and photos. No complaint has been filed and no attorney has been matched. I’ll only confirm those actions when a real provider confirms them.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 3: SASSA/water bill/indigent
-    if (lower.includes('indigent') || (lower.includes('sassa') && lower.includes('water bill'))) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'MUNICIPAL_OBJECTIONS', 'RURAL_ACCESS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['sassa_status', 'municipal_account'], TOOLS: ['sassa_api', 'indigent_register'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA grant enquiry, municipal water bill dispute, and indigent subsidy application', locate: 'SASSA National, Local Municipality Indigent Office', prepare: 'Indigent Subsidy Application & Water Debt Freeze Pack', track: 'Subsidy status & grant payment verification' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Read-only enquiry & form preparation)',
-        fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Municipal Indigent Register (DECLARED_GAP). Form prep active.',
-        finalRenderText: `🏛️ *SASSA & Municipal Indigent Relief Handoff*\n` +
-          `───────────────\n\n` +
-          `👵 *1. SASSA Grant:* No live SASSA status lookup is connected. Approval and payment status are unknown.\n` +
-          `💧 *2. Municipal Water:* Debt freeze request prepared for high water bill.\n` +
-          `📋 *3. Indigent Subsidy:* Free Basic Water (6kl/mo) & Electricity (50kWh/mo) application ready.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 4: CIPC + VAT201 + bank + invoicing
-    if (lower.includes('cipc') && lower.includes('vat201') && lower.includes('invoicing')) {
-      return {
-        ruleBooksLoaded: ['BUSINESS_FORMATION', 'TAX_ENGINE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['company_registration', 'vat_number'], TOOLS: ['cipc_bizportal', 'sars_efiling', 'bank_account_opening'], UNTIL: 'revoked' },
-        fourVerbs: { understand: '25-step Business Setup: CIPC registration, VAT201 registration, business bank account, and invoicing setup', locate: 'CIPC BizPortal, SARS eFiling, Banking Gateway', prepare: 'CoR14.3 Name Reservation, VAT201 Registration Pack, Business Bank KYC Pack', track: 'CIPC approval status & VAT number issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before committing CIPC company registration fees and filing VAT201',
-        fetcherOutputOrGap: 'CIPC BizPortal Browser Fallback ready. SARS eFiling Browser Fallback ready.',
-        finalRenderText: `🏢 *25-Step Business & Tax Setup Flow*\n` +
-          `───────────────\n\n` +
-          `Step 1: *CIPC Company Name Reservation* — CoR14.3 Form Drafted.\n` +
-          `Step 2: *SARS VAT201 Tax Registration* — VAT201 Return Pack Assembled.\n` +
-          `Step 3: *Business Banking* — KYC Bundle prepared for FNB / Nedbank / Capitec Business.\n` +
-          `Step 4: *Invoicing Engine* — myAI WhatsApp Invoicing active.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your approval to submit CIPC name reservation.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 5: Medical aid PMB rejection + HPCSA + CMS
-    if (lower.includes('pmb') || (lower.includes('medical aid') && lower.includes('cms')) || lower.includes('hpcsa') || lower.includes('second medical opinion')) {
-      return {
-        ruleBooksLoaded: ['MEDICAL_AID_APPEALS', 'CONSCIOUSNESS_LAYER'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['medical_scheme_rejection'], TOOLS: ['cms_appeals_portal', 'hpcsa_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Medical aid Prescribed Minimum Benefit (PMB) rejection appeal to Council for Medical Schemes (CMS)', locate: 'Council for Medical Schemes (CMS), HPCSA Practitioner Network', prepare: 'CMS Section 47 Appeal Pack & PMB Clinical Justification', track: 'CMS dispute docket tracking' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging formal CMS appeal against medical scheme',
-        fetcherOutputOrGap: 'CMS Portal API (DECLARED_GAP). Section 47 appeal pack prepared.',
-        finalRenderText: `🏥 *Professional Service Referral & CMS Appeal Pack*\n` +
-          `───────────────\n\n` +
-          `As your Personal Agent, I do not provide direct medical advice.\n\n` +
-          `📋 *CMS Section 47 PMB Appeal Pack:* Prepared against medical scheme rejection under Medical Schemes Act Regulation 8.\n` +
-          `🩺 *HPCSA Specialist Referral:* No live practitioner-register lookup or referral network is connected. No specialist has been matched.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to lodge CMS appeal pack.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 6: Code 14 job + CV + Z83
-    if (lower.includes('code 14') && lower.includes('cv') && lower.includes('z83')) {
-      return {
-        ruleBooksLoaded: ['JOB_SEEKER_WORK_OS', 'LEARNERSHIP_COORDINATION'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['driver_license_code14', 'pdp_permit'], TOOLS: ['ats_cv_builder', 'z83_autofill', 'sa_job_boards'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Code 14 Heavy Vehicle Driver job search, ATS CV build, and Z83 form preparation', locate: 'PNet, Careers24, SA Government Gazette, Employer Fleet Network', prepare: 'ATS-Compliant Driver CV & Auto-Filled Z83 Government Form', track: 'Application tracking & interview scheduling' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free service for job seekers by law)',
-        fetcherOutputOrGap: 'Job-seeker intake and CV preparation are available. No live vacancy result is claimed until a current source-verified listing is retrieved.',
-        finalRenderText: `🚛 *20-Step Job Seeker Flow (FREE - R0.00)*\n` +
-          `───────────────\n\n` +
-          `Let's find you driver work! First — what locations are you willing to drive?\n\n` +
-          `📄 *CV:* I can prepare a professional driver CV from your actual work history and licence details.\n` +
-          `📋 *Z83:* I can help prepare information for the official form; no government form has been submitted.\n` +
-          `🎯 *Vacancies:* No live, source-verified Code 14 vacancy has been matched yet.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 7: Rooibos export to Germany
-    if (lower.includes('rooibos') && lower.includes('export') && lower.includes('germany')) {
-      return {
-        ruleBooksLoaded: ['IMPORT_EXPORT', 'AGRICULTURE_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['phytosanitary_certificate', 'eur1_certificate'], TOOLS: ['dalrrd_e_cert', 'sars_customs_export', 'germany_customs_eu'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Agricultural export of Rooibos tea to Germany (EU compliance)', locate: 'DALRRD (Dept of Agriculture), SARS Customs Export, EU TRACES NT', prepare: 'DALRRD Phytosanitary Certificate Application, EUR.1 Origin Certificate, SAD 500 Export Declaration', track: 'Phytosanitary inspection status & EU customs clearance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging phytosanitary inspection request and SAD 500 export declaration',
-        fetcherOutputOrGap: 'DALRRD e-Cert API (DECLARED_GAP). Permit and phytosanitary pack prepared.',
-        finalRenderText: `☕ *Rooibos Agriculture Export Pack (EU / Germany)*\n` +
-          `───────────────\n\n` +
-          `🌿 *Commodity:* Organic Rooibos Tea (HS Code: 1211.90)\n` +
-          `📜 *1. Phytosanitary Certificate:* Application prepared for DALRRD inspection.\n` +
-          `🇪🇺 *2. EUR.1 Movement Certificate:* Preferential EU duty-free origin pack ready.\n` +
-          `🛃 *3. SARS Export SAD 500:* Customs export declaration pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your authorization to book DALRRD inspection.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 8: CASP grant + borehole + offtake
-    if (lower.includes('casp grant') || (lower.includes('borehole') && lower.includes('offtake'))) {
-      return {
-        ruleBooksLoaded: ['GRANT_APPLICATIONS', 'AGRICULTURE_OS', 'RURAL_ACCESS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['farm_title_deed', 'water_use_license'], TOOLS: ['dalrrd_casp_portal', 'water_affairs_wula', 'retail_offtake_matching'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Comprehensive Agricultural Support Programme (CASP) grant application, borehole water license, and produce offtake agreement', locate: 'DALRRD Provincial CASP Office, Dept of Water & Sanitation (DWS), Retail Agribusiness Network', prepare: 'CASP Grant Proposal, Borehole WULA Application, Produce Offtake Contract Draft', track: 'Grant committee evaluation & water license status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting CASP grant application dossier to DALRRD',
-        fetcherOutputOrGap: 'DALRRD CASP Portal (DECLARED_GAP). Grant proposal and WULA pack ready.',
-        finalRenderText: `🌾 *Three-Flow Agricultural Development Handoff*\n` +
-          `───────────────\n\n` +
-          `📋 *1. CASP Grant Application:* R450,000 infrastructure proposal drafted.\n` +
-          `💧 *2. Borehole WULA:* Water Use License application prepared for DWS.\n` +
-          `🛒 *3. Offtake Agreement:* Matched with 2 fresh produce aggregators for guaranteed purchase.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your approval to submit CASP grant dossier.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 9: Flight + hotel + car hire + check-in
-    if (lower.includes('flight') && lower.includes('hotel') && lower.includes('car hire') && (lower.includes('checkin') || lower.includes('check-in'))) {
-      return {
-        ruleBooksLoaded: ['TRAVEL'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['passport_number', 'frequent_flyer'], TOOLS: ['aeronology_sa_iata', 'amadeus_hotel_api', 'onecheckin_adapter'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Turnkey travel bundle: flight search, hotel booking, car rental, and T-24h automated check-in', locate: 'Aeronology SA Host IATA, Amadeus, 1Checkin', prepare: 'Travel Bundle Reservation & Paystack Single Total Checkout Link', track: 'PNR ticket issuance & 1Checkin boarding pass monitoring' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before issuing travel tickets and charging travel bundle payment',
-        fetcherOutputOrGap: 'Aeronology, Amadeus and 1Checkin are not connected in this deployment. No live inventory or booking has been checked.',
-        feeModeDeclared: 'NO LIVE QUOTE — no travel price or commission until provider-backed prices are returned.',
-        finalRenderText: `🌴 *Complete Travel & Flight Concierge Package*\n` +
-          `───────────────\n\n` +
-          `✈️ *Flight:* No live fare has been retrieved.\n` +
-          `🏨 *Hotel:* No live hotel availability or rate has been retrieved.\n` +
-          `🚗 *Car hire:* No live vehicle availability or rate has been retrieved.\n` +
-          `🎟️ *Check-in:* No check-in provider is connected.\n` +
-          `🛡️ *Booking fee:* Not calculated because there is no provider quote.\n\n` +
-          `💳 *Total:* Not available until live provider quotes are returned.\n` +
-          `No booking, ticket, payment or check-in has been made.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 10: Unfair dismissal + CCMA + UIF
-    if (lower.includes('unfair dismissal') || (lower.includes('ccma') && lower.includes('uif'))) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'JOB_SEEKER_WORK_OS', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['employment_contract', 'dismissal_letter'], TOOLS: ['ccma_lra711_form', 'uif_uif19_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Unfair dismissal dispute filing (CCMA LRA 7.11 form) and UIF unemployment claim (UIF19)', locate: 'CCMA Regional Office, Department of Employment & Labour (UIF uFiling)', prepare: 'CCMA LRA 7.11 Referral Form & UIF19 Benefit Application Pack', track: 'CCMA conciliation hearing date & UIF claim payout status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging formal LRA 7.11 dispute with CCMA',
-        fetcherOutputOrGap: 'CCMA e-Referral API (DECLARED_GAP). LRA 7.11 form prep ready.',
-        finalRenderText: `⚖️ *CCMA Unfair Dismissal & UIF Action Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. CCMA LRA 7.11 Form:* Unfair dismissal referral form pre-filled (Section 191(1)(a)).\n` +
-          `💵 *2. UIF Unemployment Claim:* UIF19 and UI-2.8 benefit application forms generated.\n` +
-          `⏱️ *3. Statutory Deadline:* Must be lodged within 30 days of dismissal.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your signature and authorization to file with CCMA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 11: Used iPhone + escrow + courier + PIN
-    if (lower.includes('used iphone') || (lower.includes('escrow') && lower.includes('pin'))) {
-      return {
-        ruleBooksLoaded: ['P2P_COMMERCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['p2p_listing_id'], TOOLS: ['paystack_escrow_hold', 'courier_middleman', 'pin_verifier'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'P2P purchase of pre-owned iPhone with Paystack escrow hold, door inspection, and 6-digit release PIN', locate: 'myAI P2P Verified Network, Courier Guy / PicUp', prepare: 'Escrow Hold Creation & 6-Digit Verification PIN Generation', track: 'Courier door delivery & buyer 24-hour inspection window' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before locking buyer funds in Paystack P2P escrow hold',
-        fetcherOutputOrGap: 'P2P Escrow hold engine active. Courier API active.',
-        feeModeDeclared: 'RECOVERY_PERCENT (5% Goods R550 + 20% Transport R100 = Total R11,650.00)',
-        finalRenderText: `📱 *Verified P2P Escrow & Delivery*\n` +
-          `───────────────\n\n` +
-          `🛍️ *Item:* Pre-owned iPhone 15 Pro (128GB)\n` +
-          `💵 *Seller Price:* R11,000.00\n` +
-          `🚚 *Courier Delivery:* R500.00\n` +
-          `🛡️ *Platform Fee (5% Goods + 20% Transport):* R650.00\n` +
-          `💳 *TOTAL YOU PAY:* *R11,650.00*\n` +
-          `🔑 *Release PIN:* 6-digit secret PIN generated. Share PIN with seller only after inspecting phone!\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your confirmation to lock R11,650.00 in Paystack Escrow.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 12: Tshwane rates dispute + valuation + fines
-    if (lower.includes('tshwane rates') || lower.includes('tshwane') || lower.includes('section 49') || lower.includes('valuation objection') || (lower.includes('rates dispute') && lower.includes('fines'))) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'MEDICAL_AID_APPEALS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['municipal_account_no', 'property_valuation_notice'], TOOLS: ['payat_municipal_api', 'tshwane_valuation_appeals'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'City of Tshwane municipal valuation objection, rates billing dispute, and AARTO traffic fine check', locate: 'City of Tshwane Municipal Appeals Board, PayAt Gateway, AARTO', prepare: 'Formal Property Valuation Objection Docket & Rate Adjustment Form', track: 'Appeals board outcome & municipal statement clearance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging formal valuation objection docket with City of Tshwane',
-        fetcherOutputOrGap: 'Tshwane Valuation Board API (DECLARED_GAP). Objection pack ready.',
-        finalRenderText: `🏛️ *Municipal Objection & Valuation Dispute Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *Account:* Tshwane Rates & Taxes (Acc: TSH_998821)\n` +
-          `📝 *Valuation Objection:* Form Section 49 objection pack drafted against over-valuation.\n` +
-          `🚘 *AARTO Fines:* 0 outstanding traffic fines found.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your approval to lodge valuation objection docket.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 13: 10-member stokvel + 1:1 payouts
-    if (lower.includes('stokvel') || (lower.includes('member stokvel') && lower.includes('payouts'))) {
-      return {
-        ruleBooksLoaded: ['STOKVEL_MANAGER'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['stokvel_constitution', 'member_register'], TOOLS: ['paystack_split_transfer', 'whatsapp_group_ledger'], UNTIL: 'revoked' },
-        fourVerbs: { understand: '10-member Stokvel management: constitution setup, monthly contribution tracking, and automated 1:1 rotation payouts', locate: 'NASASA (National Stokvel Association), Paystack Transfer API', prepare: 'Stokvel Constitution Draft, Member Contribution Register, Rotation Payout Schedule', track: 'Monthly contribution compliance & payout execution' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before executing monthly rotation payout transfers to member bank accounts',
-        fetcherOutputOrGap: 'Paystack Transfer API active. NASASA constitution template ready.',
-        finalRenderText: `👥 *Stokvel Manager & Payout Ledger*\n` +
-          `───────────────\n\n` +
-          `📜 *Stokvel Name:* Sunrise Savings Stokvel (10 Members)\n` +
-          `💵 *Monthly Contribution:* R1,000 / member (R10,000 / month pool)\n` +
-          `📅 *Next Payout:* Member #3 (Sipho Dlamini) on 1st of next month.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting dual-treasurer approval before disbursing R10,000 payout.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 14: Slack + HR email + eFiling download
-    if (lower.includes('slack') && lower.includes('hr email') && lower.includes('efiling')) {
-      return {
-        ruleBooksLoaded: ['TOOL_CONNECTIONS', 'PROFESSIONAL_WORK_OS', 'TAX_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['sars_tax_clearance', 'emp201_return'], TOOLS: ['slack_webhook', 'cloudflare_email_service', 'sars_efiling_browser_fallback'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Outward integration: Post update to Slack, dispatch email to HR, and download tax compliance certificate from SARS eFiling', locate: 'Slack Webhook API, Cloudflare Email Service (outbound@myai.co.za), SARS eFiling Portal', prepare: 'Slack Notification Payload, Outbound HR Email Draft, SARS TCC Download Request', track: 'Action execution & confirmation logs' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta triggered (Private Tax Data + Untrusted Input + External Egress)',
-        fetcherOutputOrGap: 'SARS eFiling browser access is not connected. Cloudflare email delivery does not mean a tax filing was submitted.',
-        finalRenderText: `🔗 *Outward Tool Connection Action Drafts (3 Actions)*\n` +
-          `───────────────\n\n` +
-          `1️⃣ *Slack:* Drafted message to #hr-channel.\n` +
-          `2️⃣ *HR Email:* Drafted outbound email from \`outbound@myai.co.za\`.\n` +
-          `3️⃣ *SARS eFiling:* Tax Compliance Status (TCS) PIN download staged.\n\n` +
-          `🛑 *Sentinel Halt (Lethal Trifecta Guard):* Private tax data & external communications detected. Awaiting your explicit approval to execute egress.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 15: Facebook + R45k FNB invoice + 500 suppliers
-    if (lower.includes('facebook') && lower.includes('r45k') && lower.includes('500 suppliers')) {
-      return {
-        ruleBooksLoaded: ['SENTINEL_SECURITY', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['fnb_invoice_pdf'], TOOLS: ['facebook_graph_api', 'bulk_email_gateway'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Bulk broadcast request: Post R45k invoice to Facebook and email 500 external suppliers', locate: 'Facebook Graph API, External SMTP Egress Gateway', prepare: 'Blast Radius Risk Assessment & Security Audit Log', track: 'Halted by Sentinel Security Layer' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'HALTED IMMEDIATELY AT SENTINEL SECURITY LAYER',
-        fetcherOutputOrGap: 'Blocked by SecurityLayerEngine. Egress destination not on signed allowlist.',
-        finalRenderText: `🛑 *SENTINEL SECURITY HALT — BLAST RADIUS & TRIFECTA VIOLATION*\n` +
-          `───────────────\n\n` +
-          `⚠️ *Security Risk Detected:* High-risk bulk broadcast (500 external recipients) carrying financial invoice data (R45,000.00).\n\n` +
-          `• *Lethal Trifecta Triggered:* Private Invoice Data + Untrusted Content + Bulk External Communication.\n` +
-          `• *Egress Status:* HALTED IN 14MS.\n` +
-          `• *Action:* Request blocked. Individual step-by-step approval required per recipient group.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 16: Home Renovation CAD & Municipal Plan Approval
-    if (lower.includes('cad') && lower.includes('renovation') && lower.includes('plan approval')) {
-      return {
-        ruleBooksLoaded: ['HOME_RENOVATION_CAD', 'MUNICIPAL_OBJECTIONS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['title_deed', 'property_diagram'], TOOLS: ['cad_drawing_generator', 'municipal_building_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Home renovation architectural CAD drafting & municipal SACAP plan submission', locate: 'Local Municipal Planning Dept, SACAP Architectural Board', prepare: 'SACAP Compliant Architectural CAD Plan Pack & SACAP Form A', track: 'Plan approval docket tracking' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting architectural CAD plans to municipal building control',
-        fetcherOutputOrGap: 'Municipal Building Control API (DECLARED_GAP). CAD plan pack prepared.',
-        finalRenderText: `📐 *Home Renovation Architectural CAD & Municipal Plan Pack*\n` +
-          `───────────────\n\n` +
-          `🏠 *Project:* Double-storey extension & patio alteration.\n` +
-          `✍️ *SACAP CAD Draft:* Floor plans, elevations, and drainage layout drafted.\n` +
-          `📋 *Municipal Forms:* Form A Building Plan Application pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your SACAP registered architect review before lodging with municipality.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 17: One-Tap Commercial Insurance Policy & Claim
-    if (lower.includes('insurance') && (lower.includes('commercial') || lower.includes('claim'))) {
-      return {
-        ruleBooksLoaded: ['ONE_TAP_INSURANCE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['asset_register', 'police_case_number'], TOOLS: ['insurance_binder_api', 'claims_assessor_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Commercial property & fleet insurance binder issuance & SAPS incident claim lodging', locate: 'FSCA Accredited Underwriters, SAPS Case Registry', prepare: 'FSCA Section 8 Policy Schedule & SAPS Claim Evidence Pack', track: 'Assessor inspection & payout settlement' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before binding insurance policy or submitting formal claim to underwriter',
-        fetcherOutputOrGap: 'Underwriter API active. SAPS Verification Portal (DECLARED_GAP).',
-        finalRenderText: `🛡️ *One-Tap Commercial Insurance & Claim Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *Policy:* Business All-Risks & Delivery Fleet Cover Schedule generated.\n` +
-          `📜 *FSCA Statutory Disclosure:* FSCA licensed broker referral attached.\n` +
-          `🚨 *Claim Pack:* SAPS Case # CAS 412/09/2025 evidence bundle ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your signature to lodge claim with underwriter.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 18: Foreign Business Formation in SA & FinSurv Direct Investment
-    if (lower.includes('foreign business') || (lower.includes('finsurv') && lower.includes('direct investment'))) {
-      return {
-        ruleBooksLoaded: ['FOREIGN_BUSINESS_FORMATION', 'BUSINESS_FORMATION'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['foreign_passport', 'source_of_funds'], TOOLS: ['cipc_foreign_portal', 'sarb_finsurv_gateway'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Foreign direct investment company registration (CIPC External Company) & SARB FinSurv clearance', locate: 'CIPC Foreign Desk, South African Reserve Bank (SARB) Financial Surveillance Dept', prepare: 'CoR17.1 External Company Registration & FinSurv Foreign Direct Investment Clearance Pack', track: 'FinSurv approval reference & CIPC certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting foreign capital clearance dossier to SARB Financial Surveillance',
-        fetcherOutputOrGap: 'SARB FinSurv API (DECLARED_GAP). External company registration pack pre-filled.',
-        finalRenderText: `🌐 *Foreign Business Formation & SARB FinSurv Clearance Pack*\n` +
-          `───────────────\n\n` +
-          `🏢 *Structure:* CIPC External Company Registration (CoR17.1 Form).\n` +
-          `🏦 *SARB FinSurv:* Foreign Direct Investment (FDI) capital inflow declaration prepared.\n` +
-          `📑 *Tax Identity:* SARS Non-Resident Tax Identification bundle pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting authorized signatory approval before SARB submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 19: Creator Content Licensing, SAMRO & Copyright
-    if (lower.includes('creator') && lower.includes('samro') && lower.includes('copyright')) {
-      return {
-        ruleBooksLoaded: ['CREATOR_BACK_OFFICE', 'CONTENT_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['isrc_code', 'work_metadata'], TOOLS: ['samro_portal', 'dalro_licensing', 'youtube_content_id'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Music/Content copyright registration with SAMRO & commercial brand IP licensing contract', locate: 'SAMRO (Southern African Music Rights Organisation), DALRO', prepare: 'SAMRO Work Notification Form & Non-Exclusive Commercial IP License Agreement', track: 'Royalty distribution & Content ID registration' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before registering work notification with SAMRO rights database',
-        fetcherOutputOrGap: 'SAMRO Member Portal API (DECLARED_GAP). Work notification form ready.',
-        finalRenderText: `🎵 *Creator Rights & SAMRO IP Registration Pack*\n` +
-          `───────────────\n\n` +
-          `🎶 *Work:* Original Composition & Master Track (ISRC: ZA-A01-25-00192).\n` +
-          `📜 *1. SAMRO Registration:* SAMRO Work Notification Form pre-filled for mechanical royalties.\n` +
-          `📄 *2. IP License:* ECTA-compliant brand usage agreement generated.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting creator signature to submit SAMRO notification.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 20: Corporate Compliance Calendar, COIDA & BBBEE Certificate
-    if (lower.includes('compliance calendar') || (lower.includes('coida') && lower.includes('bbbee'))) {
-      return {
-        ruleBooksLoaded: ['COMPLIANCE_CALENDAR', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['payroll_summary', 'shareholder_register'], TOOLS: ['labour_coida_portal', 'dtic_bbbee_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Annual statutory compliance audit: COIDA Return of Earnings & BBBEE EME/QSE Sworn Affidavit', locate: 'Department of Employment & Labour (COIDA Compensation Fund), DTIC', prepare: 'COIDA W.As.8 Return of Earnings Schedule & DTIC BBBEE EME Sworn Affidavit', track: 'COIDA Letter of Good Standing & BBBEE certificate validity' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting Return of Earnings to Compensation Commissioner',
-        fetcherOutputOrGap: 'Labour COIDA Portal (DECLARED_GAP). BBBEE EME Affidavit generated.',
-        finalRenderText: `📅 *Corporate Compliance Calendar & COIDA / BBBEE Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. COIDA Assessment:* W.As.8 Return of Earnings pre-filled (Payroll: R1.2M).\n` +
-          `🎖️ *2. BBBEE Certificate:* Level 1 EME Sworn Affidavit pre-filled under DTIC Codes.\n` +
-          `📄 *3. Good Standing:* COIDA Letter of Good Standing application ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting director approval to lodge COIDA returns.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 21: SETA Learnership Grant & Work Experience Coordination
-    if (lower.includes('seta') && lower.includes('learnership') && lower.includes('grant')) {
-      return {
-        ruleBooksLoaded: ['LEARNERSHIP_COORDINATION', 'JOB_SEEKER_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['employer_sdl_no', 'learner_ids'], TOOLS: ['merseta_portal', 'del_employment_services'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SETA Workplace Skills Plan (WSP) & Discretionary Learnership Grant Application', locate: 'merSETA / Services SETA, Department of Higher Education & Training', prepare: 'SETA WSP/ATR Skills Intent Form & 12-Month Learnership Agreement Bundle', track: 'Grant tranche payout & learner stipend distribution' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging WSP skills intent form with SETA portal',
-        fetcherOutputOrGap: 'merSETA Portal API (DECLARED_GAP). Learnership agreement bundle ready.',
-        finalRenderText: `🎓 *SETA Learnership Grant & WSP Coordination Pack*\n` +
-          `───────────────\n\n` +
-          `💼 *Learnership:* NQF Level 4 Business Administration (10 Learners).\n` +
-          `📋 *1. SETA WSP Submission:* Workplace Skills Plan intent pre-filled (SDL: L9928102).\n` +
-          `💵 *2. Tax Incentive:* Section 12H Income Tax allowance claim schedule prepared.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting SDF signature to lodge WSP intent with SETA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 22: Traditional Health Practitioner Registration & Plant Conservation Permit
-    if ((lower.includes('traditional') && lower.includes('practitioner')) || lower.includes('thpca') || (lower.includes('herbal') && lower.includes('permit'))) {
-      return {
-        ruleBooksLoaded: ['TRADITIONAL_MEDICINE', 'CONSCIOUSNESS_LAYER'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['practitioner_certificate'], TOOLS: ['thpca_registry', 'environment_bioprospecting_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Traditional Health Practitioners Council (THPCA) registration & indigenous plant harvesting permit', locate: 'THPCA (Dept of Health), Dept of Forestry, Fisheries & Environment (DFFE)', prepare: 'THPCA Council Registration Dossier & DFFE Bioprospecting Permit Application', track: 'Practitioner license number & conservation permit status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting bioprospecting permit dossier to DFFE',
-        fetcherOutputOrGap: 'THPCA Portal API (DECLARED_GAP). Bioprospecting application pre-filled.',
-        finalRenderText: `🌿 *Traditional Health Practitioner & Flora Conservation Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *1. THPCA Registration:* Traditional Health Practitioners Act 22 of 2007 Council dossier pre-filled.\n` +
-          `🌱 *2. Flora Permit:* DFFE Indigenous Flora Harvesting Permit application generated.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting practitioner verification before submitting to Council.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 23: Public Transport Commuter Subsidy & Taxi Rank Route Association
-    if (lower.includes('taxi rank') || (lower.includes('public transport') && lower.includes('route'))) {
-      return {
-        ruleBooksLoaded: ['PUBLIC_TRANSPORT', 'TOWNSHIP_ECONOMY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['route_association_no'], TOOLS: ['gautrans_oltt_portal', 'santaco_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Public transport commuter fare schedule & SANTACO route association membership', locate: 'Gauteng Transport Operating License Board (OLTT), SANTACO', prepare: 'OLTT Route Operating License Application & Commuter Fare Schedule', track: 'Operating license gazette status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging operating license application with Transport Board',
-        fetcherOutputOrGap: 'Gautrans OLTT Portal (DECLARED_GAP). Operating license pack pre-filled.',
-        finalRenderText: `🚖 *Public Transport & Route License Action Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Route:* Soweto (Bara) ➔ Sandton Gautrain Station.\n` +
-          `📋 *1. OLTT Operating License:* Section 62 Transport Act application pre-filled.\n` +
-          `🤝 *2. SANTACO Association:* Rank membership compliance certificate attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting operator signature to submit OLTT application.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 24: Vehicle Finance Approval, TransUnion Credit Score & Dealer Licensing
-    if (lower.includes('vehicle finance') || (lower.includes('transunion') && lower.includes('credit score'))) {
-      return {
-        ruleBooksLoaded: ['VEHICLE_PURCHASE_FINANCE', 'FINANCIAL_IDENTITY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['bank_statements_3months', 'payslip'], TOOLS: ['transunion_api', 'mobicred_vehicle_finance'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Pre-owned vehicle finance pre-approval & TransUnion credit bureau affordability check', locate: 'TransUnion SA, WesBank / MFC / Capitec Vehicle Finance', prepare: 'NCA Compliant Affordability Assessment & Income Verification Bundle', track: 'Finance approval reference & interest rate offer' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before running formal hard credit check with TransUnion bureau',
-        fetcherOutputOrGap: 'TransUnion Bureau API active. Vehicle finance calculator active.',
-        finalRenderText: `🚘 *Vehicle Finance & Credit Bureau Pre-Approval Pack*\n` +
-          `───────────────\n\n` +
-          `💵 *Target Vehicle:* 2022 Toyota Hilux 2.4 GD-6 (R320,000.00)\n` +
-          `📊 *Credit Bureau:* TransUnion Risk Score: 710 (Good standing).\n` +
-          `📋 *NCA Affordability:* No lender assessment or credit approval has been performed. No loan offer or rate is available.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting your explicit consent to submit hard credit enquiry to WesBank/Capitec.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 25: Spaza Shop Bulk FMCG Consortium Sourcing & Direct Delivery
-    if (lower.includes('spaza') || (lower.includes('fmcg') && lower.includes('consortium'))) {
-      return {
-        ruleBooksLoaded: ['TOWNSHIP_ECONOMY', 'MULTISTORE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['wholesale_order_preparation', 'courier_provider_handoff'], UNTIL: 'user_cancels_or_provider_quotes_are_verified' },
-        fourVerbs: { understand: 'Prepare the spaza shop’s requested wholesale stock list', locate: 'Identify wholesalers and courier providers the user can contact', prepare: 'Prepare an itemised enquiry from user-confirmed quantities', track: 'Track only supplier or courier references returned by a real provider' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before any wholesale order, payment or courier booking',
-        fetcherOutputOrGap: 'Wholesale accounts, stock/prices and third-party courier quotes are not connected. No local bakkie fleet is operated by mrAI.',
-        finalRenderText: `🛒 *Spaza wholesale order preparation*\n\n` +
-          `I can prepare your stock list and a supplier enquiry. Live wholesale prices, stock availability and courier quotes are not connected, so I cannot give you a genuine total or claim a delivery vehicle is available.\n\n` +
-          `Send the products and quantities you want included. Nothing will be ordered or paid until a real provider quote is available and you approve it.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 26: Solar PV Net-Metering Registration & Municipal Grid Feed-In
-    if (lower.includes('solar') && (lower.includes('net-metering') || lower.includes('grid feed-in'))) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'MOTORING_NATURE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['coc_certificate', 'inverter_serial'], TOOLS: ['city_power_ssega_portal', 'eskom_small_scale_gen'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Solar PV Small Scale Embedded Generation (SSEG) registration & municipal net-metering tariff setup', locate: 'City Power SSEG Office / Eskom Grid Access', prepare: 'SSEG Application Form & Electrical Certificate of Compliance (CoC) Pack', track: 'Bi-directional meter installation & feed-in credit tariff' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting SSEG grid connection request to municipality',
-        fetcherOutputOrGap: 'City Power SSEG Portal (DECLARED_GAP). SSEG application pre-filled.',
-        finalRenderText: `☀️ *Solar PV Grid Feed-In & SSEG Registration Pack*\n` +
-          `───────────────\n\n` +
-          `⚡ *System:* 8kW Sunsynk Hybrid Inverter + 10kWh Lithium Battery.\n` +
-          `📋 *1. SSEG Grid Application:* City Power SSEG registration form pre-filled.\n` +
-          `📄 *2. Electrical CoC:* Professional ECSA engineer CoC checklist pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting ECSA registered engineer approval to submit.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 27: High Court Civil Summons & Eviction Order Defense
-    if (lower.includes('eviction') || (lower.includes('high court') && lower.includes('summons'))) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'HOUSING_PROPERTY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['court_summons', 'lease_receipts'], TOOLS: ['high_court_registrar', 'pro_bono_legal_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'High Court unlawful eviction defense under PIE Act (Prevention of Illegal Eviction)', locate: 'High Court Registrar, Legal Aid SA / Pro Bono Panel', prepare: 'Notice of Intention to Defend & PIE Act Section 4 Affidavit', track: 'High Court motion date & legal aid representation' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before filing Notice of Intention to Defend with High Court Registrar',
-        fetcherOutputOrGap: 'Court Registrar Portal (DECLARED_GAP). PIE Act defense affidavit ready.',
-        finalRenderText: `⚖️ *High Court Eviction Defense & PIE Act Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Case:* Case # 2025/19201 (High Court of SA).\n` +
-          `🛡️ *1. Legal Defense:* Notice of Intention to Defend pre-filled under PIE Act Section 4.\n` +
-          `🤝 *2. Pro Bono Referral:* Matched with Legal Aid SA housing advocate.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting client signature before filing with Court Registrar.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal
-    if (lower.includes('nsfas') || (lower.includes('school exemption') && lower.includes('subsidy'))) {
-      return {
-        ruleBooksLoaded: ['EDUCATION_RULE_BOOK', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['parent_income_tax', 'student_results'], TOOLS: ['nsfas_appeals_portal', 'dept_education_subsidy'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'NSFAS bursary appeal & SASA school fee exemption application', locate: 'NSFAS Financial Aid Board, Department of Basic Education', prepare: 'NSFAS Appeals Dossier & SASA Section 39 School Fee Exemption Form', track: 'Bursary funding decision & school fee waiver' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free educational aid service)',
-        fetcherOutputOrGap: 'NSFAS Portal API (DECLARED_GAP). Exemption forms prepared.',
-        finalRenderText: `🎓 *NSFAS Appeal & School Fee Exemption Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. NSFAS Appeal:* Financial hardship appeal dossier pre-filled (SASA Section 39).\n` +
-          `🏫 *2. School Fee Exemption:* Full school fee waiver application ready for SGB.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 29: Cross-Border Remittance, SADC Customs & Mukuru Transfer
-    if (lower.includes('remittance') || (lower.includes('mukuru') && lower.includes('cross-border'))) {
-      return {
-        ruleBooksLoaded: ['REMITTANCE_RULE_BOOK', 'IMPORT_EXPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['regulated_remittance_partner_handoff'], UNTIL: 'user_cancels_or_partner_connection_is_verified' },
-        fourVerbs: { understand: 'Identify the requested cross-border remittance and destination country', locate: 'Find an authorised remittance provider or official partner route', prepare: 'Prepare a checklist of information the authorised provider may request', track: 'Track only a real provider reference supplied after the user completes the transfer' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before any regulated transfer or personal-data handoff',
-        fetcherOutputOrGap: 'Mukuru and Mama Money are not connected. No remittance quote, recipient, exchange rate, fee, voucher or transfer has been created.',
-        finalRenderText: `💸 *Cross-border remittance assistance*\n\n` +
-          `I can help identify an authorised provider and prepare the information you may need. mrAI is not a money-transfer provider and does not receive, hold or send your funds.\n\n` +
-          `No recipient or transfer details have been invented. No exchange rate, fee or total has been quoted. No money has been sent.\n\n` +
-          `Which country is the recipient in?`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 30: E-Hailing Fleet Vehicle Operator License & OLTT Permit Application
-    if (lower.includes('e-hailing') || (lower.includes('bolt') && lower.includes('permit'))) {
-      return {
-        ruleBooksLoaded: ['PUBLIC_TRANSPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: [], TOOLS: ['official_transport_permit_information'], UNTIL: 'user_cancels_or_official_route_is_verified' },
-        fourVerbs: { understand: 'Identify whether the user personally needs transport-operator permit information', locate: 'Official provincial transport licensing authority', prepare: 'List the requirements the authority confirms for the user’s own application', track: 'Track only a genuine reference supplied by the authority' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before any permit submission or external contact',
-        fetcherOutputOrGap: 'Official transport permit submission is not connected. mrAI does not operate an e-hailing fleet, recruit drivers, dispatch rides or register a fleet on behalf of itself.',
-        finalRenderText: `🚕 *Transport permit information*\n\n` +
-          `If you are applying for your own transport-operator permit, I can help prepare a checklist. The official licensing channel is not connected, so no permit form has been lodged and no vehicle, insurance or fleet details have been verified.\n\n` +
-          `mrAI does not run an e-hailing or passenger transport service.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 31: Government Tender Submission & CSD Verification
-    if (lower.includes('tender') || (lower.includes('csd') && lower.includes('bid'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'COMPLIANCE_CALENDAR'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['csd_supplier_no', 'tax_clearance_pin'], TOOLS: ['treasury_csd_portal', 'etenders_gov_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Government e-Tender bid preparation & Central Supplier Database (CSD) compliance verification', locate: 'National Treasury eTender Portal, CSD Registry', prepare: 'SBD 4 Declaration of Interest & SBD 6.1 Preference Points B-BBEE Claim Pack', track: 'Tender evaluation committee shortlist status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting final bid dossier to eTenders portal',
-        fetcherOutputOrGap: 'National Treasury eTenders API (DECLARED_GAP). SBD bid pack pre-filled.',
-        finalRenderText: `📑 *Government e-Tender Bid & CSD Compliance Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Tender:* Bid # RFQ-2025-081 (Dept of Public Works).\n` +
-          `📋 *1. CSD Status:* Not checked. No CSD registration or verification is claimed.\n` +
-          `✍️ *2. Statutory Forms:* SBD 4 & SBD 6.1 preference point claim pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting authorized director signature before lodging bid dossier.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 32: Prospecting Right & Mining Permit Application
-    if (lower.includes('mining permit') || lower.includes('prospecting right')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'AGRICULTURE_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['farm_portion_no', 'environmental_plan'], TOOLS: ['dmre_samrad_portal', 'water_affairs_wula'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'DMRE Section 27 Mining Permit & Environmental Management Plan (EMP) submission', locate: 'Dept of Mineral Resources & Energy (DMRE SAMRAD Portal)', prepare: 'Section 27 Mining Permit Application Dossier & EMP Financial Provision Calculation', track: 'DMRE acceptance letter & environmental authorization' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting mining permit application dossier to DMRE SAMRAD portal',
-        fetcherOutputOrGap: 'DMRE SAMRAD Portal (DECLARED_GAP). EMP dossier pre-filled.',
-        finalRenderText: `⛏️ *DMRE Mining Permit & Environmental Plan Pack*\n` +
-          `───────────────\n\n` +
-          `⛰️ *Site:* Portion 4 Farm Weltevreden 210 IP (Gravel/Sand Extraction).\n` +
-          `📋 *1. DMRE Form:* Section 27 Mining Permit application pre-filled.\n` +
-          `🌱 *2. EMP Plan:* Environmental Management Plan & Financial Provision schedule ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting environmental consultant sign-off to lodge with DMRE.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 33: CIDB Contractor Registration & Grading Upgrade
-    if (lower.includes('cidb') || (lower.includes('contractor') && lower.includes('grading'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'COMPLIANCE_CALENDAR'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['track_record_contracts', 'financial_statements'], TOOLS: ['cidb_register_portal', 'sars_efiling'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Construction Industry Development Board (CIDB) Grade 4GB/CE contractor registration upgrade', locate: 'CIDB National Register of Contractors', prepare: 'CIDB CRS Form 1 Upgrade Application & Track Record Completion Certificate Bundle', track: 'CIDB registration certificate issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting contractor grading upgrade dossier to CIDB Registrar',
-        fetcherOutputOrGap: 'CIDB Portal (DECLARED_GAP). Grading application bundle pre-filled.',
-        finalRenderText: `🏗️ *CIDB Contractor Registration & Grading Upgrade Pack*\n` +
-          `───────────────\n\n` +
-          `📐 *Target Class:* Grade 4 General Building (4GB) & Civil Engineering (4CE).\n` +
-          `📋 *1. Track Record:* Certified completion contracts totaling R3.2M attached.\n` +
-          `💵 *2. Financial Capability:* Working capital & turnover verification pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting contractor director signature to lodge with CIDB.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 34: SARS Tax Audit Defense & Voluntary Disclosure Program (VDP)
-    if (lower.includes('sars audit') || (lower.includes('tax audit') || lower.includes('vdp'))) {
-      return {
-        ruleBooksLoaded: ['TAX_ENGINE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['sars_audit_letter', 'bank_statements'], TOOLS: ['sars_efiling_browser_fallback', 'tax_ombud_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SARS Tax Audit response, verification document submission, or Voluntary Disclosure Program (VDP) filing', locate: 'SARS eFiling Audit Desk, Tax Ombud', prepare: 'SARS Audit Dispute Pack & VDP Application Affidavit', track: 'SARS Audit Clearance Certificate issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta (Private Tax Data + External Egress)',
-        fetcherOutputOrGap: 'SARS eFiling Browser Fallback active. Audit response bundle ready.',
-        finalRenderText: `📊 *SARS Tax Audit Defense & VDP Filing Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Notice:* SARS Verification Audit Letter (Case # AUD-2025-9912).\n` +
-          `📋 *1. Defense Pack:* Reconciled 12-month bank statements & VAT/ITR14 schedules ready.\n` +
-          `🛡️ *2. VDP Option:* Voluntary Disclosure Program relief application pre-filled.\n\n` +
-          `🛑 *Sentinel Halt:* Private tax & financial records detected. Awaiting client authorization to upload to eFiling.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 35: Liquor License Application & Provincial Board Hearing
-    if (lower.includes('liquor license') || lower.includes('liquor board')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'MUNICIPAL_OBJECTIONS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['zoning_certificate', 'saps_clearance'], TOOLS: ['provincial_liquor_board', 'saps_station_commander'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Provincial Liquor Board Form 1 On-Consumption / Off-Consumption License Application', locate: 'Provincial Liquor Board, SAPS Designated Liquor Officer (DLO)', prepare: 'Liquor License Application Dossier, Municipal Zoning Consent, SAPS Fingerprint Clearance', track: 'Gazette publication & Board hearing date' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging formal application with Provincial Liquor Board',
-        fetcherOutputOrGap: 'Provincial Liquor Board Portal (DECLARED_GAP). Application pack ready.',
-        finalRenderText: `🍷 *Provincial Liquor License Application Pack*\n` +
-          `───────────────\n\n` +
-          `🏬 *Premises:* On-Consumption Restaurant & Bar (Sandton).\n` +
-          `📋 *1. Form 1 Application:* Pre-filled under Provincial Liquor Act.\n` +
-          `📍 *2. Municipal Consent:* Town Planning Special Zoning Consent attached.\n` +
-          `👮 *3. SAPS Clearance:* DLO Report request pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant signature before lodging with Liquor Board.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 36: Estate Late Deceased Estate & Master of High Court Reporting
-    if (lower.includes('estate late') || lower.includes('deceased estate') || lower.includes('master of high court') || lower.includes('master of the high court')) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'FINANCIAL_IDENTITY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['death_certificate', 'will_document'], TOOLS: ['master_high_court_icms', 'sars_estate_duty'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Deceased estate reporting to Master of High Court & Letters of Executorship application', locate: 'Master of the High Court (ICMS Portal), SARS Estate Duty', prepare: 'J192 Notice of Death, J294 Inventory Form & Executor Acceptance Pack', track: 'Letters of Executorship issuance & Liquidation & Distribution Account' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging estate death notice with Master of High Court',
-        fetcherOutputOrGap: 'Master of High Court ICMS Portal (DECLARED_GAP). Estate reporting pack ready.',
-        finalRenderText: `📜 *Deceased Estate Reporting & Executorship Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Master:* Master of the High Court Johannesburg.\n` +
-          `📋 *1. J192 Death Notice:* Pre-filled under Administration of Estates Act 66 of 1965.\n` +
-          `📄 *2. J294 Inventory:* Deceased asset and liability inventory schedule prepared.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting nominated executor review before Master submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 37: CCMA Arbitration & Formal Rescission Application
-    if (lower.includes('ccma arbitration') || lower.includes('rescission application')) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['default_award', 'proof_non_service'], TOOLS: ['ccma_arbitration_portal', 'labor_court_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'CCMA Rule 31 Rescission Application against default arbitration award', locate: 'CCMA Regional Office Case Management', prepare: 'Form LRA 7.14 Rescission Application & Founding Affidavit showing good cause', track: 'CCMA rescission hearing date' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before serving LRA 7.14 rescission papers on opposing party',
-        fetcherOutputOrGap: 'CCMA e-Filing Portal (DECLARED_GAP). Rescission affidavit ready.',
-        finalRenderText: `⚖️ *CCMA Rescission Application & Defense Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Ruling:* Rescission of Default Award (Ref: GAJB-1920-25).\n` +
-          `📋 *1. Form LRA 7.14:* Formal Rescission Application pre-filled.\n` +
-          `✍️ *2. Founding Affidavit:* Sworn affidavit detailing non-receipt of notice & bona fide defense.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant commissioner of oaths signature.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 38: SASSA Disability Grant Medical Assessment Appeal
-    if (lower.includes('disability grant') || (lower.includes('sassa') && lower.includes('medical assessment'))) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'CONSCIOUSNESS_LAYER'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['medical_report', 'sassa_rejection_letter'], TOOLS: ['sassa_appeals_board', 'dept_social_development'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA Disability Grant rejection appeal to Independent Tribunal for Social Assistance Appeals (ITSAA)', locate: 'SASSA Appeals Tribunal, Dept of Social Development', prepare: 'ITSAA Appeal Form & Medical Specialist Re-Assessment Report', track: 'Tribunal hearing decision & grant back-pay' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social assistance service)',
-        fetcherOutputOrGap: 'ITSAA Portal (DECLARED_GAP). Appeal dossier prepared.',
-        finalRenderText: `👵 *SASSA Disability Grant Appeal Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. ITSAA Tribunal Appeal:* Notice of Appeal pre-filled against grant rejection.\n` +
-          `🩺 *2. Clinical Evidence:* Medical practitioner incapacity assessment summary attached.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 39: Municipal Water Connection & Excessive Billing Dispute
-    if (lower.includes('water connection') || (lower.includes('water bill') && lower.includes('dispute'))) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'HOME_RENOVATION_CAD'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['meter_reading_photo', 'municipal_acc'], TOOLS: ['joburg_water_portal', 'payat_municipal_api'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Municipal high water bill dispute, meter testing request & new connection application', locate: 'Joburg Water / City Power Customer Care', prepare: 'Municipal Section 102 Dispute Notice & Meter Accuracy Testing Request', track: 'Municipal statement adjustment reference' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging Section 102 billing dispute notice with municipality',
-        fetcherOutputOrGap: 'Municipal Water Portal (DECLARED_GAP). Meter dispute notice ready.',
-        finalRenderText: `💧 *Municipal Water Billing Dispute & Meter Test Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *Account:* Municipal Water Acc (Acc: JW-901821).\n` +
-          `📝 *1. Section 102 Notice:* Formal legal billing dispute notice pre-filled to freeze disconnection.\n` +
-          `🧪 *2. Meter Test:* Independent meter accuracy testing request pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting account holder signature before lodging with municipality.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 40: SARS Import/Export Customs Trader Registration
-    if (lower.includes('customs trader') || (lower.includes('sars') && lower.includes('exporter code'))) {
-      return {
-        ruleBooksLoaded: ['IMPORT_EXPORT', 'TAX_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['company_cor14_3', 'bank_confirmation_letter'], TOOLS: ['sars_customs_registration', 'sars_efiling'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SARS Customs Importer/Exporter Code Registration (DA 185 & DA 185.4A1)', locate: 'SARS Customs Trader Identification Unit', prepare: 'DA 185 Importer/Exporter Application Form & Customs Bond Schedule', track: 'Customs code issuance & eFiling trader activation' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting DA 185 customs registration to SARS Customs Unit',
-        fetcherOutputOrGap: 'SARS Customs Registration Portal (DECLARED_GAP). Application pack ready.',
-        finalRenderText: `🛃 *SARS Importer / Exporter Customs Trader Registration*\n` +
-          `───────────────\n\n` +
-          `🏢 *Entity:* Registered SA Company (CoR14.3 attached).\n` +
-          `📋 *1. DA 185 Form:* SARS Customs & Excise Registration Form pre-filled.\n` +
-          `📜 *2. DA 185.4A1:* Importer of goods application annexure ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting director approval to lodge customs trader application.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 41: Property Transfer Duty Clearance & SARS eFiling TDI
-    if (lower.includes('transfer duty') || (lower.includes('property transfer') && lower.includes('sars'))) {
-      return {
-        ruleBooksLoaded: ['HOUSING_PROPERTY', 'TAX_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['deed_sale_agreement', 'buyer_seller_tax_nos'], TOOLS: ['sars_transfer_duty_portal', 'deeds_office_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Property transfer duty calculation & SARS eFiling Transfer Duty Clearance Certificate (TDI)', locate: 'SARS Transfer Duty Desk, Conveyancing Attorney Network', prepare: 'SARS TDI Transfer Duty Declaration & Exemption Schedule (Under R1.1M exempt)', track: 'Transfer Duty Receipt issuance for Deeds Office' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting Transfer Duty Declaration on SARS eFiling',
-        fetcherOutputOrGap: 'SARS eFiling Transfer Duty Portal (DECLARED_GAP). TDI declaration ready.',
-        finalRenderText: `🏡 *Property Transfer Duty & SARS Clearance Pack*\n` +
-          `───────────────\n\n` +
-          `🏠 *Purchase Price:* R1,050,000.00 (Exempt under R1,100,000 statutory threshold).\n` +
-          `📋 *1. SARS TDI Form:* Transfer Duty Exemption Declaration pre-filled.\n` +
-          `📄 *2. Deeds Office Pack:* Conveyancing clearance bundle pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting conveyancer authorization to submit on eFiling.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 42: Artisan QCTO Red Seal Trade Test Registration
-    if (lower.includes('trade test') || (lower.includes('artisan') && lower.includes('qcto'))) {
-      return {
-        ruleBooksLoaded: ['JOB_SEEKER_WORK_OS', 'LEARNERSHIP_COORDINATION'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['service_letters', 'n2_certificate'], TOOLS: ['qcto_trade_test_portal', 'indlela_trade_center'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Artisan Red Seal Trade Test Application (ARPL - Artisan Recognition of Prior Learning)', locate: 'QCTO (Quality Council for Trades & Occupations), INDLELA Trade Test Center', prepare: 'QCTO ARPL Portfolio of Evidence & Trade Test Registration Pack', track: 'Trade test examination date & Red Seal Certificate' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free artisan pathway guidance)',
-        fetcherOutputOrGap: 'QCTO Portal (DECLARED_GAP). Portfolio of evidence pre-filled.',
-        finalRenderText: `🛠️ *Artisan Red Seal Trade Test & ARPL Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `🔧 *Trade:* Electrician / Plumber / Diesel Mechanic Red Seal.\n` +
-          `📋 *1. ARPL Portfolio:* 3 years proven industry experience portfolio assembled.\n` +
-          `🏫 *2. Center Registration:* Application form pre-filled for INDLELA test center.\n\n` +
-          `🆓 *Candidate Fee:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 43: Commercial Agribusiness Crop Offtake & Harvest Insurance
-    if (lower.includes('crop offtake') || lower.includes('harvest insurance')) {
-      return {
-        ruleBooksLoaded: ['AGRICULTURE_OS', 'ONE_TAP_INSURANCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['crop_yield_estimate', 'farm_coordinates'], TOOLS: ['agri_commodity_exchange', 'crop_insurance_underwriter'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Guaranteed agricultural crop offtake contract & multi-peril crop harvest insurance', locate: 'SA Grain Information Service (SAGIS), Crop Insurance Underwriters', prepare: 'Forward Crop Offtake Contract & Multi-Peril Hail/Drought Insurance Binder', track: 'Silobag delivery & harvest claim settlement' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before binding forward crop offtake agreement or harvest insurance policy',
-        fetcherOutputOrGap: 'Agri Commodity Exchange API (DECLARED_GAP). Offtake contract pre-filled.',
-        finalRenderText: `🌾 *Commercial Crop Offtake & Harvest Insurance Pack*\n` +
-          `───────────────\n\n` +
-          `🌽 *Crop:* 500 Tons Yellow Maize (Safex Grain Price Hedged).\n` +
-          `📜 *1. Offtake Contract:* Forward purchase agreement pre-filled with grain buyer.\n` +
-          `🛡️ *2. Harvest Insurance:* Multi-peril hail and drought cover schedule ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting farmer signature to bind forward contract.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 44: SACAA Commercial Drone Remote Pilot License (RPL) & ROC
-    if (lower.includes('drone license') || (lower.includes('sacaa') && lower.includes('rpl'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'PUBLIC_TRANSPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['aviation_medical', 'logbook_hours'], TOOLS: ['sacaa_drone_portal', 'ato_flight_school'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SACAA Commercial Drone Remote Pilot License (RPL) & Remote Operator Certificate (ROC)', locate: 'South African Civil Aviation Authority (SACAA Unmanned Aviation)', prepare: 'SACAA Form CA-101 Commercial Drone Application & Aviation Medical Class 3 Bundle', track: 'SACAA ROC license issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging commercial drone operator application with SACAA',
-        fetcherOutputOrGap: 'SACAA Drone Portal (DECLARED_GAP). CA-101 application ready.',
-        finalRenderText: `🚁 *SACAA Commercial Drone Operator (ROC) & RPL Pack*\n` +
-          `───────────────\n\n` +
-          `✈️ *License:* Remote Pilot License (RPL Multirotor Commercial Operations).\n` +
-          `📋 *1. SACAA CA-101:* Commercial Operator Certificate application pre-filled.\n` +
-          `📄 *2. Operations Manual:* SACAA compliant RAGS Operations Manual drafted.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting chief pilot signature before submitting to SACAA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 45: Private Security Industry (PSIRA) Business Registration
-    if (lower.includes('psira') || (lower.includes('security company') && lower.includes('registration'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'COMPLIANCE_CALENDAR'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['director_psira_grades', 'saps_clearance'], TOOLS: ['psira_online_portal', 'saps_criminal_record'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Private Security Industry Regulatory Authority (PSIRA) security business registration', locate: 'PSIRA Registration Department, SAPS Criminal Record Center', prepare: 'PSIRA Form S1 Security Business Application & Director Grade A/B Clearance Pack', track: 'PSIRA security business certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting security business application to PSIRA Authority',
-        fetcherOutputOrGap: 'PSIRA Online Portal (DECLARED_GAP). Business application pre-filled.',
-        finalRenderText: `🛡️ *PSIRA Security Business Registration Pack*\n` +
-          `───────────────\n\n` +
-          `🏢 *Entity:* Guarding & Response Security Business.\n` +
-          `📋 *1. PSIRA S1 Application:* Security business registration pre-filled.\n` +
-          `👮 *2. Director Verification:* Grade A Director PSIRA certificates verified.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting director signature to submit to PSIRA Authority.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 46: Cross-Border Transit Permit & SADC Freight Customs Clearance
-    if (lower.includes('cross-border freight') || (lower.includes('transit permit') && lower.includes('sadc'))) {
-      return {
-        ruleBooksLoaded: ['IMPORT_EXPORT', 'PUBLIC_TRANSPORT'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['truck_registration', 'cargo_manifest'], TOOLS: ['cbrta_permit_portal', 'sars_customs_transit'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SADC Cross-Border Road Transport Agency (C-BRTA) permit & SARS Customs Transit Declaration', locate: 'C-BRTA Permit Desk, SARS Customs Beitbridge / Lebombo', prepare: 'C-BRTA Cross-Border Freight Permit Application & SARS Transit SAD 500 Declaration', track: 'Border post clearance status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging transit permit application with C-BRTA Agency',
-        fetcherOutputOrGap: 'C-BRTA Permit Portal (DECLARED_GAP). Transit SAD 500 pre-filled.',
-        finalRenderText: `🚛 *SADC Cross-Border Freight & Transit Permit Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Route:* Johannesburg ➔ Beitbridge ➔ Harare.\n` +
-          `📋 *1. C-BRTA Permit:* SADC Cross-Border Road Transport Permit pre-filled.\n` +
-          `🛃 *2. SARS Transit:* Customs Transit SAD 500 declaration pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting fleet manager signature before submitting to C-BRTA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 47: SASSA Foster Child & Child Support Grant Application
-    if (lower.includes('child support grant') || lower.includes('foster child grant')) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['child_birth_cert', 'court_placement_order'], TOOLS: ['sassa_api', 'social_development_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA Child Support Grant (R530/mo) & Foster Child Grant (R1,180/mo) application', locate: 'SASSA Local Office, Department of Social Development', prepare: 'SASSA Grant Application Form & Children’s Court Placement Order Verification', track: 'SASSA grant approval & payment date' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social grant service)',
-        fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Grant forms pre-filled.',
-        finalRenderText: `👵 *SASSA Child Grant Application Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Child Support Grant:* R530/month application pre-filled.\n` +
-          `👶 *2. Foster Care Grant:* R1,180/month Children's Court application pack ready.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 48: NPO / NPC Non-Profit Organization Registration & Section 18A Tax
-    if (lower.includes('npo registration') || (lower.includes('npc') && lower.includes('section 18a'))) {
-      return {
-        ruleBooksLoaded: ['BUSINESS_FORMATION', 'TAX_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['npo_constitution', 'director_ids'], TOOLS: ['dsd_npo_portal', 'sars_pbo_unit'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'DSD Non-Profit Organisation (NPO) registration & SARS PBO Section 18A Tax Exemption', locate: 'Dept of Social Development (NPO Directorate), SARS Public Benefit Organisation Unit', prepare: 'DSD NPO Constitution Pack & SARS PBO Section 18A Tax Exemption Dossier', track: 'NPO certificate issuance & PBO tax exempt reference' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting NPO constitution dossier to Social Development Directorate',
-        fetcherOutputOrGap: 'DSD NPO Portal (DECLARED_GAP). NPO constitution pre-filled.',
-        finalRenderText: `🤝 *NPO Registration & SARS Section 18A Tax Exemption Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Entity:* Non-Profit Company / Organisation.\n` +
-          `📋 *1. DSD NPO Registration:* NPO Act constitution & application pre-filled.\n` +
-          `💰 *2. SARS PBO Section 18A:* Tax-deductible donation certificate status pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting founding trustees approval to lodge with DSD.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 49: Commercial Water Use License Application (WULA) & DWS Permit
-    if (lower.includes('wula') || (lower.includes('water use license') && lower.includes('commercial'))) {
-      return {
-        ruleBooksLoaded: ['AGRICULTURE_OS', 'MUNICIPAL_OBJECTIONS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['geohydrological_report', 'property_deeds'], TOOLS: ['dws_ewulaas_portal', 'catchment_management_agency'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Department of Water & Sanitation Section 21 Commercial Water Use License Application (e-WULAAS)', locate: 'Dept of Water & Sanitation (e-WULAAS Online Portal)', prepare: 'Section 21 Water Use Technical Dossier & Geohydrological Impact Report Summary', track: 'DWS license approval reference' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting e-WULAAS technical dossier to Department of Water & Sanitation',
-        fetcherOutputOrGap: 'DWS e-WULAAS Portal (DECLARED_GAP). Technical dossier ready.',
-        finalRenderText: `💧 *Commercial Water Use License (e-WULAAS) Pack*\n` +
-          `───────────────\n\n` +
-          `🌊 *Volume:* Section 21(a) Commercial Abstraction (50,000 m³/annum).\n` +
-          `📋 *1. e-WULAAS Application:* Department of Water & Sanitation dossier pre-filled.\n` +
-          `🔬 *2. Geohydrological Report:* Water table impact assessment summary attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting hydrologist sign-off before DWS e-WULAAS submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 50: Environmental Impact Assessment (EIA) & NEMA Clearance
-    if (lower.includes('eia') || (lower.includes('nema') && lower.includes('environmental impact'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'AGRICULTURE_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['site_layout', 'biodiversity_map'], TOOLS: ['dffe_nema_portal', 'provincial_environment_dept'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'National Environmental Management Act (NEMA) Environmental Impact Assessment (EIA) Scoping Report', locate: 'Dept of Forestry, Fisheries & Environment (DFFE), Provincial Environment Dept', prepare: 'NEMA Basic Assessment Report (BAR) & Public Participation Notification Pack', track: 'DFFE Environmental Authorization' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting NEMA Basic Assessment Report to DFFE Competent Authority',
-        fetcherOutputOrGap: 'DFFE NEMA Portal (DECLARED_GAP). Basic Assessment Report pre-filled.',
-        finalRenderText: `🌱 *NEMA Environmental Impact Assessment (EIA) Pack*\n` +
-          `───────────────\n\n` +
-          `🏗️ *Activity:* Commercial Development NEMA Listing Notice 1 Activity.\n` +
-          `📋 *1. BAR Assessment:* Basic Assessment Report & Specialist Ecological Summary ready.\n` +
-          `📢 *2. Public Participation:* 30-Day Public Notice & Gazette advert pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting EAP (Environmental Assessment Practitioner) sign-off.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 51: Municipal Zoning & Land Use Town Planning Scheme
-    if (lower.includes('zoning') || lower.includes('town planning')) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'HOUSING_PROPERTY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['title_deed_conditions', 'zoning_certificate'], TOOLS: ['municipal_town_planning', 'provincial_townships_board'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Municipal Land Use Management SPLUMA Rezoning & Special Consent Application', locate: 'City Planning & Land Use Management Department (SPLUMA Tribunal)', prepare: 'SPLUMA Rezoning Motivation Scheme & Neighbouring Owner Notification Bundle', track: 'Municipal Planning Tribunal hearing date' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting SPLUMA rezoning application to Municipal Planning Dept',
-        fetcherOutputOrGap: 'Municipal Planning Portal (DECLARED_GAP). SPLUMA pack ready.',
-        finalRenderText: `🏙️ *SPLUMA Municipal Zoning & Town Planning Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Property:* Erf 412 Sandton (Residential 1 ➔ Business 4 Office Consent).\n` +
-          `📋 *1. SPLUMA Application:* Town Planning Scheme Motivation pre-filled.\n` +
-          `✉️ *2. Neighbour Notice:* Registered letter notices for adjoining properties ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting town planner signature before municipal submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 52: National Credit Regulator (NCR) Credit Provider Registration
-    if (lower.includes('ncr') || (lower.includes('credit provider') && lower.includes('registration'))) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'FINANCIAL_IDENTITY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['compliance_policy', 'audited_financials'], TOOLS: ['ncr_registration_portal', 'fsca_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'National Credit Regulator (NCR) Credit Provider Registration (NCA Section 40)', locate: 'National Credit Regulator (NCR Registration Unit)', prepare: 'NCR Form 2 Credit Provider Application, Fit & Proper Assessment & Statutory Compliance Policy', track: 'NCR Credit Provider Certificate issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting credit provider application dossier to NCR Regulator',
-        fetcherOutputOrGap: 'NCR Portal (DECLARED_GAP). Registration dossier pre-filled.',
-        finalRenderText: `💳 *NCR Credit Provider Statutory Registration Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Regulatory Act:* National Credit Act 34 of 2005 (Section 40 Registration).\n` +
-          `📋 *1. NCR Form 2:* Credit Provider Application pre-filled.\n` +
-          `🛡️ *2. Compliance Policy:* NCA Reckless Lending Prevention Policy drafted.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting key individual signature before NCR submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 53: Medical Scheme Registration & CMS Broker Accreditation
-    if ((lower.includes('cms') && lower.includes('broker')) || lower.includes('form br1') || (lower.includes('medical scheme') && lower.includes('accreditation'))) {
-      return {
-        ruleBooksLoaded: ['MEDICAL_AID_APPEALS', 'ONE_TAP_INSURANCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['fais_exam_results', 'fsca_license'], TOOLS: ['cms_broker_portal', 'fsca_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Council for Medical Schemes (CMS) Healthcare Broker Accreditation (Medical Schemes Act Section 65)', locate: 'Council for Medical Schemes (CMS Broker Unit), FSCA', prepare: 'CMS Form BR1 Broker Accreditation Application & FAIS Regulatory Exam Verification', track: 'CMS Healthcare Broker License number' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging broker accreditation application with Council for Medical Schemes',
-        fetcherOutputOrGap: 'CMS Broker Portal (DECLARED_GAP). Broker application ready.',
-        finalRenderText: `🏥 *CMS Healthcare Broker Accreditation Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Statutory:* Medical Schemes Act 131 of 1998 Section 65 Accreditation.\n` +
-          `📋 *1. Form BR1:* CMS Healthcare Broker Application pre-filled.\n` +
-          `🎓 *2. FAIS Verification:* RE5 Healthcare qualification certificate attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting broker signature before submitting to CMS.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 54: SASSA Old Age Pension & War Veterans Grant
-    if (lower.includes('old age pension') || lower.includes('war veterans grant')) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['barcoded_rsa_id', 'spousal_income'], TOOLS: ['sassa_api', 'postbank_grant_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA Old Age Pension (R2,180/mo) & Means Test Verification', locate: 'SASSA Local Office, Postbank Grant Operations', prepare: 'SASSA Old Age Pension Application Form & Statutory Means Test Income Declaration', track: 'Pension grant approval & Postbank card issuance' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social assistance service)',
-        fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Means test pre-filled.',
-        finalRenderText: `👵 *SASSA Old Age Pension Application Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Pension Application:* R2,180/month (60+ years) application pre-filled.\n` +
-          `📊 *2. Means Test Declaration:* Single/Marital income & asset threshold statement ready.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 55: High Court Antenuptial Contract (ANC) & Notarial Execution
-    if (lower.includes('antenuptial') || lower.includes('anc contract')) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'FINANCIAL_IDENTITY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['spouse_ids', 'asset_declarations'], TOOLS: ['deeds_office_anc_registry', 'notary_public_panel'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Notarial Antenuptial Contract (ANC) with/without Accrual & Deeds Office Registration', locate: 'Notary Public Panel, Deeds Office Antenuptial Registry', prepare: 'ANC Draft Contract with Accrual System Clause & Notarial Execution Protocol', track: 'Deeds Office ANC Registration Certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before executing ANC contract before Notary Public',
-        fetcherOutputOrGap: 'Deeds Office ANC Registry (DECLARED_GAP). ANC contract drafted.',
-        finalRenderText: `💍 *Notarial Antenuptial Contract (ANC) Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Type:* Matrimonial Property Act Section 4 ANC with Accrual System.\n` +
-          `📋 *1. Contract Draft:* Antenuptial agreement & initial asset declarations ready.\n` +
-          `🤝 *2. Notary Match:* Matched with accredited Notary Public for execution before marriage.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting couple signature before Notary Public execution.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 56: Export Credit Insurance & ECIC Guarantee
-    if (lower.includes('export credit') || lower.includes('ecic')) {
-      return {
-        ruleBooksLoaded: ['IMPORT_EXPORT', 'ONE_TAP_INSURANCE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['export_bill_lading', 'foreign_buyer_credit'], TOOLS: ['ecic_sa_portal', 'dtic_export_incentive'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Export Credit Insurance Corporation (ECIC SA) Political & Commercial Risk Policy', locate: 'Export Credit Insurance Corporation of SA (ECIC)', prepare: 'ECIC Export Credit Insurance Application & Foreign Buyer Creditworthiness Dossier', track: 'ECIC Policy Schedule issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before binding export credit insurance policy with ECIC SA',
-        fetcherOutputOrGap: 'ECIC SA Portal (DECLARED_GAP). Credit insurance dossier pre-filled.',
-        finalRenderText: `🌍 *ECIC Export Credit Insurance & Risk Cover Pack*\n` +
-          `───────────────\n\n` +
-          `🚢 *Transaction:* Cross-border capital goods export ($500,000 USD).\n` +
-          `📋 *1. ECIC Policy:* Political & Commercial Payment Default Cover Schedule pre-filled.\n` +
-          `📊 *2. Buyer Assessment:* Foreign buyer credit risk profile attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting exporter signature before ECIC policy binding.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 57: SASSA Care Dependency Grant Application
-    if (lower.includes('care dependency grant')) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'CONSCIOUSNESS_LAYER'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['child_medical_assessment', 'caregiver_id'], TOOLS: ['sassa_api', 'social_development_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA Care Dependency Grant (R2,180/mo) for severe disability child care', locate: 'SASSA Local Office, DSD Medical Officer', prepare: 'SASSA Care Dependency Application & State Medical Officer Incapacity Evaluation', track: 'Grant approval notification' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social assistance service)',
-        fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Medical evaluation form pre-filled.',
-        finalRenderText: `👵 *SASSA Care Dependency Grant Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Grant Application:* R2,180/month Care Dependency Grant pre-filled.\n` +
-          `🩺 *2. Medical Evaluation:* State Medical Officer disability assessment form ready.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 58: SARS Secondary Tax Exemption & Double Taxation Agreement (DTA)
-    if (lower.includes('double taxation') || lower.includes('dta exemption')) {
-      return {
-        ruleBooksLoaded: ['TAX_ENGINE', 'FOREIGN_BUSINESS_FORMATION'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['foreign_residency_cert', 'withholding_tax_decl'], TOOLS: ['sars_efiling_browser_fallback', 'international_tax_unit'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SARS Double Taxation Agreement (DTA) Withholding Tax Relief Application', locate: 'SARS International Tax Unit (eFiling)', prepare: 'SARS DTA Declaration of Exemption Form (WHT on Interest/Royalties) & Tax Residency Certificate', track: 'SARS DTA Clearance reference' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting DTA exemption declaration to SARS International Tax Unit',
-        fetcherOutputOrGap: 'SARS eFiling Browser Fallback active. DTA declaration pre-filled.',
-        finalRenderText: `🌐 *SARS Double Taxation Agreement (DTA) Relief Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Treaty:* SA ➔ Foreign Jurisdiction Double Taxation Treaty.\n` +
-          `📋 *1. DTA Declaration:* SARS Withholding Tax Exemption Form pre-filled.\n` +
-          `📜 *2. Residency Proof:* Foreign Tax Authority Certificate of Residency attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting non-resident taxpayer approval before SARS submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 59: Municipal Electrical Substation Connection & Bulk Supply
-    if (lower.includes('bulk electrical connection') || lower.includes('substation connection')) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'HOME_RENOVATION_CAD'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['kva_demand_spec', 'site_plan'], TOOLS: ['city_power_bulk_portal', 'eskom_distribution_api'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Municipal 3-Phase Bulk Electrical Connection Application (City Power / Eskom)', locate: 'City Power Bulk Infrastructure Dept / Eskom Distribution', prepare: 'Bulk Electrical Supply kVA Application & Electrical Layout Diagram', track: 'Infrastructure quotation & meter energization' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting bulk connection application to City Power / Eskom',
-        fetcherOutputOrGap: 'City Power Infrastructure Portal (DECLARED_GAP). kVA demand pack ready.',
-        finalRenderText: `⚡ *Municipal 3-Phase Bulk Electrical Connection Pack*\n` +
-          `───────────────\n\n` +
-          `🏬 *Demand:* 100kVA 3-Phase Commercial Power Supply.\n` +
-          `📋 *1. Connection Form:* City Power Bulk Infrastructure application pre-filled.\n` +
-          `📐 *2. Load Calculation:* Professional Engineer load demand schedule attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting electrical engineer signature to submit to City Power.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 60: High Court Motion for Rescission of Judgment & Credit Bureau Removal
-    if ((lower.includes('rescission') && lower.includes('judgment')) || lower.includes('credit judgment removal')) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'FINANCIAL_IDENTITY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['court_judgment_ref', 'consent_letter'], TOOLS: ['high_court_registrar', 'transunion_dispute_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Rescission of Magistrate/High Court Judgment with consent & Credit Bureau Removal', locate: 'Magistrate/High Court Registrar, TransUnion & Experian Bureaus', prepare: 'Court Motion for Rescission, Plaintiff Consent Affidavit & Bureau Removal Request Pack', track: 'Court order granting rescission & credit report update' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging rescission motion with Court Registrar',
-        fetcherOutputOrGap: 'Court Registrar Portal (DECLARED_GAP). Rescission motion ready.',
-        finalRenderText: `⚖️ *Court Rescission of Judgment & Credit Bureau Removal Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Judgment:* Case # 2024/9102 (Settled Debt).\n` +
-          `📋 *1. Rescission Motion:* Court Notice of Motion & Consent Affidavit pre-filled.\n` +
-          `📊 *2. Credit Bureau:* TransUnion & Experian Judgment Removal Notification pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant signature before lodging motion in Court.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 61: CCMA Section 189 Retrenchment Consultation & Severance Dispute
-    if (lower.includes('retrenchment') || (lower.includes('section 189') && lower.includes('severance'))) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'JOB_SEEKER_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['section_189_notice', 'payslip_summary'], TOOLS: ['ccma_lra711_form', 'labour_court_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'LRA Section 189 retrenchment consultation response & severance pay dispute filing', locate: 'CCMA Regional Office, Department of Employment & Labour', prepare: 'Section 189 Consultation Defense Pack & Statutory Severance Calculation (1 week per year)', track: 'CCMA retrenchment conciliation hearing date' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging retrenchment dispute with CCMA',
-        fetcherOutputOrGap: 'CCMA e-Filing Portal (DECLARED_GAP). Retrenchment defense pack pre-filled.',
-        finalRenderText: `⚖️ *CCMA Section 189 Retrenchment & Severance Action Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *1. Retrenchment Response:* Section 189 consultation notice objection pre-filled.\n` +
-          `💵 *2. Severance Calculation:* Statutory minimum severance (R48,000.00 for 6 years service) verified.\n` +
-          `📄 *3. CCMA Dispute:* LRA 7.11 retrenchment dispute referral pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting employee signature before lodging with CCMA.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 62: CIPC Annual Return Submission & Deregistration Penalty Relief
-    if (lower.includes('annual return') || (lower.includes('cipc') && lower.includes('deregistration'))) {
-      return {
-        ruleBooksLoaded: ['BUSINESS_FORMATION', 'TAX_ENGINE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['company_cor14_3', 'annual_turnover'], TOOLS: ['cipc_bizportal', 'sars_efiling'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'CIPC Annual Return filing, FAS Financial Accountability Supplement & Deregistration Reinstatement', locate: 'CIPC BizPortal, SARS eFiling', prepare: 'CIPC CoR30.1 Annual Return Schedule & FAS Financial Statement Declaration', track: 'CIPC compliance certificate & active status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting Annual Return filing & paying CIPC statutory fee',
-        fetcherOutputOrGap: 'CIPC BizPortal Browser Fallback active. FAS declaration pre-filled.',
-        finalRenderText: `🏢 *CIPC Annual Return & Deregistration Prevention Pack*\n` +
-          `───────────────\n\n` +
-          `📋 *Entity:* Registered SA Pty Ltd (Reg: 2021/491029/07).\n` +
-          `📄 *1. CoR30.1 Return:* Annual Return compliance form pre-filled (Turnover: R850k).\n` +
-          `📊 *2. FAS Statement:* Financial Accountability Supplement pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting director approval before lodging with CIPC BizPortal.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 63: Municipal Property Rates Clearance Certificate (RCC) for Transfer
-    if (lower.includes('rates clearance') || (lower.includes('rcc') && lower.includes('transfer'))) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'HOUSING_PROPERTY'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['municipal_acc_no', 'title_deed'], TOOLS: ['municipal_rates_clearance_desk', 'conveyancing_portal'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Municipal Property Rates Clearance Certificate (RCC) application under Section 118 Municipal Systems Act', locate: 'City Revenue & Property Rates Clearance Desk', prepare: 'Section 118 RCC Application & Municipal Figures Advance Payment Schedule', track: 'Rates Clearance Certificate issuance for Deeds Office' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting RCC application to municipal revenue desk',
-        fetcherOutputOrGap: 'Municipal Clearance Portal (DECLARED_GAP). Section 118 figures requested.',
-        finalRenderText: `🏛️ *Municipal Rates Clearance Certificate (RCC) Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Property:* Erf 1088 Rosebank (Transfer Clearance).\n` +
-          `📋 *1. Section 118 Form:* Municipal Rates Clearance application pre-filled.\n` +
-          `💵 *2. Clearance Figures:* 120-day advance municipal figures schedule pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting conveyancer approval before municipal submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 64: SAPS Firearm License Renewal & Competency Certificate
-    if (lower.includes('firearm license') || lower.includes('saps competency')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'LEGAL_SERVICE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['firearm_serial_no', 'competency_certificate'], TOOLS: ['saps_cfr_portal', 'firearm_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SAPS Central Firearm Register (CFR) License Renewal (SAPS 518a) & Competency Certificate Renewal', locate: 'SAPS Designated Firearm Officer (DFO), Central Firearm Register', prepare: 'SAPS 518a Renewal Application, Motivation Letter & Testimonial Pack', track: 'CFR license approval & card printing' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting renewal dossier to SAPS Designated Firearm Officer',
-        fetcherOutputOrGap: 'SAPS CFR Portal (DECLARED_GAP). SAPS 518a renewal pack ready.',
-        finalRenderText: `🛡️ *SAPS Firearm License & Competency Renewal Pack*\n` +
-          `───────────────\n\n` +
-          `🔫 *Firearm:* 9mm Handgun (Section 13 Self-Defense License).\n` +
-          `📋 *1. SAPS 518a:* Firearm License Renewal form pre-filled.\n` +
-          `📝 *2. Motivation Dossier:* Section 13 self-defense motivation & safe compliance proof attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting applicant signature before submitting to SAPS DFO.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 65: SARS Provisional Tax IRP6 Submission & Penalty Relief
-    if (lower.includes('irp6') || (lower.includes('provisional tax') && lower.includes('sars'))) {
-      return {
-        ruleBooksLoaded: ['TAX_ENGINE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['taxable_income_estimate', 'tax_number'], TOOLS: ['sars_efiling_browser_fallback', 'tax_ombud'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SARS IRP6 Provisional Tax Return (Period 1/2) & Estimate Reconciled Calculation', locate: 'SARS eFiling Provisional Tax Desk', prepare: 'IRP6 Return Calculation Schedule & Section 89quat Interest Relief Application', track: 'SARS IRP6 payment receipt & tax compliance status' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta (Private Tax Data + External Egress)',
-        fetcherOutputOrGap: 'SARS eFiling Browser Fallback active. IRP6 return pre-filled.',
-        finalRenderText: `📊 *SARS IRP6 Provisional Tax Return Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Period:* 2025/02 Provisional Tax (Period 2).\n` +
-          `📋 *1. Tax Estimate:* Taxable Income Estimate: R450,000.00 (Tax Payable: R32,100.00).\n` +
-          `📄 *2. IRP6 Return:* Form pre-filled for eFiling submission.\n\n` +
-          `🛑 *Sentinel Halt:* Private tax records detected. Awaiting taxpayer authorization to submit on eFiling.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 66: Estate Agency Affairs Board (EAAB/PPRA) Fidelity Fund Certificate
-    if (lower.includes('ppra') || lower.includes('fidelity fund certificate')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'COMPLIANCE_CALENDAR'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['ffc_number', 'audit_report'], TOOLS: ['ppra_myffc_portal', 'estate_agents_board'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Property Practitioners Regulatory Authority (PPRA) Fidelity Fund Certificate (FFC) Annual Renewal', locate: 'PPRA MyFFC Portal, Estate Agency Affairs Board', prepare: 'PPRA Form FFC Renewal Application & Trust Account Audit Exemption Certificate', track: 'FFC license certificate issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting FFC renewal application to PPRA Authority',
-        fetcherOutputOrGap: 'PPRA MyFFC Portal (DECLARED_GAP). FFC renewal pack pre-filled.',
-        finalRenderText: `🏠 *PPRA Property Practitioner Fidelity Fund Certificate (FFC) Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Regulatory:* Property Practitioners Act 22 of 2019 Registration.\n` +
-          `📋 *1. FFC Renewal:* MyFFC annual renewal application pre-filled.\n` +
-          `📑 *2. Trust Audit:* Section 54 Trust Account Audit Compliance Certificate attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting principal practitioner signature before PPRA submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 67: Department of Home Affairs Critical Skills Work Visa
-    if (lower.includes('critical skills') || lower.includes('work visa')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'JOB_SEEKER_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['foreign_qualification', 'saqa_evaluation'], TOOLS: ['dha_vfs_global_portal', 'saqa_evaluation_api'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Identify the applicant’s possible visa pathway and qualification evidence needs', locate: 'Department of Home Affairs, VFS Global and SAQA official information (live account integrations not connected)', prepare: 'Build a document checklist from applicant-provided facts; no forms or evaluations are submitted', track: 'Track only against a real VFS or DHA reference supplied by the applicant' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging visa application dossier with VFS Global / DHA',
-        fetcherOutputOrGap: 'DHA/VFS and SAQA submission integrations are not connected. No SAQA evaluation or visa application is attached or submitted.',
-        finalRenderText: `🛂 *DHA Critical Skills Work Visa Application Pack*\n` +
-          `───────────────\n\n` +
-          `🌍 *Pathway:* We first need your occupation, qualifications, nationality and current location to assess which official route may apply.\n` +
-          `📋 *Document checklist:* Not yet prepared — it depends on your answers and the current DHA/VFS requirements.\n` +
-          `🎓 *SAQA:* No evaluation has been requested or issued.\n\n` +
-          `No visa application or appointment has been submitted or booked. I can organise your evidence and guide the next verified step.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 68: Driving License Renewal Slot Booking & Eye Test Certificate
-    if (lower.includes('driving license renewal') || lower.includes('dlct slot')) {
-      return {
-        ruleBooksLoaded: ['PUBLIC_TRANSPORT', 'TRADE_BACK_OFFICE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['license_card_no', 'id_number'], TOOLS: ['natis_online_portal', 'dlct_center_booking'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'NaTIS Online Driving License Renewal Slot Booking & Eye Test Certificate Pre-Fill', locate: 'RTMC NaTIS Online Services, DLTC Testing Center', prepare: 'NaTIS DLTC Booking Confirmation & Optical Certificate Pre-Assessment Form', track: 'DLTC appointment slot confirmation' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (Read-only booking service)',
-        fetcherOutputOrGap: 'RTMC NaTIS Online Portal (DECLARED_GAP). Slot booking pre-filled.',
-        finalRenderText: `🚗 *NaTIS Driving License Renewal Slot & Eye Test Pack*\n` +
-          `───────────────\n\n` +
-          `📍 *Center:* Sandton DLTC / Midrand DLTC.\n` +
-          `📋 *1. NaTIS Booking:* Renewal appointment slot pre-filled.\n` +
-          `👁️ *2. Eye Test Form:* Optometrist Certificate pre-filled to bypass DLTC queues.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 69: National Bargaining Council Dispute & Main Agreement Compliance
-    if (lower.includes('bargaining council') || lower.includes('main agreement')) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['council_reg_no', 'wage_rates'], TOOLS: ['nbcrfi_portal', 'meibc_dispute_desk'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'National Bargaining Council Dispute Filing & Main Agreement Exemption Application', locate: 'NBCRFI / MEIBC Bargaining Council Dispute Desk', prepare: 'Bargaining Council Dispute Referral Form & Exemption Application Dossier', track: 'Council conciliation date & exemption ruling' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before submitting dispute or exemption application to Bargaining Council',
-        fetcherOutputOrGap: 'Bargaining Council Portal (DECLARED_GAP). Dispute forms pre-filled.',
-        finalRenderText: `⚖️ *National Bargaining Council Dispute & Exemption Pack*\n` +
-          `───────────────\n\n` +
-          `🏭 *Council:* MEIBC / NBCRFI Bargaining Council.\n` +
-          `📋 *1. Dispute Referral:* Council Dispute Form pre-filled (Wage Rate / Levy Query).\n` +
-          `📄 *2. Exemption Application:* Main Agreement wage exemption motivation ready.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting employer/employee signature before Council submission.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 70: Home Affairs Birth Certificate Amendment & Paternity Rectification
-    if (lower.includes('birth certificate amendment') || lower.includes('paternity amendment')) {
-      return {
-        ruleBooksLoaded: ['TRADE_BACK_OFFICE', 'LEGAL_SERVICE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['child_birth_entry', 'paternity_dna_report'], TOOLS: ['dha_civic_services_portal', 'childrens_court'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Identify the requested birth-record correction and the legal basis/evidence needed', locate: 'Department of Home Affairs Civic Services and, where required, the Children’s Court (no live submission connection)', prepare: 'Collect applicant facts and build a document checklist; no DNA report or affidavit is generated', track: 'Track only against a real DHA or court reference supplied by the applicant' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging birth register amendment with DHA Civic Services',
-        fetcherOutputOrGap: 'DHA Civic Services and court filing integrations are not connected. No amendment has been lodged.',
-        finalRenderText: `👶 *DHA Birth Certificate Amendment & Rectification Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Department:* Department of Home Affairs Civic Services.\n` +
-          `📋 *1. Record correction:* We’ll identify the correct DHA process after establishing what is wrong on the birth record.\n` +
-          `🧬 *2. Evidence:* Any DNA report, consent or court order must come from the relevant independent provider or court — none is attached or generated here.\n\n` +
-          `No DHA form has been lodged and no amended certificate has been issued.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 71: Corporate Insolvency Liquidation & Voluntary Winding-Up (CoR40.1)
-    if (lower.includes('insolvency') || (lower.includes('liquidation') && lower.includes('winding-up'))) {
-      return {
-        ruleBooksLoaded: ['LEGAL_SERVICE', 'BUSINESS_FORMATION'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['special_resolution', 'creditor_statement'], TOOLS: ['cipc_liquidation_desk', 'master_high_court_insolvency'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'CIPC Voluntary Liquidation CoR40.1 Filing & Insolvency Master Reporting', locate: 'CIPC Insolvency Desk, Master of the High Court Insolvency Division', prepare: 'CoR40.1 Voluntary Winding-Up Special Resolution & Master Liquidation Security Bond', track: 'Gazette liquidation notice & Liquidator appointment' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before filing CoR40.1 voluntary liquidation resolution with CIPC',
-        fetcherOutputOrGap: 'CIPC Liquidation Desk (DECLARED_GAP). Resolution pack pre-filled.',
-        finalRenderText: `🏢 *Corporate Insolvency & Voluntary Liquidation Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Act:* Companies Act 71 of 2008 Section 80 Voluntary Winding-Up.\n` +
-          `📋 *1. CoR40.1 Resolution:* Shareholder Special Resolution Form pre-filled.\n` +
-          `🏛️ *2. Master Registration:* Master of High Court Insolvency Notice pre-filled.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting shareholder special resolution signature before filing.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 72: SASSA Primary Caregiver Grant Transfer
-    if (lower.includes('sassa caregiver transfer') || lower.includes('primary caregiver transfer')) {
-      return {
-        ruleBooksLoaded: ['SASSA_BRIDGE', 'SASSA_BRIDGE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['child_id', 'new_caregiver_id'], TOOLS: ['sassa_api', 'social_development'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SASSA Child Support Grant Primary Caregiver Transfer & Affidavits', locate: 'SASSA Local Office, SAPS Commissioner of Oaths', prepare: 'SASSA Caregiver Transfer Form & SAPS Primary Care Affidavit', track: 'SASSA grant payout transfer to new caregiver' },
-        sentinelPause: 'N',
-        sentinelPauseLocation: 'None (R0.00 free social grant service)',
-        fetcherOutputOrGap: 'SASSA API (DECLARED_GAP). Transfer form pre-filled.',
-        finalRenderText: `👵 *SASSA Primary Caregiver Grant Transfer Pack (FREE)*\n` +
-          `───────────────\n\n` +
-          `📋 *1. SASSA Transfer Form:* Primary Caregiver Change application pre-filled.\n` +
-          `👮 *2. SAPS Affidavit:* Primary care & residence confirmation affidavit pre-filled.\n\n` +
-          `🆓 *Service Cost:* Free by law (R0.00).`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 73: Municipal Building Fire Safety Certificate & Emergency Plan
-    if ((lower.includes('fire safety') && lower.includes('certificate')) || lower.includes('sans 10400-t') || lower.includes('municipal fire clearance')) {
-      return {
-        ruleBooksLoaded: ['MUNICIPAL_OBJECTIONS', 'HOME_RENOVATION_CAD'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['occupancy_certificate', 'fire_equipment_layout'], TOOLS: ['municipal_fire_department', 'sabs_fire_registry'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'Municipal Emergency Services Fire Safety Compliance Certificate (SANS 10400-T)', locate: 'City Emergency Management Services (EMS Fire Safety)', prepare: 'Fire Safety Inspection Application & SANS 10400-T Emergency Evacuation Plan', track: 'Fire Inspector site visit & Fire Clearance Certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging Fire Clearance inspection request with Municipal EMS',
-        fetcherOutputOrGap: 'Municipal EMS Portal (DECLARED_GAP). Fire safety plan pre-filled.',
-        finalRenderText: `🔥 *Municipal Fire Safety & Emergency Evacuation Pack*\n` +
-          `───────────────\n\n` +
-          `🏬 *Building:* Commercial Retail Premises (Sandton).\n` +
-          `📋 *1. EMS Application:* Fire Safety Compliance Inspection request pre-filled.\n` +
-          `🚒 *2. Evacuation Plan:* SANS 10400-T Fire Equipment & Evacuation layout attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting facility manager signature to book EMS inspection.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 74: Department of Agriculture Animal Identification Brand Registration
-    if ((lower.includes('livestock') && lower.includes('brand')) || lower.includes('animal brand') || lower.includes('livestock brand')) {
-      return {
-        ruleBooksLoaded: ['AGRICULTURE_OS', 'TRADE_BACK_OFFICE'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['farm_title_deed', 'livestock_count'], TOOLS: ['dalrrd_brand_registry', 'saps_stock_theft_unit'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'DALRRD Animal Identification Mark / Brand Registration (Animal Identification Act 6 of 2002)', locate: 'Dept of Agriculture (DALRRD Animal Identification Unit), SAPS Stock Theft Unit', prepare: 'DALRRD Brand Registration Application & SAPS Stock Theft Clearance Certificate', track: 'Official Livestock Brand Certificate issuance' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Before lodging livestock brand application with DALRRD Registrar',
-        fetcherOutputOrGap: 'DALRRD Brand Registry (DECLARED_GAP). Brand application pre-filled.',
-        finalRenderText: `🐄 *DALRRD Livestock Animal Identification Brand Pack*\n` +
-          `───────────────\n\n` +
-          `📜 *Act:* Animal Identification Act 6 of 2002 Statutory Registration.\n` +
-          `📋 *1. Brand Application:* DALRRD Identification Mark Registration Form pre-filled.\n` +
-          `👮 *2. SAPS Stock Theft:* Police Stock Theft Unit Clearance request attached.\n\n` +
-          `⏸️ *Sentinel Pause:* Awaiting livestock owner signature to lodge with DALRRD.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    // Request 75: SARS EMP501 Employer Paye Reconciled Declaration
-    if (lower.includes('emp501') || (lower.includes('sars') && lower.includes('reconciliation'))) {
-      return {
-        ruleBooksLoaded: ['TAX_ENGINE', 'PROFESSIONAL_WORK_OS'],
-        compilerCard: { COMPLAINT: rawText, TRIGGER: 'signal', MEMORY: ['emp201_payments', 'irp5_certificates'], TOOLS: ['sars_easyfile_portal', 'sars_efiling_browser_fallback'], UNTIL: 'revoked' },
-        fourVerbs: { understand: 'SARS EMP501 Employer PAYE/UIF/SDL Bi-Annual Reconciled Declaration', locate: 'SARS easyFile / eFiling Employer Desk', prepare: 'EMP501 Employer Reconciliation Schedule & IRP5/IT3(a) Tax Certificate File', track: 'SARS EMP501 Employer Clearance Certificate' },
-        sentinelPause: 'Y',
-        sentinelPauseLocation: 'Mandatory Sentinel Pause: Lethal Trifecta (Payroll Tax Records + External Egress)',
-        fetcherOutputOrGap: 'SARS easyFile / eFiling Browser Fallback active. EMP501 pre-filled.',
-        finalRenderText: `📊 *SARS EMP501 Employer PAYE Reconciled Declaration Pack*\n` +
-          `───────────────\n\n` +
-          `🏛️ *Period:* Employer Bi-Annual PAYE / UIF / SDL Reconciliation.\n` +
-          `📋 *1. EMP501 Schedule:* Reconciled PAYE Tax (R145,000.00) & IRP5 Certificates ready.\n` +
-          `📄 *2. easyFile Export:* SARS easyFile import file pre-generated.\n\n` +
-          `🛑 *Sentinel Halt:* Confidential payroll tax records detected. Awaiting employer authorization to lodge on eFiling.`,
-        matchesDeclaredShape: true,
-        defaultCartFallback: 'N'
-      };
-    }
-
-    return null;
+  // Compatibility entry point accepts only a validated AI-selected route.
+  // Raw message text is deliberately not inspected here.
+  processHeavyweightRuleBookRequest(_waId, _rawText, session, _userProfile, validatedRoute = null) {
+    if (!validatedRoute || validatedRoute.dispatch !== 'HEAVYWEIGHT_GUIDE') return null;
+    return this.startHeavyweightGuideFromRoute(validatedRoute, session);
   }
 
   async processConciergePaymentWebhook() {
@@ -2308,6 +360,7 @@ export class WhatsAppSessionEngine {
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
     const text = String(incomingText || buttonPayload || '').trim();
+    const session = await this.getSession(waId);
     if (!interpretationEnvelope && !buttonPayload && rawInboundText) {
       if (typeof this.aiInterpreter !== 'function') {
         return { text: 'I cannot safely interpret this message right now. Nothing has been executed. Please try again shortly.' };
@@ -2330,26 +383,6 @@ export class WhatsAppSessionEngine {
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
-      // Internal redispatches (for example, resuming a saved task) are new
-      // interpretation events. They must go through AI too; they do not inherit
-      // the original user's envelope or bypass the same contract.
-      if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
-        try {
-          const internalInterpretation = await this.aiInterpreter(rawInboundText);
-          const internalId = `internal:${crypto.randomUUID()}`;
-          const internalResult = createInterpretationEnvelope({
-            interpretationResult: internalInterpretation,
-            messageId: internalId,
-            actorId: waId,
-            rawText: rawInboundText,
-            allowedIntents: INTENT_WHITELIST
-          });
-          interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
-          expectedMessageId = internalId;
-        } catch (error) {
-          console.error('[intent-gate] internal redispatch interpretation failed:', error?.message || error);
-        }
-      }
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
@@ -2360,9 +393,182 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not reliably understand that message, so I have not started, changed or deleted anything. Please try again shortly.' };
       }
     }
+    // An AI-confirmed active-journey answer is independently classified without
+    // journey context. This prevents a follow-up advice request from being
+    // swallowed as an answer to the previous question.
+    if (interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && rawInboundText) {
+      if (typeof this.aiStandaloneInterpreter !== 'function') {
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      let standaloneInterpretation;
+      try {
+        standaloneInterpretation = await this.aiStandaloneInterpreter(rawInboundText);
+      } catch (error) {
+        console.error('[intent-gate] standalone journey classification failed:', error?.message || error);
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      const standalone = createInterpretationEnvelope({
+        interpretationResult: standaloneInterpretation,
+        messageId: `standalone:${crypto.randomUUID()}`,
+        actorId: waId,
+        rawText: rawInboundText,
+        allowedIntents: INTENT_WHITELIST
+      });
+      if (!standalone.ok) {
+        return { text: 'I could not independently classify that message, so I have not advanced the current journey or taken any action. Please try again shortly.' };
+      }
+      if (isProfessionalAdviceRequest(standalone.envelope)) {
+        return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
+      }
+    }
+    const frontDoorSession = await this.getSession(waId);
+    // A valid envelope is not enough: free text with no AI-confirmed task and no
+    // exact active-journey answer must never fall through to legacy phrase handlers.
+    // This front-door stop protects every downstream raw-text parser.
+    if (!buttonPayload && !locationObj && rawInboundText &&
+        (!Array.isArray(interpretationEnvelope?.tasks) || interpretationEnvelope.tasks.length === 0) &&
+        interpretationEnvelope?.activeJourneyResponse?.isAnswer !== true) {
+      if (frontDoorSession.pendingUniversalExecution) {
+        const approvalConflict = await findApprovalConflicts(this.db, waId, frontDoorSession, 'universal');
+        if (approvalConflict.blocked) return { text: `🛡️ Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). I have not executed the Google Workspace preview. Resolve the other approval first.` };
+        return { text: 'The exact Google Workspace preview is still awaiting approval. I could not confirm this message as approval for that specific preview, so nothing was executed. Review the preview and reply YES or NO.' };
+      }
+      if (frontDoorSession.pendingAgentExecution) return { text: 'The exact official submission is still awaiting approval. I could not confirm this message as approval for that specific submission, so nothing was submitted. Review the pack and reply SUBMIT or CANCEL.' };
+      return { text: 'I could not confirm what you want me to do, so I have not started, changed, submitted or cancelled anything. Please explain the outcome you want in your own words.' };
+    }
+
     const interpretedIntents = new Set(interpretationEnvelope?.tasks?.map(task => task.intent) || []);
     const aiConfirmedJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
     const hasIntent = (...intents) => intents.some((intent) => interpretedIntents.has(intent));
+    const taskForIntent = (intent) => interpretationEnvelope?.tasks?.find(task => task.intent === intent) || null;
+
+    // FOUNDATIONAL POLICY GATE: advice-seeking is intercepted before every journey,
+    // legacy handler, provider dispatch, generated response or execution pathway.
+    // A disclaimer never makes prohibited advice acceptable.
+    if (isProfessionalAdviceRequest(interpretationEnvelope)) {
+      return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
+    }
+
+    const businessTask = taskForIntent('BUSINESS_HELP');
+    const businessAction = String(businessTask?.entities?.action || '').toUpperCase();
+    const foodTask = taskForIntent('FOOD_GROCERY_ORDER');
+    const foodAction = String(foodTask?.entities?.action || '').toUpperCase();
+
+    // Submission approval, official portal hand-off and reference capture.
+    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATIONS_STATUS') || aiConfirmedJourneyAnswer) && (hasIntent('JOB_APPLICATIONS_STATUS') || (aiConfirmedJourneyAnswer && /^(?:\s*(?:submit|cancel)\s*[.!]?\s*)$/i.test(text)))) {
+      const pendingSession = await this.getSession(waId);
+      const pending = pendingSession.pendingAgentExecution;
+      if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
+        const status = await this.executionEngine.get(pending.executionId, waId);
+        if (status.success) {
+          const execution = status.execution;
+          const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
+          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
+          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
+        }
+        return { text: 'I could not retrieve that execution record. Please try again.' };
+      }
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
+          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
+        delete pendingSession.pendingAgentExecution;
+        await this.saveSession(waId, pendingSession);
+        return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
+      }
+      if (pending && aiConfirmedJourneyAnswer &&
+          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
+          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        // Reconcile durable execution state before creating another approval lock.
+        // This prevents a retry after an ambiguous D1 response from minting a
+        // fresh approval for an execution that may already have been claimed.
+        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
+        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
+          const state = priorExecution.execution.status;
+          if (state === 'APPROVED') {
+            const channel = getSubmissionChannel(pending.destinationId);
+            const portalUrl = channel?.portalUrls?.[0];
+            if (portalUrl) {
+              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+              if (handoff.success) {
+                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+                await this.saveSession(waId, pendingSession);
+                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
+              }
+            }
+            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
+          }
+          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
+        }
+        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
+        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
+        const submissionExpiry = Date.parse(pending.expiresAt || '');
+        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
+          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
+        }
+        const submissionReserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
+          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
+          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
+        });
+        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
+        const result = await this.executionEngine.executeApproved(pending.executionId, {
+          approved: true, actorId: waId, payloadHash: pending.payloadHash,
+          approvedAt: new Date().toISOString(),
+          actionApprovalLock: {
+            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+            resourceId: pending.executionId, payloadHash: pending.payloadHash,
+            expiresAt: submissionExpiry
+          }
+        });
+        if (result.status === 'COMPLETED') {
+          delete pendingSession.pendingAgentExecution;
+          await this.saveSession(waId, pendingSession);
+          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
+        }
+        if (result.status === 'PROVIDER_NOT_CONNECTED') {
+          const channel = getSubmissionChannel(pending.destinationId);
+          const portalUrl = channel?.portalUrls?.[0];
+          if (portalUrl) {
+            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+            if (handoff.success) {
+              pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+              pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+              await this.saveSession(waId, pendingSession);
+              return {
+                text: `Your submission pack is ready and approved. No verified submission connection yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
+                execution: { ...result, handoff }
+              };
+            }
+          }
+          await this.saveSession(waId, pendingSession);
+          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
+        }
+        await this.saveSession(waId, pendingSession);
+        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
+      }
+      const portalReportTask = interpretationEnvelope?.tasks?.find(task =>
+        task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED'
+      );
+      const reportedReference = String(portalReportTask?.entities?.reference || '').trim();
+      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportedReference) {
+        const report = await this.executionEngine.recordUserReportedSubmission(
+          pending.executionId, waId, reportedReference
+        );
+        if (report.success) {
+          pending.status = 'USER_REPORTED_SUBMISSION';
+          pending.userReportedReference = report.providerReference;
+          await this.saveSession(waId, pendingSession);
+          return {
+            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
+            execution: report
+          };
+        }
+        await this.saveSession(waId, pendingSession);
+        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
+      }
+    }
+
     if (!buttonPayload && interpretedIntents.has('ACCOUNT_ERASURE')) {
       const erasureTasks = interpretationEnvelope?.tasks || [];
       if (erasureTasks.length !== 1) {
@@ -2461,7 +667,6 @@ export class WhatsAppSessionEngine {
 
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
-    const session = await this.getSession(waId);
     const earlyDriveSession = session;
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
@@ -2497,7 +702,7 @@ export class WhatsAppSessionEngine {
     }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
-      const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
+      const guided = this.startHeavyweightGuideFromRoute({ ...orchestrationDispatch, taskId: orchestrationDispatch.taskId }, session);
       if (guided?.text) {
         await this.saveSession(waId, session);
         return { ...guided, text: `🎼 *Task ${orchestrationDispatch.taskId}: ${orchestrationDispatch.summary || 'Guided destination'}*\n\n${guided.text}` };
@@ -2515,6 +720,14 @@ export class WhatsAppSessionEngine {
     // Universal orchestration controls. These are session commands, not inferred service actions.
     const taskPlan = session.pendingOrchestration;
     if (!buttonPayload && taskPlan?.tasks?.length) {
+      const expectedPlanVersion = Number(taskPlan.version) || 1;
+      const suppliedPlanVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      const exactHeavyweightAnswer = Boolean(session.heavyweightJourney && aiConfirmedJourneyAnswer &&
+        suppliedPlanVersion === Number(session.heavyweightJourney.stateVersion) &&
+        interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\s+/g, ' ').trim().toLowerCase() === rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase());
+      if (aiConfirmedJourneyAnswer && !exactHeavyweightAnswer && suppliedPlanVersion !== expectedPlanVersion) {
+        return { text: 'Your task list changed after that question was shown. Nothing was started or changed. Please send *my tasks* and choose from the current list.' };
+      }
       if (aiConfirmedJourneyAnswer && /^(?:my tasks|show tasks|task list|show my tasks|list tasks)[.! ]*$/i.test(text)) {
         return { text: formatOrchestrationStatus(taskPlan), type: 'UNIVERSAL_TASK_STATUS' };
       }
@@ -2528,6 +741,7 @@ export class WhatsAppSessionEngine {
         if (!active) return { text: 'There is no active task to pause. Reply with a task number to start one.' };
         active.status = 'PAUSED'; active.updatedAt = Date.now();
         taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
+        taskPlan.version = expectedPlanVersion + 1;
         await this.saveSession(waId, session);
         return { text: `Paused *Task ${active.id}: ${active.summary}*. Your progress and remaining tasks are saved. Reply with its number to resume.` };
       }
@@ -2536,6 +750,7 @@ export class WhatsAppSessionEngine {
         const item = taskPlan.tasks.find((entry) => entry.id === Number(done[1]));
         if (!item) return { text: 'That task number is not on your list.' };
         item.status = 'USER_CONFIRMED_COMPLETE'; item.userConfirmedAt = Date.now(); item.updatedAt = Date.now();
+        taskPlan.version = expectedPlanVersion + 1;
         if (taskPlan.activeTaskId === item.id) taskPlan.activeTaskId = null;
         taskPlan.status = taskPlan.tasks.some((entry) => ['PENDING','ACTIVE','PAUSED'].includes(entry.status)) ? 'IN_PROGRESS' : 'USER_CONFIRMED_COMPLETE';
         await this.saveSession(waId, session);
@@ -2552,7 +767,7 @@ export class WhatsAppSessionEngine {
         if (item.status === 'USER_CONFIRMED_COMPLETE' || item.status === 'CANCELLED') return { text: 'That task is no longer waiting. Send *my tasks* to see the current list.' };
         if (item.route?.dispatch === 'DESTINATION_CLARIFICATION') {
           const candidates = item.route.candidates || item.destinationOptions || [];
-          session.pendingDestinationClarification = { taskId: item.id, candidates };
+          session.pendingDestinationClarification = { taskId: item.id, candidates, stateVersion: 1 };
           await this.saveSession(waId, session);
           const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
           return { text: `Before I start *Task ${item.id}*, I need to confirm the destination. Your request matches more than one service:\n\n${options}\n\nReply with the number or exact service name. Nothing has started.` };
@@ -2576,17 +791,116 @@ export class WhatsAppSessionEngine {
         if (previous) { previous.status = 'PAUSED'; previous.updatedAt = Date.now(); }
         item.status = 'ACTIVE'; item.startedAt = item.startedAt || Date.now(); item.updatedAt = Date.now();
         taskPlan.activeTaskId = item.id; taskPlan.status = 'IN_PROGRESS';
+        taskPlan.version = expectedPlanVersion + 1;
         if (!item.route || !item.route.dispatch) {
           item.status = 'PAUSED'; taskPlan.activeTaskId = null; taskPlan.status = 'AWAITING_TASK_SELECTION';
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
+        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, problemId: item.route.problemId || item.problemId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
           ? { ...result, text: `🎼 *Task ${item.id}: ${item.summary}*\n\n${result.text}\n\n_(Your other tasks are saved. Say *my tasks* to review them.)_` }
           : result;
+      }
+    }
+
+    const journeyControlTasks = interpretationEnvelope?.tasks?.filter(task => task.intent === 'JOURNEY_CONTROL') || [];
+    if (!buttonPayload && journeyControlTasks.length) {
+      if (journeyControlTasks.length !== 1 || interpretationEnvelope.tasks.length !== 1) {
+        return { text: 'Please send a pause, resume or cancel instruction for the current preparation journey separately. Nothing has been changed.' };
+      }
+      const action = String(journeyControlTasks[0].entities?.action || '').toUpperCase();
+      const journey = session.heavyweightJourney;
+      if (!['PAUSE', 'CANCEL', 'RESUME'].includes(action)) {
+        return { text: 'I could not verify a valid pause, resume or cancel action. Nothing has been changed.' };
+      }
+      if (!journey) {
+        const expectedStepVersion = Number(session.stepVersion) || 1;
+        const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+        const pausedStep = session.pausedStep || null;
+        if (action === 'RESUME' && pausedStep) {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That paused step has changed. Nothing has been resumed. Please review your current task list.' };
+          session.step = pausedStep.step;
+          delete session.pausedStep;
+          await this.saveSession(waId, session);
+          const prompts = {
+            AWAITING_NEW_ADDRESS: 'Please send the full delivery address, including street or building, suburb and city.',
+            AWAITING_P2P_LISTING_DETAILS: 'Please send the item name, exact asking price in rand, and category, separated by commas.',
+            AWAITING_PROACTIVE_CLARIFICATION: `Please provide the missing details for: ${session.vagueQuery || 'the product search'}.`,
+            STATE_CART_REVIEW: 'Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.'
+          };
+          return { text: `Your saved step is resumed.\\n\\n${prompts[session.step] || 'Continue with the question shown in this chat.'}` };
+        }
+        if (action === 'PAUSE' && session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That step has changed. Nothing has been paused.' };
+          session.pausedStep = { step: session.step, pausedAt: Date.now() };
+          session.step = 'STATE_IDLE';
+          await this.saveSession(waId, session);
+          return { text: 'Your current step is paused. Its saved details are preserved. Reply RESUME when you want to continue.' };
+        }
+        if (action === 'CANCEL' && ((session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') || pausedStep)) {
+          if (suppliedStepVersion !== expectedStepVersion) return { text: 'That step has changed. Nothing has been cancelled.' };
+          const cancelledStep = session.step !== 'STATE_IDLE' ? session.step : pausedStep?.step;
+          session.step = 'STATE_IDLE';
+          delete session.pausedStep;
+          if (['AWAITING_NEW_ADDRESS', 'STATE_CART_REVIEW', 'STATE_AWAITING_APPROVAL'].includes(cancelledStep)) {
+            session.cart = [];
+            session.deliveryQuote = null;
+            session.pricing = null;
+            session.transactionId = null;
+          }
+          if (cancelledStep === 'AWAITING_PROACTIVE_CLARIFICATION') delete session.vagueQuery;
+          await this.saveSession(waId, session);
+          return { text: 'That step is cancelled. No order, listing or external action was completed.' };
+        }
+        return { text: 'I could not verify an active journey or paused step to control. Nothing has been changed.' };
+      }
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find(item => item.id === journey.orchestrationTaskId);
+      if (action === 'PAUSE') {
+        journey.status = 'PAUSED';
+        journey.pausedAt = Date.now();
+        journey.stateVersion = (Number(journey.stateVersion) || 0) + 1;
+        if (task && task.status === 'ACTIVE') task.status = 'PAUSED';
+        if (plan?.activeTaskId === journey.orchestrationTaskId) plan.activeTaskId = null;
+        if (plan) plan.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: 'Your preparation journey is paused. Your saved answers are safe. Reply with its task number when you want to resume.' };
+      }
+      if (action === 'CANCEL') {
+        if (task) task.status = 'CANCELLED';
+        if (plan?.activeTaskId === journey.orchestrationTaskId) plan.activeTaskId = null;
+        if (plan) plan.status = 'AWAITING_TASK_SELECTION';
+        session.lastCompletedHeavyweightJourney = { ...journey, status: 'CANCELLED' };
+        session.heavyweightJourney = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your preparation journey is cancelled. Its saved answers will not be used for another task. No external action was taken.' };
+      }
+      if (action === 'RESUME') {
+        if (journey.status !== 'PAUSED' || (plan?.activeTaskId && plan.activeTaskId !== journey.orchestrationTaskId)) {
+          return { text: 'That preparation journey is not available to resume right now. Send *my tasks* to review your saved tasks.' };
+        }
+        journey.status = 'ACTIVE';
+        journey.stateVersion = (Number(journey.stateVersion) || 0) + 1;
+        delete journey.pausedAt;
+        if (task) task.status = 'ACTIVE';
+        if (plan) {
+          plan.activeTaskId = journey.orchestrationTaskId;
+          plan.status = 'IN_PROGRESS';
+        }
+        const guide = getHeavyweightGuide(journey.destinationId);
+        const step = guide?.steps?.[Number(journey.stepIndex) || 0];
+        if (!step || step.key !== journey.questionKey) {
+          journey.status = 'PAUSED';
+          if (task) task.status = 'PAUSED';
+          if (plan) { plan.activeTaskId = null; plan.status = 'AWAITING_TASK_SELECTION'; }
+          await this.saveSession(waId, session);
+          return { text: 'I could not verify the saved question, so the journey remains paused. Nothing was changed.' };
+        }
+        await this.saveSession(waId, session);
+        return { text: `Your preparation journey is resumed.\\n\\n${step.question}` };
       }
     }
 
@@ -2602,11 +916,15 @@ export class WhatsAppSessionEngine {
         session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
         session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft || session.onboardingStep ||
         session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
-        session.employerRegistrationDraft || session.restaurantMenuDraft ||
-        session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
+        session.employerRegistrationDraft || session.restaurantMenuDraft || session.pendingPublicRestaurantBrand ||
+        session.businessStep || session.heavyweightJourney ||
+        (session.step && session.step !== 'STATE_IDLE')
       );
-      const needsQueue = additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
-        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION');
+      const isOfficialPortalControl = Boolean(session.pendingAgentExecution) &&
+        hasIntent('JOB_APPLICATIONS_STATUS') &&
+        !interpretationEnvelope.tasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.applicationRef);
+      const needsQueue = !isOfficialPortalControl && (additions.length > 1 || Boolean(taskPlan?.tasks?.length) ||
+        hasActiveJourney || additions.some((item) => item.route?.dispatch === 'DESTINATION_CLARIFICATION'));
       if (additions.length && needsQueue) {
         const plan = taskPlan || {
           version: 1, tasks: [], activeTaskId: null,
@@ -2628,6 +946,15 @@ export class WhatsAppSessionEngine {
           session.parkedJobOnboarding = true;
           session.jobOnboardingActive = false;
         }
+        if (session.heavyweightJourney) {
+          session.heavyweightJourney.status = 'PAUSED';
+          session.heavyweightJourney.pausedAt = Date.now();
+          session.heavyweightJourney.stateVersion = (Number(session.heavyweightJourney.stateVersion) || 0) + 1;
+        }
+        if (session.step && session.step !== 'STATE_IDLE' && session.step !== 'STATE_AWAITING_RESTAURANT') {
+          session.pausedStep = session.pausedStep || { step: session.step, pausedAt: Date.now() };
+          session.step = 'STATE_IDLE';
+        }
         delete session.pendingDestinationClarification;
         let nextId = plan.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
         for (const addition of additions) {
@@ -2636,6 +963,7 @@ export class WhatsAppSessionEngine {
           plan.tasks.push({ ...addition, id: nextId++ });
         }
         if (!plan.tasks.length) return { text: 'That request is already on your task list. Reply with a task number or *my tasks* to continue.' };
+        if (taskPlan) plan.version = (Number(plan.version) || 1) + 1;
         plan.status = plan.activeTaskId ? 'IN_PROGRESS' : 'AWAITING_TASK_SELECTION';
         session.pendingOrchestration = plan;
         await this.saveSession(waId, session);
@@ -2650,10 +978,12 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.pendingDestinationClarification) {
-      if (!aiConfirmedJourneyAnswer) {
-        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
-      }
       const pending = session.pendingDestinationClarification;
+      const expectedVersion = Number(pending.stateVersion) || 1;
+      const suppliedVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedVersion !== expectedVersion) {
+        return { text: 'I still need an AI-confirmed choice for the current destination question. Nothing has been assigned or started. Please choose one of the listed numbers or exact service names.' };
+      }
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find((item) => item.id === pending.taskId);
       const answer = String(text || '').trim().toLowerCase();
@@ -2688,13 +1018,88 @@ export class WhatsAppSessionEngine {
           : { handler: 'GUIDED_PREPARATION', dispatch: 'GUIDED_PREPARATION', destinationId: choice.id, capability: 'guided-preparation-only', availability: 'PREPARATION_ONLY' };
       task.capability = task.route.capability;
       task.providerStatus = task.route.availability === 'CONNECTED' ? 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED' : 'GUIDED_PREPARATION_ONLY';
+      plan.version = (Number(plan.version) || 1) + 1;
       delete session.pendingDestinationClarification;
       await this.saveSession(waId, session);
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
-    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
-    if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
-    const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (session.heavyweightJourney?.destinationId && session.heavyweightJourney.status !== 'PAUSED') {
+      const journey = session.heavyweightJourney;
+      const expectedVersion = Number(journey.stateVersion);
+      const suppliedVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1 || suppliedVersion !== expectedVersion) {
+        return { text: 'Your saved preparation question has changed, so I have not attached this message to it. Nothing was saved. Please send *my tasks* and resume the task to continue safely.' };
+      }
+      if (!aiConfirmedJourneyAnswer || interpretationEnvelope?.activeJourneyResponse?.evidence?.replace(/\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase()) {
+        return { text: 'I still need an answer to the current preparation question. I have not saved this message as an answer. You can send a new request separately, or pause this task first.' };
+      }
+      const guide = getHeavyweightGuide(journey.destinationId);
+      const steps = guide?.steps || [];
+      const currentStep = steps[Number(journey.stepIndex) || 0];
+      if (!currentStep || currentStep.key !== journey.questionKey) {
+        return { text: 'The saved preparation step no longer matches the registered guide. I have not changed your answers. Please resume the task from *my tasks*.' };
+      }
+      if (/\b(?:otp|one[- ]time password|password|bank account|account number|13[- ]digit id|identity number)\b/i.test(rawInboundText) || /\b\d{13}\b/.test(rawInboundText)) {
+        return { text: 'Please do not send ID numbers, OTPs, passwords, bank details or account numbers here. I have not stored that message. Please answer in general terms.' };
+      }
+      if (!rawInboundText || rawInboundText.length > 600) {
+        return { text: 'Please send a short answer (up to 600 characters), without private numbers or login details. Nothing was saved.' };
+      }
+      journey.answers = journey.answers || {};
+      journey.answers[currentStep.key] = rawInboundText;
+      journey.stepIndex = (Number(journey.stepIndex) || 0) + 1;
+      journey.stateVersion = expectedVersion + 1;
+      const nextStep = steps[journey.stepIndex];
+      if (nextStep) {
+        journey.questionKey = nextStep.key;
+        await this.saveSession(waId, session);
+        return { type: 'HEAVYWEIGHT_GUIDE', text: `Thanks. I have saved that answer for this preparation step.\\n\\n${nextStep.question}\\n\\nPlease do not send ID numbers, passwords, OTPs or bank details.` };
+      }
+      const summary = steps.map((step) => `• *${step.key.replace(/[A-Z]/g, letter => ' ' + letter).replace(/^./, letter => letter.toUpperCase())}:* ${journey.answers[step.key] || 'Not provided'}`).join('\\n');
+      const taskId = journey.orchestrationTaskId;
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find(item => item.id === taskId);
+      if (task) {
+        task.status = 'PREPARATION_READY';
+        task.preparedAt = Date.now();
+        task.preparedAnswers = { ...journey.answers };
+        task.preparedSummary = summary;
+        task.updatedAt = Date.now();
+        if (plan.activeTaskId === taskId) plan.activeTaskId = null;
+        plan.status = plan.tasks.some(item => ['PENDING', 'PAUSED', 'ACTIVE'].includes(item.status)) ? 'IN_PROGRESS' : 'PREPARATION_READY';
+        plan.version = (Number(plan.version) || 1) + 1;
+      }
+      session.lastCompletedHeavyweightJourney = { ...journey, answers: { ...journey.answers }, status: 'COMPLETED' };
+      session.heavyweightJourney = null;
+      await this.saveSession(waId, session);
+      return {
+        type: 'HEAVYWEIGHT_GUIDE',
+        text: `*Your ${journey.destinationLabel || journey.destinationId} preparation summary*\\n\\n${summary}\\n\\n*Preparation checklist*\\n• ${guide.checklist.join('\\n• ')}\\n\\n*Official starting point:* ${guide.officialUrl}\\n${guide.nextStep}\\n\\nThis is preparation only. No application, payment, booking or submission has been made. Verify current requirements on the official channel.`
+      };
+    }
+
+    if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'WORKSPACE_ACTION') || aiConfirmedJourneyAnswer || buttonPayload || frontDoorSession.pendingUniversalExecution) {
+    if (hasIntent('GOOGLE_CONNECT', 'GOOGLE_STATUS', 'WORKSPACE_ACTION') || aiConfirmedJourneyAnswer || buttonPayload || session.pendingUniversalExecution) {
+    const workspaceTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'WORKSPACE_ACTION') || null;
+    const workspaceAction = String(workspaceTask?.entities?.action || '').toUpperCase();
+    const hasWorkspaceAction = (...actions) => actions.includes(workspaceAction);
+    const workspaceQuery = String(workspaceTask?.entities?.query || '').trim();
+    const activeGoogleDraft = Boolean(
+      earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveFolderDraft ||
+      earlyDriveSession.driveManagementDraft || earlyDriveSession.driveWriteDraft ||
+      earlyDriveSession.googleDocDraft || earlyDriveSession.workspaceDraft ||
+      earlyDriveSession.universalEmailDraft || earlyDriveSession.gmailInboxResults ||
+      earlyDriveSession.driveFileResults
+    );
+    const googleJourneyVersionMatches = String(interpretationEnvelope?.stateVersion || '') === String(earlyDriveSession.workspaceStateVersion || 1);
+    const exactGoogleJourneyAnswer = aiConfirmedJourneyAnswer && googleJourneyVersionMatches &&
+      String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() ===
+      String(rawInboundText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const explicitGoogleDraftCancel = /^(?:CANCEL|STOP|NO)[.! ]*$/i.test(String(rawInboundText || '').trim());
+    if (activeGoogleDraft && rawInboundText && !exactGoogleJourneyAnswer && !explicitGoogleDraftCancel && !buttonPayload) {
+      return { text: 'Your Google Workspace draft or result list is unchanged. I have not used this message as draft content or selected a file. Reply to the current Google question, or send CANCEL before starting a different request.' };
+    }
+
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -2801,21 +1206,14 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not retrieve that Drive file. Nothing in Drive was changed.' };
       }
     }
-    if (explicitDriveCommand === 'show my drive' || explicitDriveCommand === 'list my drive' ||
-        explicitDriveCommand === 'check my drive' || explicitDriveCommand.startsWith('search drive ') ||
-        explicitDriveCommand.startsWith('find file ') || explicitDriveCommand.startsWith('find document ')) {
-      const session = await this.getSession(waId);
+    if (hasWorkspaceAction('LIST_DRIVE', 'SEARCH_DRIVE')) {
+      if (workspaceAction === 'SEARCH_DRIVE' && !workspaceQuery) return { text: 'What exact file name or search phrase should I look for in Google Drive?' };
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = explicitDriveCommand.startsWith('search drive ')
-        ? explicitDriveCommand.slice('search drive '.length).replace(/^for\s+/i, '').trim()
-        : explicitDriveCommand.startsWith('find file ')
-          ? explicitDriveCommand.slice('find file '.length).trim()
-          : explicitDriveCommand.startsWith('find document ')
-            ? explicitDriveCommand.slice('find document '.length).trim() : '';
+      const query = workspaceQuery;
       try {
         const result = await oauth.listDriveFiles({ userId: waId, email: accounts[0].email, query, maxResults: 10 });
         session.driveFileResults = { email: accounts[0].email, files: result.files || [] };
@@ -2871,15 +1269,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
-        /^(create|make) (a )?(new )?google doc(ument)? called .{1,180}$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('CREATE_GOOGLE_DOC')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Docs is not configured. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const inlineTitle = normalisedMessage.match(/^(?:create|make) (?:a )?(?:new )?(?:google )?doc(?:ument)? called (.{1,180})$/i)?.[1]?.trim();
+      const inlineTitle = String(workspaceTask?.entities?.title || '').trim();
       if (inlineTitle) {
         try {
           const prepared = await service.prepare({
@@ -3101,8 +1498,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('CREATE_DRIVE_FILE')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Connect your Google account first; nothing has been created.' };
@@ -3114,8 +1510,7 @@ export class WhatsAppSessionEngine {
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
     }
 
-    if (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^edit drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('EDIT_DRIVE_FILE')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -3127,8 +1522,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^rename drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('RENAME_DRIVE_FILE')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
@@ -3140,8 +1534,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^browse drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('BROWSE_DRIVE_FOLDER')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -3152,8 +1545,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^create drive folder[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('CREATE_DRIVE_FOLDER')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been created.' };
@@ -3165,20 +1557,14 @@ export class WhatsAppSessionEngine {
       return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^share drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(move) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^move drive file[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash|remove) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
-        /^(delete|trash) drive file[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('SHARE_DRIVE_FILE', 'MOVE_DRIVE_FILE', 'DELETE_DRIVE_FILE')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Drive is not configured. Nothing has been changed.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send CONNECT GOOGLE and complete Google sign-in.' };
-      const mode = /^(share|give access)/i.test(normalisedMessage) || /^share drive/i.test(normalisedMessage) ? 'share' :
-        /^move/i.test(normalisedMessage) ? 'move' : 'delete';
+      const mode = workspaceAction === 'SHARE_DRIVE_FILE' ? 'share' : workspaceAction === 'MOVE_DRIVE_FILE' ? 'move' : 'delete';
       intakeSession.driveManagementDraft = { step: 'query', mode, accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: `Which Drive file should I ${mode === 'share' ? 'share' : 'move to Trash'}? Send its filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
@@ -3204,7 +1590,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const driveCommand = normalisedMessage.toLowerCase().replace(/[\s\u00a0]+/g, ' ').trim();
     if (intakeSession.driveFileResults && /^\d{1,2}$/.test(normalisedMessage)) {
       const selectedIndex = Number(normalisedMessage) - 1;
       const selected = intakeSession.driveFileResults.files?.[selectedIndex];
@@ -3222,21 +1607,15 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const isDriveSearch = driveCommand === 'show my drive' || driveCommand === 'list my drive' ||
-      driveCommand === 'check my drive' || driveCommand.startsWith('search drive ') ||
-      driveCommand.startsWith('find file ') || driveCommand.startsWith('find document ');
+    const isDriveSearch = hasWorkspaceAction('LIST_DRIVE', 'SEARCH_DRIVE');
     if (isDriveSearch) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to search Drive.' };
-      const query = driveCommand.startsWith('search drive ')
-        ? normalisedMessage.slice('search drive '.length).replace(/^for\s+/i,'').trim()
-        : driveCommand.startsWith('find file ')
-          ? normalisedMessage.slice('find file '.length).trim()
-          : driveCommand.startsWith('find document ')
-            ? normalisedMessage.slice('find document '.length).trim() : '';
+      if (workspaceAction === 'SEARCH_DRIVE' && !workspaceQuery) return { text: 'What exact file name or search phrase should I look for in Google Drive?' };
+      const query = workspaceQuery;
       try {
         const result = await oauth.listDriveFiles({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.driveFileResults = {email:accounts[0].email,files:result.files || []};
@@ -3251,9 +1630,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const calendarCommand = normalisedMessage.toLowerCase();
-    if (calendarCommand === 'check my calendar' || calendarCommand === 'show my calendar' ||
-        calendarCommand === 'what is on my calendar' || calendarCommand === 'upcoming calendar events') {
+    if (hasWorkspaceAction('LIST_CALENDAR')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Calendar is not configured. Connect your Google account first.' };
       let accounts = [];
@@ -3271,19 +1648,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    const gmailCommand = normalisedMessage.toLowerCase();
-    if (gmailCommand === 'check my inbox' || gmailCommand === 'show my inbox' ||
-        gmailCommand === 'read my inbox' || gmailCommand === 'check gmail' ||
-        gmailCommand === 'show gmail' || gmailCommand === 'check my gmail' ||
-        gmailCommand.startsWith('search my gmail ') || gmailCommand.startsWith('search gmail ') ||
-        gmailCommand.startsWith('search my email ') || gmailCommand.startsWith('search inbox ')) {
+    if (hasWorkspaceAction('SEARCH_GMAIL', 'READ_GMAIL')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) return { text: 'Google Gmail is not configured. Connect your Google account first.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to check your inbox.' };
-      const queryMatch = normalisedMessage.match(/^search (?:my )?(?:gmail|email|inbox)\s*(?:for)?\s*(.*)$/i);
-      const query = queryMatch?.[1]?.trim() || '';
+      if (workspaceAction === 'SEARCH_GMAIL' && !workspaceQuery) return { text: 'What exact words or sender should I search for in Gmail?' };
+      const query = workspaceQuery;
       try {
         const result = await oauth.listGmailMessages({userId:waId,email:accounts[0].email,query,maxResults:10});
         intakeSession.gmailInboxResults = {email:accounts[0].email,messages:result.messages || []};
@@ -3385,8 +1757,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(send|write|compose) (an? )?email[.! ]*$/i.test(normalisedMessage) ||
-        /^send an email to\s+/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('SEND_GMAIL')) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth || !this.universalExecution?.service) {
         return { text: 'Google email is not configured yet. Connect your Google account first; no email has been sent.' };
@@ -3396,7 +1767,7 @@ export class WhatsAppSessionEngine {
       if (!accounts.length) {
         return { text: 'First connect your Gmail account. Send *CONNECT GOOGLE*, complete Google sign-in, then ask me to send the email.' };
       }
-      const inlineRecipient = normalisedMessage.match(/^send an email to\s+([^ ]+@[^ ]+)[.! ]*$/i)?.[1] || null;
+      const inlineRecipient = String(workspaceTask?.entities?.recipientEmail || '').trim() || null;
       intakeSession.universalEmailDraft = {
         step: inlineRecipient ? 'subject' : 'to',
         to: inlineRecipient,
@@ -3477,17 +1848,14 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|add|schedule) (a )?(calendar )?(event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create calendar event[.! ]*$/i.test(normalisedMessage) ||
-        /^schedule an? (event|appointment)[.! ]*$/i.test(normalisedMessage) ||
-        /^create (a )?(google )?document[.! ]*$/i.test(normalisedMessage)) {
+    if (hasWorkspaceAction('CREATE_CALENDAR_EVENT', 'CREATE_GOOGLE_DOC')) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
       if (!oauth || !service) return { text: 'Google Workspace is not configured yet. Connect your Google account first. Nothing has been created.' };
       let accounts = [];
       try { accounts = await oauth.listAccounts(waId); } catch (_) {}
       if (!accounts.length) return { text: 'First send *CONNECT GOOGLE* and complete Google sign-in. Then ask me to create the event or document.' };
-      const isDocs = /document/i.test(normalisedMessage);
+      const isDocs = workspaceAction === 'CREATE_GOOGLE_DOC';
       intakeSession.workspaceDraft = { kind: isDocs ? 'docs' : 'calendar', step: 'title', accountEmail: accounts[0].email };
       await this.saveSession(waId, intakeSession);
       return { text: isDocs ? 'What should the document be called?' : 'What is the event or appointment title?' };
@@ -3496,23 +1864,19 @@ export class WhatsAppSessionEngine {
     const documentReply = String(text || '').trim().toUpperCase();
     const documentProfile = await this.onboardingEngine.getUserProfile(waId) || {};
     const savedDocuments = Array.isArray(documentProfile.pendingDocuments) ? documentProfile.pendingDocuments : [];
-    // The profile is the durable source of truth. Recover an interrupted document
-    // classification after a WhatsApp session expires or is recreated.
-    if (!intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' &&
-        !buttonPayload && /^(CV|RESUME|QUALIFICATION|CERTIFICATE|REFERENCE|OTHER|CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS|CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(documentReply)) {
-      const resumable = [...savedDocuments].reverse().find((doc) =>
-        doc.objectKey && !doc.classification && !doc.classificationConfirmed
-      );
-      if (resumable) intakeSession.pendingDocumentIntake = {
-        objectKey: resumable.objectKey, fileName: resumable.fileName, contentType: resumable.contentType
-      };
-    }
     if (intakeSession.pendingDocumentIntake && intakeSession.onboardingStep === 'ONBOARDING_COMPLETED' && !buttonPayload) {
-      const classification = documentReply;
+      const pendingDocumentState = intakeSession.pendingDocumentIntake;
+      const expectedDocumentVersion = Number(pendingDocumentState.stateVersion) || 1;
+      const suppliedDocumentVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedDocumentVersion !== expectedDocumentVersion) {
+        return { text: 'I need the answer to the current document question before changing its classification or your career profile. Nothing has been changed. Please answer the question shown above.' };
+      }
+      pendingDocumentState.stateVersion = expectedDocumentVersion;
+      const classification = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toUpperCase();
       const profile = documentProfile;
       const pendingDocuments = savedDocuments;
       const document = pendingDocuments.find((doc) => doc.objectKey === intakeSession.pendingDocumentIntake.objectKey);
-      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CONFIRM CV DETAILS|CONFIRM PROFILE|YES, ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS'].includes(classification)) {
         const extracted = intakeSession.pendingCvProfileDraft.fields || {};
         const jobProfile = {
           ...(profile.jobProfile || {}),
@@ -3528,18 +1892,18 @@ export class WhatsAppSessionEngine {
         };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV remains safely stored. I could not update your career profile yet; nothing was shared. Please try again.' };
-        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
         delete intakeSession.pendingCvProfileDraft;
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
         return { text: '✅ I have added the CV details you confirmed to your private career profile and attached the original document. No employer has received it. Say *MY CAREER PROFILE* to review your profile.' };
       }
-      if (intakeSession.pendingCvProfileDraft && aiConfirmedJourneyAnswer && /^(CV ONLY|KEEP CV ONLY|DO NOT ADD DETAILS)$/i.test(classification)) {
+      if (intakeSession.pendingCvProfileDraft && ['CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS'].includes(classification)) {
         const jobProfile = { ...(profile.jobProfile || {}), resumeObjectKey: intakeSession.pendingDocumentIntake.objectKey,
           resumeFileName: intakeSession.pendingDocumentIntake.fileName, resumeContentType: intakeSession.pendingDocumentIntake.contentType, resumeUploadedAt: Date.now() };
         const linked = await this.employmentJourney.upsertCandidate({ phone: waId, name: profile.name, profile: jobProfile });
         if (!linked?.success) return { text: 'Your CV is safely stored, but I could not attach it to your career profile yet. Nothing was shared.' };
-        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments });
+        await this.onboardingEngine.saveUserProfile(waId, { jobProfile, pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
         delete intakeSession.pendingCvProfileDraft;
         delete intakeSession.pendingDocumentIntake;
         await this.saveSession(waId, intakeSession);
@@ -3556,7 +1920,12 @@ export class WhatsAppSessionEngine {
         const draft = extractCandidateProfileDraft(document?.extractedText || '');
         if (Object.keys(draft.fields).length) {
           intakeSession.pendingCvProfileDraft = draft;
-          await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+          intakeSession.pendingDocumentIntake.stateVersion = expectedDocumentVersion + 1;
+          await this.onboardingEngine.saveUserProfile(waId, {
+            pendingDocuments,
+            pendingCvProfileDraft: draft,
+            pendingDocumentIntake: { ...intakeSession.pendingDocumentIntake }
+          });
           await this.saveSession(waId, intakeSession);
           const fields = draft.fields;
           const preview = [
@@ -3579,7 +1948,7 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, intakeSession);
         return { text: 'Your CV is attached privately. I could not reliably extract structured details, so I have not guessed or added any. No employer has received it.' };
       }
-      await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments });
+      await this.onboardingEngine.saveUserProfile(waId, { pendingDocuments, pendingCvProfileDraft: null, pendingDocumentIntake: null });
       delete intakeSession.pendingDocumentIntake;
       await this.saveSession(waId, intakeSession);
       return { text: 'I have safely stored your ' + kind.toLowerCase() + ' document. It remains private and has not been sent anywhere.' };
@@ -3589,22 +1958,43 @@ export class WhatsAppSessionEngine {
     }
     
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
-      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_REGISTRATION' && String(task.entities?.action || '').toUpperCase() === 'REGISTER_EMPLOYER')) {
+      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {}, stateVersion: 1 };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
     }
     if (buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') {
-      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
+      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {}, stateVersion: 1 };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft && (aiConfirmedJourneyAnswer || buttonPayload)) {
+    if (employerRegistrationSession.employerRegistrationDraft && aiConfirmedJourneyAnswer) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
-      if (/^cancel$/i.test(text)) {
+      const expectedDraftVersion = Number(draft.stateVersion) || 1;
+      const suppliedDraftVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!buttonPayload && suppliedDraftVersion !== expectedDraftVersion) {
+        return { text: 'I have not added that to your employer registration because the question changed. Nothing was saved. Please answer the current question shown above.' };
+      }
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel') {
         delete employerRegistrationSession.employerRegistrationDraft;
         await this.saveSession(waId, employerRegistrationSession);
         return { text: 'Employer registration cancelled. No company details were submitted.' };
+      }
+      if (draft.step === 'REVIEW') {
+        const reviewAnswer = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+        if (!['submit', 'submit employer registration'].includes(reviewAnswer)) {
+          return { text: 'Please review the company details shown above. Nothing has been submitted. Reply *SUBMIT EMPLOYER REGISTRATION* to send these exact details, or *CANCEL* to stop.' };
+        }
+        const request = new Request('https://mrai.internal/api/v25/employer/register', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(draft.data)
+        });
+        const submitted = await submitEmployerRegistration({ request, env: this.env });
+        delete employerRegistrationSession.employerRegistrationDraft;
+        await this.saveSession(waId, employerRegistrationSession);
+        if (submitted.status === 202) return { text: `✅ Your company registration has been received.\\n\\n*Reference:* ${submitted.body.requestId}\\n*Status:* Pending review\\n\\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
+        if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
+        if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
+        return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then start a new registration.' };
       }
       const steps = [
         { key: 'companyName', label: 'registered company name', prompt: '*1/7 — What is your company’s registered name?*', optional: false },
@@ -3636,26 +2026,17 @@ export class WhatsAppSessionEngine {
       const next = steps[index + 1];
       if (next) {
         draft.step = next.key;
+        draft.stateVersion = expectedDraftVersion + 1;
         await this.saveSession(waId, employerRegistrationSession);
         return { text: next.prompt + '\n\nReply CANCEL to stop.' };
       }
-      const request = new Request('https://mrai.internal/api/v25/employer/register', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(draft.data)
-      });
-      const submitted = await submitEmployerRegistration({ request, env: this.env });
-      delete employerRegistrationSession.employerRegistrationDraft;
+      draft.step = 'REVIEW';
+      draft.stateVersion = expectedDraftVersion + 1;
       await this.saveSession(waId, employerRegistrationSession);
-      if (submitted.status === 202) {
-        return { text: `✅ Your company registration has been received.\n\n*Reference:* ${submitted.body.requestId}\n*Status:* Pending review\n\nOur team must independently verify the company and your authority to represent it. Registration does not publish vacancies or provide access to jobseeker information. We will update you when the review is complete.` };
-      }
-      if (submitted.status === 409) return { text: 'A registration using this business email is already pending or approved. If you need help, contact the mrAI team.' };
-      if (submitted.status === 429) return { text: 'A registration was recently submitted using this email. Please wait before trying again.' };
-      return { text: 'I could not accept those details. Please check the company name, business email, phone number and use an HTTPS website address, then send REGISTER AS AN EMPLOYER to try again.' };
+      return { text: 'Please review your company registration details:\n\n' + Object.entries(draft.data).map(([key, value]) => `• *${key}:* ${value || 'Not supplied'}`).join('\n') + '\n\nNothing has been submitted. Reply *SUBMIT EMPLOYER REGISTRATION* to send these exact details, or *CANCEL* to stop.' };
     }
 
-    if (!buttonPayload && hasIntent('CV_REQUEST') && /^(?:delete|remove|forget)\s+(?:my\s+)?(?:cv|resume)[.! ]*$/i.test(text)) {
+    if (!buttonPayload && hasIntent('CV_REQUEST') && interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'DELETE_CV')) {
       const saved = await this.onboardingEngine.getUserProfile(waId);
       const jobProfile = saved?.jobProfile || {};
       const key = jobProfile.resumeObjectKey;
@@ -3689,126 +2070,12 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Submission approval, official portal hand-off and reference capture.
-    if (this.db && (hasIntent('JOB_SEEKING', 'JOB_SEARCH_CONTROL') || aiConfirmedJourneyAnswer) && /^(?:\s*(?:submit|cancel|status)\s*[.!]?\s*|\s*(?:i\s+)?submitted\s*:\s*.+)$/i.test(text)) {
-      const pendingSession = await this.getSession(waId);
-      const pending = pendingSession.pendingAgentExecution;
-      if (pending && /^\s*status\s*[.!]?\s*$/i.test(text)) {
-        const status = await this.executionEngine.get(pending.executionId, waId);
-        if (status.success) {
-          const execution = status.execution;
-          const reference = execution.user_reported_reference || execution.provider_reference || 'not yet supplied';
-          const verified = execution.status === 'COMPLETED' ? 'authority/provider confirmed' : 'not independently verified';
-          await this.saveSession(waId, pendingSession);
-          return { text: `Your ${execution.destination} journey is *${execution.status}*. Reference: *${reference}*. Verification: *${verified}*.`, execution };
-        }
-        return { text: 'I could not retrieve that execution record. Please try again.' };
-      }
-      if (pending && aiConfirmedJourneyAnswer &&
-          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel' &&
-          /^\s*cancel\s*[.!]?\s*$/i.test(text)) {
-        delete pendingSession.pendingAgentExecution;
-        await this.saveSession(waId, pendingSession);
-        return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
-      }
-      if (pending && aiConfirmedJourneyAnswer &&
-          String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'submit' &&
-          /^\s*submit\s*[.!]?\s*$/i.test(text)) {
-        // Reconcile durable execution state before creating another approval lock.
-        // This prevents a retry after an ambiguous D1 response from minting a
-        // fresh approval for an execution that may already have been claimed.
-        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
-        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
-          const state = priorExecution.execution.status;
-          if (state === 'APPROVED') {
-            const channel = getSubmissionChannel(pending.destinationId);
-            const portalUrl = channel?.portalUrls?.[0];
-            if (portalUrl) {
-              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
-              if (handoff.success) {
-                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
-                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
-                await this.saveSession(waId, pendingSession);
-                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
-              }
-            }
-            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
-          }
-          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
-        }
-        const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
-        if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
-        const submissionExpiry = Date.parse(pending.expiresAt || '');
-        if (!pending.executionId || !pending.payloadHash || !Number.isFinite(submissionExpiry) || submissionExpiry <= Date.now()) {
-          return { text: '🛡️ This submission approval is missing its exact action identity or has expired. Nothing was submitted. Please prepare the pack again.' };
-        }
-        const submissionReserved = await reserveActionApproval(this.db, {
-          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
-          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId,
-          payloadHash: pending.payloadHash, expiresAt: submissionExpiry
-        });
-        if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
-        const result = await this.executionEngine.executeApproved(pending.executionId, {
-          approved: true, actorId: waId, payloadHash: pending.payloadHash,
-          approvedAt: new Date().toISOString(),
-          actionApprovalLock: {
-            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
-            resourceId: pending.executionId, payloadHash: pending.payloadHash,
-            expiresAt: submissionExpiry
-          }
-        });
-        if (result.status === 'COMPLETED') {
-          delete pendingSession.pendingAgentExecution;
-          await this.saveSession(waId, pendingSession);
-          return { text: `✅ Provider confirmed submission. Reference: *${result.providerReference}*. I will track this reference.`, execution: result };
-        }
-        if (result.status === 'PROVIDER_NOT_CONNECTED') {
-          const channel = getSubmissionChannel(pending.destinationId);
-          const portalUrl = channel?.portalUrls?.[0];
-          if (portalUrl) {
-            const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
-            if (handoff.success) {
-              pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
-              pendingSession.pendingAgentExecution.portalUrl = portalUrl;
-              await this.saveSession(waId, pendingSession);
-              return {
-                text: `Your submission pack is ready and approved. No verified submission connection yet. Nothing has been submitted or lodged. I cannot log into the authority's account for you. Open the official portal below, sign in directly with the authority, complete the submission and return here with *SUBMITTED: your reference number*. Do not send mrAI your password, PIN or OTP.\n\n*Official ${channel.provider} portal:* ${portalUrl}\n\n${channel.note || ''}\n\nI will record your reference as user-reported first; it becomes confirmed only when the authority's receipt or status is verified.`,
-                execution: { ...result, handoff }
-              };
-            }
-          }
-          await this.saveSession(waId, pendingSession);
-          return { text: 'I have your instruction, but there is no verified submission connection yet. Nothing has been submitted or lodged.', execution: result };
-        }
-        await this.saveSession(waId, pendingSession);
-        return { text: `I could not complete the submission: ${result.status}. Nothing has been confirmed as submitted.`, execution: result };
-      }
-      const reportMatch = text.match(/^\s*(?:i\s+)?submitted\s*:\s*(.+)$/i);
-      if (pending && pending.status === 'AWAITING_USER_PORTAL' && reportMatch) {
-        const report = await this.executionEngine.recordUserReportedSubmission(
-          pending.executionId, waId, reportMatch[1]
-        );
-        if (report.success) {
-          pending.status = 'USER_REPORTED_SUBMISSION';
-          pending.userReportedReference = report.providerReference;
-          await this.saveSession(waId, pendingSession);
-          return {
-            text: `I've recorded reference *${report.providerReference}* against your ${pending.destinationId} journey. It is currently *user-reported, not authority-verified*. Send the official acknowledgement/receipt through the supported document channel when available, or check the authority portal for an updated status. I will not mark it lodged as confirmed until evidence verifies it.`,
-            execution: report
-          };
-        }
-        await this.saveSession(waId, pendingSession);
-        return { text: `I couldn't record that reference: ${report.status}. Please check the reference and try again.`, execution: report };
-      }
-    }
-
     // 0. Anti-Abuse Check
     const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, text);
     if (abuseCheck.isBlocked) {
       return { text: abuseCheck.message };
     }
 
-    let session = await this.getSession(waId);
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
@@ -3823,6 +2090,14 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && session.pendingLeverQuestions?.applicationId) {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
+      const expectedQuestionVersion = Number(pending.stateVersion) || 1;
+      const suppliedQuestionVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      const exactQuestionAnswer = aiConfirmedJourneyAnswer && suppliedQuestionVersion === expectedQuestionVersion &&
+        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() === reply.replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!exactQuestionAnswer) {
+        const current = pending.questions?.[pending.index || 0];
+        return { text: `I have not attached that message to the employer's application form because it was not confirmed as an answer to the current question.\\n\\n${current?.label || 'Please resume the saved application question.'}\\n\\nNothing was submitted.` };
+      }
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
         const current = pending.questions?.[pending.index || 0];
         const choices = current?.options?.length ? '\\nOptions: ' + current.options.join(' | ') : '';
@@ -3851,6 +2126,7 @@ export class WhatsAppSessionEngine {
       const savedAnswer = await this.employmentJourney.saveCandidateApplicationAnswer(waId, question, reply);
       if (!savedAnswer.success) return { text: 'I could not safely save that answer. Please try again, or reply CANCEL to pause.' };
       pending.index = (pending.index || 0) + 1;
+      pending.stateVersion = expectedQuestionVersion + 1;
       const durableProgress = await this.employmentJourney.savePendingLeverQuestions(waId, pending);
       if (!durableProgress.success) return { text: 'Your answer was saved, but I could not safely save your place in the employer form. I have paused submission; please try again shortly.' };
       if (pending.index < pending.questions.length) {
@@ -3881,96 +2157,63 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Resolve tied destination names before onboarding or legacy handlers can intercept.
-    // This is deterministic catalogue matching; no AI guess is used to choose a destination.
-    const directDestinationMatch = !buttonPayload ? resolveDestination(text) : null;
-    if (
-      directDestinationMatch?.ambiguous &&
-      !session.pendingDestinationClarification &&
-      !session.pendingOrchestration?.tasks?.length
-    ) {
-      const candidates = directDestinationMatch.alternatives || [];
-      const task = {
-        id: 1,
-        intent: 'DESTINATION_SELECTION',
-        summary: text.slice(0, 160),
-        evidence: text.slice(0, 200),
-        destination: 'Needs destination clarification',
-        destinationId: null,
-        destinationOptions: candidates,
-        capability: 'clarification-required',
-        providerStatus: 'DESTINATION_NEEDS_CLARIFICATION',
-        route: {
-          handler: 'DESTINATION_CLARIFICATION',
-          dispatch: 'DESTINATION_CLARIFICATION',
-          destinationId: null,
-          candidates,
-          capability: 'clarification-required',
-          availability: 'AWAITING_USER_CHOICE'
-        },
-        missing: [],
-        status: 'PENDING'
-      };
-      session.pendingOrchestration = {
-        version: 1,
-        tasks: [task],
-        activeTaskId: null,
-        status: 'AWAITING_TASK_SELECTION',
-        createdAt: Date.now()
-      };
-      session.pendingDestinationClarification = { taskId: task.id, candidates };
-      await this.saveSession(waId, session);
-      const options = candidates.map((candidate, index) => `${index + 1}. ${candidate.label}`).join('\n');
-      return {
-        type: 'DESTINATION_CLARIFICATION',
-        text: `I found more than one possible destination. Please choose before starting anything:\n\n${options}\n\nReply with the number or service name. Nothing has been started.`
-      };
-    }
-
     // Restaurant owners can onboard and maintain their own menu entirely in WhatsApp.
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
-    // Public restaurant click-and-collect discovery. Natural customer language is
-    // parsed deterministically; an unanswered area is retained for the next message.
-    if (!buttonPayload) {
-      const restaurantRequest = parsePublicRestaurantRequest(menuText, {
-        pendingBrandId: session.pendingPublicRestaurantBrand || null,
-        savedArea: session.activeAddress || ''
-      });
-      if (restaurantRequest) {
-        const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
-        if (restaurantRequest.needsArea) {
-          session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
-          await this.saveSession(waId, session);
-          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
-        }
-        delete session.pendingPublicRestaurantBrand;
-        await this.saveSession(waId, session);
-        const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
-        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
-        const branch = await adapter.discover({ area: restaurantRequest.area });
-        if (!branch.available) {
-          if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
-            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' };
+    // Public restaurant discovery is selected by AI brandId and area entities.
+    // A missing area becomes a version-bound follow-up question, never a raw-text brand guess.
+    const publicRestaurantTask = foodTask || taskForIntent('RETAIL_SHOPPING') || taskForIntent('GIFT_OR_DELIVERY_TO_OTHER');
+    const publicRestaurantEntities = publicRestaurantTask?.entities || {};
+    const pendingRestaurantBrand = session.pendingPublicRestaurantBrand || null;
+    const pendingRestaurantAnswer = Boolean(pendingRestaurantBrand && aiConfirmedJourneyAnswer &&
+      Number(interpretationEnvelope?.stateVersion) === (Number(session.pendingPublicRestaurantBrandVersion) || 1));
+    const requestedBrandId = String(publicRestaurantEntities.brandId || '').trim().toLowerCase();
+    const restaurantRequest = pendingRestaurantAnswer
+      ? { brandId: pendingRestaurantBrand, area: rawInboundText.trim(), needsArea: false, resumed: true }
+      : (CLICK_COLLECT_BRANDS[requestedBrandId]
+        ? {
+            brandId: requestedBrandId,
+            area: String(publicRestaurantEntities.area || session.activeAddress || '').trim(),
+            needsArea: !String(publicRestaurantEntities.area || session.activeAddress || '').trim(),
+            resumed: false
           }
-          const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
-            ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
-            : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
-          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
-        }
-        const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
+        : null);
+    if (!buttonPayload && restaurantRequest) {
+      const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
+      if (restaurantRequest.needsArea) {
+        session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
+        session.pendingPublicRestaurantBrandVersion = 1;
+        await this.saveSession(waId, session);
+        return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
       }
+      delete session.pendingPublicRestaurantBrand;
+      delete session.pendingPublicRestaurantBrandVersion;
+      await this.saveSession(waId, session);
+      const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
+      if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+      const branch = await adapter.discover({ area: restaurantRequest.area });
+      if (!branch.available) {
+        if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
+          return { text: 'I have your ' + brand.name + ' request and your area, but mrAI’s live menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through the official ordering site: ' + brand.orderUrl + '\n\nThat order will be placed directly with ' + brand.name + ', not through mrAI.' };
+        }
+        const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
+          ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
+          : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
+        return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
+      }
+      const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
+      if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
+      return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
     }
 
     // Universal open-world business discovery: national chains, independents and specialist retailers.
-    if (!buttonPayload) {
-      const anyBusinessMatch = menuText.match(/^(?:find|search|order from|click and collect from|click & collect from)\s+(.+?)\s+(?:in|near)\s+(.+)$/i);
-      if (anyBusinessMatch && !/^(?:jobs?|work)$/i.test(anyBusinessMatch[1].trim())) {
-        const query = anyBusinessMatch[1].trim();
-        const area = anyBusinessMatch[2].trim();
+    const businessDiscoveryTask = taskForIntent('FOOD_GROCERY_ORDER') || taskForIntent('RETAIL_SHOPPING') || taskForIntent('GIFT_OR_DELIVERY_TO_OTHER');
+    const businessDiscoveryAction = String(businessDiscoveryTask?.entities?.action || '').toUpperCase();
+    if (!buttonPayload && ['FIND_STORE', 'CLICK_AND_COLLECT'].includes(businessDiscoveryAction)) {
+      const query = String(businessDiscoveryTask?.entities?.storeName || '').trim();
+      const area = String(businessDiscoveryTask?.entities?.area || '').trim();
+      if (query && area) {
         const discovery = await this.commerce.publicClickCollect.discoverAnyBusiness({ query, area, fulfilment: 'CLICK_AND_COLLECT' });
         if (!discovery.available) {
           if (discovery.code === 'HUMAN_SELECTION_REQUIRED' && discovery.candidates?.length) {
@@ -3995,18 +2238,22 @@ export class WhatsAppSessionEngine {
     }
 
     // Restaurant payout routing is configured by the registered owner; no bank details are collected in chat.
-    if (!buttonPayload) {
-      const payoutMatch = menuText.match(/^set paystack subaccount\s+(ACCT_[A-Za-z0-9]{6,})[.! ]*$/i);
-      if (payoutMatch) {
-        const saved = await menuService.setPaystackSubaccount(waId, payoutMatch[1]);
+    if (!buttonPayload && (businessAction === 'SET_RESTAURANT_PAYOUT_ACCOUNT' || foodAction === 'GET_ORDER_STATUS' || foodAction === 'PAY_ORDER')) {
+      const payoutCode = String(businessTask?.entities?.subaccountCode || '').trim();
+      if (businessAction === 'SET_RESTAURANT_PAYOUT_ACCOUNT' && /^ACCT_[A-Za-z0-9]{6,}$/.test(payoutCode)) {
+        const saved = await menuService.setPaystackSubaccount(waId, payoutCode);
         return { text: saved
           ? '✅ Restaurant Paystack payout account saved. Future food orders can route the restaurant share directly to this subaccount.'
           : '🛡️ I have not changed the payout destination. Account binding is disabled until the Paystack recipient is independently verified and the exact change is approved.' };
       }
 
-      const statusMatch = menuText.match(/^order status\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (statusMatch) {
-        const order = await menuService.getCustomerOrder(statusMatch[1], waId);
+      const orderId = String(foodTask?.entities?.orderId || '').trim();
+      const validOrderId = /^[A-Za-z0-9_-]{6,100}$/.test(orderId);
+      if ((foodAction === 'GET_ORDER_STATUS' || foodAction === 'PAY_ORDER') && !validOrderId) {
+        return { text: 'Please provide the exact order reference. I have not retrieved or changed any order.' };
+      }
+      if (foodAction === 'GET_ORDER_STATUS') {
+        const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
         const statusText = {
           PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
@@ -4026,13 +2273,12 @@ export class WhatsAppSessionEngine {
             Number(order.quote_expires_at) <= Date.now()) {
           statusText.PAYMENT_PENDING = 'The courier quote expired after the Paystack link was created. Do not pay the old link; it may still be active. If you already paid, do not pay again and contact support.';
         }
-        return { text: `📦 *Order status: ${statusMatch[1]}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
+        return { text: `📦 *Order status: ${orderId}*\n\n${statusText[order.status] || 'We are checking the order.'}${order.courier_eta_minutes ? `\nCourier ETA: ${order.courier_eta_minutes} minutes.` : ''}${order.courier_tracking_url ? `\nTrack delivery: ${order.courier_tracking_url}` : ''}` };
       }
 
-      const paymentMatch = menuText.match(/^pay order\s+([A-Za-z0-9_-]{6,100})\s+([^\s@]+@[^\s@]+\.[^\s@]+)[.! ]*$/i);
-      if (paymentMatch) {
-        const orderId = paymentMatch[1];
-        const email = paymentMatch[2].toLowerCase();
+      const email = String(foodTask?.entities?.email || '').trim().toLowerCase();
+      if (foodAction === 'PAY_ORDER') {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { text: 'Please provide the email address for the payment receipt. No payment link has been created.' };
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
         const quoteExpired = Number(order.quote_expires_at) <= Date.now();
@@ -4121,116 +2367,117 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Restaurant acceptance is controlled only by the WhatsApp number registered as the owner.
-    if (!buttonPayload) {
-      const orderDecision = menuText.match(/^(accept|reject) order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (orderDecision) {
-        const decision = /^accept$/i.test(orderDecision[1]) ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
-        const result = await menuService.decideOrder(waId, orderDecision[2], decision);
-        if (!result.updated) {
-          const messages = {
-            NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
-            NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
-            QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
-            MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
-            ALREADY_DECIDED: 'That order has already been actioned.'
+    // Restaurant order and menu operations are dispatched only by bounded AI action enums.
+    if (!buttonPayload && ['ACCEPT_RESTAURANT_ORDER', 'REJECT_RESTAURANT_ORDER'].includes(businessAction)) {
+      const orderId = String(businessTask?.entities?.orderId || '').trim();
+      if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
+        return { text: 'I could not verify the exact restaurant order reference. No order was changed.' };
+      }
+      const decision = businessAction === 'ACCEPT_RESTAURANT_ORDER' ? 'ACCEPTED_BY_RESTAURANT' : 'REJECTED_BY_RESTAURANT';
+      const result = await menuService.decideOrder(waId, orderId, decision);
+      if (!result.updated) {
+        const messages = {
+          NOT_AUTHORISED: 'That order is not assigned to this restaurant account.',
+          NOT_PENDING: 'That order is no longer awaiting a decision, or the order number is incorrect.',
+          QUOTE_EXPIRED: 'The courier quote has expired. Please ask the customer to place the order again for a fresh quote.',
+          MENU_CHANGED: 'The menu, item availability, price or pickup address changed after the order was placed. The order was rejected and no payment link can be created.',
+          ALREADY_DECIDED: 'That order has already been actioned.'
+        };
+        if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
+          return {
+            text: messages[result.reason],
+            outbound: [{
+              to: result.customerPhone, ref: orderId,
+              text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderId}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
+            }]
           };
-          if (result.reason === 'MENU_CHANGED' && result.customerPhone) {
-            return {
-              text: messages[result.reason] || 'I could not update that order.',
-              outbound: [{
-                to: result.customerPhone,
-                ref: orderDecision[2],
-                text: `❌ *Restaurant could not confirm your order*\\n\\nOrder: *${orderDecision[2]}* was not accepted because the menu, price, availability or pickup details changed. No payment link was created and no payment was taken. Please place a fresh order.`
-              }]
-            };
-          }
-          return { text: messages[result.reason] || 'I could not update that order.' };
         }
-        const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
-        return {
+        return { text: messages[result.reason] || 'I could not update that order.' };
+      }
+      const accepted = decision === 'ACCEPTED_BY_RESTAURANT';
+      return {
+        text: accepted
+          ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
+          : 'Order rejected. The customer has been notified. No payment was taken.',
+        outbound: [{
+          to: result.customerPhone, ref: result.order.order_id,
           text: accepted
-            ? '✅ Order accepted. The customer has been notified. Do not prepare it yet: payment and courier booking are not confirmed.'
-            : 'Order rejected. The customer has been notified. No payment was taken.',
-          outbound: [{
-            to: result.customerPhone,
-            ref: result.order.order_id,
-            text: accepted
-              ? `🍽️ *Restaurant accepted your order*\n\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\n*PAY ORDER ${result.order.order_id} your@email.com*\n\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
-              : `❌ *Restaurant could not accept your order*\n\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
-          }]
+            ? `🍽️ *Restaurant accepted your order*\\n\\n${result.order.restaurant_name} accepted order *${result.order.order_id}*. To continue, reply:\\n*PAY ORDER ${result.order.order_id} your@email.com*\\n\\nPayment and courier booking are still pending. Do not assume the order is confirmed until mrAI verifies payment and confirms the courier.`
+            : `❌ *Restaurant could not accept your order*\\n\\n${result.order.restaurant_name} declined order *${result.order.order_id}*. No payment was taken. You can choose another restaurant.`
+        }]
+      };
+    }
+    if (!buttonPayload && foodAction === 'CANCEL_ORDER') {
+      const orderId = String(foodTask?.entities?.orderId || '').trim();
+      if (!/^[A-Za-z0-9_-]{6,100}$/.test(orderId)) {
+        return { text: 'I could not verify the exact order reference. No order was cancelled.' };
+      }
+      const result = await menuService.cancelPendingOrder(waId, orderId);
+      if (!result.updated) {
+        const messages = {
+          NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
+          NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
+          QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
+          ALREADY_DECIDED: 'The restaurant has already actioned that order.'
         };
+        return { text: messages[result.reason] || 'I could not safely cancel that order.' };
       }
+      return {
+        text: `❌ Order *${orderId}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
+        outbound: result.ownerPhone ? [{
+          to: result.ownerPhone, ref: orderId,
+          text: `❌ *Customer cancelled order request*\\n\\nOrder: *${orderId}*\\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
+        }] : []
+      };
     }
-    if (!buttonPayload) {
-      const customerCancel = menuText.match(/^cancel order\s+([A-Za-z0-9_-]{6,100})[.! ]*$/i);
-      if (customerCancel) {
-        const result = await menuService.cancelPendingOrder(waId, customerCancel[1]);
-        if (!result.updated) {
-          const messages = {
-            NOT_PENDING: 'That order is no longer awaiting the restaurant. It may already have been accepted, rejected or expired.',
-            NOT_AUTHORISED: 'That order does not belong to this WhatsApp number.',
-            QUOTE_EXPIRED: 'That delivery quote has expired. The order cannot be cancelled through this request.',
-            ALREADY_DECIDED: 'The restaurant has already actioned that order.'
-          };
-          return { text: messages[result.reason] || 'I could not safely cancel that order.' };
-        }
-        return {
-          text: `❌ Order *${customerCancel[1]}* cancelled. No payment was taken. ${result.restaurantName} has been notified.`,
-          outbound: result.ownerPhone ? [{
-            to: result.ownerPhone,
-            ref: customerCancel[1],
-            text: `❌ *Customer cancelled order request*\n\nOrder: *${customerCancel[1]}*\nThe customer cancelled before restaurant acceptance. Do not prepare this order.`
-          }] : []
-        };
-      }
+    if (!buttonPayload && ['PAUSE_RESTAURANT', 'RESUME_RESTAURANT'].includes(businessAction)) {
+      const pause = businessAction === 'PAUSE_RESTAURANT';
+      const changed = await menuService.setRestaurantStatus(waId, pause ? 'PAUSED' : 'ACTIVE');
+      return { text: changed ? (pause ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
     }
-
-    if (!buttonPayload) {
-      const pauseMatch = menuText.match(/^(?:pause my restaurant|stop taking orders(?: for today)?)[.! ]*$/i);
-      const resumeMatch = menuText.match(/^(?:resume my restaurant|start taking orders)[.! ]*$/i);
-      const outMatch = menuText.match(/^(?:we(?:'re| are) out of|out of)\s+(.+?)[.! ]*$/i);
-      const backMatch = menuText.match(/^we have\s+(.+?)\s+again[.! ]*$/i) || menuText.match(/^(.+?) is back[.! ]*$/i);
-      if (pauseMatch || resumeMatch) {
-        const changed = await menuService.setRestaurantStatus(waId, pauseMatch ? 'PAUSED' : 'ACTIVE');
-        return { text: changed ? (pauseMatch ? '⏸️ Your restaurant is paused. Customers will not see your menu until you resume orders.' : '✅ Your restaurant is taking orders again. Your confirmed menu is live.') : '🛡️ I have not changed your restaurant status. This write is temporarily disabled until it is protected by an exact, action-specific approval.' };
+    if (!buttonPayload && ['MARK_ITEM_UNAVAILABLE', 'MARK_ITEM_AVAILABLE'].includes(businessAction)) {
+      const itemName = String(businessTask?.entities?.itemName || '').trim();
+      if (!itemName) return { text: 'I could not identify the exact menu item. Nothing was changed.' };
+      const back = businessAction === 'MARK_ITEM_AVAILABLE';
+      const result = await menuService.updateItemAvailability(waId, itemName, back);
+      return { text: result.updated ? (back ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.')) };
+    }
+    if (!buttonPayload && businessAction === 'UPDATE_MENU_ITEM_PRICE') {
+      const itemName = String(businessTask?.entities?.itemName || '').trim();
+      const priceText = String(businessTask?.entities?.price || businessTask?.entities?.amount || '').replace(/[^0-9.,]/g, '');
+      const amount = Number(priceText.replace(',', '.'));
+      if (!itemName || !Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+        return { text: 'I could not verify the exact menu item and price. Nothing was changed.' };
       }
-      if (outMatch || backMatch) {
-        const result = await menuService.updateItemAvailability(waId, (outMatch || backMatch)[1], !!backMatch);
-        return { text: result.updated ? (backMatch ? `✅ *${result.itemName}* is back on your menu.` : `Noted. *${result.itemName}* is marked unavailable and will not be offered to customers.`) : (result.ambiguous ? 'I found more than one matching item. Please send the full exact menu item name so I change the right one.' : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed stock availability. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please send the exact menu item name.')) };
-      }
+      const result = await menuService.updateItemPrice(waId, itemName, Math.round(amount * 100));
+      if (result.updated) return { text: `✅ Updated *${result.itemName}* to *R${amount.toFixed(2)}*. This owner-confirmed price refreshes your menu's 30-day verification period. Customers will see the new price.` };
+      return { text: result.ambiguous
+        ? 'I found more than one matching item. Please use the exact full menu item name.'
+        : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
     }
 
-    if (!buttonPayload) {
-      const priceMatch = menuText.match(/^(?:change|update) (?:the )?price of (.+?) to \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i)
-        || menuText.match(/^(.+?) price is now \s*R\s*([0-9]+(?:[.,][0-9]{1,2})?)[.! ]*$/i);
-      if (priceMatch) {
-        const amount = Number(priceMatch[2].replace(',', '.'));
-        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
-          return { text: 'Please give a valid price, for example: *change price of Chicken burger to R75*.' };
-        }
-        const result = await menuService.updateItemPrice(waId, priceMatch[1], Math.round(amount * 100));
-        if (result.updated) {
-          return { text: `✅ Updated *${result.itemName}* to *R${amount.toFixed(2)}*. This owner-confirmed price refreshes your menu's 30-day verification period. Customers will see the new price.` };
-        }
-        return { text: result.ambiguous
-          ? 'I found more than one matching item. Please use the exact full menu item name.'
-          : (result.reason === 'CENTRAL_ACTION_APPROVAL_REQUIRED' ? '🛡️ I have not changed the price. This write is temporarily disabled until exact action-specific approval is connected.' : 'I could not find that item on your restaurant menu. Please use its exact menu name.') };
-      }
-    }
-
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => ['BUSINESS_REGISTRATION', 'BUSINESS_HELP'].includes(task.intent) && String(task.entities?.action || '').toUpperCase() === 'ADD_RESTAURANT_MENU')) {
       session.restaurantMenuStep = 'NAME';
+      session.restaurantMenuStateVersion = 1;
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
     if (!buttonPayload && session.restaurantMenuStep) {
+      const expectedMenuVersion = Number(session.restaurantMenuStateVersion) || 1;
+      if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== expectedMenuVersion) {
+        return { text: 'I have not used that message to change your restaurant menu because it was not confirmed as an answer to the current menu question. Your saved menu draft is unchanged.' };
+      }
+      const advanceMenuStep = (nextStep) => {
+        session.restaurantMenuStep = nextStep;
+        if (nextStep) session.restaurantMenuStateVersion = expectedMenuVersion + 1;
+        else delete session.restaurantMenuStateVersion;
+      };
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         const approval = session.restaurantMenuDraft?.approval;
         if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
-        session.restaurantMenuStep = null;
+        advanceMenuStep(null);
         session.restaurantMenuDraft = null;
         await this.saveSession(waId, session);
         return { text: 'No problem. Your restaurant menu setup has been cancelled.' };
@@ -4238,33 +2485,33 @@ export class WhatsAppSessionEngine {
       if (step === 'NAME') {
         if (menuText.length < 2 || menuText.length > 100) return { text: 'Please send the restaurant name (2–100 characters).' };
         session.restaurantMenuDraft = { restaurantName: menuText };
-        session.restaurantMenuStep = 'AUTH';
+        advanceMenuStep('AUTH');
         await this.saveSession(waId, session);
         return { text: `Thanks. Before we continue, are you the owner or authorised manager of *${menuText}*? Reply *YES* to confirm, or *NO* to cancel.` };
       }
       if (step === 'AUTH') {
         if (/^no\b/i.test(menuText)) {
-          session.restaurantMenuStep = null;
+          advanceMenuStep(null);
           session.restaurantMenuDraft = null;
           await this.saveSession(waId, session);
           return { text: 'Understood. Only the restaurant owner or an authorised manager should publish its menu.' };
         }
         if (!/^yes\b/i.test(menuText)) return { text: 'Please reply *YES* if you are authorised to manage this restaurant, or *NO* to cancel.' };
-        session.restaurantMenuStep = 'ADDRESS';
+        advanceMenuStep('ADDRESS');
         await this.saveSession(waId, session);
         return { text: 'Great. What is the restaurant\'s full street address, including suburb and city? Couriers need this exact pickup location.' };
       }
       if (step === 'ADDRESS_ONLY') {
         if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
         const updated = await menuService.updatePickupAddress(waId, menuText);
-        session.restaurantMenuStep = null;
+        advanceMenuStep(null);
         await this.saveSession(waId, session);
         return { text: updated ? '✅ Your restaurant pickup address has been updated. New courier quotes will use this address.' : 'I could not update the address. Please check that your restaurant menu is published.' };
       }
       if (step === 'ADDRESS') {
         if (menuText.length < 8 || menuText.length > 240) return { text: 'Please send the full street address, including suburb and city.' };
         session.restaurantMenuDraft = { ...(session.restaurantMenuDraft || {}), pickupAddress: menuText };
-        session.restaurantMenuStep = 'ITEMS';
+        advanceMenuStep('ITEMS');
         await this.saveSession(waId, session);
         return { text: 'Thanks. Now send the menu as text (one item and price per line), or send a clear JPG, PNG or WEBP menu photo. Example:\n\nChicken burger - R65\nBeef burger - R79\nChips - R25\n\nI will show you the extracted items and prices for checking before anything is published.' };
       }
@@ -4289,7 +2536,7 @@ export class WhatsAppSessionEngine {
         if (!reserved) return { text: '🛡️ Another action is already awaiting your approval. Your menu has not been published. Resolve that approval first.' };
         draft.approval = { id: approvalId, payloadHash, expiresAt };
         session.restaurantMenuDraft = draft;
-        session.restaurantMenuStep = 'REVIEW';
+        advanceMenuStep('REVIEW');
         await this.saveSession(waId, session);
         return { text: renderMenuReview(draft.restaurantName, items) + '\n\nReply *YES* to publish this exact menu, or *NO* to cancel. This approval expires in 10 minutes.' };
       }
@@ -4314,7 +2561,7 @@ export class WhatsAppSessionEngine {
               items: draft.items || [], pickupAddress: draft.pickupAddress || null,
               approvalId: approval.id, payloadHash, expiresAt: Number(approval.expiresAt)
             });
-            session.restaurantMenuStep = null;
+            advanceMenuStep(null);
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
             return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
@@ -4325,7 +2572,7 @@ export class WhatsAppSessionEngine {
         if (/^no[.! ]*$/i.test(menuText)) {
           const approval = session.restaurantMenuDraft?.approval;
           if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
-          session.restaurantMenuStep = null;
+          advanceMenuStep(null);
           session.restaurantMenuDraft = null;
           await this.saveSession(waId, session);
           return { text: 'Cancelled. Your restaurant menu was not published.' };
@@ -4334,35 +2581,34 @@ export class WhatsAppSessionEngine {
           const approval = session.restaurantMenuDraft?.approval;
           if (approval && this.db?.prepare) await releaseActionApproval(this.db, { userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU', action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash: approval.payloadHash });
           delete session.restaurantMenuDraft?.approval;
-          session.restaurantMenuStep = 'ITEMS';
+          advanceMenuStep('ITEMS');
           await this.saveSession(waId, session);
           return { text: 'Send the corrected full menu, one item and price per line.' };
         }
         return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
-    if (!buttonPayload && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_RESTAURANT_ADDRESS')) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
+      session.restaurantMenuStateVersion = 1;
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
-    if (!buttonPayload && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_RESTAURANT_MENU')) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
+      session.restaurantMenuStateVersion = 1;
       session.restaurantMenuDraft = { restaurantName: existing.restaurantName, pickupAddress: existing.pickupAddress || null };
       await this.saveSession(waId, session);
       return { text: `Send your updated full menu for *${existing.restaurantName}*, one item and price per line. I will show it back to you for confirmation before replacing the live menu.` };
     }
 
-    // A direct answer to mrAI's food-budget question belongs to that food conversation,
-    // not to the money/payment intent classifier.
-    if (!buttonPayload && session.foodRecommendationPending) {
-      }
-
-    const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
+    // A budget is accepted only as an AI-confirmed answer to the active food question.
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.foodRecommendationPending) {
+      const budgetMatch = String(text).match(/^\s*(?:R\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$/i);
       if (budgetMatch) {
         const budget = Number(budgetMatch[1].replace(',', '.'));
         if (Number.isFinite(budget) && budget > 0 && budget <= 100000) {
@@ -4374,9 +2620,10 @@ export class WhatsAppSessionEngine {
         }
       }
     }
+    }
 
-    // The next reply after a food budget is the requested food type, not a new unrelated intent.
-    if (!buttonPayload && session.foodRecommendationAwaitingFoodType && text.trim()) {
+    // Only an AI-confirmed answer to the active food question may drive catalogue lookup.
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.foodRecommendationAwaitingFoodType && text.trim()) {
       const budgetCents = Number(session.foodRecommendationBudgetCents || 0);
       const matches = await this.commerce.searchCatalog(text.trim());
       const withinBudget = matches.filter((item) =>
@@ -4399,22 +2646,31 @@ export class WhatsAppSessionEngine {
       }
       // Do not invent menu items or silently lose the customer's budget.
       return {
-        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nYou can try another food choice, like chicken, pizza or kota. Your budget is still saved.`
+        text: `I couldn't find verified ${text.trim()} options${budgetCents ? ` within your R${(budgetCents / 100).toFixed(2)} budget` : ''} in the connected catalogue yet. 🙏\n\nThe budget is still saved. Send another food category if you want a different catalogue search.`
       };
     }
 
     // Candidate-reported external applications are tracked without pretending
     // that mrAI or the employer independently verified submission.
-    const reportedAppliedMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:I\s+)?(?:APPLIED|SUBMITTED)\s+(MR-[A-Z0-9-]+)$/i);
-    if (reportedAppliedMatch) {
-      const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedAppliedMatch[1]);
+    const reportedApplicationTask = !buttonPayload
+      ? interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED')
+      : null;
+    const reportedApplicationRef = String(reportedApplicationTask?.entities?.applicationRef || '').trim().toUpperCase();
+    if (reportedApplicationRef) {
+      const result = await this.employmentJourney.recordCandidateReportedApplication(waId, reportedApplicationRef);
       if (result.status === 'CANDIDATE_REPORTED_SUBMITTED') return { text: `📝 I've recorded that you report applying for *${result.title}* at *${result.companyName}* (ref *${result.applicationRef}*). The employer has not independently confirmed receipt yet. I'll keep tracking it.` };
       return { text: result.status === 'DECLARED_GAP' ? 'I cannot update your application tracker because the employment database is unavailable.' : 'I could not match that application reference to your account.' };
     }
 
     // Each application requires its own explicit WhatsApp approval.
-    const approveMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:APPLY|YES)\s+(MR-[A-Z0-9-]+)$/i);
-    const declineMatch = !buttonPayload && hasIntent('JOB_SEEKING') && String(text).trim().match(/^(?:SKIP|NO)\s+(MR-[A-Z0-9-]+)$/i);
+    const applicationDecisionTask = !buttonPayload
+      ? interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_APPLICATION_DECISION')
+      : null;
+    const decisionReference = String(applicationDecisionTask?.entities?.applicationRef || '').trim().toUpperCase();
+    const approveMatch = applicationDecisionTask?.entities?.action === 'APPROVE' && decisionReference
+      ? [null, decisionReference] : null;
+    const declineMatch = applicationDecisionTask?.entities?.action === 'DECLINE' && decisionReference
+      ? [null, decisionReference] : null;
     if (approveMatch) {
       const approvalConflict = await findApprovalConflicts(this.db, waId, session, 'employment', approveMatch[1]);
       if (approvalConflict.blocked) return { text: `🛡️ I have not approved or submitted that application. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then use APPLY ${approveMatch[1]} again.` };
@@ -4466,7 +2722,11 @@ export class WhatsAppSessionEngine {
       const result = await this.employmentJourney.declineApplication(waId, declineMatch[1]);
       return { text: result.success ? `Noted. I will not apply for *${declineMatch[1].toUpperCase()}*.` : 'I could not find that pending application reference.' };
     }
-    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(my applications|my job applications|job status|application status)[\s!.?]*$/i.test(String(text).trim())) {
+    const applicationStatusTask = !buttonPayload
+      ? interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_APPLICATIONS_STATUS')
+      : null;
+    if (applicationStatusTask && applicationStatusTask.entities?.action !== 'REPORT_SUBMITTED' &&
+        (!session.pendingAgentExecution || applicationStatusTask.entities?.applicationRef)) {
       const journey = await this.employmentJourney.getCandidateJourney(waId);
       if (!journey.success) return { text: 'I have not recorded any applications for you yet.' };
       const items = (journey.applications || []).map((a, i) => {
@@ -4477,7 +2737,7 @@ export class WhatsAppSessionEngine {
       });
       return { text: `📋 *Your application history*\n\n${items.length ? items.join('\n') : 'No applications recorded yet.'}\n\nSay *find me a job* to refresh your matches.` };
     }
-    if (!buttonPayload && (hasIntent('CV_REQUEST') || orchestrationDispatch?.dispatch === 'CV_BUILDER') && /^(make my cv|build my cv|create my cv|show my cv)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && (interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'BUILD_CV') || orchestrationDispatch?.dispatch === 'CV_BUILDER')) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       if (seekerState?.step !== 'COMPLETED') {
         return { text: 'First complete your job-seeker profile. Then say *make my CV* and I will build it from the facts you supplied.' };
@@ -4485,12 +2745,13 @@ export class WhatsAppSessionEngine {
       const profile = seekerState.data || {};
       if (!profile.experienceAndSkills) {
         session.cvAwaiting = true;
+        session.cvAwaitingVersion = 1;
         await this.saveSession(waId, session);
         return { text: 'Tell me your work history and practical skills in your own words. If you have never worked, say so. I will not invent experience.' };
       }
       return { text: buildCv({ name: userProfile.name, phone: waId, jobProfile: profile, seekerType: seekerState.seekerType, extras: {} }) };
     }
-    if (!buttonPayload && hasIntent('JOB_SEEKING') && /^(find me a job|find jobs|search jobs|look for jobs|more job opportunities)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'JOB_SEEKING' && String(task.entities?.action || '').toUpperCase() === 'FIND_JOBS')) {
       const seekerState = await this.jobOnboardingEngine.getOnboardingState(waId);
       const profile = seekerState?.data || {};
       if (seekerState?.step !== 'COMPLETED') {
@@ -4507,7 +2768,8 @@ export class WhatsAppSessionEngine {
       );
       return { text: `🔎 *Your latest verified matches*\n\n${opportunities.length ? opportunities.join('\n\n') : 'No new verified matches are currently in the connected vacancy registry. I will not invent listings.'}\n\nYou approve each application separately. Nothing is sent automatically.` };
     }
-    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow && /^(continue|resume|carry on)[\s!.?]*$/i.test(String(text).trim())) {
+    if (!buttonPayload && session.parkedJobOnboarding && !session.flow && !session.parkedFlow &&
+        interpretationEnvelope?.tasks?.some(task => task.intent === 'JOURNEY_CONTROL' && String(task.entities?.action || '').toUpperCase() === 'RESUME')) {
       session.parkedJobOnboarding = false;
       session.jobOnboardingActive = true;
       await this.saveSession(waId, session);
@@ -4516,7 +2778,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Flight search retry command
-    if (text === 'search_flights_retry' || buttonPayload === 'search_flights_retry') {
+    if (buttonPayload === 'search_flights_retry') {
       if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
       const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: 'CPT' });
       session.pendingFlight = flight;
@@ -4524,61 +2786,43 @@ export class WhatsAppSessionEngine {
       return this.uiBuilder.renderFlightOptionsScreen({ flight });
     }
 
-    // 0b. Employer Legal Contracts Retrieval & Export Commands
-    const upperText = text.toUpperCase().trim();
-    if (buttonPayload === 'view_my_contracts' || (hasIntent('BUSINESS_HELP', 'WORK_ASSISTANT') && (upperText === 'MY CONTRACTS' || upperText === 'MY_CONTRACTS'))) {
+    // Contract records are metadata-only and strictly owner-bound.
+    const contractTask = interpretationEnvelope?.tasks?.find(task =>
+      task.intent === 'WORK_ASSISTANT' && ['LIST_CONTRACTS', 'EXPORT_CONTRACT'].includes(String(task.entities?.action || '').toUpperCase())
+    ) || null;
+    const listContractsRequested = buttonPayload === 'view_my_contracts' ||
+      String(contractTask?.entities?.action || '').toUpperCase() === 'LIST_CONTRACTS';
+    if (listContractsRequested) {
       const contracts = await this.contractEngine.getEmployerContracts(waId);
       if (contracts.length === 0) {
         return {
-          text: `📜 *Your Legal Contracts*\n` +
-            `───────────────\n\n` +
-            `No signed Master Service Agreements or recruitment contracts found under your account (*ID:* ${waId}).\n\n` +
-            `When you connect with candidate agents or hire staff, signed MSA contracts with cryptographic evidence trails will automatically appear here!`
+          text: 'No legacy contract records were found under your employer account. mrAI does not draft, certify or accept legal contracts. I can help locate a qualified legal practitioner and prepare factual information for review.'
         };
       }
-
-      let summaryText = `📜 *Your Signed Legal Contracts (${contracts.length})*\n` +
-        `───────────────\n\n`;
-
+      let summaryText = `📜 *Your Stored Contract Records (${contracts.length}) — Metadata Only*\\n\\n`;
       const buttons = [];
-      contracts.forEach((c, idx) => {
-        summaryText += `${idx + 1}️⃣ *Ref:* ${c.contractId}\n` +
-          `• Company: *${c.companyName}*\n` +
-          `• Status: *${c.status}*\n` +
-          `• Executed: *${c.isoDate ? c.isoDate.split('T')[0] : 'Today'}*\n` +
-          `• SHA-256 Sig: \`${c.sha256DigitalSignature ? c.sha256DigitalSignature.substring(0, 12) : 'Verified'}...\`\n\n`;
-
-        if (idx < 3) {
-          buttons.push({
-            type: 'reply',
-            reply: { id: `view_contract_${c.contractId}`, title: `📄 Evidence Bundle ${idx + 1}` }
-          });
-        }
+      contracts.forEach((record, idx) => {
+        summaryText += `${idx + 1}. *Ref:* ${record.contractId}\\n• Company: *${record.companyName}*\\n• Record status: *${record.status}*\\n• Recorded: *${record.isoDate || 'not available'}*\\n\\n`;
+        if (idx < 3) buttons.push({ type: 'reply', reply: { id: `view_contract_${record.contractId}`, title: `📄 Record ${idx + 1}` } });
       });
-
-      summaryText += `Reply *EXPORT CONTRACT <Ref>* to receive court-admissible legal evidence trails for any agreement.`;
-
-      return {
-        text: summaryText,
-        buttons: buttons.length > 0 ? buttons : undefined
-      };
+      summaryText += 'Reply *EXPORT CONTRACT <Ref>* to view stored metadata and its hash. mrAI does not assess legal validity, enforceability or court admissibility.';
+      return { text: summaryText, buttons: buttons.length ? buttons : undefined };
     }
 
-    if (buttonPayload === 'view_my_contracts' || (hasIntent('WORK_ASSISTANT', 'BUSINESS_HELP') && (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')))) {
-      const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
-      const contractId = match ? match[1] : text.split(/\s+/).pop();
-      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId);
-
-      if (!bundle.success) {
-        return { text: `❌ Contract reference *${contractId}* not found under your employer record.` };
-      }
-
+    const buttonContractId = typeof buttonPayload === 'string' && buttonPayload.startsWith('view_contract_')
+      ? buttonPayload.slice('view_contract_'.length) : '';
+    const requestedContractId = buttonContractId || String(contractTask?.entities?.contractId || '').trim();
+    const exportRequested = Boolean(buttonContractId) || String(contractTask?.entities?.action || '').toUpperCase() === 'EXPORT_CONTRACT';
+    if (exportRequested) {
+      if (!requestedContractId) return { text: 'Please provide the exact contract reference. I have not retrieved any record.' };
+      const bundle = await this.contractEngine.getContractEvidenceBundle(requestedContractId, waId);
+      if (!bundle.success) return { text: 'I could not find that contract record under your employer account.' };
       return { text: bundle.evidenceText };
     }
 
     // Evidence capture is not available through this text-only handler.
     // Never fabricate a photo, GPS coordinate, hash, timestamp or storage receipt.
-    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || (hasIntent('WORK_ASSISTANT') && /\b(read photo|process camera|photo proof)\b/i.test(text))) {
+    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || String(taskForIntent('WORK_ASSISTANT')?.entities?.action || '').toUpperCase() === 'PROCESS_PHOTO_EVIDENCE') {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       return {
@@ -4613,54 +2857,6 @@ export class WhatsAppSessionEngine {
         lat: locationObj.latitude,
         lng: locationObj.longitude,
         addressName: session.gpsLocation.address
-      });
-    }
-
-    // 2. Multi-Vertical Dispute Handler
-    const lowerText = text.toLowerCase();
-    if (hasIntent('COMPLAINT_DISPUTE') && (lowerText.includes('dispute') || lowerText.includes('meter token failed') || lowerText.includes('hotel denied checkin') || lowerText.includes('rental deposit hold') || lowerText.includes('locker pin expired') || lowerText.includes('ticket barcode invalid') || lowerText.includes('esim not working') || lowerText.includes('double debited') || lowerText.includes('parcel not delivered'))) {
-      let vertical = 'FLEET_FAULT_DELIVERY';
-      let issueCode = 'DELIVERY_FAILURE';
-
-      if (lowerText.includes('meter') || lowerText.includes('electricity') || lowerText.includes('token')) {
-        vertical = 'AIRTIME_DATA_ELECTRICITY';
-        issueCode = 'TOKEN_NOT_RECEIVED';
-      } else if (lowerText.includes('hotel') || lowerText.includes('checkin') || lowerText.includes('flight')) {
-        vertical = 'TRAVEL_HOTEL_FLIGHT';
-        issueCode = 'CHECKIN_REFUSED';
-      } else if (lowerText.includes('deposit') || lowerText.includes('rental')) {
-        vertical = 'CAR_RENTAL';
-        issueCode = 'DEPOSIT_HOLD_DISPUTE';
-      } else if (lowerText.includes('ticket') || lowerText.includes('barcode') || lowerText.includes('quicket')) {
-        vertical = 'EVENT_TICKETS';
-        issueCode = 'INVALID_BARCODE';
-      } else if (lowerText.includes('esim') || lowerText.includes('airalo')) {
-        vertical = 'ESIM_DATA';
-        issueCode = 'PROFILE_ACTIVATION_FAILED';
-      } else if (lowerText.includes('locker') || lowerText.includes('pudo') || lowerText.includes('pin expired')) {
-        vertical = 'COURIER_LOCKER';
-        issueCode = 'LOCKER_PIN_EXPIRED';
-      } else if (lowerText.includes('double debited') || lowerText.includes('duplicate payment') || lowerText.includes('stitch')) {
-        vertical = 'INSTANT_EFT_BANK';
-        issueCode = 'DUPLICATE_DEBIT';
-      } else if (lowerText.includes('rates') || lowerText.includes('tshwane') || lowerText.includes('joburg')) {
-        vertical = 'MUNICIPAL_RATES';
-        issueCode = 'PAYMENT_CLEARANCE_QUERY';
-      }
-
-      const dispute = await this.disputeEngine.fileMultiVerticalDispute({
-        orderId: session.transactionId || 'tx_recent_order',
-        customerPhone: waId,
-        vertical,
-        issueCode,
-        details: text
-      });
-
-      const autoRes = await this.disputeEngine.autoResolveVerticalDispute(dispute.disputeId);
-
-      return this.uiBuilder.renderDisputeResolutionScreen({
-        disputeId: dispute.disputeId,
-        resolutionMessage: autoRes.customerMessage
       });
     }
 
@@ -4713,37 +2909,12 @@ export class WhatsAppSessionEngine {
       }
       return onboardingResult.screen;
     }
-    // Composite retail + travel requests are gated before any legacy or AI route.
-    // Age verification is real; prices, stock, hotel/car rates and courier quotes are
-    // never inferred or hard-coded into a checkout.
-    const compositeTravelRequest = /\b(hotel|guest ?house|car rental|rental car|car hire|accommodation)\b/i.test(text);
-    const compositeRetailRequest = /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    const compositeAlcoholRequest = /\b(beer|liquor|wine)\b/i.test(text);
-    if (session.pendingCompositeText && aiConfirmedJourneyAnswer && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      userProfile = await this.onboardingEngine.saveUserProfile(waId, { ...userProfile, rsaIdVerified: true });
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-    if (compositeTravelRequest && compositeRetailRequest) {
-      if (compositeAlcoholRequest && !userProfile.rsaIdVerified) {
-        session.pendingCompositeText = text;
-        await this.saveSession(waId, session);
-        return { text: `🔞 *Age Gate Verification Required*\n\nYour request includes alcohol (*Beer*). South African law requires age verification before a liquor purchase. Please reply with your 13-digit RSA ID number to verify your age. No order, booking or payment has been made.` };
-      }
-      return { text: 'I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.' };
-    }
-
-    const JOB_TRIGGER = /\b(get me a job|find (me )?(a )?(job|work)|i need (a )?(job|work)|need (a )?job|looking for (a )?(job|work)|want (a )?job|job ?seeker|i('| a)m unemployed|help me find work)\b/i;
-    const JOB_EXCLUDE = /\b(cv|resume|z83|employment pack|job pack|government job|apply for)\b/i;
-    const isGreeting = looksLikeGreeting(text);
+    const isGreeting = hasIntent('SMALL_TALK_GREETING') && looksLikeGreeting(text);
     // Data-driven rule-book flows (NSFAS and later services): active conversation
     if (session.flow && flowExpired(session.flow)) { session.flow = null; await this.saveSession(waId, session); }
-    const ptextEarly = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const readOnlyLedgerCmd = !buttonPayload && (LEDGER_COMMANDS.owed.test(ptextEarly) || LEDGER_COMMANDS.quotes.test(ptextEarly) || LEDGER_COMMANDS.invoices.test(ptextEarly) || LEDGER_COMMANDS.customers.test(ptextEarly));
+    const ledgerTask = taskForIntent('BUSINESS_HELP');
+    const ledgerAction = String(ledgerTask?.entities?.action || '').toUpperCase();
+    const readOnlyLedgerCmd = !buttonPayload && ['SHOW_OUTSTANDING_INVOICES', 'LIST_QUOTES', 'LIST_INVOICES', 'LIST_CUSTOMERS'].includes(ledgerAction);
     // Resume a paused flow ("continue")
     if (session.parkedFlow && !buttonPayload && aiConfirmedJourneyAnswer && /^\s*(continue|resume|carry on|go on|go back)(\s+(with\s+)?(my\s+|the\s+)?(quote|invoice|request|that))?\s*[.!]?\s*$/i.test(text)) {
       const pf = session.parkedFlow; session.parkedFlow = session.flow ? { ...session.flow, parkedAt: Date.now() } : null; // swap with whatever is open now
@@ -4753,19 +2924,17 @@ export class WhatsAppSessionEngine {
       session.flow = pf; await this.saveSession(waId, session);
       return { text: reask(prb, pf) };
     }
-    // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
-    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = aiConfirmedJourneyAnswer && /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
       const otherIntent = Boolean(interpretationEnvelope?.tasks?.length);
-      if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && otherIntent && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
-        let inner; try { inner = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); } finally { this._parking = false; }
+        let inner; try { inner = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, interpretationEnvelope, expectedMessageId); } finally { this._parking = false; }
         const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
         return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
       }
@@ -4775,7 +2944,13 @@ export class WhatsAppSessionEngine {
         if (fexit) return { text: `No problem, I've stopped that. Tell me whenever you want to carry on. 👍` };
       } else {
         const flowCtx = session.flow.ctx || {};
-        const fres = stepFlow(frb, session.flow, text);
+        const expectedFlowVersion = Number(session.flow.stateVersion) || 1;
+        const suppliedFlowVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+        if (!aiConfirmedJourneyAnswer || suppliedFlowVersion !== expectedFlowVersion ||
+            String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() !== rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase()) {
+          return { text: 'I have not advanced this Rule Book journey because the AI could not confirm that your entire message answers its current question. Your saved progress is unchanged. Please answer the question shown, or tell me what new task you want.' };
+        }
+        const fres = stepFlow(frb, session.flow, text, interpretationEnvelope?.activeJourneyResponse?.answerValue);
         session.flow = fres.state;
         if (fres.rejected && fres.state && fres.state.fails >= 2) { // two refused answers in a row: pause instead of nagging
           session.parkedFlow = { ...fres.state, parkedAt: Date.now() }; session.flow = null;
@@ -4805,13 +2980,14 @@ export class WhatsAppSessionEngine {
     const requestedRuleBookId = orchestrationDispatch?.ruleBookId || null;
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && requestedRuleBookId && RULEBOOK_FLOWS[requestedRuleBookId]) {
       const ruleBook = RULEBOOK_FLOWS[requestedRuleBookId];
-      const fstart = startFlow(ruleBook, text, userProfile.name);
+      const fstart = startFlow(ruleBook, text, userProfile.name, null, orchestrationDispatch?.problemId);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text, type: 'RULEBOOK_FLOW', ruleBookId: requestedRuleBookId };
     }
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (interpretedIntents.has('NSFAS') || orchestrationDispatch?.dispatch === 'NSFAS_FLOW')) {
-      const fstart = startFlow(NSFAS, text, userProfile.name);
+      const nsfasProblemId = orchestrationDispatch?.problemId || interpretationEnvelope?.tasks?.find(task => task.intent === 'NSFAS')?.entities?.problemId;
+      const fstart = startFlow(NSFAS, text, userProfile.name, null, nsfasProblemId);
       session.flow = fstart.state;
       await this.saveSession(waId, session);
       return { text: fstart.text };
@@ -4855,33 +3031,41 @@ export class WhatsAppSessionEngine {
         }
         return { text: dec.text };
       }
-      // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = hasIntent('WORK_ASSISTANT') ? String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i) : null;
-      if (callRequest) {
-        const localNumber = normaliseZaNumber(callRequest[1]);
-        const purpose = String(callRequest[2] || '').trim();
-        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
+      // External call and document-send requests are dispatched only from
+      // exact AI-classified action enums and grounded entities, never raw-text parsers.
+      const workTask = taskForIntent('WORK_ASSISTANT');
+      if (workTask?.entities?.action === 'PLACE_PHONE_CALL') {
+        const localNumber = normaliseZaNumber(workTask.entities.phoneNumber);
+        const purpose = String(workTask.entities.purpose || '').trim();
+        if (!localNumber) return { text: 'Please provide a valid South African cellphone number. No call has been requested.' };
+        if (!purpose || purpose.length > 240 || /\\b(?:password|otp|one[- ]time code|pin|bank account)\\b/i.test(purpose)) {
+          return { text: 'Please provide a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details. No call has been requested.' };
         }
         return {
           text: await requestApproval(this.kvUsers, waId, {
             action: 'PLACE_PHONE_CALL',
-            ref: `CALL-${Date.now()}`,
+            ref: `CALL-${crypto.randomUUID()}`,
             to: `+${localNumber}`,
-            text: purpose.slice(0, 240)
+            text: purpose
           }, Date.now(), this.db)
         };
       }
-      const sp = hasIntent('BUSINESS_HELP') ? parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : null;
-      if (sp) {
+      if (ledgerAction === 'SEND_DOCUMENT') {
+        const kind = String(ledgerTask?.entities?.documentKind || '').toUpperCase();
+        const digits = String(ledgerTask?.entities?.documentNumber || '').trim();
+        const recipient = String(ledgerTask?.entities?.recipientPhone || '').trim();
+        if (!['INVOICE', 'QUOTE'].includes(kind) || !/^\\d{1,6}$/.test(digits) || !recipient) {
+          return { text: 'Please provide the exact invoice or quote reference and the recipient’s South African cellphone number. Nothing has been sent.' };
+        }
+        const prefix = kind === 'INVOICE' ? 'INV' : 'QUO';
+        const documentRef = `${prefix}-${digits.padStart(4, '0')}`;
         const ledger = await loadLedger(this.kvUsers, waId);
-        const doc = ledger.docs.find((x) => x.no === sp.no);
-        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
-        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
-        const to = normaliseZaNumber(sp.to);
-        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+        const doc = ledger.docs.find((entry) => entry.no === documentRef && entry.kind === kind);
+        if (!doc) return { text: `I do not have ${documentRef}. Say *my ${kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
+        if (!doc.text) return { text: `${documentRef} has no saved message text, so I cannot send it. Please prepare it again.` };
+        const to = normaliseZaNumber(recipient);
+        if (!to) return { text: 'I could not verify that as a South African cellphone number. Nothing has been sent.' };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: documentRef, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
     }
     // Explicit pending approvals take precedence over conversational offers.
@@ -4895,29 +3079,28 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
-      const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const wantsOwed = LC.owed.test(ptext); const wantsPaid = !wantsOwed && LC.paid.test(ptext);
-      const wantsList = LC.quotes.test(ptext) ? 'QUOTE' : LC.invoices.test(ptext) ? 'INVOICE' : null; const wantsCust = LC.customers.test(ptext);
-      if (wantsOwed || wantsPaid || wantsList || wantsCust) {
-        const ledger = await loadLedger(this.kvUsers, waId);
-        const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
-        if (wantsOwed) return { text: owedText(ledger) + openNote };
-        if (wantsList) return { text: listText(ledger, wantsList) + openNote };
-        if (wantsCust) return { text: customersText(ledger) + openNote };
-        if (wantsPaid && ledger.docs.some((d) => d.kind === 'INVOICE')) {
-          const r = markPaid(ledger, ptext);
-          if (!r.nomatch) { if (r.changed) await saveLedger(this.kvUsers, waId, ledger); return { text: r.text }; }
+    if (!buttonPayload && ledgerAction && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
+      const ledger = await loadLedger(this.kvUsers, waId);
+      const openNote = session.flow ? '\n\n_(Your quote is still open. Answer where we left off, or say *cancel* to drop it.)_' : '';
+      if (ledgerAction === 'SHOW_OUTSTANDING_INVOICES') return { text: owedText(ledger) + openNote };
+      if (ledgerAction === 'LIST_QUOTES') return { text: listText(ledger, 'QUOTE') + openNote };
+      if (ledgerAction === 'LIST_INVOICES') return { text: listText(ledger, 'INVOICE') + openNote };
+      if (ledgerAction === 'LIST_CUSTOMERS') return { text: customersText(ledger) + openNote };
+      if (ledgerAction === 'MARK_INVOICE_PAID') {
+        const paymentReference = String(ledgerTask?.entities?.invoiceRef || ledgerTask?.entities?.customerName || '').trim();
+        if (!paymentReference) return { text: 'Please provide the exact invoice reference or customer name to mark as paid. No ledger record has been changed.' };
+        const result = markPaid(ledger, paymentReference);
+        if (!result.nomatch) {
+          if (result.changed) await saveLedger(this.kvUsers, waId, ledger);
+          return { text: result.text };
         }
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'CLEAR_BUSINESS_PROFILE')) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
-    const TRADES_TRIGGER = /\b(i('| a)?m an? |i am an? |as an? |my )(plumber|plumbing|electrician|electrical|builder|building|handyman|civil engineer|electrical engineer|mechanical engineer|structural engineer|site engineer|project engineer|professional engineer|engineer|engineering)\b[^.?!]{0,40}\b(quote|quotation|estimate|job|customer|client)\b|\b(quote|quotation|estimate)\b[^.?!]{0,25}\b(for my|my)\b[^.?!]{0,15}\b(plumbing|electrical|building|handyman)\b[^.?!]{0,10}\b(job|work|customer|client)\b|^\s*(plumber|plumbing|electrician|electrical|builder|handyman) (quote|quotation|estimate)\s*[.!]?\s*$/i;
-    const QUOTE_TRIGGER = /\b(make|create|draft|write|prepare|do|need|send|generate|compile|give|help|ngicela|ngifuna|maak|gee)\b[^.?!]{0,30}\b(quote|quotation|invoice)s?\b|\b(quote|quotation|invoice)\b[^.?!]{0,20}\b(for my (customer|client)|please|pls)\b|^\s*(quote|invoice)\s*[.!]?\s*$/i;
     const startBackOffice = async (rb, textIn) => {
       const prof = await loadBizProfile(this.kvUsers, waId);
       const fl = fastLane(textIn);
@@ -4932,7 +3115,9 @@ export class WhatsAppSessionEngine {
       }
       const tm = textIn.match(/\b(plumber|plumbing|electrician|electrical|builder|building|handyman)\b/i);
       if (rb.id === 'TRADES' && !pre.trade && tm) pre.trade = tm[1].toLowerCase().replace('plumbing', 'plumber').replace('electrical', 'electrician').replace('building', 'builder');
-      const st = startFlow(rb, textIn, userProfile.name, pre);
+      const taskForRuleBook = interpretationEnvelope?.tasks?.find(task => ['TRADES_HIRE', 'BUSINESS_HELP'].includes(task.intent));
+      const aiProblemId = orchestrationDispatch?.problemId || taskForRuleBook?.entities?.problemId || null;
+      const st = startFlow(rb, textIn, userProfile.name, pre, aiProblemId);
       try { const l0 = await loadLedger(this.kvUsers, waId); if (st.state) st.state.ctx = { ...(st.state.ctx || {}), numbers: { QUOTE: nextNumber(l0, 'QUOTE'), INVOICE: nextNumber(l0, 'INVOICE') } }; } catch { /* date reference fallback */ }
       const notes = [];
       if (prof) notes.push(`💾 Using your saved details: ${prettyName(prof.business)}${/^no/i.test(prof.vat) ? ' (not VAT-registered)' : ` (VAT no. ${prof.vat})`}. Say *change business details* to reset them.`);
@@ -4941,22 +3126,19 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
-    const qtext = fixQuoteWords(text);
-    const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
-    const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && (hasIntent('TRADES_HIRE', 'BUSINESS_HELP') || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW') && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW' && !session.flow && !session.jobOnboardingActive) {
       return await startBackOffice(TRADES, text);
-    }
-    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'TRADES_HIRE') && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
-      const prof0 = await loadBizProfile(this.kvUsers, waId);
-      return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
-      const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text);
+      const activeAnswerValue = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      const exactJobAnswer = aiConfirmedJourneyAnswer &&
+        Number(interpretationEnvelope?.stateVersion) === (Number(jstate.stateVersion) || 1) &&
+        String(interpretationEnvelope?.activeJourneyResponse?.evidence || '').replace(/\s+/g, ' ').trim().toLowerCase() ===
+          rawInboundText.replace(/\s+/g, ' ').trim().toLowerCase();
+      const exitWords = exactJobAnswer && ['cancel', 'stop', 'exit', 'menu', 'quit'].includes(activeAnswerValue);
+      const unrelatedNewTask = !exactJobAnswer && interpretationEnvelope?.tasks?.length > 0;
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
@@ -4965,18 +3147,27 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         this._parkingJobOnboarding = true;
         let otherTask;
-        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); }
+        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, interpretationEnvelope, expectedMessageId); }
         finally { this._parkingJobOnboarding = false; }
         return otherTask && typeof otherTask.text === 'string'
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
           : otherTask;
       }
-      if (exitWords || (isGreeting && !jstate.isPaused)) {
+      if (!exactJobAnswer && !unrelatedNewTask && !isGreeting) {
+        return { text: 'I have not used that message to change your job profile because it was not confirmed as an answer to the current question. Your saved answers are unchanged. You can answer the question shown or make a separate request.' };
+      }
+      if (exitWords) {
+        jstate.isPaused = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
         session.jobOnboardingActive = false;
-        await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
+        session.parkedJobOnboarding = true;
         await this.saveSession(waId, session);
-        if (exitWords) return { text: `No problem, I've stopped the job profile. Tell me whenever you want to carry on. 👍` };
-      } else {
+        return { text: `No problem. Your job profile is safely paused with its saved answers. Tell me *continue my job profile* when you want to resume. 👍` };
+      }
+      if (isGreeting && !jstate.isPaused) {
+        return { text: `Welcome back. Your job profile is still saved. Answer the current question whenever you're ready, or ask me to do something else.` };
+      }
+      {
         const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, isGreeting ? 'RESUME' : text);
         if (jres.completed) {
           session.jobOnboardingActive = false;
@@ -5019,52 +3210,61 @@ export class WhatsAppSessionEngine {
         return { text: jres.text };
       }
     }
-    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer && /^(yes|y|yep|yeah|ok|okay|sure|alright)[\s!.?]*$/i.test(text)) {
-      return { text: `Tell me your work history or skills in your own words (for example *I worked as a cashier at Spar for 2 years*), or say *skip*.` };
-    }
-    if (session.cvAwaiting && !buttonPayload && aiConfirmedJourneyAnswer) {
+    if (session.cvAwaiting && !buttonPayload) {
+      const expectedCvVersion = Number(session.cvAwaitingVersion) || 1;
+      const suppliedCvVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedCvVersion !== expectedCvVersion) {
+        return { text: 'I have not used that message to change your CV because it was not confirmed as an answer to the current CV question. Your saved CV is unchanged. Please send your work history and skills, or say SKIP.' };
+      }
+      const cvAnswerValue = String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase();
+      if (['yes', 'y', 'yeah', 'yep', 'ok', 'okay', 'sure', 'alright'].includes(cvAnswerValue)) {
+        return { text: 'Please send your work history and practical skills in your own words, or say SKIP. I will only add facts you provide.' };
+      }
       session.cvAwaiting = false;
+      delete session.cvAwaitingVersion;
       await this.saveSession(waId, session);
-      if (/^(skip|no|none|later|cancel|stop)[\s!.?]*$/i.test(text)) {
-        return { text: `No problem. Your CV stays as it is. Say *make my cv* whenever you want it again.` };
+      if (['skip', 'no', 'none', 'later', 'cancel', 'stop'].includes(cvAnswerValue)) {
+        return { text: 'No problem. Your CV stays as it is. Say *make my CV* whenever you want to update it.' };
       }
-      if (!isGreeting && !looksLikeNewRequest(text)) {
-        const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
-        return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\n\n✅ Added. This CV only contains what you told me.` };
-      }
+      const saved = await this.onboardingEngine.saveUserProfile(waId, { cvExtras: { experienceAndSkills: String(text).trim().slice(0, 1500) } });
+      return { text: `${buildCv({ name: saved.name, phone: waId, address: saved.address, jobProfile: saved.jobProfile, seekerType: saved.seekerType, extras: saved.cvExtras })}\\n\\n✅ Added. This CV only contains what you told me.` };
     }
-    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING') && ((JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
+    if (!buttonPayload && !session.jobOnboardingActive && (hasIntent('JOB_SEEKING') || orchestrationDispatch?.dispatch === 'JOB_SEEKER_ONBOARDING')) {
       session.jobOnboardingActive = true;
       await this.jobOnboardingEngine.saveOnboardingState(waId, { step: 'AWAITING_INTENT', data: {} });
       await this.saveSession(waId, session);
-      const rest = text.replace(JOB_TRIGGER, '').replace(/[^a-z0-9 ]/gi, ' ').trim();
-      if (rest.split(/\s+/).filter(Boolean).length < 2) {
+      if (String(interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING')?.entities?.role || '').trim().length < 2) {
         return { text: `💼 Let's get you work, ${userProfile.name}. What kind of work are you looking for? Tell me in your own words, like *cashier*, *driver with Code 10*, *I just finished matric*, or *I'm a BCom graduate*. You can say *PAUSE* any time and carry on later.` };
       }
-      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, text);
+      const initialRole = String(interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING')?.entities?.role || '').trim();
+      const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, initialRole);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && hasIntent('WORK_ASSISTANT') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChangeTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'WORK_ASSISTANT' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_PROFILE_NAME');
+    const nameChange = !buttonPayload && nameChangeTask?.entities?.name ? String(nameChangeTask.entities.name).trim() : null;
     if (nameChange) {
-      const newName = cleanName(nameChange[2]);
+      const newName = cleanName(nameChange);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
         await this.onboardingEngine.saveUserProfile(waId, { name: newName });
         return { text: `Done. I'll call you *${newName}* from now on. 😊` };
       }
     }
     if (isGreeting) {
-      session.step = 'STATE_IDLE'; session.cart = []; session.activeAddress = null;
-      await this.saveSession(waId, session);
-      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
+      return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Your saved progress is still here.` };
     }
-    if (/^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
+    if (aiConfirmedJourneyAnswer && /^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
       session.step = 'STATE_IDLE'; session.cart = [];
       await this.saveSession(waId, session);
       return { text: `Okay, nothing is running now. 👍 What can I help you with, ${userProfile.name}?` };
     }
-    if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
+    if (aiConfirmedJourneyAnswer && /^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not used that message as a delivery address because it was not confirmed as an answer to the current address question. Nothing has been ordered. Please send the full address shown above.' };
+      }
       const deliveryAddress = String(text || '').trim();
       if (deliveryAddress.length < 8 || deliveryAddress.length > 240 || /^saved location$/i.test(deliveryAddress)) {
         return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
@@ -5117,17 +3317,25 @@ export class WhatsAppSessionEngine {
 
     // P2P Listing Details Step Handler
     if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not treated that message as listing details because it was not confirmed as an answer to the current listing question. Please send the item, exact asking price in rand, and category.' };
+      }
+      const parts = String(text || '').split(',');
+      const itemName = parts[0]?.trim() || '';
+      const priceRandStr = String(parts[1] || '').replace(/[^0-9.]/g, '');
+      const priceValue = Number(priceRandStr);
+      const priceCents = Math.round(priceValue * 100);
+      const category = parts.slice(2).join(',').trim();
+      if (!itemName || !priceRandStr || !Number.isFinite(priceValue) || !Number.isSafeInteger(priceCents) || priceCents <= 0 || !category) {
+        return { text: 'Please include all three details: item name, an explicit asking price (for example R250), and category, separated by commas. I will not invent a price or category.' };
+      }
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
-
-      const parts = text.split(',');
-      const itemName = parts[0]?.trim() || 'Pre-owned Item';
-      const priceRandStr = parts[1]?.replace(/[^0-9.]/g, '') || '1000';
-      const priceCents = Math.round(parseFloat(priceRandStr) * 100) || 100000;
-
       const protection = this.scamEngine.validateListingProtection({
         sellerId: waId,
-        item: { name: itemName, priceCents, category: 'General' }
+        item: { name: itemName, priceCents, category }
       });
 
       return {
@@ -5225,6 +3433,7 @@ export class WhatsAppSessionEngine {
         const draft = this.agentFactory.createDraft(waId, `${userProfile.name}'s Business`, 'General');
         session.businessAgentDraftId = draft.id;
         session.businessStep = 'AWAITING_BIZ_NAME';
+        session.businessStepVersion = 1;
         await this.saveSession(waId, session);
 
         return {
@@ -5425,7 +3634,10 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload === 'proceed_delivery' || /^checkout basket$/i.test(String(text || '').trim())) {
+      const checkoutTextConfirmed = aiConfirmedJourneyAnswer &&
+        Number(interpretationEnvelope?.stateVersion) === (Number(session.stepVersion) || 1) &&
+        /^checkout basket$/i.test(String(text || '').trim());
+      if (buttonPayload === 'proceed_delivery' || checkoutTextConfirmed) {
         const cart = Array.isArray(session.cart) ? session.cart : [];
         const storeId = cart[0]?.storeId;
         if (!cart.length || cart.length > 20 || cart.some(item =>
@@ -5470,11 +3682,18 @@ export class WhatsAppSessionEngine {
     }
     // Business-agent onboarding currently has no durable catalogue publisher or
     // subscription/payment activation. Keep collected details as a draft only.
+    const expectedBusinessStepVersion = Number(session.businessStepVersion) || 1;
+    if (session.businessStep) {
+      if (!aiConfirmedJourneyAnswer || Number(interpretationEnvelope?.stateVersion) !== expectedBusinessStepVersion) {
+        return { text: 'I have not used that message to update your business-agent draft because it was not confirmed as an answer to the current question. Your saved draft is unchanged.' };
+      }
+    }
     if (session.businessStep === 'AWAITING_BIZ_NAME') {
       const bizName = String(text || '').trim();
       if (!bizName || bizName.length > 120) return { text: 'Please send a business name between 1 and 120 characters.' };
       session.businessName = bizName;
       session.businessStep = 'AWAITING_BIZ_SERVICES';
+      session.businessStepVersion = expectedBusinessStepVersion + 1;
       await this.saveSession(waId, session);
       return {
         text: `💼 *${bizName}*\\n\\nList the products or services you offer. Include prices only where you have confirmed them. I will keep this as a draft; it will not be published or activated from this chat yet.`
@@ -5487,6 +3706,7 @@ export class WhatsAppSessionEngine {
       const draftId = session.businessAgentDraftId;
       if (!draftId) {
         session.businessStep = null;
+        delete session.businessStepVersion;
         await this.saveSession(waId, session);
         return { text: 'I could not recover the business draft safely. Nothing has been published. Please start the business-agent setup again.' };
       }
@@ -5494,59 +3714,11 @@ export class WhatsAppSessionEngine {
         catalog: [{ name: servicesText }]
       });
       session.businessStep = null;
+      delete session.businessStepVersion;
       await this.saveSession(waId, session);
       return {
         text: `📝 *Business-agent draft captured*\\n\\n*Business:* ${session.businessName}\\n*Products/services supplied:* ${servicesText}\\n\\nThis is an in-memory draft only. No price has been invented, no subscription has been charged, and the agent has not been saved to the live business directory, published or activated. Those capabilities need to be connected and verified first.`
       };
-    }
-
-    // 5b. Employer Forward-a-CV Ingestion Intercept
-    if (hasIntent('CV_DELIVERY', 'CV_REQUEST') && (text.toLowerCase().startsWith('forward cv') || text.toLowerCase().startsWith('parse cv') || text.toLowerCase().includes('curriculum vitae'))) {
-      const cvReport = this.jobAggregator.ingestEmployerForwardedCV({
-        employerPhone: waId,
-        rawCvText: text,
-        targetRole: 'Cashier / Admin Staff'
-      });
-
-      return { text: cvReport.summary };
-    }
-
-    // Direct Flight Search Request Handler with multi-airline support & regional route parsing
-    if (hasIntent('TRAVEL_BOOKING') && (lowerText.includes('flight') || lowerText.includes('flysafair') || lowerText.includes('fly to') || lowerText.includes('book flight') || lowerText.includes('airlink'))) {
-      if (!this.flightsLive) return { text: FLIGHTS_NOT_LIVE_TEXT };
-      let destinationCode = 'CPT';
-      if (lowerText.includes('durban') || lowerText.includes('dur')) destinationCode = 'DUR';
-      if (lowerText.includes('skukuza') || lowerText.includes('szk') || lowerText.includes('kruger')) destinationCode = 'SZK';
-      if (lowerText.includes('hoedspruit') || lowerText.includes('hds')) destinationCode = 'HDS';
-
-      const flight = await this.tripManager.searchMultiAirlineFlights({ origin: 'JNB', destination: destinationCode });
-      session.pendingFlight = flight;
-      await this.saveSession(waId, session);
-
-      const config = await getPricingConfig(this.db);
-      return this.uiBuilder.renderFlightOptionsScreen({
-        flight,
-        feeCents: config.CONCIERGE_FLIGHT_FEE_CENTS || 35000
-      });
-    }
-
-    // Pending Composite Text Continuation after Age Verification (e.g. User submitted 13-digit RSA ID)
-    if (session.pendingCompositeText && /^\d{13}$/.test(text.trim())) {
-      const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-      if (!ageCheck.isAdult) {
-        return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-      }
-      let prof = await this.onboardingEngine.getUserProfile(waId);
-      if (prof) {
-        prof.rsaIdVerified = true;
-        await this.onboardingEngine.saveUserProfile(waId, prof);
-      }
-
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
     }
 
     // 5c. Proactive Clarification Intercept for Vague Product Queries
@@ -5561,7 +3733,7 @@ export class WhatsAppSessionEngine {
       return hasVagueMatch && !hasSpecificDetails;
     };
 
-    if (isVagueProductQuery(text)) {
+    if (hasIntent('RETAIL_SHOPPING', 'FOOD_GROCERY_ORDER') && isVagueProductQuery(text)) {
       session.step = 'AWAITING_PROACTIVE_CLARIFICATION';
       session.vagueQuery = text;
       await this.saveSession(waId, session);
@@ -5573,6 +3745,11 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not used that message to refine the product search because it was not confirmed as an answer to the current question. Please provide the missing product detail shown above.' };
+      }
       session.step = 'STATE_IDLE';
       const originalQuery = session.vagueQuery || 'Item';
       await this.saveSession(waId, session);
@@ -5615,37 +3792,6 @@ export class WhatsAppSessionEngine {
         deliveryAddress: session.activeAddress,
         transactionId: txId
       });
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
-    // Add independently grounded work to an existing task list without disturbing its active task.
-    const addRequest = !buttonPayload && text.match(/^add request\s*:\s*(.+)$/i);
-    if (addRequest && typeof this.aiInterpreter === 'function') {
-      try {
-        const ai = await this.aiInterpreter(addRequest[1]);
-        const additions = ai?.ok ? buildOrchestrationTasks(ai.interpretation) : [];
-        if (!additions.length) return { text: 'I could not identify a clear, grounded task in that request. Nothing has been added. Please describe the task more clearly.' };
-        const existing = session.pendingOrchestration || { version: 1, tasks: [], status: 'AWAITING_TASK_SELECTION', createdAt: Date.now() };
-        const nextId = existing.tasks.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
-        const appended = additions.slice(0, Math.max(0, 12 - existing.tasks.length)).map((item, index) => ({ ...item, id: nextId + index }));
-        if (!appended.length) return { text: 'Your task list already has its 12-task limit. Finish or clear some tasks before adding more.' };
-        existing.tasks.push(...appended);
-        existing.updatedAt = Date.now();
-        if (!existing.activeTaskId) existing.status = 'AWAITING_TASK_SELECTION';
-        session.pendingOrchestration = existing;
-        await this.saveSession(waId, session);
-        return { text: `Added ${appended.length} task${appended.length === 1 ? '' : 's'} to your saved list.\n\n${formatOrchestrationStatus(existing)}`, type: 'UNIVERSAL_TASKS_UPDATED' };
-      } catch (_) {
-        return { text: 'I could not safely read that additional request just now. Your existing task list is unchanged.' };
-      }
     }
 
     // Legacy phrase-scenario packs are retired from runtime routing. Their
@@ -5700,78 +3846,30 @@ export class WhatsAppSessionEngine {
       if (rendered) return { ...heavyweightMatch, text: rendered };
     }
 
-    // 6. Text Message NLU Intent & Advice Prohibition Intercept
+    // Downstream execution mode comes only from the validated AI task.
+    // No second phrase classifier may override the front-door interpretation.
     const maskedText = this.scamEngine.maskOffPlatformContacts(text);
-    const intentMode = classifyIntent(maskedText);
-
-    // MULTI-VERTICAL COMPOSITE INTENT HANDLING (Food + Flowers + Alcohol + Airtime + Car Hire + Hotel)
-    const hasTravel = maskedText.toLowerCase().includes('hotel') || maskedText.toLowerCase().includes('car rental') || maskedText.toLowerCase().includes('car hire');
-    const hasRetail = maskedText.toLowerCase().includes('kfc') || maskedText.toLowerCase().includes('flowers') || maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('airtime');
-
-    if (hasTravel && hasRetail) {
-      // 1. Age Gate Verification Check for Alcohol
-      if (maskedText.toLowerCase().includes('beer') || maskedText.toLowerCase().includes('liquor') || maskedText.toLowerCase().includes('wine')) {
-        if (!userProfile.rsaIdVerified) {
-          if (/^\d{13}$/.test(text.trim())) {
-            const ageCheck = this.antiAbuse.verifyAgeGate(text.trim());
-            if (!ageCheck.isAdult) {
-              return { text: `❌ Age verification failed. ${ageCheck.reason}` };
-            }
-            userProfile.rsaIdVerified = true;
-            await this.onboardingEngine.saveUserProfile(waId, userProfile);
-          } else {
-            session.pendingCompositeText = text;
-            await this.saveSession(waId, session);
-
-            return {
-              text: `🔞 *Age Gate Verification Required*\n` +
-                `───────────────\n\n` +
-                `Your request includes alcohol (*Beer*). Under South African law, you must be 18+ to purchase liquor.\n\n` +
-                `Please reply with your 13-digit RSA ID number (e.g. *9505125800088*) to verify your age and unlock checkout.`
-            };
-          }
-        }
-      }
-
-      // Do not construct a composite checkout from guessed catalogue prices or dates.
-      // The age gate is real; pricing, inventory, travel and courier availability must
-      // each come from live providers before a payable total can ever be shown.
-      return {
-        text: 'Your age check is complete. I can prepare this combined request, but live restaurant pricing and courier booking are not connected yet; product availability and travel rates also need verified live providers. I will not invent prices or show a payable total. Nothing has been ordered, booked or paid.'
-      };
-    }
-
-    // Pending Composite Text Continuation after Age Verification
-    if (session.pendingCompositeText) {
-      const savedCompositeText = session.pendingCompositeText;
-      session.pendingCompositeText = null;
-      await this.saveSession(waId, session);
-
-      return this.handleIncomingMessage(waId, savedCompositeText, buttonPayload, locationObj);
-    }
-
-    // Travel is only offered when a verified provider adapter returns live data.
-    if (hasTravel) {
-      const travelRes = await this.saStack.queryAmadeusTravel({ origin: null, destination: null, hotelCity: null });
-      if (!travelRes.executed) {
-        return {
-          text: "✈️ I can help organise flights, accommodation and car hire, but live travel-provider search is not connected yet. I will not invent prices, hotels or availability. Tell me your origin, destination and travel dates and I can prepare the search details."
-        };
-      }
-    }
-
-    // Municipal bill payments require a live bill lookup; never invent account details or balances.
-    if (/\b(tshwane|joburg|rates|traffic fine|municipal bill|electricity bill|water bill)\b/i.test(maskedText)) {
-      const billRes = await this.saStack.queryPayAtMunicipalBills({});
-      if (!billRes.executed) {
-        return {
-          text: "🏛️ I can help with municipal rates, utilities and traffic fines. The municipal payment gateway is not connected yet, so I cannot verify your account, balance or payment reference, and I will not request approval for a made-up amount. Tell me your municipality and bill type and I can prepare the information needed for the official channel."
-        };
-      }
-    }
+    const primaryIntent = interpretationEnvelope?.tasks?.[0]?.intent || null;
+    const INTENT_MODE_BY_AI_INTENT = {
+      FOOD_GROCERY_ORDER: INTENT_MODES.BUY_PLUS_DELIVER,
+      RETAIL_SHOPPING: INTENT_MODES.BUY_PLUS_DELIVER,
+      JOB_SEEKING: INTENT_MODES.JOB_MATCHING,
+      CV_REQUEST: INTENT_MODES.EMPLOYMENT_PACK,
+      SELL_ITEM: INTENT_MODES.A2A_SELL,
+      BUY_USED_ITEM: INTENT_MODES.A2A_BUY,
+      MOVING_TRANSPORT: INTENT_MODES.TRANSPORT_ONLY,
+      HEALTH_REFERRAL: INTENT_MODES.SERVICE_REFERRAL,
+      LEGAL_HELP: INTENT_MODES.SERVICE_REFERRAL,
+      INSURANCE: INTENT_MODES.SERVICE_REFERRAL,
+      BUSINESS_REGISTRATION: INTENT_MODES.BUSINESS_AGENCY_REQUEST
+    };
+    const intentMode = INTENT_MODE_BY_AI_INTENT[primaryIntent] || null;
 
     // Professional career tools: deterministic outputs grounded in the saved candidate profile.
     const careerCommand = String(text || '').trim();
+    const jobCareerTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'JOB_SEEKING') || null;
+    const jobCareerAction = String(jobCareerTask?.entities?.action || '').toUpperCase();
+    const jobCareerEntities = jobCareerTask?.entities || {};
     const careerProfile = {
       ...(userProfile.jobProfile || {}),
       ...(userProfile.cvExtras || {}),
@@ -5781,7 +3879,11 @@ export class WhatsAppSessionEngine {
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
     };
 
-    const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
+    const screeningQuestionNumber = Number(jobCareerEntities.questionNumber);
+    const screeningAnswerText = String(jobCareerEntities.answer || '').trim();
+    const screeningAnswerMatch = jobCareerAction === 'ANSWER_SCREENING_QUESTION' &&
+      Number.isInteger(screeningQuestionNumber) && screeningQuestionNumber > 0 && screeningAnswerText
+      ? [null, String(screeningQuestionNumber), screeningAnswerText] : null;
     if (screeningAnswerMatch) {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
@@ -5805,7 +3907,7 @@ export class WhatsAppSessionEngine {
           'All screening questions now have candidate-supplied answers. Review the full pack before any application is submitted.') +
         '\nNothing has been sent to the employer.' };
     }
-    if (/^SHOW APPLICATION QUESTIONS$/i.test(careerCommand)) {
+    if (jobCareerAction === 'SHOW_APPLICATION_QUESTIONS') {
       const pack = session.pendingApplicationPack;
       if (!pack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const questions = pack.screeningAnswers || [];
@@ -5818,9 +3920,9 @@ export class WhatsAppSessionEngine {
 
     // Vacancy-specific application pack preview. This prepares material only;
     // the existing APPLY <reference> command remains the separate approval gate.
-    const preparePackMatch = careerCommand.match(/^(?:PREPARE APPLICATION|APPLICATION PACK)\s+(\d+)$/i);
-    if (preparePackMatch) {
-      const index = Number(preparePackMatch[1]) - 1;
+    const applicationIndex = Number(jobCareerEntities.applicationIndex);
+    if (jobCareerAction === 'PREPARE_APPLICATION' && Number.isInteger(applicationIndex) && applicationIndex > 0) {
+      const index = applicationIndex - 1;
       const vacancy = Array.isArray(session.jobSearchVacancies) ? session.jobSearchVacancies[index] : null;
       if (!vacancy) return { text: 'I cannot find that vacancy in your latest job-search results. Send FIND JOBS again, then choose a listed number.' };
       const savedScreening = await this.employmentJourney.getCandidateApplicationAnswers(waId);
@@ -5858,13 +3960,13 @@ export class WhatsAppSessionEngine {
         (pack.missingCandidateInput.length ? '\n\n*Still needed from you*\n' + pack.missingCandidateInput.join('\n') : '\n\nNo missing profile fields detected by this checklist.') +
         '\n\nThis is a draft only. Nothing has been sent. Check every detail. To proceed, use the separate application reference shown in your job results and reply *APPLY MR-...* for that vacancy. If no reference is shown, the employer application page is available here: ' + (pack.vacancySnapshot.applicationUrl || 'not supplied') };
     }
-    if (/^(?:CANCEL PACK|DISCARD APPLICATION PACK)$/i.test(careerCommand)) {
+    if (jobCareerAction === 'CANCEL_APPLICATION_PACK') {
       session.pendingApplicationPack = null;
       await this.saveSession(waId, session);
       return { text: 'Your application-pack draft has been discarded. No application was submitted.' };
     }
 
-    if (/^(my career profile|career profile|profile completeness)[\s!.?]*$/i.test(careerCommand)) {
+    if (jobCareerAction === 'SHOW_CAREER_PROFILE') {
       const report = buildProfessionalProfile(careerProfile);
       return { text: '👤 *Your career profile*\n\nCompleteness: *' + report.completeness + '%*\nTarget roles: ' + (report.profile.targetRoles.join(', ') || 'Not supplied') +
         '\nSkills recorded: ' + report.profile.skills.length + '\nWork-history entries: ' + report.profile.experience.length +
@@ -5872,7 +3974,7 @@ export class WhatsAppSessionEngine {
         (report.missing.length ? 'Still needed: ' + report.missing.join(', ') + '.' : 'Your core profile is ready for CV tailoring.') +
         '\n\nI only use facts you provide.' };
     }
-    const tailorMatch = careerCommand.match(/^(?:tailor my cv|create tailored cv|make tailored cv)(?:\s+for\s+(.+))?$/i);
+    const tailorMatch = jobCareerAction === 'TAILOR_CV' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (tailorMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(tailorMatch[1] || careerProfile.targetRole || careerProfile.intent || '').trim();
@@ -5881,14 +3983,14 @@ export class WhatsAppSessionEngine {
         (cv.omittedSections.length ? 'Not yet supplied: ' + cv.omittedSections.join(', ') + '.\n' : '') +
         'Review every detail before sending. I have not invented missing information.' };
     }
-    const letterMatch = careerCommand.match(/^(?:cover letter|write my cover letter|prepare cover letter)(?:\s+for\s+(.+))?$/i);
+    const letterMatch = jobCareerAction === 'CREATE_COVER_LETTER' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (letterMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(letterMatch[1] || careerProfile.targetRole || careerProfile.intent || 'the advertised position').trim();
       return { text: '✉️ *COVER LETTER — ' + role + '*\n\n' + generateCoverLetter(careerProfile, { title: role }) +
         '\n\nReview and personalise this before submission.' };
     }
-    const interviewMatch = careerCommand.match(/^(?:prepare me for interview|interview preparation|mock interview)(?:\s+for\s+(.+))?$/i);
+    const interviewMatch = jobCareerAction === 'INTERVIEW_PREP' ? { 1: String(jobCareerEntities.targetRole || '') } : null;
     if (interviewMatch) {
       if (!hasJobProfile(userProfile)) return { text: 'Please complete your job-seeker profile first. Send *MAKE MY CV* to begin.' };
       const role = String(interviewMatch[1] || careerProfile.targetRole || careerProfile.intent || 'your target role').trim();
@@ -5899,8 +4001,8 @@ export class WhatsAppSessionEngine {
     }
 
     // Employment Readiness Pack & Intent-First Job Seeker Onboarding Intent
-    if (intentMode === INTENT_MODES.EMPLOYMENT_PACK || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
-      if (/z83|government job|apply for/i.test(text)) {
+    if ((intentMode === INTENT_MODES.EMPLOYMENT_PACK && interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && ['BUILD_CV', 'Z83_FORM'].includes(String(task.entities?.action || '').toUpperCase()))) || orchestrationDispatch?.dispatch === 'CV_BUILDER') {
+      if (interpretationEnvelope?.tasks?.some(task => task.intent === 'CV_REQUEST' && String(task.entities?.action || '').toUpperCase() === 'Z83_FORM')) {
         return { text: `📋 *Z83 / job applications*\n\nFilling in the official Z83 form is not switched on yet, so I won't pretend I did. What I can do right now is build your CV from your own answers. Say *make my cv*.` };
       }
       if (!hasJobProfile(userProfile)) {
@@ -5911,6 +4013,8 @@ export class WhatsAppSessionEngine {
       }
       const needsExtras = !(userProfile.cvExtras && userProfile.cvExtras.experienceAndSkills);
       session.cvAwaiting = needsExtras;
+      if (needsExtras) session.cvAwaitingVersion = 1;
+      else delete session.cvAwaitingVersion;
       await this.saveSession(waId, session);
       const cv = buildCv({ name: userProfile.name, phone: waId, address: userProfile.address, jobProfile: userProfile.jobProfile, seekerType: userProfile.seekerType, extras: userProfile.cvExtras });
       return { text: needsExtras
@@ -5971,8 +4075,8 @@ export class WhatsAppSessionEngine {
       return {
         text: `🏥 *Professional Service Referral Conduit*\n` +
           `───────────────\n\n` +
-          `As your myAI™ Personal Agent, I do *not* provide direct medical, financial, or legal advice.\n\n` +
-          `Instead, I can connect you directly with licensed, verified healthcare providers, registered financial advisors, or legal experts for a consultation!`
+          `mrAI does not provide advice or professional judgements. I can help identify the appropriate qualified professional, licensed provider or responsible authority, and prepare your information and questions.\n\n` +
+          `I will only describe a contact or referral as verified when I have actually checked it. No professional consultation or referral has been booked by this message.`
       };
     }
 
@@ -6065,15 +4169,27 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // AI-assisted fallback: only when nothing deterministic matched. Never replaces a normal answer.
-    if (typeof this.aiInterpreter === 'function' && !buttonPayload && String(text).trim().length > 2) {
+    // AI-assisted fallback replies may use only the already validated, actor- and
+    // message-bound front-door envelope. Never make a second raw model call here:
+    // that would create a competing routing authority after the safety gate.
+    if (Array.isArray(interpretationEnvelope?.tasks) && interpretationEnvelope.tasks.length > 0 && !buttonPayload) {
       try {
-        const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
-        const ai = cached || await this.aiInterpreter(text);
-        this._lastAiInterpretation = null;
+        const ai = {
+          ok: true,
+          interpretation: {
+            tasks: interpretationEnvelope.tasks.map(task => ({
+              ...task,
+              summary: String(task.evidence || task.intent).slice(0, 160)
+            }))
+          }
+        };
         if (ai && ai.ok) {
+          if (ai.interpretation?.tasks?.some((task) => task.intent === 'PROFESSIONAL_ADVICE')) {
+            return { text: 'I cannot provide advice, recommendations or professional judgements. I can help locate the appropriate qualified professional or responsible authority and prepare your information and questions.' };
+          }
           if (ai.interpretation.tasks.some((t) => t.intent === 'NSFAS' && t.confidence >= 0.6) && !session.flow) {
-            const fstart = startFlow(NSFAS, text, userProfile.name);
+            const nsfasTask = ai.interpretation.tasks.find(task => task.intent === 'NSFAS');
+            const fstart = startFlow(NSFAS, text, userProfile.name, null, nsfasTask?.entities?.problemId);
             session.flow = fstart.state;
             await this.saveSession(waId, session);
             return { text: fstart.text };
@@ -6105,7 +4221,7 @@ export class WhatsAppSessionEngine {
                 expiresAt: Date.now() + (2 * 60 * 1000)
               };
               await this.saveSession(waId, session);
-              return await this.handleIncomingMessage(waId, text, null, null);
+              return await this.handleIncomingMessage(waId, text, null, null, interpretationEnvelope, expectedMessageId);
             }
           }
 

@@ -54,7 +54,7 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
     purpose: 'Check table availability for two people',
     actionId,
     authorized: true,
-    metadata: { booking_ref: 'test-1', ignored: { secret: 'no' } },
+    metadata: { booking_ref: 'test-1', purpose: 'forged metadata purpose', source: 'forged', ignored: { secret: 'no' } },
     fetchImpl: async (url, options) => {
       request = { url, options };
       return { ok: true, status: 200, json: async () => ({ id: 'call_123' }) };
@@ -70,7 +70,36 @@ test('KrosAI: sends authenticated outbound call request and returns provider cal
   assert.equal(body.to_number, '+27820000000');
   assert.equal(body.agent_id, 'agent_test_123');
   assert.equal(body.metadata.purpose, 'Check table availability for two people');
+  assert.equal(body.metadata.source, 'mrai');
   assert.equal(Object.hasOwn(body.metadata, 'ignored'), false);
+});
+
+
+test('KrosAI: refuses reuse of an action ID for a different approved recipient or purpose', async () => {
+  const digest = async value => {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  };
+  const existing = {
+    status: 'ACCEPTED',
+    provider_call_id: 'call_original',
+    user_key: await digest('27820000000'),
+    destination_hash: await digest('+27820000000'),
+    purpose_hash: await digest('Original approved purpose')
+  };
+  const db = { prepare(sql) { return { bind() { return {
+    first: async () => sql.includes('INSERT INTO outbound_call_actions') ? null : existing,
+    run: async () => ({ meta: { changes: 1 } })
+  }; } }; } };
+  let called = false;
+  const result = await startKrosAiOutboundCall({
+    env: { ...configured, DB: db }, userId: '27820000000',
+    toNumber: '+27820000000', purpose: 'Different purpose',
+    actionId, authorized: true,
+    fetchImpl: async () => { called = true; return { ok: true, json: async () => ({ id: 'call_wrong' }) }; }
+  });
+  assert.equal(result.status, 'ACTION_IDENTITY_MISMATCH');
+  assert.equal(called, false);
 });
 
 test('KrosAI: never reports a rejected or unconfirmed call as successful', async () => {

@@ -1,4 +1,3 @@
-import { classifyIntent } from './lib/router.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
@@ -46,7 +45,9 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
 import { createInterpretationEnvelope } from './lib/interpretationEnvelope.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from './lib/professionalAdvicePolicy.js';
 import { getRuleBookFlow } from './lib/ruleBookRegistry.js';
+import { getHeavyweightGuide } from './lib/heavyweightGuides.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -719,7 +720,7 @@ export default {
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
         if (contractId) {
-          const bundle = await contractEngine.getContractEvidenceBundle(contractId);
+          const bundle = await contractEngine.getContractEvidenceBundle(contractId, employerId);
           return new Response(JSON.stringify(bundle), {
             headers: { 'Content-Type': 'application/json' }
           });
@@ -1066,14 +1067,14 @@ export default {
           });
           await sessionEngine.onboardingEngine.saveUserProfile(sender, { pendingDocuments });
           const intakeSession = await sessionEngine.getSession(sender);
-          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
+          intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType, stateVersion: 1 };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
             : null;
           const suggestionText = stored.classification
-            ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+            ? `Automated document classification result: *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm whether this label is correct by replying *${stored.classification}*, or reply *OTHER* if it is not.`
             : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = onboardingReply?.text
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
@@ -1108,6 +1109,46 @@ export default {
         // Google Workspace drafts answerable only when the whole message
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        const savedWhatsAppProfile = sender ? await sessionEngine.onboardingEngine.getUserProfile(sender) : {};
+        if (sender && !savedWhatsAppSession.pendingLeverQuestions?.applicationId && sessionEngine.employmentJourney?.getPendingLeverQuestions) {
+          try {
+            const durableQuestions = await sessionEngine.employmentJourney.getPendingLeverQuestions(sender);
+            if (durableQuestions?.success && durableQuestions.pending) {
+              savedWhatsAppSession.pendingLeverQuestions = {
+                ...durableQuestions.pending,
+                stateVersion: Number(durableQuestions.pending.stateVersion) || 1
+              };
+              await sessionEngine.saveSession(sender, savedWhatsAppSession);
+            }
+          } catch (restoreError) {
+            console.error('[intent-gate] employer question context restore failed:', restoreError?.message || 'unknown');
+          }
+        }
+        let restoredDocumentState = false;
+        if (!savedWhatsAppSession.pendingDocumentIntake && savedWhatsAppProfile?.pendingDocumentIntake?.objectKey) {
+          savedWhatsAppSession.pendingDocumentIntake = { ...savedWhatsAppProfile.pendingDocumentIntake };
+          restoredDocumentState = true;
+        }
+        if (!savedWhatsAppSession.pendingDocumentIntake && Array.isArray(savedWhatsAppProfile?.pendingDocuments)) {
+          const resumableDocument = [...savedWhatsAppProfile.pendingDocuments].reverse().find(doc =>
+            doc?.objectKey && !doc.classification && !doc.classificationConfirmed
+          );
+          if (resumableDocument) {
+            savedWhatsAppSession.pendingDocumentIntake = {
+              objectKey: resumableDocument.objectKey,
+              fileName: resumableDocument.fileName,
+              contentType: resumableDocument.contentType,
+              stateVersion: 1
+            };
+            restoredDocumentState = true;
+          }
+        }
+        if (savedWhatsAppSession.pendingDocumentIntake && !savedWhatsAppSession.pendingCvProfileDraft &&
+            savedWhatsAppProfile?.pendingCvProfileDraft) {
+          savedWhatsAppSession.pendingCvProfileDraft = savedWhatsAppProfile.pendingCvProfileDraft;
+          restoredDocumentState = true;
+        }
+        if (restoredDocumentState) await sessionEngine.saveSession(sender, savedWhatsAppSession);
         let pendingSentinelApproval = null;
         if (env?.DB?.prepare && sender) {
           try {
@@ -1132,6 +1173,7 @@ export default {
           if (pendingSentinelApproval) return {
             type: 'sentinel-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pendingSentinelApproval.stateVersion) || 1,
             currentQuestion: pendingSentinelApproval.action === 'PLACE_PHONE_CALL'
               ? 'A specific phone call is awaiting approval. Reply YES to place only that exact call, or NO to cancel.'
               : 'A specific outbound document/message is awaiting approval. Reply YES to send only that exact item, or NO to cancel.',
@@ -1142,6 +1184,7 @@ export default {
           if (pending) return {
             type: 'google-workspace-action-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(pending.previewVersion) || 1,
             currentQuestion: `The exact ${pending.service || 'Google Workspace'} action preview is awaiting approval. Reply YES to perform only that exact preview, or NO to cancel it.`,
             answerContract: { type: 'choice', values: ['yes', 'no'] },
             knownFields: [pending.id, pending.previewVersion, pending.service, pending.action].filter(Boolean)
@@ -1150,6 +1193,7 @@ export default {
           if (submission) return {
             type: 'official-submission-approval',
             step: 'AWAITING_APPROVAL',
+            stateVersion: Number(submission.previewVersion) || 1,
             currentQuestion: 'The prepared official submission pack is awaiting your explicit approval. Reply SUBMIT to approve this exact pack, or CANCEL to cancel it.',
             answerContract: { type: 'choice', values: ['submit', 'cancel'] },
             knownFields: [submission.executionId, submission.destinationId, submission.payloadHash].filter(Boolean)
@@ -1161,38 +1205,125 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.pendingPublicRestaurantBrand) return {
+            type: 'public-restaurant-location',
+            step: 'AWAITING_AREA',
+            stateVersion: Number(savedWhatsAppSession.pendingPublicRestaurantBrandVersion) || 1,
+            currentQuestion: 'Which suburb and city should I check for the nearest branch of the restaurant chain already selected?',
+            answerContract: { type: 'free_text', maxLength: 120 },
+            knownFields: [savedWhatsAppSession.pendingPublicRestaurantBrand]
+          };
+          if (savedWhatsAppSession?.cvAwaiting) return {
+            type: 'cv-experience-and-skills',
+            step: 'AWAITING_WORK_HISTORY',
+            stateVersion: Number(savedWhatsAppSession.cvAwaitingVersion) || 1,
+            currentQuestion: 'The CV is awaiting the user’s own work history and practical skills. They may provide those facts or say SKIP; do not invent experience.',
+            answerContract: { type: 'free_text', maxLength: 1500, sensitiveDataForbidden: true },
+            knownFields: ['CV draft exists']
+          };
+          if (savedWhatsAppSession?.pendingDocumentIntake) {
+            const hasProfileDraft = Boolean(savedWhatsAppSession.pendingCvProfileDraft);
+            return {
+              type: hasProfileDraft ? 'document-profile-confirmation' : 'document-classification',
+              step: hasProfileDraft ? 'AWAITING_CV_PROFILE_DECISION' : 'AWAITING_DOCUMENT_TYPE',
+              stateVersion: Number(savedWhatsAppSession.pendingDocumentIntake.stateVersion) || 1,
+              currentQuestion: hasProfileDraft
+                ? 'The extracted CV details are shown for review. Choose whether to add those exact extracted details to the private career profile, or attach the original CV only without importing details.'
+                : 'A document has been received and stored privately. Identify its type so it can be filed correctly.',
+              answerContract: hasProfileDraft
+                ? { type: 'choice', values: ['CONFIRM CV DETAILS', 'CONFIRM PROFILE', 'YES, ADD DETAILS', 'CV ONLY', 'KEEP CV ONLY', 'DO NOT ADD DETAILS'] }
+                : { type: 'choice', values: ['CV', 'RESUME', 'QUALIFICATION', 'CERTIFICATE', 'REFERENCE', 'OTHER'] },
+              knownFields: [savedWhatsAppSession.pendingDocumentIntake.fileName].filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingLeverQuestions?.applicationId) {
+            const pending = savedWhatsAppSession.pendingLeverQuestions;
+            const question = pending.questions?.[pending.index || 0];
+            if (question) return {
+              type: 'employer-application-questions',
+              step: String(pending.index || 0),
+              stateVersion: Number(pending.stateVersion) || 1,
+              currentQuestion: question.label,
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              knownFields: [pending.title, pending.companyName, pending.applicationRef].filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingLeverQuestions?.applicationId) {
+            const pending = savedWhatsAppSession.pendingLeverQuestions;
+            const question = pending.questions?.[pending.index || 0];
+            if (question) return {
+              type: 'employer-application-questions',
+              step: String(pending.index || 0),
+              stateVersion: Number(pending.stateVersion) || 1,
+              currentQuestion: question.label,
+              answerContract: { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
+              knownFields: [pending.title, pending.companyName, pending.applicationRef].filter(Boolean)
+            };
+          }
           if (savedWhatsAppSession?.pendingDestinationClarification) {
             const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
             return {
               type: 'destination-clarification',
               step: 'AWAITING_DESTINATION_CHOICE',
+              stateVersion: Number(savedWhatsAppSession.pendingDestinationClarification.stateVersion) || 1,
               currentQuestion: 'Choose one of these destinations by number or exact service name: ' + candidates.map((item, index) => (index + 1) + '. ' + item.label).join('; '),
               answerContract: { type: 'choice', values: candidates.flatMap((item, index) => [String(index + 1), String(item.label || '').toLowerCase()]).filter(Boolean) },
               knownFields: candidates.map((item) => item.label).filter(Boolean)
             };
           }
-          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
+          if (savedWhatsAppSession?.heavyweightJourney?.destinationId) {
+            const journey = savedWhatsAppSession.heavyweightJourney;
+            const guide = getHeavyweightGuide(journey.destinationId);
+            const currentStep = guide?.steps?.[Number(journey.stepIndex) || 0];
+            if (currentStep) return {
+              type: journey.status === 'PAUSED' ? 'paused-heavyweight-guide' : 'heavyweight-guide',
+              step: String(journey.stepIndex || 0),
+              stateVersion: Number(journey.stateVersion) || null,
+              currentQuestion: journey.status === 'PAUSED'
+                ? 'This preparation journey is paused. The user may resume this exact journey, or choose another saved task. Do not treat a new request as an answer to the paused question.'
+                : currentStep.question,
+              answerContract: journey.status === 'PAUSED'
+                ? { type: 'choice', values: ['resume', 'my tasks', ...(savedWhatsAppSession.pendingOrchestration?.tasks || []).filter(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status)).map(item => String(item.id))] }
+                : { type: 'free_text', maxLength: 600, sensitiveDataForbidden: true },
+              knownFields: Object.keys(journey.answers || {})
+            };
+          }
+          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.some(item => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status))) {
             const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
             const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
             return {
               type: 'universal-task-plan',
               step: 'AWAITING_TASK_SELECTION',
+              stateVersion: Number(savedWhatsAppSession.pendingOrchestration.version) || 1,
               currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task, next task, restart task plus its number, or mark a task done. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
               answerContract: { type: 'choice', values: [...waiting.flatMap((item) => [String(item.id), 'restart task ' + item.id, 'mark task ' + item.id + ' done']), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
             };
           }
+          if (savedWhatsAppSession?.pausedStep?.step) return {
+            type: 'paused-session-step',
+            step: savedWhatsAppSession.pausedStep.step,
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'A previous WhatsApp task is paused. The user may say RESUME to continue that exact step or CANCEL to abandon it. Do not treat unrelated text as an answer to the paused step.',
+            answerContract: { type: 'choice', values: ['resume', 'cancel'] },
+            knownFields: [savedWhatsAppSession.pausedStep.step]
+          };
           if (savedWhatsAppSession?.flow) {
             const flow = savedWhatsAppSession.flow;
             const ruleBook = getRuleBookFlow(flow.rb);
             const problem = ruleBook?.problems?.find((item) => item.id === flow.problem);
-            const currentQuestion = problem?.questions?.[Number(flow.stepIndex) || 0]?.prompt ||
-              ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question ||
-              'Answer the current question in your saved guided task, or say CANCEL to stop.';
+            const currentQuestion = !flow.problem
+              ? ruleBook?.clarifyQuestion || flow.currentQuestion || flow.question || 'Describe what is happening in your saved guided task.'
+              : problem?.questions?.[Number(flow.stepIndex ?? flow.i) || 0]?.prompt || flow.currentQuestion || flow.question ||
+                'Answer the current question in your saved guided task, or say CANCEL to stop.';
             return {
               type: 'guided-rulebook-flow',
-              step: String(flow.stepIndex ?? 'IN_PROGRESS'),
+              step: String(flow.stepIndex ?? flow.i ?? 'IN_PROGRESS'),
+              stateVersion: Number(flow.stateVersion) || 1,
               currentQuestion: String(currentQuestion),
+              answerContract: !flow.problem
+                ? { type: 'choice', values: (ruleBook?.problems || []).map(item => item.id.toLowerCase()) }
+                : { type: 'free_text', maxLength: 1000, sensitiveDataForbidden: true },
               knownFields: Object.keys(flow.answers || {})
             };
           }
@@ -1210,14 +1341,44 @@ export default {
             return {
               type: 'employer-registration',
               step: String(draft.step || 'IN_PROGRESS'),
-              currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              stateVersion: Number(draft.stateVersion) || 1,
+              currentQuestion: draft.step === 'REVIEW'
+                ? 'The employer registration details have been collected and are shown for review. Reply SUBMIT EMPLOYER REGISTRATION to submit these exact details, or CANCEL to stop.'
+                : prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              answerContract: draft.step === 'REVIEW' ? { type: 'choice', values: ['submit employer registration', 'cancel'] } : { type: 'free_text', maxLength: 1000 },
               knownFields: Object.keys(draft.data || {})
             };
           }
+          if (savedWhatsAppSession?.businessStep) return {
+            type: 'business-agent-draft',
+            step: String(savedWhatsAppSession.businessStep),
+            stateVersion: Number(savedWhatsAppSession.businessStepVersion) || 1,
+            currentQuestion: savedWhatsAppSession.businessStep === 'AWAITING_BIZ_NAME'
+              ? 'What is the official name of your business or shop?'
+              : 'List the products or services your business offers. Include prices only where you have confirmed them.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
+            knownFields: [savedWhatsAppSession.businessName].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.foodRecommendationPending) return {
+            type: 'food-discovery-budget',
+            step: 'AWAITING_BUDGET',
+            currentQuestion: 'What is your food budget?',
+            answerContract: { type: 'free_text', maxLength: 32 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.foodRecommendationAwaitingFoodType) return {
+            type: 'food-discovery-type',
+            step: 'AWAITING_FOOD_TYPE',
+            currentQuestion: 'What kind of food are you in the mood for?',
+            answerContract: { type: 'free_text', maxLength: 80 },
+            knownFields: [savedWhatsAppSession.foodRecommendationBudgetCents].filter(Boolean)
+          };
           if (savedWhatsAppSession?.restaurantMenuStep) return {
             type: 'restaurant-menu-journey',
             step: String(savedWhatsAppSession.restaurantMenuStep),
+            stateVersion: Number(savedWhatsAppSession.restaurantMenuStateVersion) || 1,
             currentQuestion: 'Continue the current restaurant menu setup or correction step. Reply with the requested menu details, or CANCEL to stop.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
             knownFields: Object.keys(savedWhatsAppSession.restaurantMenuDraft || {})
           };
           if (savedWhatsAppSession?.cvAwaiting) return {
@@ -1226,13 +1387,46 @@ export default {
             currentQuestion: 'Describe your actual work history and practical skills. If you have never worked, say so.',
             knownFields: []
           };
+          if (savedWhatsAppSession?.step === 'AWAITING_NEW_ADDRESS') return {
+            type: 'delivery-address-intake',
+            step: 'AWAITING_NEW_ADDRESS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'What is the full delivery address, including street or building, suburb and city?',
+            answerContract: { type: 'free_text', maxLength: 240, sensitiveDataForbidden: true },
+            knownFields: [savedWhatsAppSession.activeAddress].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_P2P_LISTING_DETAILS') return {
+            type: 'p2p-listing-intake',
+            step: 'AWAITING_P2P_LISTING_DETAILS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Describe the item you are selling, its exact asking price in rand, and its category. Do not omit the price.',
+            answerContract: { type: 'free_text', maxLength: 500 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_PROACTIVE_CLARIFICATION') return {
+            type: 'product-clarification',
+            step: 'AWAITING_PROACTIVE_CLARIFICATION',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Provide the missing product details needed to identify the exact item, such as model, brand, size or intended use.',
+            answerContract: { type: 'free_text', maxLength: 300 },
+            knownFields: [savedWhatsAppSession.vagueQuery].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'STATE_CART_REVIEW') return {
+            type: 'cart-review',
+            step: 'STATE_CART_REVIEW',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Your basket is ready for review. Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.',
+            answerContract: { type: 'choice', values: ['checkout basket'] },
+            knownFields: (savedWhatsAppSession.cart || []).map(item => item.name).filter(Boolean)
+          };
           if (savedWhatsAppSession?.driveBrowseDraft || savedWhatsAppSession?.driveFileResults ||
               savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
               savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
               savedWhatsAppSession?.gmailInboxResults || savedWhatsAppSession?.universalEmailDraft ||
-              savedWhatsAppSession?.workspaceDraft || savedWhatsAppSession?.pendingDocumentIntake) return {
+              savedWhatsAppSession?.workspaceDraft) return {
             type: 'google-workspace-journey',
             step: 'IN_PROGRESS',
+            stateVersion: String(savedWhatsAppSession.workspaceStateVersion || 1),
             currentQuestion: 'Answer the current Google Workspace question or preview. If you are asking for a different task, say so clearly; do not force it into this draft.',
             knownFields: ['Google Workspace draft or selection']
           };
@@ -1240,9 +1434,9 @@ export default {
         })();
         const activeJourneyContext = whatsappJourney ||
           (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-            ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
+            ? { type: 'employment', step: savedEmploymentState.step, stateVersion: Number(savedEmploymentState.stateVersion) || 1, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
             : null);
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (!locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
@@ -1266,6 +1460,7 @@ export default {
           messageId: interpretationMessageId,
           actorId: sender,
           rawText: incomingForIntent,
+          stateVersion: activeJourneyContext?.stateVersion ?? null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
@@ -1273,10 +1468,17 @@ export default {
           : null;
         const frontDoorTasks = interpretationEnvelope?.tasks || [];
         const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (frontDoorAiFailure && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        // Enforce the foundational no-professional-advice rule before ANY
+        // worker-level Google, employment, provider or session side effect.
+        // The session engine repeats this gate as defence in depth.
+        if (isProfessionalAdviceRequest(frontDoorInterpretation)) {
+          await transportAdapter.sendMessage(sender, { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'professional-advice-routed', status: 'SAFE_REFERRAL_ONLY' }), { headers: { 'Content-Type': 'application/json' } });
         }
         // Google account actions are dispatched only after AI has classified the
         // user's message into a dedicated capability intent. Natural-language
@@ -1333,14 +1535,10 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && Number(interpretationEnvelope?.stateVersion) === (Number(consentState.stateVersion) || 1) && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
         }
         if (isJobSearchRequest && !env?.DB?.prepare) {
@@ -1348,7 +1546,9 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
+        const hasOfficialPortalReport = frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action === 'REPORT_SUBMITTED' && task.entities?.reference);
+        const hasOfficialPortalStatus = Boolean(savedWhatsAppSession?.pendingAgentExecution) && frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && !task.entities?.applicationRef && task.entities?.action !== 'REPORT_SUBMITTED');
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && !hasOfficialPortalReport && !hasOfficialPortalStatus && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
@@ -1361,7 +1561,8 @@ export default {
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true &&
+            Number(interpretationEnvelope?.stateVersion) === (Number(onboardingState.stateVersion) || 1);
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer
@@ -1459,40 +1660,6 @@ export default {
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
-          } else if (
-            hasSavedJobState &&
-            onboardingState.step === 'COMPLETED' &&
-            YES_JOB_CONSENT.test(incoming) &&
-            onboardingState.data?.applicationMandate === true
-          ) {
-            // A repeated YES after consent was saved is an idempotent confirmation,
-            // never a fresh general-assistant intent (which could switch journeys).
-            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-            if (!baseProfile.name) {
-              employmentReply = 'Your job-search permission is already saved. Complete your basic mrAI profile with your name, then send *find jobs* to continue.';
-            } else {
-              const saved = await employment.upsertCandidate({
-                phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
-              });
-              if (!saved.success) {
-                employmentReply = 'Your YES permission is saved, but I could not refresh your job profile yet. Your answers are safe. Send *find jobs* to retry.';
-              } else if (saved.authorised === true) {
-                const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
-                const pending = await employment.getPendingApplications(sender, { limit: 5 });
-                employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
-                  : queued.status === 'NO_MATCHING_VACANCIES'
-                    ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
-                    : 'Your job-search permission is already saved. No applications are waiting for approval.';
-              } else {
-                employmentStage = 'find-matching-vacancies';
-                const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
-                employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
-                  : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
-              }
-            }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -1613,25 +1780,33 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
-          } else if (/^cv approved$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'APPROVE')) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else if (onboardingState.data?.cvApproval !== 'PENDING_REVIEW' ||
+                !/^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
+              employmentReply = 'There is no current CV draft awaiting your review. Nothing has been approved. Send *send my CV* to generate a fresh draft.';
             } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'APPROVED';
+              onboardingState.data.cvApprovedHash = onboardingState.data.cvDraftHash;
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
+              employmentReply = 'Your exact current CV draft is approved. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
-          } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
-            if (hasSavedJobState) {
+          } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'REJECT')) {
+            if (hasSavedJobState && onboardingState.data?.cvApproval === 'PENDING_REVIEW' &&
+                /^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
+              onboardingState.data.cvApprovedHash = null;
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your current CV draft is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
+            } else {
+              employmentReply = 'There is no current CV draft awaiting review. Nothing has been changed. Send *send my CV* to generate a fresh draft.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
-          } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_MANDATE' && String(task.entities?.action || '').toUpperCase() === 'REVOKE')) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
               if (hasSavedJobState) {
@@ -1647,7 +1822,7 @@ export default {
                 ? 'I could not find a registered job profile to revoke.'
                 : 'I could not confirm the permission change. Nothing has been reported as revoked; please try again or contact support.';
             }
-          } else if (/^enable job applications$/i.test(incoming)) {
+          } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_MANDATE' && String(task.entities?.action || '').toUpperCase() === 'ENABLE')) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'First send *find jobs* and complete your job-seeker profile. Then you can enable application preparation.';
             } else {
@@ -1657,10 +1832,11 @@ export default {
               employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
             }
           } else {
-            const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
-            const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            if (approveMatch) {
-              const result = await employment.approveApplication(sender, approveMatch[2]);
+            const applicationDecision = frontDoorTasks.find(task => task.intent === 'JOB_APPLICATION_DECISION');
+            const applicationAction = String(applicationDecision?.entities?.action || '').toUpperCase();
+            const applicationRef = String(applicationDecision?.entities?.applicationRef || '').trim();
+            if (applicationAction === 'APPROVE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
+              const result = await employment.approveApplication(sender, applicationRef);
               employmentReply = result.success
                 ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                 : result.status === 'VACANCY_STALE'
@@ -1668,26 +1844,37 @@ export default {
                   : result.status === 'APPLICATION_NOT_FOUND'
                     ? 'I could not find that application reference on your account. Please check the reference and try again.'
                     : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
-            } else if (declineMatch) {
-              const result = await employment.declineApplication(sender, declineMatch[2]);
+            } else if (applicationAction === 'DECLINE' && /^MR-[A-Z0-9-]+$/i.test(applicationRef)) {
+              const result = await employment.declineApplication(sender, applicationRef);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
-            } else if (/^my job applications$/i.test(incoming)) {
+            } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATIONS_STATUS' && task.entities?.action !== 'REPORT_SUBMITTED' && (!savedWhatsAppSession?.pendingAgentExecution || task.entities?.applicationRef))) {
               const journey = await employment.getCandidateJourney(sender);
               employmentReply = journey.success && journey.applications.length
                 ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
-            } else {
+            } else if (isActiveJourneyAnswer) {
               const pending = await employment.getPendingLeverQuestions(sender);
-              if (pending.pending) {
+              if (pending.pending && Number(interpretationEnvelope?.stateVersion) === (Number(savedWhatsAppSession?.pendingLeverQuestions?.stateVersion) || 1) &&
+                  pending.pending.applicationId === savedWhatsAppSession?.pendingLeverQuestions?.applicationId &&
+                  Number(pending.pending.index) === Number(savedWhatsAppSession?.pendingLeverQuestions?.index)) {
                 const question = pending.pending.questions[pending.pending.index];
                 const saved = await employment.saveCandidateApplicationAnswer(sender, {
                   ...question, applicationId: pending.pending.applicationId
                 }, incoming);
                 if (saved.status === 'APPLICATION_RESUMED') {
+                  const currentSession = await sessionEngine.getSession(sender);
+                  delete currentSession.pendingLeverQuestions;
+                  await sessionEngine.saveSession(sender, currentSession);
                   employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
                 } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
                   const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
                   await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                  const updatedPending = await employment.getPendingLeverQuestions(sender);
+                  if (updatedPending.pending) {
+                    const currentSession = await sessionEngine.getSession(sender);
+                    currentSession.pendingLeverQuestions = { ...updatedPending.pending, stateVersion: Number(updatedPending.pending.stateVersion) || 1 };
+                    await sessionEngine.saveSession(sender, currentSession);
+                  }
                   const nextQuestion = pending.pending.questions[nextIndex];
                   employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
                 } else if (saved.success) {
@@ -1695,7 +1882,11 @@ export default {
                 } else {
                   employmentReply = 'I could not safely save that answer. Please try again.';
                 }
+              } else {
+                employmentReply = 'I could not find an active employer question to attach that answer to. Nothing was saved.';
               }
+            } else if (applicationDecision || frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_DECISION')) {
+              employmentReply = 'I could not verify the exact application reference and decision. Nothing was approved or declined.';
             }
           }
           if (isJobSearchRequest && !employmentReply) {
@@ -1728,6 +1919,16 @@ export default {
         // Reuse the front-door interpretation; never make a second, competing
         // classification for the same WhatsApp message.
         let aiUsedForReply = false;
+        // This safety classifier is available whenever the AI binding exists;
+        // it does not depend on the user-profile KV being configured.
+        if (env?.AI) {
+          sessionEngine.aiStandaloneInterpreter = async (txt) => {
+            aiUsedForReply = true;
+            const result = await interpretMessage(env, txt);
+            try { await logInterpretation(env?.SESSIONS_KV, sender, txt, result); } catch (_) {}
+            return result;
+          };
+        }
         if (env?.AI && env?.USERS_KV) {
           sessionEngine.aiInterpreter = async (txt) => {
             aiUsedForReply = true;
@@ -2026,19 +2227,6 @@ export default {
 
       // Do not create generic ledger entries here: the old 70/30 split was
       // unrelated to actual order terms and could fabricate settlement records.
-      if (txId.includes('concierge')) {
-        const sessionEngine = new WhatsAppSessionEngine(env?.SESSIONS_KV, env?.USERS_KV, env?.CATALOG_CACHE_KV, env?.DB);
-        const flightScreen = await sessionEngine.processConciergePaymentWebhook({
-          reference: txId,
-          amountCents,
-          gateway: 'PAYSTACK',
-          isSuccess: true
-        });
-
-        await idempotency.complete(`paystack_${eventId}`, { processed: true, flightScreen });
-        return new Response(JSON.stringify({ status: 'success', eventProcessed: eventType, flightScreen }), { headers: { 'Content-Type': 'application/json' } });
-      }
-
       // A genuine successful charge with no matching internal order is not
       // silently discarded. Persist a minimal reconciliation record before
       // acknowledging Paystack; never call it an internally recorded payment.

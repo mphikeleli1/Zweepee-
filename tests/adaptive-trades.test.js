@@ -5,14 +5,14 @@ import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { totals } from '../src/lib/quoteRuleBook.js';
 
 test('trade already identified in the opening message is not asked again', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote for my client", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote for my client", 'B', { trade: 'plumber' }, 'QUOTE');
   assert.equal(started.state.answers.trade, 'plumber');
   assert.match(started.text, /business name/i);
   assert.doesNotMatch(started.text, /What trade are you/i);
 });
 
 test('advanced engineer receives technical scope and BOQ prompts', () => {
-  const started = startFlow(TRADES, "I'm a civil engineer preparing a quote for a client", 'B');
+  const started = startFlow(TRADES, "I'm a civil engineer preparing a quote for a client", 'B', null, 'QUOTE');
   assert.equal(started.state.ctx.profile, 'ADVANCED');
   assert.match(started.text, /What trade are you/i);
   let state = started.state;
@@ -32,7 +32,7 @@ test('advanced engineer receives technical scope and BOQ prompts', () => {
 });
 
 test('ordinary tradesperson receives plain-language scope prompt', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   assert.equal(started.state.ctx.profile, 'TRADE');
   assert.match(started.text, /business name/i);
   let state = started.state;
@@ -43,7 +43,7 @@ test('ordinary tradesperson receives plain-language scope prompt', () => {
 });
 
 test('job scope and site location are collected as separate required answers', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
@@ -62,7 +62,7 @@ test('quote arithmetic remains exact and independent of conversation profile', (
 
 
 test('advanced concrete scope is accepted and prompts for site details next', () => {
-  const started = startFlow(TRADES, 'I am a civil engineer preparing a quote', 'B');
+  const started = startFlow(TRADES, 'I am a civil engineer preparing a quote', 'B', null, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'civil engineer').state;
   state = stepFlow(TRADES, state, 'Engineering Works').state;
@@ -74,7 +74,7 @@ test('advanced concrete scope is accepted and prompts for site details next', ()
 });
 
 test('ambiguous scope is rejected instead of silently quoted', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
@@ -85,7 +85,7 @@ test('ambiguous scope is rejected instead of silently quoted', () => {
 });
 
 test('vague location such as near me is rejected, while a suburb is accepted', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
@@ -99,7 +99,7 @@ test('vague location such as near me is rejected, while a suburb is accepted', (
 });
 
 test('validity cannot be skipped and common spoken periods are deterministic', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
@@ -116,7 +116,7 @@ test('validity cannot be skipped and common spoken periods are deterministic', (
 });
 
 test('completed quote includes separately captured site location and no invented validity', () => {
-  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+  const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
   let state = started.state;
   state = stepFlow(TRADES, state, 'My Plumbing').state;
   state = stepFlow(TRADES, state, 'no').state;
@@ -143,7 +143,7 @@ test('common plumbing and electrical slang is understood without guessing', () =
     'the toilet is blocked'
   ];
   for (const scopeText of examples) {
-    const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' });
+    const started = startFlow(TRADES, "I'm a plumber, prepare a quote", 'B', { trade: 'plumber' }, 'QUOTE');
     let state = started.state;
     state = stepFlow(TRADES, state, 'My Plumbing').state;
     state = stepFlow(TRADES, state, 'no').state;

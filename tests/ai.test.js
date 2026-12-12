@@ -119,7 +119,7 @@ import { buildOrchestrationPlan, formatOrchestrationPlan } from '../src/intentLa
 test('Universal orchestration: two grounded tasks map to their established destinations', () => {
   const plan = buildOrchestrationPlan({ tasks: [
     { intent: 'TRAVEL_BOOKING', summary: 'book a flight', evidence: 'book a flight', confidence: 0.92, missing: ['departure date'] },
-    { intent: 'COMPLAINT_DISPUTE', summary: 'cancel fibre subscription', evidence: 'cancel my fibre subscription', confidence: 0.88, missing: [] }
+    { intent: 'COMPLAINT_DISPUTE', summary: 'cancel fibre subscription', evidence: 'cancel my fibre subscription', entities: { destinationId: 'SUBSCRIPTIONS' }, confidence: 0.88, missing: [] }
   ] });
   assert.equal(plan.status, 'AWAITING_TASK_SELECTION');
   assert.equal(plan.tasks.length, 2);
@@ -280,7 +280,7 @@ test('Task selection commands accept plain, start, resume and continue forms', a
 
 
 test('Universal orchestration routes fibre cancellation to its dedicated guided destination', () => {
-  const route = resolveOrchestrationRoute('COMPLAINT_DISPUTE', 'cancel my fibre subscription');
+  const route = resolveOrchestrationRoute('COMPLAINT_DISPUTE', 'cancel my fibre subscription', { destinationId: 'SUBSCRIPTIONS' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'SUBSCRIPTIONS');
   assert.equal(route.availability, 'PREPARATION_ONLY');
@@ -288,7 +288,7 @@ test('Universal orchestration routes fibre cancellation to its dedicated guided 
 
 test('Universal orchestration: heavyweight guided destinations start their dedicated journey when selected', () => {
   const [task] = buildOrchestrationTasks({ tasks: [
-    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', confidence: 0.94, missing: [] }
+    { intent: 'COMPLAINT_DISPUTE', summary: 'landlord withholding rental deposit', evidence: 'My landlord is withholding my rental deposit', entities: { destinationId: 'RENTAL_HOUSING' }, confidence: 0.94, missing: [] }
   ] });
   assert.equal(task.destinationId, 'RENTAL_HOUSING');
   assert.equal(task.route.dispatch, 'HEAVYWEIGHT_GUIDE');
@@ -311,20 +311,20 @@ test('Universal orchestration: heavyweight destination intent can resolve its de
 
 
 test('Universal orchestration: CCMA, health and legal requests enter their dedicated guided journeys', () => {
-  const ccma = resolveOrchestrationRoute('LEGAL_HELP', 'I need help with an unfair dismissal at work and CCMA referral');
+  const ccma = resolveOrchestrationRoute('LEGAL_HELP', 'I need help with an unfair dismissal at work and CCMA referral', { destinationId: 'CCMA' });
   assert.equal(ccma.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(ccma.destinationId, 'CCMA');
   const health = resolveOrchestrationRoute('HEALTH_REFERRAL', 'My medical aid rejected a PMB claim');
   assert.equal(health.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(health.destinationId, 'HEALTH');
-  const legal = resolveOrchestrationRoute('LEGAL_HELP', 'I was served with court papers and need an attorney');
+  const legal = resolveOrchestrationRoute('LEGAL_HELP', 'I was served with court papers and need an attorney', { destinationId: 'LEGAL' });
   assert.equal(legal.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(legal.destinationId, 'LEGAL');
 });
 
 
 test('Universal orchestration: municipal requests open the municipality-specific preparation journey', () => {
-  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'Tshwane water bill is incorrect and I need a billing dispute');
+  const route = resolveOrchestrationRoute('GOV_APPLICATION', 'Tshwane water bill is incorrect and I need a billing dispute', { destinationId: 'MUNICIPAL' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'MUNICIPAL');
 });
@@ -341,20 +341,20 @@ test('Orchestration task display uses the resolved destination fallback', () => 
 
 
 test('licensing and business regulatory requests route to dedicated preparation guides', () => {
-  const licensing = resolveOrchestrationRoute('GOV_APPLICATION', 'I need to renew my driving licence');
+  const licensing = resolveOrchestrationRoute('GOV_APPLICATION', 'I need to renew my driving licence', { destinationId: 'LICENSING' });
   assert.equal(licensing.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(licensing.destinationId, 'LICENSING');
-  const regulatory = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need PSIRA registration for my security company');
+  const regulatory = resolveOrchestrationRoute('BUSINESS_REGISTRATION', 'I need PSIRA registration for my security company', { destinationId: 'BUSINESS_REGULATORY' });
   assert.equal(regulatory.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(regulatory.destinationId, 'BUSINESS_REGULATORY');
 });
 
 
 test('agriculture and property management requests resolve to dedicated guided destinations', () => {
-  const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm');
+  const agriculture = resolveOrchestrationRoute('GOV_APPLICATION', 'I need a water use licence for my farm', { destinationId: 'AGRICULTURE' });
   assert.equal(agriculture.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(agriculture.destinationId, 'AGRICULTURE');
-  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I need a property management workflow for my residential portfolio');
+  const property = resolveOrchestrationRoute('BUSINESS_HELP', 'I need a property management workflow for my residential portfolio', { destinationId: 'PROPERTY_RENTALS' });
   assert.equal(property.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(property.destinationId, 'PROPERTY_RENTALS');
 });
@@ -374,28 +374,23 @@ test('task selection parser supports explicit restart commands', () => {
 
 
 test('legal, health and insurance intent categories resolve even when evidence is generic', () => {
-  assert.equal(resolveOrchestrationRoute('LEGAL_HELP', 'I need some legal help').destinationId, 'LEGAL');
+  assert.equal(resolveOrchestrationRoute('LEGAL_HELP', 'I need some legal help', { destinationId: 'LEGAL' }).destinationId, 'LEGAL');
   assert.equal(resolveOrchestrationRoute('HEALTH_REFERRAL', 'I need help with a health services issue').destinationId, 'HEALTH');
   assert.equal(resolveOrchestrationRoute('INSURANCE', 'I need help with insurance').destinationId, 'FINANCIAL_REFERRALS');
 });
 
 
 test('stokvel administration requests route to a guided preparation journey', () => {
-  const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel');
+  const route = resolveOrchestrationRoute('BUSINESS_HELP', 'Help me set up rules and records for our stokvel', { destinationId: 'STOKVEL' });
   assert.equal(route.dispatch, 'HEAVYWEIGHT_GUIDE');
   assert.equal(route.destinationId, 'STOKVEL');
 });
 
 
-test('ambiguous destination matches require explicit user clarification', () => {
+test('destination choice is supplied by AI, never inferred from overlapping raw phrases', () => {
   const route = resolveOrchestrationRoute('TRAVEL_BOOKING', 'flight hotel');
-  assert.equal(route.dispatch, 'DESTINATION_CLARIFICATION');
-  assert.deepEqual(route.candidates.map((candidate) => candidate.id).sort(), ['ACCOMMODATION_BOOKING', 'TRAVEL']);
-  const [task] = buildOrchestrationTasks({ tasks: [{ intent: 'TRAVEL_BOOKING', summary: 'flight hotel', evidence: 'flight hotel', confidence: 0.95 }] });
-  assert.equal(task.route.dispatch, 'DESTINATION_CLARIFICATION');
-  assert.equal(task.destination, 'Needs destination clarification');
-  assert.equal(task.destinationOptions.length, 2);
-  assert.equal(task.providerStatus, 'DESTINATION_NEEDS_CLARIFICATION');
+  assert.equal(route.dispatch, 'TRAVEL_UNAVAILABLE');
+  assert.equal(route.destinationId, 'TRAVEL');
 });
 
 
@@ -433,7 +428,9 @@ test('AI active journey: only a grounded explicit answer may continue the curren
   ], active_journey_response: { is_answer: false, evidence: '' } }, message);
   assert.equal(mixed.active_journey_response.is_answer, false);
   assert.equal(mixed.tasks.length, 2);
-  const answer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes');
+  const unboundAnswer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes');
+  assert.equal(unboundAnswer, null);
+  const answer = normalizeInterpretation({ language: 'en', tasks: [], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'Yes', { activeJourney: { type: 'test-journey' } });
   assert.equal(answer.active_journey_response.is_answer, true);
   const invented = normalizeInterpretation({ language: 'en', tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'KFC', evidence: 'KFC please', entities: {}, missing: [], confidence: 0.9 }], active_journey_response: { is_answer: true, evidence: 'Yes' } }, 'KFC please');
   assert.equal(invented.active_journey_response.is_answer, false);
@@ -471,4 +468,139 @@ test('AI independently checks an active answer for hidden new requests', async (
   assert.deepEqual(result.interpretation.tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
   assert.equal(result.interpretation.verification.outcome, 'new-request-detected');
   assert.equal(calls.length, 2);
+});
+
+
+test('AI active journey: a second model saying only no-new-request cannot authorise an answer', async () => {
+  const calls = [];
+  const env = { AI: { run: async (model) => {
+    calls.push(model);
+    if (calls.length === 1) return { response: JSON.stringify({
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: 'yes' }
+    }) };
+    return { response: JSON.stringify({
+      language: 'en', tasks: [{ intent: 'OTHER', summary: 'unclear', evidence: 'Yes', entities: {}, missing: [], confidence: 0.9 }],
+      active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+    }) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /not independently confirmed/);
+});
+
+test('AI active journey: both models must independently confirm the exact answer and value', async () => {
+  let calls = 0;
+  const answer = {
+    language: 'en', tasks: [],
+    active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: 'yes' }
+  };
+  const env = { AI: { run: async () => {
+    calls += 1;
+    return { response: JSON.stringify(answer) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.active_journey_response.is_answer, true);
+  assert.equal(result.interpretation.active_journey_response.answer_value, 'yes');
+  assert.equal(result.interpretation.verification.outcome, 'exact-journey-answer-confirmed');
+  assert.equal(calls, 2);
+});
+
+test('AI active journey: verifier disagreement on the mapped choice fails closed', async () => {
+  let calls = 0;
+  const env = { AI: { run: async () => {
+    calls += 1;
+    return { response: JSON.stringify({
+      language: 'en', tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'Yes', answer_value: calls === 1 ? 'yes' : 'no' }
+    }) };
+  } } };
+  const result = await interpretMessage(env, 'Yes', {
+    activeJourney: { type: 'employment', step: 'EMPLOYMENT_MANDATE', currentQuestion: 'May I prepare applications?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+  });
+  assert.equal(result.ok, false);
+});
+
+
+test('AI employment controls: action enums are accepted only for their dedicated intents', () => {
+  const message = 'Please approve application MR-ABC-123 and approve my CV';
+  const parsed = { language: 'en', tasks: [
+    { intent: 'JOB_APPLICATION_DECISION', summary: 'approve application', evidence: 'approve application MR-ABC-123', entities: { action: 'APPROVE', applicationRef: 'MR-ABC-123' }, missing: [], confidence: 0.98 },
+    { intent: 'CV_REVIEW', summary: 'approve CV', evidence: 'approve my CV', entities: { action: 'APPROVE' }, missing: [], confidence: 0.97 }
+  ] };
+  const result = normalizeInterpretation(parsed, message);
+  assert.equal(result.tasks[0].entities.action, 'APPROVE');
+  assert.equal(result.tasks[0].entities.applicationRef, 'MR-ABC-123');
+  assert.equal(result.tasks[1].entities.action, 'APPROVE');
+  const wrong = normalizeInterpretation({ language: 'en', tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'food', evidence: 'approve my CV', entities: { action: 'APPROVE' }, missing: [], confidence: 0.9 }
+  ] }, 'approve my CV');
+  assert.equal(wrong.tasks[0].entities.action, undefined);
+});
+
+
+test('Production orchestration never chooses a destination from raw evidence alone', () => {
+  const [unrouted] = buildOrchestrationTasks({ tasks: [
+    { intent: 'COMPLAINT_DISPUTE', summary: 'fibre cancellation', evidence: 'cancel my fibre subscription', confidence: 0.95 }
+  ] });
+  assert.equal(unrouted.destinationId, null);
+  assert.equal(unrouted.route.dispatch, 'GUIDED_PREPARATION');
+  const [routed] = buildOrchestrationTasks({ tasks: [
+    { intent: 'COMPLAINT_DISPUTE', summary: 'fibre cancellation', evidence: 'cancel my fibre subscription',
+      entities: { destinationId: 'SUBSCRIPTIONS' }, confidence: 0.95 }
+  ] });
+  assert.equal(routed.destinationId, 'SUBSCRIPTIONS');
+  assert.equal(routed.route.dispatch, 'HEAVYWEIGHT_GUIDE');
+});
+
+
+test('AI destination IDs must belong to the category of the classified intent', () => {
+  const parsed = { language: 'en', tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'food order', evidence: 'order food',
+      entities: { destinationId: 'SARS' }, missing: [], confidence: 0.95 }
+  ] };
+  const normalized = normalizeInterpretation(parsed, 'order food');
+  assert.equal(normalized.tasks[0].entities.destinationId, undefined);
+  const [task] = buildOrchestrationTasks({ tasks: normalized.tasks });
+  assert.equal(task.destinationId, 'GROCERY');
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
+});
+
+
+test('AI Workspace routing: Google operations use bounded action enums and grounded parameters', () => {
+  const parsed = { language: 'en', tasks: [{
+    intent: 'WORKSPACE_ACTION',
+    summary: 'search Drive for invoices',
+    evidence: 'find my invoices in Google Drive',
+    entities: { action: 'SEARCH_DRIVE', query: 'invoices', invented: 'another person file' },
+    missing: [], confidence: 0.97
+  }] };
+  const result = normalizeInterpretation(parsed, 'find my invoices in Google Drive');
+  assert.equal(result.tasks[0].entities.action, 'SEARCH_DRIVE');
+  assert.equal(result.tasks[0].entities.query, 'invoices');
+  assert.equal(result.tasks[0].entities.invented, undefined);
+
+  const invalid = normalizeInterpretation({ language: 'en', tasks: [{
+    intent: 'WORKSPACE_ACTION', summary: 'delete', evidence: 'delete a file',
+    entities: { action: 'TRANSFER_MONEY' }, missing: [], confidence: 0.97
+  }] }, 'delete a file');
+  assert.equal(invalid.tasks[0].entities.action, undefined);
+});
+
+
+test('Google Workspace actions can be selected from a multi-intent plan through the session dispatcher', () => {
+  const route = resolveOrchestrationRoute('WORKSPACE_ACTION', 'find my invoices in Google Drive');
+  assert.equal(route.handler, 'WORK_SESSION');
+  assert.equal(route.dispatch, 'SESSION_DISPATCH');
+  assert.equal(route.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
+  const [task] = buildOrchestrationTasks({ tasks: [{
+    intent: 'WORKSPACE_ACTION', summary: 'search Drive', evidence: 'find my invoices in Google Drive',
+    confidence: 0.97, entities: { action: 'SEARCH_DRIVE', query: 'invoices' }, missing: []
+  }] });
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
 });

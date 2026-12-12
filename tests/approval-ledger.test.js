@@ -4,59 +4,93 @@ import { reserveActionApproval, consumeActionApproval, releaseActionApproval, ha
 
 function lockDb() {
   const rows = new Map();
+  const tombstones = new Map();
   const statements = [];
-  return {
+  const db = {
     rows,
+    tombstones,
     statements,
     prepare(sql) {
       return {
         bind(...args) {
-          statements.push({ sql, args });
-          return {
+          const statement = {
+            sql,
+            args,
             async run() {
               if (sql.includes('INSERT INTO mrai_action_approval_locks')) {
                 const [userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, createdAt] = args;
+                if (tombstones.has(approvalId)) return { meta: { changes: 0 } };
+                if ([...rows.values()].some((row) => row.approvalId === approvalId && row.userId !== userId)) return { meta: { changes: 0 } };
                 const existing = rows.get(userId);
                 const sameLiveReservation = existing &&
                   existing.approvalId === approvalId && existing.domain === domain &&
                   existing.action === action && existing.resourceId === resourceId &&
                   existing.payloadHash === payloadHash && existing.expiresAt === expiresAt &&
                   existing.expiresAt > createdAt;
-                if (existing && existing.expiresAt > createdAt && !sameLiveReservation) {
-                  return { meta: { changes: 0 } };
-                }
+                if (existing && existing.expiresAt > createdAt && !sameLiveReservation) return { meta: { changes: 0 } };
                 rows.set(userId, { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, createdAt });
                 return { meta: { changes: 1 } };
               }
-              if (sql.includes('DELETE FROM mrai_action_approval_locks')) {
-                const [userId, approvalId, domain, action, resourceId, payloadHash] = args;
+              if (sql.includes('INSERT INTO mrai_action_approval_tombstones') && args.length === 3) {
+                const [terminalAt, userId, expiredBefore] = args;
                 const row = rows.get(userId);
-                if (row && row.approvalId === approvalId && row.domain === domain &&
-                    row.action === action && row.resourceId === resourceId && row.payloadHash === payloadHash) {
-                  rows.delete(userId);
-                  return { meta: { changes: 1 } };
+                if (!row || row.expiresAt > expiredBefore || tombstones.has(row.approvalId)) return { meta: { changes: 0 } };
+                tombstones.set(row.approvalId, { ...row, terminalState: 'EXPIRED', terminalAt });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('INSERT INTO mrai_action_approval_tombstones')) {
+                const [terminalState, terminalAt, userId, approvalId, domain, action, resourceId, payloadHash, requireBefore] = args;
+                const row = rows.get(userId);
+                if (!row || row.approvalId !== approvalId || row.domain !== domain ||
+                    row.action !== action || row.resourceId !== resourceId || row.payloadHash !== payloadHash ||
+                    (requireBefore !== undefined && row.expiresAt <= requireBefore) || tombstones.has(approvalId)) {
+                  return { meta: { changes: 0 } };
                 }
-                return { meta: { changes: 0 } };
+                tombstones.set(approvalId, { ...row, terminalState, terminalAt });
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('DELETE FROM mrai_action_approval_locks')) {
+                if (sql.includes("terminal_state = 'EXPIRED'")) {
+                  const [userId, now] = args;
+                  let removed = 0;
+                  const row = rows.get(userId);
+                  if (row && row.expiresAt <= now && tombstones.get(row.approvalId)?.terminalState === 'EXPIRED') {
+                    rows.delete(userId);
+                    removed = 1;
+                  }
+                  return { meta: { changes: removed } };
+                }
+                const [userId, approvalId, domain, action, resourceId, payloadHash] = args;
+                const hasExpiry = args.length === 15;
+                const now = hasExpiry ? args[6] : null;
+                const terminalState = args[hasExpiry ? 13 : 12];
+                const terminalAt = args[hasExpiry ? 14 : 13];
+                const row = rows.get(userId);
+                const tombstone = tombstones.get(approvalId);
+                if (!row || row.approvalId !== approvalId || row.domain !== domain ||
+                    row.action !== action || row.resourceId !== resourceId || row.payloadHash !== payloadHash ||
+                    (hasExpiry && row.expiresAt <= now) || !tombstone ||
+                    tombstone.terminalState !== terminalState || tombstone.terminalAt !== terminalAt ||
+                    tombstone.payloadHash !== payloadHash) return { meta: { changes: 0 } };
+                rows.delete(userId);
+                return { meta: { changes: 1 } };
               }
               return { meta: { changes: 0 } };
             },
-            async first() {
-              if (sql.includes('DELETE FROM mrai_action_approval_locks')) {
-                const [userId, approvalId, domain, action, resourceId, now, hash] = args;
-                const row = rows.get(userId);
-                if (!row || row.approvalId !== approvalId || row.domain !== domain ||
-                    row.action !== action || row.resourceId !== resourceId || row.expiresAt <= now ||
-                    (hash != null && row.payloadHash !== hash)) return null;
-                rows.delete(userId);
-                return { ...row };
-              }
-              return null;
-            }
+            async first() { return null; }
           };
+          statements.push({ sql, args });
+          return statement;
         }
       };
+    },
+    async batch(batchStatements) {
+      const results = [];
+      for (const statement of batchStatements) results.push(await statement.run());
+      return results;
     }
   };
+  return db;
 }
 
 test('only one live approval reservation can exist per actor across capabilities', async () => {
@@ -69,7 +103,7 @@ test('only one live approval reservation can exist per actor across capabilities
   });
   const competing = await reserveActionApproval(db, {
     userId: '27820000000', approvalId: 'execution-1', domain: 'UNIVERSAL_EXECUTION',
-    action: 'gmail.send', resourceId: 'execution-1', payloadHash: 'different',
+    action: 'gmail.send', resourceId: 'execution-1', payloadHash: 'b'.repeat(64),
     expiresAt: 3000, now: 1001
   });
   assert.equal(first, true);
@@ -81,61 +115,74 @@ test('approval consumption requires exact actor, capability, resource, hash and 
   const db = lockDb();
   await reserveActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION',
-    action: 'gmail.send', resourceId: 'execution-2', payloadHash: 'expected',
+    action: 'gmail.send', resourceId: 'execution-2', payloadHash: 'a'.repeat(64),
     expiresAt: 5000, now: 1000
   });
   assert.equal(await consumeActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'SENTINEL', action: 'gmail.send',
-    resourceId: 'execution-2', payloadHash: 'expected', now: 2000
+    resourceId: 'execution-2', payloadHash: 'a'.repeat(64), now: 2000
   }), null);
   assert.equal(await consumeActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
-    resourceId: 'another-execution', payloadHash: 'expected', now: 2000
+    resourceId: 'another-execution', payloadHash: 'a'.repeat(64), now: 2000
   }), null);
   assert.equal(await consumeActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
-    resourceId: 'execution-2', payloadHash: 'wrong', now: 2000
+    resourceId: 'execution-2', payloadHash: 'b'.repeat(64), now: 2000
   }), null);
   assert.equal(await consumeActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.delete',
-    resourceId: 'execution-2', payloadHash: 'expected', now: 2000
+    resourceId: 'execution-2', payloadHash: 'a'.repeat(64), now: 2000
   }), null);
   assert.ok(await consumeActionApproval(db, {
     userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION', action: 'gmail.send',
-    resourceId: 'execution-2', payloadHash: 'expected', now: 4999
+    resourceId: 'execution-2', payloadHash: 'a'.repeat(64), now: 4999
   }));
   assert.equal(db.rows.size, 0);
+  assert.equal(db.tombstones.get('execution-2')?.terminalState, 'CONSUMED');
+  assert.equal(await reserveActionApproval(db, {
+    userId: '27820000001', approvalId: 'execution-2', domain: 'UNIVERSAL_EXECUTION',
+    action: 'gmail.send', resourceId: 'execution-2', payloadHash: 'a'.repeat(64),
+    expiresAt: 6000, now: 5000
+  }), false);
 });
 
 test('expired reservation can be replaced but an active reservation cannot be overwritten', async () => {
   const db = lockDb();
   const reserve = (approvalId, now) => reserveActionApproval(db, {
     userId: '27820000002', approvalId, domain: 'SENTINEL', action: 'SEND_MESSAGE',
-    resourceId: approvalId, payloadHash: approvalId, expiresAt: now + 100, now
+    resourceId: approvalId, payloadHash: 'e'.repeat(64), expiresAt: now + 100, now
   });
   assert.equal(await reserve('old', 1000), true);
   assert.equal(await reserve('new-too-early', 1050), false);
   assert.equal(await reserve('new-after-expiry', 1100), true);
   assert.equal(db.rows.get('27820000002').approvalId, 'new-after-expiry');
+  assert.equal(db.tombstones.get('old')?.terminalState, 'EXPIRED');
+  assert.equal(await reserve('old', 1200), false);
 });
 
 test('release requires exact actor, approval, domain, action, resource and payload hash', async () => {
   const db = lockDb();
   await reserveActionApproval(db, {
     userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL',
-    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'h1',
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'c'.repeat(64),
     expiresAt: 5000, now: 1000
   });
   const exact = {
     userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL',
-    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'h1'
+    action: 'SEND_MESSAGE', resourceId: 'r1', payloadHash: 'c'.repeat(64)
   };
   assert.equal(await releaseActionApproval(db, { ...exact, approvalId: 'wrong-id' }), false);
   assert.equal(await releaseActionApproval(db, { ...exact, action: 'DELETE_ACCOUNT' }), false);
   assert.equal(await releaseActionApproval(db, { ...exact, resourceId: 'other-resource' }), false);
-  assert.equal(await releaseActionApproval(db, { ...exact, payloadHash: 'wrong-hash' }), false);
+  assert.equal(await releaseActionApproval(db, { ...exact, payloadHash: 'd'.repeat(64) }), false);
   assert.equal(await releaseActionApproval(db, exact), true);
   assert.equal(db.rows.size, 0);
+  assert.equal(db.tombstones.get('a1')?.terminalState, 'RELEASED');
+  assert.equal(await reserveActionApproval(db, {
+    userId: '27820000003', approvalId: 'a1', domain: 'SENTINEL', action: 'SEND_MESSAGE',
+    resourceId: 'r1', payloadHash: 'c'.repeat(64), expiresAt: 6000, now: 2000
+  }), false);
 });
 
 test('actor canonicalisation accepts individual WhatsApp JIDs and E.164 numbers but rejects malformed or group IDs', async () => {
@@ -174,4 +221,21 @@ test('same exact live approval reservation can be resumed after an interrupted c
   assert.equal(await reserveActionApproval(db, {
     ...args, action: 'DIFFERENT_ACTION', now: 2001
   }), false);
+});
+
+test('approval reservations and consumption reject missing or malformed payload hashes', async () => {
+  const db = lockDb();
+  const base = {
+    userId: '27820000010', approvalId: 'hash-required', domain: 'SENTINEL',
+    action: 'SEND_MESSAGE', resourceId: 'message-1', expiresAt: 5000, now: 1000
+  };
+  await assert.rejects(reserveActionApproval(db, { ...base, payloadHash: undefined }), /payloadHash/);
+  await assert.rejects(reserveActionApproval(db, { ...base, payloadHash: 'not-a-hash' }), /payloadHash/);
+  await assert.rejects(consumeActionApproval(db, {
+    ...base, payloadHash: undefined
+  }), /payloadHash/);
+  await assert.rejects(consumeActionApproval(db, {
+    ...base, payloadHash: 'f'.repeat(63)
+  }), /payloadHash/);
+  assert.equal(db.rows.size, 0);
 });

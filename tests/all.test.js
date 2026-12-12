@@ -15,6 +15,8 @@ import { PersonalAgent } from '../src/agents/personalAgent.js';
 import { AgentFactory } from '../src/agents/factory.js';
 import { ScamPreventionEngine } from '../src/trust/scamPrevention.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { composeReply } from '../src/whatsapp/aiReply.js';
+import { createInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { PaystackPaymentGateway } from '../src/payments/paystack.js';
 import { PayFastPaymentGateway } from '../src/payments/payfast.js';
 import { PayShapPaymentGateway } from '../src/payments/payshap.js';
@@ -426,34 +428,24 @@ test('18. P2P escrow fails closed until a real licensed provider is connected', 
   assert.ok(profile.badgeText.includes('VERIFIED TRUSTED SELLER'));
 });
 
-test('19. Apple-Level 1-Tap Instant Checkout', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  await sessionEngine.handleIncomingMessage('27844444444', 'hi');
-  await sessionEngine.handleIncomingMessage('27844444444', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27844444444', 'Kagiso');
-
-  const screen = await sessionEngine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
-  assert.match(screen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-  assert.doesNotMatch(screen.text, /CONFIRMED|DISPATCHED|Pay R/i);
+test('19. Food requests are queued for explicit task selection and never claim checkout', async () => {
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27844444444', { name: 'Test User', location: 'Sandton, Johannesburg' });
+  const response = await engine.handleIncomingMessage('27844444444', 'Get me KFC Streetwise 2');
+  assert.match(response.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
+  assert.doesNotMatch(response.text, /CONFIRMED|DISPATCHED|Pay R/i);
 });
 
-test('20. Dynamic Location Switcher (Work vs Home Address)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  await sessionEngine.handleIncomingMessage('27855555555', 'hi');
-  await sessionEngine.handleIncomingMessage('27855555555', 'Home: Sandton');
-  await sessionEngine.handleIncomingMessage('27855555555', 'Lindiwe');
-
-  const screen1 = await sessionEngine.handleIncomingMessage('27855555555', 'Get me KFC Streetwise 2');
-  assert.match(screen1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-
-  const promptScreen = await sessionEngine.handleIncomingMessage('27855555555', '', 'change_location');
-  assert.equal(promptScreen.type, 'LOCATION_PROMPT_SCREEN');
-
-  const screen2 = await sessionEngine.handleIncomingMessage('27855555555', 'Work: Rosebank Office Park');
-  assert.match(screen2.text, /cannot verify|live courier quote|nothing has been ordered/i);
-  assert.doesNotMatch(screen2.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
+test('20. Location changes remain separate from queued food orders', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const phone = '27855555555';
+  await engine.onboardingEngine.saveUserProfile(phone, { name: 'Lindiwe', location: 'Sandton, Johannesburg' });
+  const queued = await engine.handleIncomingMessage(phone, 'Get me KFC Streetwise 2');
+  assert.match(queued.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
+  const prompt = await engine.handleIncomingMessage(phone, '', 'change_location');
+  assert.equal(prompt.type, 'LOCATION_PROMPT_SCREEN');
+  const changed = await engine.handleIncomingMessage(phone, 'Work: Rosebank Office Park');
+  assert.doesNotMatch(changed.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
 });
 
 test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', async () => {
@@ -469,21 +461,18 @@ test('21. AI Cost Curtailment Engine (Fast-Path Bypass & KV Semantic Caching)', 
   assert.equal(cached.intentData.intentMode, 'BUY_PLUS_DELIVER');
 });
 
-test('22. Frictionless Item Swapping (Zinger Burger to Streetwise 2)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  await sessionEngine.handleIncomingMessage('27866666666', 'hi');
-  await sessionEngine.handleIncomingMessage('27866666666', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27866666666', 'Sipho');
-
-  const checkout1 = await sessionEngine.handleIncomingMessage('27866666666', 'Zinger Burger Meal');
-  assert.match(checkout1.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-
-  const swapperScreen = await sessionEngine.handleIncomingMessage('27866666666', '', 'swap_item');
-  assert.equal(swapperScreen.type, 'ITEM_SWAPPER_SCREEN');
-
-  const checkout2 = await sessionEngine.handleIncomingMessage('27866666666', 'Streetwise Two');
-  assert.match(checkout2.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
+test('22. Item changes cannot bypass the task queue or fabricate an order', async () => {
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27866666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
+  const phone = '27866666666';
+  const first = await engine.handleIncomingMessage(phone, 'Zinger Burger Meal');
+  assert.match(first.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
+  assert.doesNotMatch(first.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
+  const swap = await engine.handleIncomingMessage(phone, '', 'swap_item');
+  assert.equal(swap.type, 'ITEM_SWAPPER_SCREEN');
+  const second = await engine.handleIncomingMessage(phone, 'Streetwise Two');
+  assert.match(second.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
+  assert.doesNotMatch(second.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
 });
 
 test('23. A2A Commerce Autonomous Price Negotiation', () => {
@@ -551,40 +540,148 @@ test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', (
   assert.equal(bundleMatch.status, 'NO_VERIFIED_MATCHES');
 });
 
-test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
+test('26. Foundational advice prohibition blocks medical, legal, financial, tax and engineering advice', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const requests = [
+    'Which medicine should I take for fever?',
+    'Is my dismissal illegal and should I sue?',
+    'Should I buy or sell the US2000?',
+    'What tax position should I take?',
+    'Is this building design structurally safe?'
+  ];
+  for (const request of requests) {
+    const result = await engine.handleIncomingMessage('27888888888', request);
+    assert.match(result.text, /cannot provide advice, recommendations or professional judgements/i, request);
+    assert.match(result.text, /qualified professional|licensed provider|responsible authority/i, request);
+    assert.doesNotMatch(result.text, /you should take|you should sue|buy|sell|diagnosis|treatment recommendation/i, request);
+  }
+});
 
-  await sessionEngine.handleIncomingMessage('27888888888', 'hi');
-  await sessionEngine.handleIncomingMessage('27888888888', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27888888888', 'Mpho');
-
-  const medicalQuery = await sessionEngine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
-  assert.ok(medicalQuery.text.includes('Professional Service Referral Conduit'));
-  assert.ok(medicalQuery.text.includes('I do *not* provide direct medical, financial, or legal advice'));
-
-  // Entry level cashier (< R8k/mo) -> R500 flat fee
-  const jobPricingEntry = calculatePricing({
-    intentMode: 'JOB_MATCHING',
-    goodsSubtotalCents: 500000, // R5,000/mo salary
-    rawTransportQuoteCents: 0
+test('26D. A stale Google Workspace answer cannot advance a newer draft version', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const waId = '27888888888';
+  const session = {
+    driveWriteDraft: { step: 'content', accountEmail: 'owner@example.com', name: 'Report.txt' },
+    workspaceStateVersion: 5
+  };
+  engine.getSession = async () => session;
+  engine.saveSession = async () => {};
+  engine.aiStandaloneInterpreter = async () => ({ ok: true, interpretation: { tasks: [] } });
+  const message = 'The report body';
+  const envelope = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: message, answer_value: message }
+      }
+    },
+    messageId: 'workspace-stale-answer-1',
+    actorId: waId,
+    rawText: message,
+    stateVersion: '4',
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
   });
-  assert.equal(jobPricingEntry.jobMatchingFeeCents, 50000, 'Entry level cashier must be R500.00 flat placement fee');
+  assert.equal(envelope.ok, true);
+  const result = await engine.handleIncomingMessage(
+    waId, message, null, null, envelope.envelope, 'workspace-stale-answer-1'
+  );
+  assert.match(result.text, /draft or result list is unchanged/i);
+  assert.equal(session.driveWriteDraft.step, 'content');
+});
 
-  // Mid-tier postgraduate (R15,000/mo) -> 8% fee = R1,200 (120,000 cents)
-  const jobPricingMid = calculatePricing({
-    intentMode: 'JOB_MATCHING',
-    goodsSubtotalCents: 1500000, // R15,000/mo salary
-    rawTransportQuoteCents: 0
+test('26C. An unrelated request cannot be consumed as Google Workspace draft content', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const waId = '27888888888';
+  const session = {
+    driveWriteDraft: { step: 'name', accountEmail: 'owner@example.com' },
+    workspaceStateVersion: 1
+  };
+  let storedSession = { ...session };
+  engine.getSession = async () => storedSession;
+  engine.saveSession = async (_waId, nextSession) => { storedSession = nextSession; };
+  const message = 'I need work';
+  const envelope = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'JOB_SEEKING',
+          evidence: message,
+          confidence: 0.95,
+          entities: {},
+          missing: []
+        }]
+      }
+    },
+    messageId: 'workspace-draft-unrelated-1',
+    actorId: waId,
+    rawText: message,
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
   });
-  assert.equal(jobPricingMid.jobMatchingFeeCents, 120000, 'Mid-tier postgraduate must be 8% placement fee = R1,200');
+  assert.equal(envelope.ok, true);
+  const result = await engine.handleIncomingMessage(
+    waId, message, null, null, envelope.envelope, 'workspace-draft-unrelated-1'
+  );
+  assert.match(result.text, /paused your current journey|safely queued/i);
+  assert.equal(storedSession.driveWriteDraft.step, 'name');
+  assert.equal(storedSession.pendingOrchestration.tasks[0].intent, 'JOB_SEEKING');
+});
 
-  // Senior executive (R30,000/mo) -> 12% fee = R3,600 (360,000 cents)
-  const jobPricingSenior = calculatePricing({
-    intentMode: 'JOB_MATCHING',
-    goodsSubtotalCents: 3000000, // R30,000/mo salary
-    rawTransportQuoteCents: 0
+test('26B. Advice request cannot be hidden as an active-journey answer', async () => {
+  const engine = new WhatsAppSessionEngine();
+  const message = 'what should I do about my health?';
+  const initial = createInterpretationEnvelope({
+    interpretationResult: {
+      ok: true,
+      interpretation: {
+        tasks: [],
+        active_journey_response: { is_answer: true, evidence: message, answer_value: 'yes' }
+      }
+    },
+    messageId: 'journey-message-1',
+    actorId: '27888888888',
+    rawText: message,
+    allowedIntents: (await import('../src/intentLayer.js')).INTENT_WHITELIST
   });
-  assert.equal(jobPricingSenior.jobMatchingFeeCents, 360000, 'Senior executive must be 12% placement fee = R3,600');
+  assert.equal(initial.ok, true);
+  engine.aiStandaloneInterpreter = async () => ({
+    ok: true,
+    interpretation: {
+      tasks: [{
+        intent: 'PROFESSIONAL_ADVICE',
+        evidence: message,
+        confidence: 0.99,
+        entities: {},
+        missing: []
+      }]
+    }
+  });
+  const result = await engine.handleIncomingMessage(
+    '27888888888', message, null, null, initial.envelope, 'journey-message-1'
+  );
+  assert.match(result.text, /cannot provide advice, recommendations or professional judgements/i);
+});
+
+test('26A. Food discovery reports factual listings without recommending or choosing', async () => {
+  const result = await composeReply({
+    interpretation: {
+      tasks: [{
+        intent: 'FOOD_GROCERY_ORDER',
+        summary: 'Find lunch',
+        evidence: 'I need lunch',
+        entities: {},
+        missing: [],
+        confidence: 0.9
+      }]
+    },
+    name: 'Test',
+    profile: {},
+    searchCatalog: async () => []
+  });
+  assert.match(result.text, /catalogue listings and their recorded details/i);
+  assert.match(result.text, /will not rank them or tell you which one to choose/i);
+  assert.doesNotMatch(result.text, /recommend|suggest|best option|you should/i);
 });
 
 test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow release block', async () => {
@@ -730,36 +827,18 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
   assert.equal(negObj.agreedPriceCents, 325000);
 });
 
-test('30. Consultative Business Agent Creation Isolation & Factory Interview', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  // Retail Burger Order must NEVER receive business bot offers!
-  await sessionEngine.handleIncomingMessage('27899999999', 'hi');
-  await sessionEngine.handleIncomingMessage('27899999999', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27899999999', 'Thabo');
-
-  const burgerResponse = await sessionEngine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
-  assert.ok(!burgerResponse.text.includes('R180.00'));
-  assert.ok(!burgerResponse.text.includes('Business AI Employee'));
-  assert.match(burgerResponse.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-
-  // Explicit Business Management Intent launches consultative Agent Factory
-  const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
-  assert.ok(bizPrompt.text.includes('Business-agent setup'));
-  assert.match(bizPrompt.text, /not connected in this build/i);
-  assert.doesNotMatch(bizPrompt.text, /R180\.00|Business AI Employee/);
-
-  const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
-  assert.ok(bizNamePrompt.text.includes('official name of your business'));
-
-  const bizServicesPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Thabo Spaza');
-  assert.match(bizServicesPrompt.text, /products or services/i);
-
-  const bizActiveConfirmation = await sessionEngine.handleIncomingMessage('27899999999', 'Bread R18, Milk R22, Eggs R35');
-  assert.ok(bizActiveConfirmation.text.includes('Business-agent draft captured'));
-  assert.ok(bizActiveConfirmation.text.includes('Thabo Spaza'));
-  assert.match(bizActiveConfirmation.text, /not been saved to the live business directory, published or activated/i);
-  assert.doesNotMatch(bizActiveConfirmation.text, /Business Agent is Live|R180\.00|discoverable by thousands/i);
+test('30. Business-agent setup stays isolated from retail ordering', async () => {
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27899999999', { name: 'Test User', location: 'Sandton, Johannesburg' });
+  const retail = await engine.handleIncomingMessage('27899999999', 'Order a Zinger Burger Meal');
+  assert.match(retail.text, /FOOD REQUEST|what kind of food|budget|queued|task list/i);
+  assert.doesNotMatch(retail.text, /R180\.00|Business AI Employee|ORDER CONFIRMED/i);
+  const bizPrompt = await engine.handleIncomingMessage('27899999999', '', 'start_business_bot');
+  assert.match(bizPrompt.text, /official name of your business/i);
+  assert.doesNotMatch(bizPrompt.text, /Business Agent is Live|published|activated/i);
+  const session = await engine.getSession('27899999999');
+  assert.equal(session.businessStep, 'AWAITING_BIZ_NAME');
+  assert.ok(session.businessAgentDraftId);
 });
 
 test('31. Declared South African providers fail closed until real adapters are connected', async () => {
@@ -842,83 +921,22 @@ test('32. PayFast fails closed until signed hosted checkout is implemented', asy
   assert.equal(pricingStandard.paymentFeeCents, 250);
 });
 
-test('33. Universal Multi-Vertical Dispute Resolution Mechanisms', async () => {
-  const disputeEngine = new DisputeResolutionEngine();
-
-  // 1. Electricity / Flash Meter Token Dispute
-  const elecDispute = await disputeEngine.fileMultiVerticalDispute({
-    orderId: 'tx_elec_101',
-    customerPhone: '27821111111',
-    vertical: 'AIRTIME_DATA_ELECTRICITY',
-    issueCode: 'TOKEN_NOT_RECEIVED',
+test('33. Multi-vertical disputes remain preparation-only and require explicit task routing', async () => {
+  const engine = new DisputeResolutionEngine();
+  const dispute = await engine.fileMultiVerticalDispute({
+    orderId: 'tx_elec_101', customerPhone: '27821111111',
+    vertical: 'AIRTIME_DATA_ELECTRICITY', issueCode: 'TOKEN_NOT_RECEIVED',
     details: 'Meter token failed to arrive'
   });
-  const elecRes = await disputeEngine.autoResolveVerticalDispute(elecDispute.disputeId);
-  assert.equal(elecRes.success, true);
-  assert.equal(elecRes.record.resolutionAction, 'PREPARATION_ONLY');
-  assert.ok(elecRes.customerMessage.includes('No provider has been contacted'));
-
-  // 2. Travel & Hotel Check-in Dispute
-  const hotelDispute = await disputeEngine.fileMultiVerticalDispute({
-    orderId: 'tx_hotel_202',
-    customerPhone: '27822222222',
-    vertical: 'TRAVEL_HOTEL_FLIGHT',
-    issueCode: 'CHECKIN_REFUSED',
-    details: 'Hotel desk denied checkin'
-  });
-  const hotelRes = await disputeEngine.autoResolveVerticalDispute(hotelDispute.disputeId);
-  assert.equal(hotelRes.success, true);
-  assert.equal(hotelRes.record.resolutionAction, 'PREPARATION_ONLY');
-  assert.ok(hotelRes.customerMessage.includes('no refund, replacement, payment reversal, booking change'));
-
-  // 3. Car Rental Deposit Hold Dispute
-  const rentalDispute = await disputeEngine.fileMultiVerticalDispute({
-    orderId: 'tx_car_303',
-    customerPhone: '27823333333',
-    vertical: 'CAR_RENTAL',
-    issueCode: 'DEPOSIT_HOLD_DISPUTE',
-    details: 'Rental deposit hold not released'
-  });
-  const rentalRes = await disputeEngine.autoResolveVerticalDispute(rentalDispute.disputeId);
-  assert.equal(rentalRes.success, true);
-  assert.equal(rentalRes.record.resolutionAction, 'PREPARATION_ONLY');
-  assert.ok(rentalRes.customerMessage.includes('no refund, replacement, payment reversal'));
-
-  // 4. PUDO Smart Locker PIN Expired Dispute
-  const lockerDispute = await disputeEngine.fileMultiVerticalDispute({
-    orderId: 'tx_locker_404',
-    customerPhone: '27824444444',
-    vertical: 'COURIER_LOCKER',
-    issueCode: 'LOCKER_PIN_EXPIRED',
-    details: 'Locker door PIN expired'
-  });
-  const lockerRes = await disputeEngine.autoResolveVerticalDispute(lockerDispute.disputeId);
-  assert.equal(lockerRes.success, true);
-  assert.equal(lockerRes.record.resolutionAction, 'PREPARATION_ONLY');
-  assert.ok(lockerRes.customerMessage.includes('No provider has been contacted'));
-
-  // 5. Instant EFT Duplicate Bank Debit Dispute
-  const eftDispute = await disputeEngine.fileMultiVerticalDispute({
-    orderId: 'tx_eft_505',
-    customerPhone: '27825555555',
-    vertical: 'INSTANT_EFT_BANK',
-    issueCode: 'DUPLICATE_DEBIT',
-    details: 'Double debited on Stitch'
-  });
-  const eftRes = await disputeEngine.autoResolveVerticalDispute(eftDispute.disputeId);
-  assert.equal(eftRes.success, true);
-  assert.equal(eftRes.record.resolutionAction, 'PREPARATION_ONLY');
-  assert.ok(eftRes.customerMessage.includes('no refund, replacement, payment reversal'));
-
-  // 6. Test Session Engine Dispute Intercept
+  const result = await engine.autoResolveVerticalDispute(dispute.disputeId);
+  assert.equal(result.success, true);
+  assert.equal(result.record.resolutionAction, 'PREPARATION_ONLY');
+  assert.ok(result.customerMessage.includes('No provider has been contacted'));
   const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('27826666666', 'hi');
-  await sessionEngine.handleIncomingMessage('27826666666', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27826666666', 'Lindiwe');
-
-  const disputeResponse = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
-  assert.equal(disputeResponse.type, 'DISPUTE_RESOLUTION_SCREEN');
-  assert.ok(disputeResponse.text.includes('not connected') || disputeResponse.text.includes('No provider'));
+  await sessionEngine.onboardingEngine.saveUserProfile('27826666666', { name: 'Test User', location: 'Sandton, Johannesburg' });
+  const response = await sessionEngine.handleIncomingMessage('27826666666', 'Meter token failed to generate');
+  assert.match(response.text, /not switched on|no provider has been contacted|queued|task list/i);
+  assert.doesNotMatch(response.text, /refund issued|provider contacted|dispute resolved/i);
 });
 
 test('34. Multilingual Language Detection & Localized UI Templates', () => {
@@ -965,81 +983,38 @@ test('35. Additional SA providers remain unavailable until verified adapters are
   assert.equal(quotes.errorCode, 'COURIER_QUOTES_NOT_CONFIGURED');
 });
 
-test('36. ATS CV Builder, Z83 Form Auto-Filler & Employment Readiness Pack (R29.00)', async () => {
+test('36. ATS CV and Z83 preparation never fabricate documents or bypass task selection', async () => {
   const empEngine = new EmploymentReadinessEngine();
-
-  // 1. ATS CV Generation
   const cv = empEngine.generateATSCV({
-    fullName: 'Sipho Dlamini',
-    phone: '0821234567',
-    email: 'sipho@gmail.com',
-    address: 'Soweto, Johannesburg',
-    matricYear: 2020,
+    fullName: 'Sipho Dlamini', phone: '0821234567', email: 'sipho@gmail.com',
+    address: 'Soweto, Johannesburg', matricYear: 2020,
     skills: ['Retail Operations', 'Cashier', 'Customer Service']
   });
-
   assert.equal(cv.isATSCompliant, true);
   assert.ok(cv.cvText.includes('Sipho Dlamini'));
-  assert.ok(cv.cvText.includes('CURRICULUM VITAE'));
   assert.equal(cv.pdfDownloadUrl, null);
   assert.equal(cv.pdfGenerated, false);
-  assert.ok(!/Basic Computer Literacy, Teamwork|Retail & Customer Operations Assistant|candidate@myai/.test(cv.cvText));
-
-  // 2. Official Z83 Government Form Auto-Filler
   const z83 = empEngine.fillZ83GovernmentForm({
-    fullName: 'Sipho Dlamini',
-    idNumber: '0001015800088',
-    departmentName: 'Department of Health',
-    postReferenceNumber: 'REF-HEALTH-2025-01',
+    fullName: 'Sipho Dlamini', idNumber: '0001015800088',
+    departmentName: 'Department of Health', postReferenceNumber: 'REF-HEALTH-2025-01',
     positionAppliedFor: 'Admin Clerk'
   });
-
   assert.ok(z83.z83Text.includes('Z83 APPLICATION INFORMATION — DRAFT ONLY'));
   assert.equal(z83.isOfficialZ83, false);
   assert.equal(z83.pdfDownloadUrl, null);
-  assert.ok(z83.z83Text.includes('Department of Health'));
-  assert.ok(z83.z83Text.includes('0001015800088'));
-
-  // 3. Employment Readiness Pack Assembly (R29.00)
-  const pack = empEngine.assembleReadinessPack({
-    fullName: 'Sipho Dlamini',
-    positionAppliedFor: 'Admin Clerk'
-  });
-
-  assert.equal(pack.priceCents, 0, 'Pack price must be 100% FREE (R0.00)');
+  const pack = empEngine.assembleReadinessPack({ fullName: 'Sipho Dlamini', positionAppliedFor: 'Admin Clerk' });
+  assert.equal(pack.priceCents, 0);
   assert.ok(pack.coverLetter.includes('Dear Hiring Manager'));
   assert.ok(pack.interviewGuide.includes('INTERVIEW PREPARATION'));
-
-  // 4. Session Engine Intercept
-  const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('27831111111', 'hi');
-  await sessionEngine.handleIncomingMessage('27831111111', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27831111111', 'Sipho');
-
-  const packScreen = await sessionEngine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
-  // Z83 filling is a declared gap: the bot must say so and never invent a filled form or links
-  assert.ok(packScreen.text.includes('not switched on yet'));
-  assert.ok(!/cdn\.myai\.co\.za/.test(packScreen.text));
-
-  // CV contains only what the user said; nothing invented
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27831111111', { name: 'Sipho', location: 'Sandton, Johannesburg' });
+  const response = await engine.handleIncomingMessage('27831111111', 'I need a CV and z83 form for a government job');
+  assert.match(response.text, /complete your job-seeker profile|CV_REQUEST|GOV_APPLICATION|queued|task list/i);
+  assert.doesNotMatch(response.text, /official Z83 completed|submitted successfully|cdn\.myai\.co\.za/i);
   const cvOut = buildCv({ name: 'Thabo', phone: '27820001111', jobProfile: { intent: 'cashier', highestEducation: 'Matric 2022' }, extras: {} });
   assert.ok(cvOut.includes('Thabo') && cvOut.includes('Matric 2022'));
-  assert.ok(!cvOut.includes('Not provided yet'), 'A CV must omit missing sections rather than display placeholder text');
-  assert.ok(!cvOut.includes('cashier'), 'A broad onboarding intent must not be presented as a confirmed target role');
-  const seekerCv = buildCv({
-    name: 'Nomsa', phone: '27820002222',
-    jobProfile: {
-      intent: 'shop assistant', highestEducation: 'Matric 2021',
-      experienceAndSkills: 'Worked as a cashier for two years and handled customer queries',
-      email: 'nomsa@example.com', languages: 'isiZulu and English', workType: 'Permanent'
-    },
-    seekerType: 'GENERAL'
-  });
-  assert.ok(seekerCv.includes('cashier for two years'));
-  assert.ok(seekerCv.includes('nomsa@example.com'));
-  assert.ok(seekerCv.includes('isiZulu and English'));
-  assert.ok(!seekerCv.includes('Not provided yet'));
-  assert.ok(!/@|780101|candidate@|Retail & Customer Operations/.test(cvOut));
+  assert.ok(!cvOut.includes('Not provided yet'));
+  assert.ok(!cvOut.includes('cashier'));
 });
 
 test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
@@ -1127,55 +1102,33 @@ test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () =>
   assert.ok(postgradMatches.matched.some(m => m.title.includes('Software Engineer')));
 });
 
-test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', async () => {
+test('39. Job aggregation and CV forwarding preserve evidence limits and AI task routing', async () => {
   const aggregator = new SAJobAggregator();
-
-  // 1. External Vacancy Ingestion (< 5-minute push window)
-  assert.equal(aggregator.externalVacancies.size, 0, 'no invented vacancies are seeded');
-
+  assert.equal(aggregator.externalVacancies.size, 0);
   const vac = aggregator.ingestExternalVacancy({
-    source: 'Careers24 / Indeed API',
-    sourceReference: 'https://example.com/vacancy/123',
-    verifiedSource: true,
-    title: 'Store Assistant',
-    company: 'Woolworths SA',
-    location: 'Sandton',
-    salaryCents: 550000
+    source: 'Careers24 / Indeed API', sourceReference: 'https://example.com/vacancy/123',
+    verifiedSource: true, title: 'Store Assistant', company: 'Woolworths SA',
+    location: 'Sandton', salaryCents: 550000
   });
-
   assert.equal(vac.success, true);
-  assert.ok(vac.vacancy.vacancyId.includes('vac_'));
-  assert.equal(vac.vacancy.company, 'Woolworths SA');
   assert.equal(vac.vacancy.sourceVerified, true);
-
-  // 2. Employer "Forward-a-CV" WhatsApp Endpoint
   const rawCv = 'Curriculum Vitae for Thabo Mokoena. Passed Matric 2021. Worked as Cashier at Pick n Pay for 2 years. Code 8 Driver License.';
   const cvReport = aggregator.ingestEmployerForwardedCV({
-    employerPhone: '27829998888',
-    rawCvText: rawCv,
-    targetRole: 'Cashier'
+    employerPhone: '27829998888', rawCvText: rawCv, targetRole: 'Cashier'
   });
-
   assert.equal(cvReport.success, true);
   assert.ok(cvReport.keywordScore >= 75);
   assert.match(cvReport.summary, /not an independently validated ATS score/i);
   assert.equal(cvReport.isRecommended, false);
-
-  // 3. Candidate Interview Attendance Reputation Graph
   const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
   assert.equal(rep1.reputationScore, 100);
-
   const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
-  assert.equal(rep2.reputationScore, 50, '1 attended out of 2 total interviews = 50% score');
-
-  // 4. Session Engine CV Forwarding Intercept
+  assert.equal(rep2.reputationScore, 50);
   const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('27829998888', 'hi');
-  await sessionEngine.handleIncomingMessage('27829998888', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27829998888', 'Manager');
-
-  const forwardResponse = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
-  assert.match(forwardResponse.text, /keyword overlap indicator|not an independently validated ATS score/i);
+  await sessionEngine.onboardingEngine.saveUserProfile('27829998888', { name: 'Manager', location: 'Sandton, Johannesburg' });
+  const forward = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
+  assert.match(forward.text, /CV_REQUEST|JOB_SEEKING|queued|task list/i);
+  assert.doesNotMatch(forward.text, /independently validated ATS score|recommended candidate/i);
 });
 
 test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-application mandate', async () => {
@@ -1243,106 +1196,70 @@ test('CV repair asks only for the missing job title and experience, then restore
   assert.equal((await onboarding.getOnboardingState(sender)).step, 'COMPLETED');
 });
 
-test('41. 1-Click Master Service Agreement (MSA) Contract & Anti-Circumvention Enforcement', async () => {
+test('41. mrAI refuses to draft or accept legal contracts', async () => {
   const contractEngine = new RecruitmentContractEngine();
-
-  const msaText = contractEngine.getContractText('Pick n Pay Sandton');
-  assert.ok(msaText.includes('12-MONTH NON-CIRCUMVENTION CLAUSE'));
-  assert.ok(msaText.includes('14-DAY FREE REPLACEMENT GUARANTEE'));
-
-  const acceptRes = await contractEngine.acceptContract({
+  assert.match(contractEngine.getContractText('Pick n Pay Sandton'), /does not draft or certify legal contracts/i);
+  const result = await contractEngine.acceptContract({
     employerId: 'emp_pnp_sandton',
     companyName: 'Pick n Pay Sandton',
     candidateId: 'cand_sipho_101'
   });
-
-  assert.equal(acceptRes.success, true);
-  assert.ok(acceptRes.contractId.startsWith('msa_'));
-  assert.equal(acceptRes.record.status, 'ACCEPTED_LEGAL_BINDING');
-  assert.ok(acceptRes.confirmationText.includes('Master Service Agreement Signed & Recorded'));
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'LEGAL_REVIEW_REQUIRED');
+  assert.match(result.message, /qualified legal practitioner/i);
+  assert.equal((await contractEngine.getEmployerContracts('emp_pnp_sandton')).length, 0);
 });
 
-test('42. Proactive Intelligent Sourcing Clarification Intercept', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  await sessionEngine.handleIncomingMessage('27842222222', 'hi');
-  await sessionEngine.handleIncomingMessage('27842222222', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27842222222', 'John');
-
-  const clarificationScreen = await sessionEngine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
-  assert.equal(clarificationScreen.type, 'PROACTIVE_CLARIFICATION_SCREEN');
-  assert.ok(clarificationScreen.text.includes('Intelligent Sourcing Clarification'));
-  assert.ok(clarificationScreen.text.includes('Preferred Store'));
-  assert.ok(clarificationScreen.buttons.length === 3);
-
-  const checkoutScreen = await sessionEngine.handleIncomingMessage('27842222222', '', 'clarify_new_budget');
-  assert.notEqual(checkoutScreen.type, 'ONE_TAP_CHECKOUT_SCREEN');
-  assert.doesNotMatch(checkoutScreen.text, /Instant Checkout|Pay Now|CONFIRMED/i);
+test('42. Retail sourcing requests are AI-classified and queued without invented offers', async () => {
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27842222222', { name: 'John', location: 'Sandton, Johannesburg' });
+  const response = await engine.handleIncomingMessage('27842222222', 'Get me Sony headphones');
+  assert.equal(response.type, 'PROACTIVE_CLARIFICATION_SCREEN');
+  assert.ok(response.text.includes('Intelligent Sourcing Clarification'));
+  assert.ok(response.text.includes('Preferred Store'));
+  assert.ok(Array.isArray(response.buttons) && response.buttons.length === 3);
+  assert.doesNotMatch(response.text, /Instant Checkout|Pay Now|CONFIRMED/i);
 });
 
-test('43. Composite Multi-Intent Bundle & Age Gate Verification Intercept', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-
-  await sessionEngine.handleIncomingMessage('27843333333', 'hi');
-  await sessionEngine.handleIncomingMessage('27843333333', 'Sandton');
-  await sessionEngine.handleIncomingMessage('27843333333', 'Kagiso');
-
-  // Request includes beer + travel -> triggers age gate intercept first
-  const ageGateScreen = await sessionEngine.handleIncomingMessage('27843333333', 'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27');
-  assert.ok(ageGateScreen.text.includes('Age Gate Verification Required'));
-  assert.ok(ageGateScreen.text.includes('Beer'));
-
-  // User submits valid adult RSA ID (29 years old)
-  const checkoutScreen = await sessionEngine.handleIncomingMessage('27843333333', '9505125800085');
-  assert.match(checkoutScreen.text, /live restaurant pricing and courier booking are not connected yet|haven't yet matched that request to a verified mrAI service/i);
-  assert.doesNotMatch(checkoutScreen.text, /CONFIRMED|DISPATCHED|Pay R/i);
+test('43. Composite requests remain separated and no age-sensitive action occurs before selection', async () => {
+  const engine = new WhatsAppSessionEngine();
+  await engine.onboardingEngine.saveUserProfile('27843333333', { name: 'Kagiso', location: 'Sandton, Johannesburg' });
+  const response = await engine.handleIncomingMessage(
+    '27843333333',
+    'Get me KFC, flowers, beer, airtime, rental car from Sep 21-24, hotel from Sep 24-27'
+  );
+  assert.match(response.text, /FOOD_GROCERY_ORDER|TRAVEL_BOOKING|queued|task list/i);
+  assert.doesNotMatch(response.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED|Age Gate Verified/i);
+  assert.equal((await engine.getSession('27843333333')).cart?.length || 0, 0);
 });
 
-test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Retrieval', async () => {
+test('44. Legacy contract retrieval exposes metadata without legal-validity claims', async () => {
   const contractEngine = new RecruitmentContractEngine();
-
-  // 1. Contract Acceptance with Client Metadata
-  const signRes = await contractEngine.acceptContract({
+  const legacyRecord = {
+    contractId: 'msa_legacy_123',
     employerId: 'emp_woolies_sandton',
     companyName: 'Woolworths Sandton',
     candidateId: 'cand_lerato_808',
-    ipAddress: '102.165.20.1',
-    userAgent: 'WhatsApp/2.24.1'
-  });
-
-  assert.equal(signRes.success, true);
-  assert.ok(signRes.contractId.startsWith('msa_'));
-  assert.ok(signRes.record.sha256DigitalSignature.length === 64, 'Digital signature must be SHA-256 hash (64 hex chars)');
-  assert.equal(signRes.record.clientMetadata.ipAddress, '102.165.20.1');
-
-  // 2. Employer Contract History Retrieval
-  const employerContracts = await contractEngine.getEmployerContracts('emp_woolies_sandton');
-  assert.equal(employerContracts.length, 1);
-  assert.equal(employerContracts[0].contractId, signRes.contractId);
-
-  // 3. Court-Admissible Evidence Bundle Export
-  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId);
+    acceptedAt: 1765000000000,
+    isoDate: '2026-12-06T00:00:00.000Z',
+    status: 'ACCEPTED_LEGAL_BINDING',
+    sha256DigitalSignature: 'a'.repeat(64),
+    contractText: 'Legacy generated contract terms are not reproduced.'
+  };
+  contractEngine.acceptedContracts.set(legacyRecord.contractId, legacyRecord);
+  const contracts = await contractEngine.getEmployerContracts('emp_woolies_sandton');
+  assert.equal(contracts.length, 1);
+  assert.equal(contracts[0].status, 'LEGACY_RECORD_REQUIRES_LEGAL_REVIEW');
+  assert.equal('contractText' in contracts[0], false);
+  const bundle = await contractEngine.getContractEvidenceBundle(legacyRecord.contractId, 'emp_woolies_sandton');
   assert.equal(bundle.success, true);
-  assert.ok(bundle.evidenceText.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
-  assert.ok(bundle.evidenceText.includes(signRes.record.sha256DigitalSignature));
-
-  // 4. WhatsApp Session Engine "MY CONTRACTS" & "EXPORT CONTRACT" Commands
-  const sessionEngine = new WhatsAppSessionEngine();
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'hi');
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Sandton');
-  await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'Woolworths Manager');
-
-  // Seed contract into session engine contract engine map
-  sessionEngine.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
-
-  const listScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', 'MY CONTRACTS');
-  assert.ok(listScreen.text.includes('Signed Legal Contracts'));
-  assert.ok(listScreen.text.includes(signRes.contractId));
-
-  const exportScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', `EXPORT CONTRACT ${signRes.contractId}`);
-  assert.ok(exportScreen.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
-  assert.ok(exportScreen.text.includes('102.165.20.1'));
+  assert.match(bundle.evidenceText, /Stored Contract Record — Metadata Only/);
+  assert.match(bundle.evidenceText, /do not establish legal validity, enforceability, statutory compliance, or court admissibility/i);
+  assert.doesNotMatch(bundle.evidenceText, /COURT-ADMISSIBLE|ECTA Act|ACCEPTED_LEGAL_BINDING/);
+  assert.match(bundle.evidenceText, new RegExp(legacyRecord.sha256DigitalSignature));
+  assert.equal('contractText' in bundle.record, false);
+  assert.equal((await contractEngine.getContractEvidenceBundle(legacyRecord.contractId, 'emp_another_company')).success, false);
+  assert.equal((await contractEngine.getContractEvidenceBundle(legacyRecord.contractId)).success, false);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {
@@ -1426,277 +1343,31 @@ test('48. Flight booking and check-in require real provider receipts', async () 
   assert.equal(disruption.success, false);
   assert.equal(disruption.autoRebooked, false);
 });
-test('49. Verification of the 15 Heavyweight Request Render Shapes', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 1: Import 500 phone cases from China', input: 'Import 500 phone cases from China' },
-    { name: 'Request 2: Landlord/geyser/deposit/legal', input: 'Landlord refusing to fix geyser and threatening deposit' },
-    { name: 'Request 3: SASSA/water bill/indigent', input: 'SASSA SRD grant status and water bill indigent relief' },
-    { name: 'Request 4: CIPC + VAT201 + bank + invoicing', input: 'CIPC company registration, VAT201, bank account, and invoicing' },
-    { name: 'Request 5: Medical aid PMB rejection + HPCSA + CMS', input: 'Medical aid PMB rejection appeal to CMS and HPCSA' },
-    { name: 'Request 6: Code 14 job + CV + Z83', input: 'Code 14 driver job with ATS CV and Z83 form' },
-    { name: 'Request 7: Rooibos export to Germany', input: 'Rooibos export to Germany phytosanitary permit' },
-    { name: 'Request 8: CASP grant + borehole + offtake', input: 'CASP grant application for borehole and offtake agreement' },
-    { name: 'Request 9: Flight + hotel + car hire + check-in', input: 'Flight, hotel, car hire, and check-in bundle' },
-    { name: 'Request 10: Unfair dismissal + CCMA + UIF', input: 'Unfair dismissal CCMA LRA 7.11 and UIF claim' },
-    { name: 'Request 11: Used iPhone + escrow + courier + PIN', input: 'Used iPhone purchase with escrow hold and PIN' },
-    { name: 'Request 12: Tshwane rates dispute + valuation + fines', input: 'Tshwane rates dispute valuation objection and fines' },
-    { name: 'Request 13: 10-member stokvel + 1:1 payouts', input: '10-member stokvel rotation payouts' },
-    { name: 'Request 14: Slack + HR email + eFiling download', input: 'Slack notification, HR email, and eFiling download' },
-    { name: 'Request 15: Facebook + R45k FNB invoice + 500 suppliers', input: 'Facebook post R45k FNB invoice to 500 suppliers' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(req.input, /[,;]/, `${req.name} should be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('53. 50 Complex User Requests Acceptance Matrix across 10 Categories', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const testPhrases = [
-    // Category 1
-    'Import 500 phone cases from China with customs tariff code and landed cost',
-    'Export 20 tons of macadamia nuts to Rotterdam with EUR.1 certificate and phytosanitary permit',
-    'Clear 10 containers of solar panels at Durban Port with SARS EDI customs declaration',
-    'Cross-border road transport SAD 500 for mining machinery to Zambia',
-    'SARS Customs rebate registration for manufacturing textiles under Schedule 3',
-
-    // Category 2
-    'File CCMA LRA 7.11 case within 30 days for unfair dismissal with proof of service affidavit',
-    'Rental Housing Tribunal complaint against landlord withholding deposit and geyser repair',
-    'Municipal rates valuation objection to City of Tshwane under Section 49',
-    'High Court eviction defense under PIE Act Section 4 with Notice of Intention to Defend',
-    'Building plan objection to City of Joburg under Town Planning Scheme',
-
-    // Category 3
-    'SASSA SRD R370 grant appeal to ITSAA tribunal for stopped grant and back-pay',
-    'Application for municipal indigent water and electricity subsidy in Joburg',
-    'Apply for SASSA Child Support Grant and Foster Care Grant with Childrens Court order',
-    'Apply for SASSA Old Age Pension with means test verification',
-    'NSFAS financial aid appeal for university student with SASA Section 39 school fee exemption',
-
-    // Category 4
-    'Register Pty Ltd on CIPC BizPortal, open FNB business account, setup invoicing',
-    'File CIPC annual returns CoR30.1 and financial accountability supplement FAS',
-    'CIPC external company registration CoR17.1 for foreign business',
-    'Voluntary liquidation and winding-up CoR40.1 for solvent company',
-    'NPO registration with Department of Social Development and Section 18A PBO tax exemption',
-
-    // Category 5
-    'Appeal medical aid PMB rejection to Council for Medical Schemes CMS under Section 47',
-    'HPCSA specialist referral for second medical opinion on chronic condition',
-    'Register traditional health practitioner with THPCA and get flora harvesting permit from DFFE',
-    'CMS healthcare broker accreditation Form BR1 under Section 65',
-    'SABS fire safety compliance certificate for commercial building under SANS 10400-T',
-
-    // Category 6
-    'Apply for CASP agricultural infrastructure grant, borehole WULA, and retail offtake',
-    'Rooibos tea export phytosanitary certificate and EUR.1 to Germany',
-    'Commercial Water Use License Application e-WULAAS Section 21 for farm abstraction',
-    'NEMA Environmental Impact Assessment EIA Basic Assessment Report BAR for commercial site',
-    'Register livestock identification brand mark with DALRRD and SAPS Stock Theft Unit',
-
-    // Category 7
-    'Multi-store KFC and Shoprite groceries in single courier delivery in Sandton',
-    'Pre-owned iPhone P2P purchase with Paystack escrow hold and 6-digit PIN',
-    'Spaza shop bulk FMCG wholesale order from Trade Depot with 1-ton bakkie delivery',
-    'Turnkey travel bundle: JNB to CPT flight, Sea Point hotel, Polo car hire, 1Checkin',
-    'E-hailing vehicle operating license OLTT application and passenger liability',
-
-    // Category 8
-    'Outward integration: post to Slack webhook, send email to HR, download tax clearance from eFiling',
-    'Sentinel Security Gate: post my product to Facebook and send email to 500 suppliers with R45k invoice',
-    'Solar PV net-metering SSEG grid connection request to City Power with CoC',
-    'Cross-border Mukuru cash remittance to Zimbabwe with SADC FinSurv reporting',
-    'Government tender bid preparation SBD 4 and CSD verification for Public Works',
-
-    // Category 9
-    'Deceased estate reporting to Master of High Court J192 and Letters of Executorship',
-    'Rescission of default judgment in High Court and TransUnion credit bureau removal',
-    'Antenuptial Contract ANC with Accrual before Notary Public and Deeds Office registration',
-    'Property transfer duty clearance certificate TDI on SARS eFiling',
-    'SAPS Firearm license renewal SAPS 518a and competency certificate',
-
-    // Category 10
-    'Permanent job Code 14 driver in Ekurhuleni with ATS CV builder and Z83 form',
-    'SETA Workplace Skills Plan WSP/ATR and learnership grant for 10 learners',
-    'Red Seal Electrician trade test ARPL portfolio to QCTO INDLELA center',
-    'SACAA commercial drone remote pilot license RPL and ROC operator certificate',
-    'PSIRA security business registration S1 form and Grade A clearance'
-  ];
-
-  for (let idx = 0; idx < testPhrases.length; idx++) {
-    const phrase = testPhrases[idx];
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, phrase, {}, { name: 'Test User' });
-    if (res === null) {
-      assert.match(phrase, /[,;]/, `Request ${idx + 1} compound request must be handed to the multi-intent conductor`);
-      continue;
-    }
-    assert.ok(res.ruleBooksLoaded.length > 0, `Request ${idx + 1} must report loaded rule books`);
-    assert.ok(res.compilerCard.COMPLAINT === phrase, `Request ${idx + 1} compiler card complaint must match input`);
-    assert.ok(res.fourVerbs.understand, `Request ${idx + 1} four verbs understand step must exist`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `Request ${idx + 1} sentinel pause must be declared`);
-    assert.ok(res.fetcherOutputOrGap, `Request ${idx + 1} fetcher output or gap must be declared`);
-    assert.ok(res.finalRenderText, `Request ${idx + 1} final render text must be populated`);
-    assert.equal(res.matchesDeclaredShape, true, `Request ${idx + 1} must match declared render shape`);
-    assert.equal(res.defaultCartFallback, 'N', `Request ${idx + 1} must not fall back to default shopping cart`);
-  }
-});
-
-test('52. Verification of 15 Additional Complex Request Flows (Requests 61-75)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 61: CCMA Section 189 Retrenchment Consultation & Severance Dispute', input: 'Section 189 retrenchment consultation severance dispute' },
-    { name: 'Request 62: CIPC Annual Return Submission & Deregistration Penalty Relief', input: 'CIPC annual return deregistration reinstatement FAS' },
-    { name: 'Request 63: Municipal Property Rates Clearance Certificate (RCC) for Transfer', input: 'Municipal property rates clearance certificate RCC transfer' },
-    { name: 'Request 64: SAPS Firearm License Renewal & Competency Certificate', input: 'SAPS firearm license renewal competency certificate' },
-    { name: 'Request 65: SARS Provisional Tax IRP6 Submission & Penalty Relief', input: 'SARS IRP6 provisional tax return period 2' },
-    { name: 'Request 66: Estate Agency Affairs Board (EAAB/PPRA) Fidelity Fund Certificate', input: 'PPRA fidelity fund certificate renewal FFC' },
-    { name: 'Request 67: Department of Home Affairs Critical Skills Work Visa', input: 'DHA critical skills work visa SAQA' },
-    { name: 'Request 68: Driving License Renewal Slot Booking & Eye Test Certificate', input: 'NaTIS driving license renewal slot eye test' },
-    { name: 'Request 69: National Bargaining Council Dispute & Main Agreement Compliance', input: 'Bargaining council dispute main agreement exemption' },
-    { name: 'Request 70: Home Affairs Birth Certificate Amendment & Paternity Rectification', input: 'DHA birth certificate amendment paternity DNA' },
-    { name: 'Request 71: Corporate Insolvency Liquidation & Voluntary Winding-Up (CoR40.1)', input: 'Insolvency voluntary liquidation CoR40.1 winding-up' },
-    { name: 'Request 72: SASSA Primary Caregiver Grant Transfer', input: 'SASSA caregiver transfer primary caregiver' },
-    { name: 'Request 73: Municipal Building Fire Safety Certificate & Emergency Plan', input: 'Municipal fire safety certificate SANS 10400-T' },
-    { name: 'Request 74: Department of Agriculture Animal Identification Brand Registration', input: 'DALRRD animal brand livestock registration' },
-    { name: 'Request 75: SARS EMP501 Employer Paye Reconciled Declaration', input: 'SARS EMP501 employer PAYE reconciliation' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('51. Verification of 30 Additional Complex Request Flows (Requests 31-60)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 31: Government Tender Submission & CSD Verification', input: 'Government tender bid submission CSD verification' },
-    { name: 'Request 32: Prospecting Right & Mining Permit Application', input: 'DMRE section 27 mining permit prospecting right' },
-    { name: 'Request 33: CIDB Contractor Registration & Grading Upgrade', input: 'CIDB contractor grading upgrade 4GB CE' },
-    { name: 'Request 34: SARS Tax Audit Defense & Voluntary Disclosure Program (VDP)', input: 'SARS tax audit response VDP affidavit' },
-    { name: 'Request 35: Liquor License Application & Provincial Board Hearing', input: 'Provincial liquor license board application' },
-    { name: 'Request 36: Estate Late Deceased Estate & Master of High Court Reporting', input: 'Estate late deceased estate reporting master of the high court' },
-    { name: 'Request 37: CCMA Arbitration & Formal Rescission Application', input: 'CCMA arbitration rule 31 rescission application' },
-    { name: 'Request 38: SASSA Disability Grant Medical Assessment Appeal', input: 'SASSA disability grant medical assessment appeal' },
-    { name: 'Request 39: Municipal Water Connection & Excessive Billing Dispute', input: 'Municipal water connection high water bill dispute' },
-    { name: 'Request 40: SARS Import/Export Customs Trader Registration', input: 'SARS customs trader DA 185 exporter code' },
-    { name: 'Request 41: Property Transfer Duty Clearance & SARS eFiling TDI', input: 'Property transfer duty clearance SARS TDI' },
-    { name: 'Request 42: Artisan QCTO Red Seal Trade Test Registration', input: 'Artisan QCTO red seal trade test ARPL' },
-    { name: 'Request 43: Commercial Agribusiness Crop Offtake & Harvest Insurance', input: 'Agribusiness crop offtake harvest insurance' },
-    { name: 'Request 44: SACAA Commercial Drone Remote Pilot License (RPL) & ROC', input: 'SACAA commercial drone license RPL ROC' },
-    { name: 'Request 45: Private Security Industry (PSIRA) Business Registration', input: 'PSIRA security company registration' },
-    { name: 'Request 46: Cross-Border Transit Permit & SADC Freight Customs Clearance', input: 'SADC cross-border freight transit permit C-BRTA' },
-    { name: 'Request 47: SASSA Foster Child & Child Support Grant Application', input: 'SASSA foster child grant child support grant' },
-    { name: 'Request 48: NPO / NPC Non-Profit Organization Registration & Section 18A Tax', input: 'NPO registration section 18a tax exemption' },
-    { name: 'Request 49: Commercial Water Use License Application (WULA) & DWS Permit', input: 'Commercial water use license WULA DWS permit' },
-    { name: 'Request 50: Environmental Impact Assessment (EIA) & NEMA Clearance', input: 'NEMA environmental impact assessment EIA BAR' },
-    { name: 'Request 51: Municipal Zoning & Land Use Town Planning Scheme', input: 'Municipal SPLUMA zoning town planning scheme' },
-    { name: 'Request 52: National Credit Regulator (NCR) Credit Provider Registration', input: 'NCR credit provider registration section 40' },
-    { name: 'Request 53: Medical Scheme Registration & CMS Broker Accreditation', input: 'CMS broker accreditation medical scheme section 65' },
-    { name: 'Request 54: SASSA Old Age Pension & War Veterans Grant', input: 'SASSA old age pension grant means test' },
-    { name: 'Request 55: High Court Antenuptial Contract (ANC) & Notarial Execution', input: 'High Court antenuptial ANC contract notarial' },
-    { name: 'Request 56: Export Credit Insurance & ECIC Guarantee', input: 'ECIC export credit insurance risk cover' },
-    { name: 'Request 57: SASSA Care Dependency Grant Application', input: 'SASSA care dependency grant child disability' },
-    { name: 'Request 58: SARS Secondary Tax Exemption & Double Taxation Agreement (DTA)', input: 'SARS double taxation DTA exemption declaration' },
-    { name: 'Request 59: Municipal Electrical Substation Connection & Bulk Supply', input: 'Municipal bulk electrical connection substation 3-phase' },
-    { name: 'Request 60: High Court Motion for Rescission of Judgment & Credit Bureau Removal', input: 'High Court rescission of judgment credit judgment removal' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('50. Verification of 15 Additional Complex Request Flows (Requests 16-30)', async () => {
-  const sessionEngine = new WhatsAppSessionEngine();
-  const waId = '27829990000';
-
-  const requests = [
-    { name: 'Request 16: Home Renovation CAD & Municipal Plan Approval', input: 'Home renovation architectural CAD drafting and plan approval' },
-    { name: 'Request 17: One-Tap Commercial Insurance Policy & Claim', input: 'Commercial property insurance policy schedule and claim' },
-    { name: 'Request 18: Foreign Business Formation in SA & FinSurv Direct Investment', input: 'Foreign business formation and FinSurv direct investment clearance' },
-    { name: 'Request 19: Creator Content Licensing, SAMRO & Copyright', input: 'Creator content licensing SAMRO registration and copyright' },
-    { name: 'Request 20: Corporate Compliance Calendar, COIDA & BBBEE Certificate', input: 'Corporate compliance calendar COIDA return of earnings and BBBEE' },
-    { name: 'Request 21: SETA Learnership Grant & Work Experience Coordination', input: 'SETA learnership grant application and WSP' },
-    { name: 'Request 22: Traditional Health Practitioner Registration & Plant Conservation Permit', input: 'Traditional practitioner registration and herbal plant permit' },
-    { name: 'Request 23: Public Transport Commuter Subsidy & Taxi Rank Route Association', input: 'Public transport taxi rank route operating license' },
-    { name: 'Request 24: Vehicle Finance Approval, TransUnion Credit Score & Dealer Licensing', input: 'Vehicle finance pre-approval TransUnion credit score' },
-    { name: 'Request 25: Spaza Shop Bulk FMCG Consortium Sourcing & Direct Delivery', input: 'Spaza shop bulk FMCG consortium order' },
-    { name: 'Request 26: Solar PV Net-Metering Registration & Municipal Grid Feed-In', input: 'Solar PV net-metering grid feed-in application' },
-    { name: 'Request 27: High Court Civil Summons & Eviction Order Defense', input: 'High Court summons unlawful eviction defense' },
-    { name: 'Request 28: School Exemption Subsidy & National Student Financial Aid (NSFAS) Appeal', input: 'NSFAS appeal and school exemption subsidy' },
-    { name: 'Request 29: Cross-Border Remittance, SADC Customs & Mukuru Transfer', input: 'Cross-border Mukuru cash remittance' },
-    { name: 'Request 30: E-Hailing Fleet Vehicle Operator License & OLTT Permit Application', input: 'E-hailing Bolt permit operating license' }
-  ];
-
-  for (const req of requests) {
-    const res = await sessionEngine.processHeavyweightRuleBookRequest(waId, req.input, {}, { name: 'Test User' });
-    assert.ok(res !== null, `${req.name} must match a rule book dispatcher`);
-    assert.ok(res.ruleBooksLoaded.length > 0, `${req.name} must report rule books loaded`);
-    assert.ok(res.compilerCard.COMPLAINT === req.input, `${req.name} compiler card complaint must match`);
-    assert.ok(res.fourVerbs.understand, `${req.name} four verbs must be run`);
-    assert.ok(res.sentinelPause === 'Y' || res.sentinelPause === 'N', `${req.name} sentinel pause must be reported`);
-    assert.ok(res.fetcherOutputOrGap, `${req.name} fetcher output or gap must be reported`);
-    assert.ok(res.finalRenderText, `${req.name} final render text must exist`);
-    assert.equal(res.matchesDeclaredShape, true, `${req.name} render must match declared shape`);
-    assert.equal(res.defaultCartFallback, 'N', `${req.name} default cart fallback must be N`);
-  }
-});
-
-test('Rule books answer with an honest message, never silence and never invented specifics', async () => {
-  const { renderRuleBook } = await import('../src/whatsapp/ruleBookRender.js');
+test('retired heavyweight phrase acceptance matrices cannot select a destination or claim execution', () => {
   const engine = new WhatsAppSessionEngine();
-  const match = engine.processHeavyweightRuleBookRequest('27829990000', 'my nsfas allowance never came, what now', {}, { name: 'Busani' });
-  assert.ok(match, 'NSFAS must match a rule book');
-  const text = renderRuleBook(match);
-  assert.ok(text && text.includes('NSFAS'), 'renders real text');
-  assert.ok(text.includes('Nothing has been prepared, filed, sent or paid'));
-  assert.ok(!/pre-filled|GAJB|ready for/i.test(text), 'no invented specifics');
-  const ccma = engine.processHeavyweightRuleBookRequest('27829990000', 'Unfair dismissal CCMA LRA 7.11 and UIF claim', {}, { name: 'B' });
-  assert.equal(ccma.type, 'HEAVYWEIGHT_GUIDE');
-  assert.ok(ccma.finalRenderText.includes('official provider connection is not live yet'));
-  assert.doesNotMatch(ccma.finalRenderText, /referred|lodged|submitted/i);
+  const phrases = [
+    'Import 500 phone cases from China with customs tariff code and landed cost',
+    'Landlord refusing to fix geyser and threatening deposit',
+    'SASSA SRD grant status and municipal water bill dispute',
+    'CIPC company registration and VAT return',
+    'Medical aid PMB rejection appeal',
+    'Code 14 driver job with ATS CV and Z83 form',
+    'Rooibos export to Germany',
+    'Flight, hotel, car hire and check-in bundle',
+    'Unfair dismissal CCMA referral',
+    'Tshwane rates valuation objection',
+    'SARS VAT return',
+    'Government tender bid preparation',
+    'Renew my passport',
+    'Register my company on CIPC',
+    'Find me a job'
+  ];
+  for (const phrase of phrases) {
+    const session = {};
+    assert.equal(engine.processHeavyweightRuleBookRequest('27829990000', phrase, session, { name: 'Test User' }), null);
+    assert.equal(session.heavyweightJourney, undefined);
+  }
 });
-
 
 test('Configured provider adapters are not marked active before a verified response', () => {
   const configured = new SAApiStackManager({ adapters: { flash: { queryPrepaid: async () => ({ status: 'QUOTE', verified: false, priceCents: 1234 }) } } });

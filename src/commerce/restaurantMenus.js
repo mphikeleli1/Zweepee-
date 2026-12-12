@@ -539,23 +539,48 @@ export class RestaurantMenuService {
       id, rawOwner, restaurantName, itemsJson, now, now, address,
       actorId, approvalId, approvalId, payloadHash, now
     );
+    // Record the terminal approval ID in the same transaction as the
+    // reviewed menu write and lock consumption. A deleted lock without this
+    // tombstone could otherwise be reserved again under the same approval ID.
+    const tombstoneApproval = this.db.prepare(`
+      INSERT INTO mrai_action_approval_tombstones
+        (approval_id, user_id, domain, action, resource_id, payload_hash,
+         expires_at, terminal_state, terminal_at)
+      SELECT l.approval_id, l.user_id, l.domain, l.action, l.resource_id,
+        l.payload_hash, l.expires_at, 'CONSUMED', ?
+      FROM mrai_action_approval_locks l
+      WHERE l.user_id = ? AND l.approval_id = ? AND l.domain = 'RESTAURANT_MENU'
+        AND l.action = 'PUBLISH_RESTAURANT_MENU' AND l.resource_id = ?
+        AND l.payload_hash = ? AND l.expires_at > ?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_menus
+          WHERE owner_phone = ? AND restaurant_name = ? AND items_json = ?
+            AND status = 'ACTIVE' AND confirmed_at = ? AND updated_at = ?
+        )
+      ON CONFLICT(approval_id) DO NOTHING
+    `).bind(
+      now, actorId, approvalId, approvalId, payloadHash, now,
+      rawOwner, restaurantName, itemsJson, now, now
+    );
     const consumeApproval = this.db.prepare(`
       DELETE FROM mrai_action_approval_locks
       WHERE user_id = ? AND approval_id = ? AND domain = 'RESTAURANT_MENU'
         AND action = 'PUBLISH_RESTAURANT_MENU' AND resource_id = ?
         AND payload_hash = ? AND expires_at > ?
         AND EXISTS (
-          SELECT 1 FROM restaurant_menus
-          WHERE owner_phone = ? AND restaurant_name = ? AND items_json = ?
-            AND status = 'ACTIVE' AND confirmed_at = ? AND updated_at = ?
+          SELECT 1 FROM mrai_action_approval_tombstones t
+          WHERE t.approval_id = ? AND t.user_id = ? AND t.domain = 'RESTAURANT_MENU'
+            AND t.action = 'PUBLISH_RESTAURANT_MENU' AND t.resource_id = ?
+            AND t.payload_hash = ? AND t.terminal_state = 'CONSUMED'
+            AND t.terminal_at = ?
         )
     `).bind(
       actorId, approvalId, approvalId, payloadHash, now,
-      rawOwner, restaurantName, itemsJson, now, now
+      approvalId, actorId, approvalId, payloadHash, now
     );
-    const results = await this.db.batch([writeMenu, consumeApproval]);
+    const results = await this.db.batch([writeMenu, tombstoneApproval, consumeApproval]);
     const written = Number(results?.[0]?.meta?.changes || 0) === 1;
-    const consumed = Number(results?.[1]?.meta?.changes || 0) === 1;
+    const consumed = Number(results?.[2]?.meta?.changes || 0) === 1;
     if (!written || !consumed) {
       // A missing/mismatched reservation must never be reported as published.
       // If D1 reports an impossible partial result, fail closed for operator

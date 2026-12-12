@@ -18,3 +18,9 @@ test('retired phrase-triggered escrow release is not reachable from WhatsApp ses
   const source = await readFile(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /buyerReleaseEscrowEarly\s*\(/);
 });
+
+test('button events carrying text still require AI classification and fail closed if unavailable', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(!locationObj && incomingForIntent\.length > 0\) \{\s*if \(env\?\.AI\)/);
+  assert.match(source, /if \(frontDoorAiFailure && !locationObj && incomingForIntent\.length > 0\)/);
+});

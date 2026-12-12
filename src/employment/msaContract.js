@@ -1,14 +1,11 @@
 /**
- * Master Service Agreement (MSA) Contract & Anti-Circumvention Module
+ * Legacy recruitment contract records.
  *
- * Features:
- * 1. 1-Click MSA Contract Acceptance on WhatsApp
- * 2. 12-Month Non-Circumvention & Introduction Fee Clause
- * 3. 14-Day Free Candidate Replacement Guarantee
- * 4. Cryptographic SHA-256 Audit Evidence Trail (ECTA Section 13 Compliant)
- * 5. Employer Contract Storage, Retrieval, and Evidence Bundle Export
+ * mrAI does not draft, certify, accept, or determine the legal effect of contracts.
+ * This module is retained only to retrieve metadata for existing legacy records.
+ * Any legal terms, enforceability, statutory compliance, or admissibility require
+ * assessment by a qualified legal practitioner.
  */
-
 export class RecruitmentContractEngine {
   constructor(db, kv) {
     this.db = db;
@@ -16,22 +13,10 @@ export class RecruitmentContractEngine {
     this.acceptedContracts = new Map();
   }
 
-  /**
-   * Generates Water-Tight MSA Contract Text
-   */
-  getContractText(companyName = 'Employer') {
-    return `📜 *MASTER SERVICE AGREEMENT & RECRUITMENT CONTRACT*\n` +
-      `───────────────────────────────\n\n` +
-      `This Agreement is entered into between *myAI™ Network* and *${companyName}*.\n\n` +
-      `1️⃣ *12-MONTH NON-CIRCUMVENTION CLAUSE:* Any candidate introduced by myAI™ who is hired by ${companyName} (or associated entities) within 12 months of introduction attracts the agreed placement fee, regardless of hiring route.\n` +
-      `2️⃣ *PROOF OF INTRODUCTION:* All candidate introductions and CV unlocks are cryptographically timestamped in myAI™ D1 ledger as legal proof under South African Contract Law (ECTA Act 25 of 2002).\n` +
-      `3️⃣ *14-DAY FREE REPLACEMENT GUARANTEE:* If a hired candidate resigns or fails to show up within 14 days of employment, myAI™ provides a 100% free replacement candidate or full credit.\n` +
-      `4️⃣ *POPIA COMPLIANCE:* All candidate data must be processed lawfully and solely for recruitment purposes.`;
+  getContractText() {
+    return 'mrAI does not draft or certify legal contracts. Contract terms must be prepared or reviewed by a qualified legal practitioner. No contract has been created by this request.';
   }
 
-  /**
-   * Generates a Cryptographic SHA-256 Hash for Legal Admissibility
-   */
   async _generateContractHash(payload) {
     const encoder = new TextEncoder();
     const data = encoder.encode(JSON.stringify(payload));
@@ -40,143 +25,79 @@ export class RecruitmentContractEngine {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  /**
-   * 1-Click Contract Acceptance with Water-Tight Legal Evidence Trail
-   */
-  async acceptContract({ employerId, companyName, candidateId, ipAddress = '0.0.0.0', userAgent = 'WhatsApp/2.24' }) {
-    const contractId = `msa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const contractText = this.getContractText(companyName);
-    const timestamp = Date.now();
-    const isoDate = new Date(timestamp).toISOString();
-
-    const evidencePayload = {
-      contractId,
-      employerId,
-      companyName: companyName || 'Employer Company',
-      candidateId,
-      acceptedAt: timestamp,
-      isoDate,
-      contractText,
-      ectalawCompliance: 'ECTA Act 25 of 2002 (Section 13 Electronic Signatures)',
-      clientMetadata: {
-        ipAddress,
-        userAgent,
-        transport: 'WhatsApp Webhook Intercept'
-      }
-    };
-
-    const sha256DigitalSignature = await this._generateContractHash(evidencePayload);
-
-    const record = {
-      ...evidencePayload,
-      status: 'ACCEPTED_LEGAL_BINDING',
-      sha256DigitalSignature,
-      nonCircumventionExpiry: timestamp + (365 * 24 * 60 * 60 * 1000) // 12 Months
-    };
-
-    this.acceptedContracts.set(contractId, record);
-
-    // Persist to D1 / KV if available
-    if (this.db) {
-      try {
-        await this.db.prepare(
-          `INSERT INTO legal_contracts (contract_id, employer_id, company_name, candidate_id, accepted_at, status, sha256_sig, evidence_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).bind(contractId, employerId, companyName, candidateId, timestamp, record.status, sha256DigitalSignature, JSON.stringify(record)).run();
-      } catch (err) {
-        console.error('D1 contract record insert fallback:', err.message);
-      }
-    }
-
-    if (this.kv) {
-      try {
-        await this.kv.put(`contract:${contractId}`, JSON.stringify(record));
-        await this.kv.put(`employer_contracts:${employerId}:${contractId}`, JSON.stringify(record));
-      } catch (err) {
-        console.error('KV contract record insert fallback:', err.message);
-      }
-    }
-
+  async acceptContract() {
     return {
-      success: true,
-      contractId,
-      record,
-      confirmationText: `✅ *Master Service Agreement Signed & Recorded!*\n\n` +
-        `• Contract Ref: *${contractId}*\n` +
-        `• Employer: *${companyName}*\n` +
-        `• SHA-256 Sig: \`${sha256DigitalSignature.substring(0, 16)}...\`\n` +
-        `• Statutory Legal Framework: *ECTA Act 25 of 2002*\n` +
-        `• Protection: *12-Month Non-Circumvention Protection Active*\n` +
-        `• Warranty: *14-Day Free Replacement Guarantee Included*\n\n` +
-        `📲 *Candidate details unlocked!* Type *MY CONTRACTS* anytime to view or export signed legal evidence copies.`
+      success: false,
+      code: 'LEGAL_REVIEW_REQUIRED',
+      message: 'mrAI does not draft, certify, or accept legal contracts. A qualified legal practitioner must prepare or review the terms. No contract was created, signed, or stored.'
     };
   }
 
-  /**
-   * Retrieves all contracts signed by an employer
-   */
+  _publicRecord(record) {
+    return {
+      contractId: record.contractId,
+      employerId: record.employerId,
+      companyName: record.companyName,
+      candidateId: record.candidateId,
+      acceptedAt: record.acceptedAt,
+      isoDate: record.isoDate,
+      status: 'LEGACY_RECORD_REQUIRES_LEGAL_REVIEW',
+      legacyRecord: true,
+      sha256DigitalSignature: record.sha256DigitalSignature || null
+    };
+  }
+
   async getEmployerContracts(employerId) {
+    const owner = String(employerId || '').trim();
+    if (!owner) return [];
     const contracts = [];
-    for (const [id, record] of this.acceptedContracts.entries()) {
-      if (record.employerId === employerId) {
-        contracts.push(record);
-      }
+    for (const record of this.acceptedContracts.values()) {
+      if (String(record.employerId || '') === owner) contracts.push(this._publicRecord(record));
     }
 
     if (contracts.length === 0 && this.kv) {
       try {
-        const list = await this.kv.list({ prefix: `employer_contracts:${employerId}:` });
+        const list = await this.kv.list({ prefix: `employer_contracts:${owner}:` });
         for (const key of list.keys) {
           const data = await this.kv.get(key.name);
-          if (data) contracts.push(JSON.parse(data));
+          if (data) {
+            const record = JSON.parse(data);
+            if (String(record.employerId || '') === owner) contracts.push(this._publicRecord(record));
+          }
         }
       } catch (err) {
-        console.error('Error fetching contracts from KV:', err.message);
+        console.error('Error fetching legacy contract metadata from KV:', err.message);
       }
     }
-
     return contracts;
   }
 
-  /**
-   * Formats a complete Court-Admissible Legal Evidence Bundle for a contract
-   */
-  async getContractEvidenceBundle(contractId) {
+  async getContractEvidenceBundle(contractId, employerId) {
+    const owner = String(employerId || '').trim();
+    if (!owner) return { success: false, error: 'Contract record not found' };
     let record = this.acceptedContracts.get(contractId);
-
     if (!record && this.kv) {
       try {
         const data = await this.kv.get(`contract:${contractId}`);
         if (data) record = JSON.parse(data);
       } catch (err) {
-        console.error('Error reading contract from KV:', err.message);
+        console.error('Error reading legacy contract metadata from KV:', err.message);
       }
     }
+    if (!record || String(record.employerId || '') !== owner) return { success: false, error: 'Contract record not found' };
 
-    if (!record) {
-      return { success: false, error: 'Contract reference not found' };
-    }
-
-    const evidenceText = `⚖️ *COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE*\n` +
+    const publicRecord = this._publicRecord(record);
+    const fingerprint = publicRecord.sha256DigitalSignature ? '\n`' + publicRecord.sha256DigitalSignature + '`' : 'not available';
+    const evidenceText =
+      `*Stored Contract Record — Metadata Only*\n` +
       `───────────────────────────────\n` +
-      `• Contract ID: *${record.contractId}*\n` +
-      `• Status: *${record.status}*\n` +
-      `• Employer Ref: *${record.employerId}* (${record.companyName})\n` +
-      `• Candidate Ref: *${record.candidateId}*\n` +
-      `• Execution Date: *${record.isoDate}* (Timestamp: ${record.acceptedAt})\n` +
-      `• Statutory Compliance: *South African ECTA Act 25 of 2002 (Sec 13)*\n` +
-      `• Non-Circumvention Window: *Until ${new Date(record.nonCircumventionExpiry).toISOString().split('T')[0]}*\n` +
-      `• SHA-256 Digital Fingerprint:\n\`${record.sha256DigitalSignature}\`\n\n` +
-      `📜 *ACCEPTED TERMS SUMMARY:*\n${record.contractText}\n\n` +
-      `🔒 *AUDIT LOG & CLIENT METADATA:*\n` +
-      `• IP Address: \`${record.clientMetadata?.ipAddress || '0.0.0.0'}\`\n` +
-      `• User Agent: \`${record.clientMetadata?.userAgent || 'WhatsApp Native'}\`\n` +
-      `• Evidence Trail Locked in myAI™ D1 Ledger & KV Storage.`;
+      `• Contract ID: *${publicRecord.contractId}*\n` +
+      `• Employer: *${publicRecord.companyName}*\n` +
+      `• Stored status: *${publicRecord.status}*\n` +
+      `• Recorded date: *${publicRecord.isoDate || 'not available'}*\n` +
+      `• SHA-256 fingerprint: ${fingerprint}\n\n` +
+      `This is a metadata record only. A hash and timestamp do not establish legal validity, enforceability, statutory compliance, or court admissibility. mrAI does not assess those matters. Please refer the document and its terms to a qualified legal practitioner. The legacy contract text is not reproduced here.`;
 
-    return {
-      success: true,
-      contractId,
-      record,
-      evidenceText
-    };
+    return { success: true, contractId, record: publicRecord, evidenceText };
   }
 }

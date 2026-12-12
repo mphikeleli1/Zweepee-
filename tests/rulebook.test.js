@@ -1,18 +1,20 @@
 import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startFlow, stepFlow, classifyProblem } from '../src/lib/ruleBookEngine.js';
+import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
 
-test('NSFAS: classification of typical messages', () => {
-  assert.equal(classifyProblem(NSFAS, 'my nsfas application was rejected'), 'APPEAL');
-  assert.equal(classifyProblem(NSFAS, 'my nsfas allowance never came'), 'ALLOWANCE');
-  assert.equal(classifyProblem(NSFAS, 'nsfas landlord is not paid'), 'ALLOWANCE');
-  assert.equal(classifyProblem(NSFAS, 'nsfas help'), null);
+test('NSFAS Rule Book requires an AI-selected problem ID and never phrase-routes raw text', () => {
+  const unselected = startFlow(NSFAS, 'my nsfas application was rejected', 'B');
+  assert.equal(unselected.state.problem, null);
+  assert.match(unselected.text, /clarify|what is happening/i);
+  const selected = startFlow(NSFAS, 'my nsfas application was rejected', 'B', null, 'APPEAL');
+  assert.equal(selected.state.problem, 'APPEAL');
+  assert.match(selected.text, /year/i);
 });
 
 test('NSFAS appeal: draft uses only user answers, respects 1000 chars, cites sources, claims nothing', () => {
-  let r = startFlow(NSFAS, 'nsfas rejected', 'B');
+  let r = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL');
   let s = r.state;
   for (const a of ['2026', 'Household income too high', 'x'.repeat(790), 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.equal(r.done, true);
@@ -28,15 +30,15 @@ test('NSFAS: too-short answers are re-asked; optional can be skipped; unclear pr
   assert.equal(r.state.problem, null);
   r = stepFlow(NSFAS, r.state, 'hmm');
   assert.equal(r.state.problem, null);
-  r = stepFlow(NSFAS, r.state, 'hmm again');
+  r = stepFlow(NSFAS, r.state, 'hmm again', 'GENERAL');
   assert.equal(r.state.problem, 'GENERAL');
-  let r2 = startFlow(NSFAS, 'nsfas rejected', 'B');
+  let r2 = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL');
   r2 = stepFlow(NSFAS, r2.state, '2');
   assert.ok(r2.text.startsWith('I need a bit more'));
 });
 
 test('NSFAS allowance output has no triple blank lines and reads naturally', () => {
-  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B');
+  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B', null, 'ALLOWANCE');
   let s = r.state;
   for (const a of ['UJ', 'Book allowance', 'November', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(!/\n\n\n/.test(r.text));
@@ -55,11 +57,11 @@ test('Text polish: fixed lists only, never guesses', () => {
   assert.equal(polishPhrase('book allowance'), 'Book allowance');
 });
 test('NSFAS drafts are tidied but the portal reason stays word for word', () => {
-  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B');
+  let r = startFlow(NSFAS, 'nsfas allowance never came', 'B', null, 'ALLOWANCE');
   let s = r.state;
   for (const a of ['uj', 'book', 'nov', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(r.text.includes('University of Johannesburg') && r.text.includes('November') && r.text.includes('payment for book allowance'));
-  r = startFlow(NSFAS, 'nsfas rejected', 'B'); s = r.state;
+  r = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL'); s = r.state;
   for (const a of ['2026', 'income reqs not met', 'parent not working pls help', 'skip']) { r = stepFlow(NSFAS, s, a); s = r.state; }
   assert.ok(r.text.includes('"income reqs not met"'));
   assert.ok(r.text.includes('Parent not working please help.'));
@@ -77,18 +79,18 @@ test('quote item lines parse and maths is exact', () => {
   assert.equal(fmt(385250), 'R3 852.50');
 });
 test('quote flow: rejects unreadable lines, adds VAT only with a VAT number, never sends', () => {
-  let r = sf(QUOTE, 'make me a quote', 'B'); let st = r.state;
+  let r = sf(QUOTE, 'make me a quote', 'B', null, 'QUOTE'); let st = r.state;
   for (const ans of ['sipho plumbing', 'no', 'mrs dlamini']) { r = stf(QUOTE, st, ans); st = r.state; }
   r = stf(QUOTE, st, 'some work'); assert.ok(/will not guess/.test(r.text)); st = r.state;
   r = stf(QUOTE, st, 'Geyser 1 x R4500\nLabour 3 x R450'); st = r.state;
   r = stf(QUOTE, st, 'skip');
   assert.ok(r.done && r.text.includes('R5 850.00') && r.text.includes('no VAT charged') && r.text.includes('Sipho Plumbing') && r.text.includes('not* sent'));
-  r = sf(QUOTE, 'invoice please', 'B'); st = r.state;
+  r = sf(QUOTE, 'invoice please', 'B', null, 'INVOICE'); st = r.state;
   for (const ans of ['Acme', '4001234567', 'Thabo', 'Tiles 10 x R100', 'skip']) { r = stf(QUOTE, st, ans); st = r.state; }
   assert.ok(r.text.includes('VAT 15%: R150.00') && r.text.includes('Total: R1 150.00') && r.text.includes('INVOICE'));
 });
 test('quote names are capitalised without damaging acronyms', () => {
-  let r = sf(QUOTE, 'quote', 'B'); let st = r.state;
+  let r = sf(QUOTE, 'quote', 'B', null, 'QUOTE'); let st = r.state;
   for (const ans of ['busani technology solutions pty ltd', 'no', 'pika mobile', 'Tiles 2 x R10']) { r = stf(QUOTE, st, ans); st = r.state; }
   r = stf(QUOTE, st, 'skip');
   assert.ok(r.text.includes('Busani Technology Solutions Pty Ltd') && r.text.includes('Pika Mobile'));
@@ -113,16 +115,11 @@ test('ledger: sequential numbers, owed list, mark paid by number and by customer
 });
 
 import { requestApproval, decide, normaliseZaNumber, readAudit } from '../src/lib/sentinelGate.js';
-import { parseSend } from '../src/lib/bizLedger.js';
 test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, audit', async () => {
   assert.equal(normaliseZaNumber('082 123 4567'), '27821234567');
   assert.equal(normaliseZaNumber('+27821234567'), '27821234567');
   assert.equal(normaliseZaNumber('12345'), null);
   assert.equal(normaliseZaNumber('0441234567890'), null);
-  assert.deepEqual(parseSend('send INV-0001 to 0821234567'), { kind: 'INVOICE', no: 'INV-0001', to: '0821234567' });
-  assert.equal(parseSend('send invoice 3 to 082 123 4567').no, 'INV-0003');
-  assert.equal(parseSend('send quote 2 to 0821234567').no, 'QUO-0002');
-  assert.equal(parseSend('send me a quote'), null);
   const p = { action: 'SEND_DOCUMENT', ref: 'INV-0001', to: '27821234567', text: 'hello' };
   assert.equal(await decide(null, 'g1', 'yes'), null); // nothing pending
   await requestApproval(null, 'g1', p, 1000);
@@ -136,23 +133,13 @@ test('sentinel gate: normalises SA numbers, single use, expiry, voice blocked, a
   assert.ok(/not\* sent it/.test((await decide(null, 'g1', 'no')).text));
   assert.ok((await readAudit(null, 'g1')).some((e) => e.event === 'approved') && (await readAudit(null, 'g1')).some((e) => e.event === 'expired'));
 });
-test('send/paid commands tolerate spaces in INV numbers', () => {
-  assert.equal(parseSend('Send inv -0003 to 0824620180').no, 'INV-0003');
-  assert.equal(parseSend('send INV 3 to 0824620180').no, 'INV-0003');
-  assert.ok(LEDGER_COMMANDS.paid.test('inv -0003 paid'));
-});
-test('accented keyboard typos are normalised before command matching', () => {
-  const plain = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
-  assert.equal(parseSend(plain('Send iñv-0003 to 0813769388')).no, 'INV-0003');
-});
-
 import { TRADES } from '../src/lib/tradesRuleBook.js';
 test('trades quote: exact maths, CPA elements, validity date, sourced plumber note, no invented facts', () => {
-  let r = sf(TRADES, "i'm a plumber, quote", 'B'); let st = r.state;
+  let r = sf(TRADES, "i'm a plumber, quote", 'B', null, 'QUOTE'); let st = r.state;
   const answers = ['plumber', 'sipho plumbing', 'no', 'mrs dlamini', 'replace a 150L geyser', '12 Vilakazi Street, Soweto', 'Geyser 150L 1 x R4500\nLabour 3 x R450', 'abc', '14', 'skip'];
   for (const ans of answers) { r = stf(TRADES, st, ans); st = r.state; }
   assert.ok(r.done && r.text.includes('R5 850.00') && r.text.includes('valid for 14 days') && r.text.includes('Work to be done:* Replace a 150L geyser')); assert.ok(!/PIRB certificates can only/.test(r.text));
-  let e = sf(TRADES, 'x', 'B'); st = e.state;
+  let e = sf(TRADES, 'x', 'B', null, 'QUOTE'); st = e.state;
   for (const ans of ['electrician', 'spark co', 'no', 'bob', 'rewire the kitchen plugs', '12 Vilakazi Street, Soweto', 'Cable 1 x R900', '7', 'skip']) { e = stf(TRADES, st, ans); st = e.state; }
   assert.ok(!/PIRB/.test(e.text));
 });
@@ -161,14 +148,14 @@ import { WhatsAppSessionEngine as WSE } from '../src/whatsapp/sessionEngine.js';
 test('flights are off by default: no invented offer, no stale-button payment', async () => {
   const eng = new WSE();
   assert.equal(eng.flightsLive, false);
-  const r = await eng.handleIncomingMessage('27820001111', 'search_flights_retry', null);
+  const r = await eng.handleIncomingMessage('27820001111', '', 'search_flights_retry');
   assert.ok(/not switched on/.test(r.text) && !/R1,?250/.test(r.text));
   const b = await eng.handleIncomingMessage('27820001111', 'x', 'flight_concierge_abc');
   assert.ok(!/R1,?600|payment/i.test(b.text || ''));
 });
 import { flowExpired } from '../src/lib/ruleBookEngine.js';
 test('flows expire when idle and the trade question rejects sentences', () => {
-  const st = sf(TRADES, "i'm a plumber quote", 'B').state;
+  const st = sf(TRADES, "i'm a plumber quote", 'B', null, 'QUOTE').state;
   assert.equal(flowExpired(st), false);
   assert.equal(flowExpired(st, Date.now() + 31 * 60 * 1000), true);
   const r = stf(TRADES, st, 'Book me flight to cpt');
@@ -189,7 +176,7 @@ test('fast lane reads items, customer and validity from one message; never guess
 });
 test('prefilled flow skips known questions and asks only what is missing', async () => {
   const pre = { business: 'Sipho Plumbing', vat: 'no', trade: 'plumber', customer: 'Ndakes', items: 'Geyser 1 x R4500.00', valid: '14' };
-  let r = sf(TRADES, 'quote', 'B', pre);
+  let r = sf(TRADES, 'quote', 'B', pre, 'QUOTE');
   assert.ok(/Question 5 of 9/.test(r.text));
   r = stf(TRADES, r.state, 'replace a geyser at 12 vilakazi street');
   r = stf(TRADES, r.state, '12 Vilakazi Street, Soweto');
@@ -236,7 +223,7 @@ import { looksLikeNewRequest, reask } from '../src/lib/ruleBookEngine.js';
 test('a question is a new request; an answer is not; a rejected answer counts fails', () => {
   assert.ok(looksLikeNewRequest('what is nsfas?') && looksLikeNewRequest('how much do I owe') && looksLikeNewRequest('Is it ready?'));
   assert.ok(!looksLikeNewRequest('Mrs Zulu') && !looksLikeNewRequest('replace a geyser at 12 Vilakazi Street') && !looksLikeNewRequest('14'));
-  let r = sf(TRADES, "i'm a plumber quote", 'B'); let st = r.state;
+  let r = sf(TRADES, "i'm a plumber quote", 'B', null, 'QUOTE'); let st = r.state;
   r = stf(TRADES, st, 'a'); assert.equal(r.state.fails, 1); assert.ok(r.rejected);
   r = stf(TRADES, r.state, 'plumber'); assert.equal(r.state.fails, 0);
   assert.ok(/carry on/.test(reask(TRADES, r.state)));

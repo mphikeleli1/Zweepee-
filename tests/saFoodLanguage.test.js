@@ -81,5 +81,7 @@ test('recommendation reply uses saved family context without inventing menu opti
   });
   assert.match(result.text, /8-year-old/i);
   assert.match(result.text, /usual preferences/i);
-  assert.match(result.text, /menu data confirms/i);
+  assert.match(result.text, /recorded details/i);
+  assert.match(result.text, /will not rank them or tell you which one to choose/i);
+  assert.doesNotMatch(result.text, /recommend|suggest|best option|you should/i);
 });
