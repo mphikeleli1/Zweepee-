@@ -3601,6 +3601,55 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    const journeyControlTask = !buttonPayload
+      ? (interpretationEnvelope?.tasks || []).find(task => task.intent === 'JOURNEY_CONTROL')
+      : null;
+    const journeyControlAction = String(journeyControlTask?.entities?.action || '').toUpperCase();
+    if (journeyControlTask && journeyControlAction === 'CANCEL') {
+      if (session.pendingUniversalExecution) {
+        const service = session.pendingUniversalExecution.service || 'Google Workspace';
+        delete session.pendingUniversalExecution;
+        await this.saveSession(waId, session);
+        return { text: `Cancelled. The prepared ${service} action was not executed.` };
+      }
+      if (session.heavyweightJourney) {
+        const heavy = session.heavyweightJourney;
+        const task = session.pendingOrchestration?.tasks?.find(item => item.id === heavy.orchestrationTaskId);
+        if (task) {
+          task.status = 'CANCELLED';
+          task.updatedAt = Date.now();
+          delete task.heavyweightProgress;
+        }
+        if (session.pendingOrchestration?.activeTaskId === heavy.orchestrationTaskId) {
+          session.pendingOrchestration.activeTaskId = null;
+        }
+        session.heavyweightJourney = null;
+        if (session.pendingOrchestration) session.pendingOrchestration.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: 'Your current preparation journey is cancelled. Its saved answers will not be used to start an application or submission.' };
+      }
+      if (session.flow) {
+        session.flow = null;
+        session.parkedFlow = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your current guided preparation flow is cancelled. Nothing was submitted.' };
+      }
+      const googleDraftKeys = ['driveBrowseDraft','driveManagementDraft','googleDocDraft','driveWriteDraft','driveFolderDraft','workspaceDraft','universalEmailDraft'];
+      const cancelledGoogle = googleDraftKeys.some(key => !!session[key]);
+      for (const key of googleDraftKeys) delete session[key];
+      if (session.restaurantMenuStep || session.restaurantMenuDraft) {
+        session.restaurantMenuStep = null;
+        session.restaurantMenuDraft = null;
+        await this.saveSession(waId, session);
+        return { text: 'Restaurant menu preparation is cancelled. Nothing was published.' };
+      }
+      if (cancelledGoogle) {
+        await this.saveSession(waId, session);
+        return { text: 'The current Google Workspace draft is cancelled. Nothing was changed or sent.' };
+      }
+      await this.saveSession(waId, session);
+      return { text: 'There is no cancellable preparation journey active right now.' };
+    }
     if (session.heavyweightJourney && !buttonPayload && aiConfirmedJourneyAnswer) {
       const guided = this.processHeavyweightRuleBookRequest(
         waId, rawInboundText, session, null, { journeyAnswerConfirmed: true }
