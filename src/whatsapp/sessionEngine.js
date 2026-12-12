@@ -2446,9 +2446,31 @@ export class WhatsAppSessionEngine {
     const earlyDriveSession = session;
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
-    const orchestrationDispatch = session.orchestrationDispatch || null;
-    if (orchestrationDispatch) {
+    const pendingDispatch = session.orchestrationDispatch || null;
+    const dispatchMatches = Boolean(
+      pendingDispatch &&
+      pendingDispatch.actorId === String(waId) &&
+      Number.isFinite(Number(pendingDispatch.expiresAt)) &&
+      Date.now() < Number(pendingDispatch.expiresAt) &&
+      String(pendingDispatch.evidence || '').trim().toLowerCase().replace(/\\s+/g, ' ') ===
+        String(text || '').trim().toLowerCase().replace(/\\s+/g, ' ') &&
+      interpretedIntents.has(pendingDispatch.intent)
+    );
+    const orchestrationDispatch = dispatchMatches ? pendingDispatch : null;
+    if (pendingDispatch) {
       delete session.orchestrationDispatch;
+      if (!dispatchMatches) {
+        const plan = session.pendingOrchestration;
+        const interrupted = plan?.tasks?.find((item) => item.id === pendingDispatch.taskId);
+        if (interrupted && interrupted.status === 'ACTIVE') {
+          interrupted.status = 'PAUSED';
+          interrupted.updatedAt = Date.now();
+        }
+        if (plan?.activeTaskId === pendingDispatch.taskId) {
+          plan.activeTaskId = null;
+          plan.status = 'AWAITING_TASK_SELECTION';
+        }
+      }
       await this.saveSession(waId, session);
     }
     if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
@@ -2540,7 +2562,7 @@ export class WhatsAppSessionEngine {
           await this.saveSession(waId, session);
           return { text: 'I cannot safely connect that task to an execution pathway yet. It remains saved and has not been started.' };
         }
-        session.orchestrationDispatch = { taskId: item.id, intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence };
+        session.orchestrationDispatch = { taskId: item.id, actorId: String(waId), intent: item.intent, dispatch: item.route.dispatch, ruleBookId: item.route.ruleBookId || null, destinationId: item.route.destinationId || item.destinationId || null, summary: item.summary, evidence: item.evidence, createdAt: Date.now(), expiresAt: Date.now() + (2 * 60 * 1000) };
         await this.saveSession(waId, session);
         const result = await this.handleIncomingMessage(waId, item.evidence, null, null);
         return result && typeof result.text === 'string'
