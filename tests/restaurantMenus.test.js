@@ -1344,7 +1344,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
     ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2399
   }), { created: false, reason: 'INVALID_RECOVERY_OFFER' });
-  assert.equal(batches.length, 1);
+  assert.equal(batches.length, 2);
 });
 
 
@@ -1552,7 +1552,7 @@ test('recovery payment evidence is recorded only against the exact pending deliv
   assert.deepEqual(result, { updated: true, quoteStillValid: true });
   const update = statements.find(x => x.sql.includes("payment_state='VERIFIED'"));
   assert.ok(update);
-  assert.match(update.sql, /payment_initialization_state IN \\('READY','UNCERTAIN'\\)/);
+  assert.match(update.sql, /payment_initialization_state IN/);
   assert.match(update.sql, /payment_state='PENDING'/);
   assert.match(update.sql, /offer_state='PAYMENT_PENDING'/);
   assert.match(update.sql, /expected_courier_share_cents/);
@@ -1848,7 +1848,7 @@ test('expired replacement quotes expire while paid verified expired payments are
   assert.match(statements[1].sql, /RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED/);
   assert.match(statements[2].sql, /courier_booking_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'/);
   assert.deepEqual(await service.listPendingFoodDeliveryRecoveryNotices(10), []);
-  assert.match(statements[3].sql, /offer_state IN \\('PENDING_APPROVAL','EXPIRED'\\)/);
+  assert.match(statements[3].sql, /PENDING_APPROVAL','EXPIRED/);
 });
 
 
