@@ -5,6 +5,8 @@ import { GoogleWorkspaceAdapter, GoogleWorkspaceOAuth, readGoogleResponseTextLim
 import { D1ExecutionStore } from '../src/execution/d1Store.js';
 import { createUniversalExecutionRuntime } from '../src/execution/runtime.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { normalizeInterpretation } from '../src/intentLayer.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope, getGoogleWorkspaceJourneyContext, buildJourneyStateSnapshot } from '../src/lib/interpretationEnvelope.js';
 
 function mockOAuth() {
   return { async getAccessToken({ userId, email }) {
@@ -217,9 +219,9 @@ function whatsappEmailHarness() {
       [/^(open|get|read).*drive file/i,'DRIVE_GET_FILE'],
       [/^(check|show|read|search).*inbox|gmail/i,'GMAIL_SEARCH'],
       [/^(open|read).*message/i,'GMAIL_GET_MESSAGE'],
+      [/^(create|add|schedule).*calendar.*(event|appointment)|^(create|add|schedule).*event/i,'CALENDAR_CREATE'],
       [/calendar|upcoming events/i,'CALENDAR_LIST'],
       [/^(send|write|compose).*email/i,'EMAIL_SEND'],
-      [/^(create|add|schedule).*calendar.*(event|appointment)|^(create|add|schedule).*event/i,'CALENDAR_CREATE'],
       [/^(create|make).*document|google doc/i,'DOC_CREATE'],
       [/^(create|make|save).*file.*drive/i,'DRIVE_CREATE_FILE'],
       [/^(edit|update|replace).*file.*drive/i,'DRIVE_EDIT_FILE'],
@@ -282,6 +284,57 @@ function whatsappEmailHarness() {
   };
   return { engine, calls };
 }
+
+
+test('Google Workspace operations survive AI normalisation only as closed typed enums', () => {
+  const good = normalizeInterpretation({
+    language:'en',
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DRIVE_SEARCH'}}]
+  },'please search my drive');
+  assert.equal(good.tasks[0].entities.operation,'DRIVE_SEARCH');
+  const bad = normalizeInterpretation({
+    language:'en',
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DELETE_ALL_FILES'}}]
+  },'please search my drive');
+  assert.equal(bad.tasks[0].entities.operation,undefined);
+});
+
+test('Google Workspace continuation requires a whole-message AI answer and a versioned current draft', async () => {
+  const session = { workspaceDraft:{kind:'calendar',step:'title',accountEmail:'b@example.com'} };
+  const context = getGoogleWorkspaceJourneyContext(session);
+  assert.equal(context.type,'google_workspace_draft');
+  assert.equal(context.step,'title');
+  const snapshotA = buildJourneyStateSnapshot(session);
+  const snapshotB = buildJourneyStateSnapshot({...session,workspaceDraft:{...session.workspaceDraft,step:'start'}});
+  assert.notDeepEqual(snapshotA,snapshotB);
+  const stateVersion = 'test-version';
+  const result = createInterpretationEnvelope({
+    interpretationResult:{ok:true,interpretation:{tasks:[],active_journey_response:{is_answer:true,evidence:'Supplier meeting',answer_value:'answer'}}},
+    messageId:'message-1',actorId:'27820000000',rawText:'Supplier meeting',
+    stateVersion,allowedIntents:['GOOGLE_WORKSPACE_ACTION']
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.envelope.activeJourneyResponse.isAnswer,true);
+  assert.equal(result.envelope.activeJourneyResponse.answerValue,'answer');
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion
+  }).ok,true);
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion:'stale-version'
+  }).ok,false);
+});
+
+test('Google Workspace incidental mentions do not create an operation contract', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.aiInterpreter = async text => ({ok:true,interpretation:{
+    tasks:[{intent:'SMALL_TALK_GREETING',evidence:text,confidence:0.99,entities:{}}],
+    active_journey_response:{is_answer:false,evidence:'',answer_value:''}
+  }});
+  const result = await engine.handleIncomingMessage('27820000000','Tell me a joke about Google Drive');
+  assert.equal(calls.driveSearchArgs,undefined);
+  assert.equal(calls.execute,0);
+  assert.ok(result.text);
+});
 
 test('WhatsApp Drive folder creation requires explicit approval', async () => {
   const { engine, calls } = whatsappEmailHarness();
