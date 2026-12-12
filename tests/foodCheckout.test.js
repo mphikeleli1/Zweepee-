@@ -834,6 +834,6 @@ test('delivery recovery Paystack payment charges only the replacement courier co
     email: 'customer@example.com', reference: 'mrai-recovery-0003',
     orderId: 'food_order_123', approvalId: 'recovery-approval-0003',
     goodsSubtotalCents: 15000, courierCostCents: 4000, courierMarginCents: 800,
-    courierSubaccount: 'ACCT_INVALID'
+    courierSubaccount: 'NOT_A_SUBACCOUNT'
   }), /verified courier Paystack subaccount/);
 });
