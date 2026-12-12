@@ -504,7 +504,7 @@ export class RestaurantMenuService {
   }) {
     if (!this.db || typeof this.db.batch !== 'function') throw new Error('ATOMIC_RESTAURANT_APPROVAL_STORAGE_UNAVAILABLE');
     const rawOwner = String(ownerPhone || '').trim();
-    const actorMatch = rawOwner.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
+    const actorMatch = rawOwner.match(/^(\+?\d{10,15})(?:@(c\.us|s\.whatsapp\.net))?$/i);
     if (!actorMatch || !String(restaurantId || '').trim() || !String(approvalId || '').trim() ||
         !/^[a-f0-9]{64}$/i.test(String(payloadHash || '')) ||
         typeof expectedItemsJson !== 'string' || typeof nextItemsJson !== 'string' ||
@@ -513,10 +513,22 @@ export class RestaurantMenuService {
     }
     let before, after;
     try { before = JSON.parse(expectedItemsJson); after = JSON.parse(nextItemsJson); } catch { throw new Error('INVALID_STOCK_SNAPSHOT'); }
-    if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length ||
-        before.filter((item, index) => item?.id !== after[index]?.id ||
-          item?.name !== after[index]?.name || item?.priceCents !== after[index]?.priceCents ||
-          (item?.available !== false) !== (after[index]?.available !== false)).length !== 1) {
+    if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) {
+      throw new Error('INVALID_STOCK_CHANGE');
+    }
+    const changed = before.map((item, index) => {
+      if (!item || !after[index] || item.id !== after[index].id) return null;
+      const target = after[index];
+      const beforeCopy = { ...item };
+      const afterCopy = { ...target };
+      delete beforeCopy.available;
+      delete afterCopy.available;
+      return JSON.stringify(beforeCopy) === JSON.stringify(afterCopy) &&
+        item.available !== target.available && typeof target.available === 'boolean'
+        ? { ...item, available: target.available } : null;
+    });
+    if (changed.filter(Boolean).length !== 1 ||
+        JSON.stringify(before.map((item, index) => changed[index] || item)) !== JSON.stringify(after)) {
       throw new Error('INVALID_STOCK_CHANGE');
     }
     const actorId = actorMatch[1].replace(/^\\+/, '');
