@@ -333,6 +333,7 @@ export function getFoodDeliveryRecoveryPaymentEvidence(offer, paymentData) {
   const expectedCourier = Number(offer?.expected_courier_share_cents);
   const expectedPlatform = Number(offer?.expected_platform_share_cents);
   const split = paymentData?.split;
+  const metadata = paymentData?.metadata;
   const formula = split?.formula;
   const actual = split?.shares;
   const formulaAccounts = Array.isArray(formula?.subaccounts) ? formula.subaccounts : [];
@@ -347,6 +348,10 @@ export function getFoodDeliveryRecoveryPaymentEvidence(offer, paymentData) {
     Number.isSafeInteger(expectedCourier) && expectedCourier > 0 &&
     Number.isSafeInteger(expectedPlatform) && expectedPlatform >= 0 &&
     Number(paymentData?.amount) === expectedCourier + expectedPlatform &&
+    metadata?.order_type === 'FOOD_DELIVERY_RECOVERY' &&
+    String(metadata?.order_id || '') === String(offer?.order_id || '') &&
+    String(metadata?.approval_id || '') === String(offer?.approval_id || '') &&
+    String(metadata?.reference || '') === String(offer?.payment_reference || '') &&
     formula?.type === 'flat' && formula?.bearer_type === 'account' &&
     actualAccounts.length === 1 && formulaAccounts.length === 1 &&
     String(formulaEntry?.subaccount_code || '') === courierCode &&
@@ -2283,7 +2288,8 @@ export default {
       const recoveryOffer = await restaurantOrders.getFoodDeliveryRecoveryByPaymentReference(txId);
       if (recoveryOffer) {
         const recoveryEvidence = getFoodDeliveryRecoveryPaymentEvidence(recoveryOffer, {
-          amount: amountCents, split: payload.data.split, fees: payload.data.fees
+          amount: amountCents, split: payload.data.split, fees: payload.data.fees,
+          metadata: payload.data.metadata
         });
         const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
           Number(recoveryOffer.expected_platform_share_cents);
