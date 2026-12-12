@@ -330,6 +330,9 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
   assert.equal(validateInterpretationEnvelope(result.envelope,{
     actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion:'stale-version'
   }).ok,false);
+  assert.equal(validateInterpretationEnvelope(result.envelope,{
+    actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion,activeJourneyType:'google_drive_management'
+  }).ok,false);
 });
 
  
