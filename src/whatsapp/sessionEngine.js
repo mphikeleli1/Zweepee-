@@ -3758,7 +3758,7 @@ export class WhatsAppSessionEngine {
       const nextCommand = /^(?:next task|start next task)[.! ]*$/i.test(text);
       const selectedId = nextCommand
         ? taskPlan.tasks.find((item) => item.status === 'PENDING' || item.status === 'PAUSED')?.id
-        : parseTaskSelectionCommand(text);
+        : session.pendingDestinationClarification ? null : parseTaskSelectionCommand(text);
       if (nextCommand && !selectedId) return { text: 'There are no waiting tasks. Send *my tasks* to review the list.' };
       if (selectedId !== null) {
         const item = taskPlan.tasks.find((entry) => entry.id === selectedId);
@@ -3861,6 +3861,9 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.pendingDestinationClarification) {
+      if (!aiConfirmedJourneyAnswer) {
+        return { text: 'I still need the destination choice for your saved task. Reply with one of the listed numbers or exact service names, or say *cancel*.' };
+      }
       const pending = session.pendingDestinationClarification;
       const plan = session.pendingOrchestration;
       const task = plan?.tasks?.find((item) => item.id === pending.taskId);
