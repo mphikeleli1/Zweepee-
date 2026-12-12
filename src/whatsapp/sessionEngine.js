@@ -2514,7 +2514,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DOC_CREATE' && (/^(create|make) (a )?(new )?(google )?doc(ument)?(?: called)?[.! ]*$/i.test(normalisedMessage) ||
         /^(create|make) (a )?(new )?google doc(ument)? called .{1,180}$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
@@ -2744,7 +2744,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_CREATE_FILE' && (/^(create|make|save) (a )?(file|text file) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^create drive file[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
@@ -2757,7 +2757,7 @@ export class WhatsAppSessionEngine {
       return { text: `I will create the file in ${accounts[0].email}. What should the file be called?` };
     }
 
-    if (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_EDIT_FILE' && (/^(edit|update|replace contents of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^edit drive file[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
@@ -2770,7 +2770,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive text file should I edit? Send its current filename or a search phrase. I will replace the complete contents only after your approval.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_RENAME_FILE' && (/^(rename|change name of) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^rename drive file[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
@@ -2783,7 +2783,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive file should I rename? Send its current filename or a search phrase.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_LIST_FOLDER' && (/^(show|list|open) (the )?files (in|inside) (a )?(folder|directory) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^browse drive folder[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       if (!oauth) return { text: 'Google Drive is not configured. Connect your Google account first.' };
@@ -2795,7 +2795,7 @@ export class WhatsAppSessionEngine {
       return { text: `Which Drive folder should I open? Send its name or part of its name.\\nAccount: ${accounts[0].email}\\nReply CANCEL to stop.` };
     }
 
-    if (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_CREATE_FOLDER' && (/^(create|make) (a )?(new )?folder (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^create drive folder[.! ]*$/i.test(normalisedMessage)) {
       const oauth = this.universalExecution?.googleOAuth;
       const service = this.universalExecution?.service;
@@ -2808,7 +2808,7 @@ export class WhatsAppSessionEngine {
       return { text: `What should the new folder be called? It will be created in My Drive (root) under ${accounts[0].email}. Reply CANCEL to stop.` };
     }
 
-    if (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
+    if (googleWorkspaceOperation === 'DRIVE_SHARE_FILE' && (/^(share|give access to) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^share drive file[.! ]*$/i.test(normalisedMessage) ||
         /^(move) (a )?(file|document) (in|on) (my )?(google )?drive[.! ]*$/i.test(normalisedMessage) ||
         /^move drive file[.! ]*$/i.test(normalisedMessage) ||
