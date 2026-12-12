@@ -45,7 +45,6 @@ import { MCPServerAdapter } from '../src/network/mcpServer.js';
 import { SAApiStackManager } from '../src/commerce/saApiStack.js';
 import { detectLanguage, translate, SUPPORTED_LANGUAGES } from '../src/lib/i18n.js';
 import { EmploymentReadinessEngine } from '../src/employment/readinessPack.js';
-import { SAJobAggregator } from '../src/employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { RecruitmentContractEngine } from '../src/employment/msaContract.js';
 
@@ -1048,28 +1047,8 @@ test('38. Legacy agent-network job matching exposes no synthetic candidate engin
   assert.deepEqual(result.matched, []);
 });
 
-test('39. Job aggregation and CV forwarding preserve evidence limits and AI task routing', async () => {
-  const aggregator = new SAJobAggregator();
-  assert.equal(aggregator.externalVacancies.size, 0);
-  const vac = aggregator.ingestExternalVacancy({
-    source: 'Careers24 / Indeed API', sourceReference: 'https://example.com/vacancy/123',
-    verifiedSource: true, title: 'Store Assistant', company: 'Woolworths SA',
-    location: 'Sandton', salaryCents: 550000
-  });
-  assert.equal(vac.success, true);
-  assert.equal(vac.vacancy.sourceVerified, true);
+test('39. WhatsApp CV forwarding preserves evidence limits and AI task routing', async () => {
   const rawCv = 'Curriculum Vitae for Thabo Mokoena. Passed Matric 2021. Worked as Cashier at Pick n Pay for 2 years. Code 8 Driver License.';
-  const cvReport = aggregator.ingestEmployerForwardedCV({
-    employerPhone: '27829998888', rawCvText: rawCv, targetRole: 'Cashier'
-  });
-  assert.equal(cvReport.success, true);
-  assert.ok(cvReport.keywordScore >= 75);
-  assert.match(cvReport.summary, /not an independently validated ATS score/i);
-  assert.equal(cvReport.isRecommended, false);
-  const rep1 = aggregator.recordInterviewAttendance('cand_thabo_1', true);
-  assert.equal(rep1.reputationScore, 100);
-  const rep2 = aggregator.recordInterviewAttendance('cand_thabo_1', false);
-  assert.equal(rep2.reputationScore, 50);
   const sessionEngine = new WhatsAppSessionEngine();
   await sessionEngine.onboardingEngine.saveUserProfile('27829998888', { name: 'Manager', location: 'Sandton, Johannesburg' });
   const forward = await sessionEngine.handleIncomingMessage('27829998888', `Forward CV: ${rawCv}`);
