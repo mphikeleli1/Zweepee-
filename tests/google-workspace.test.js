@@ -212,6 +212,7 @@ function whatsappEmailHarness() {
       return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:'answer' } } };
     }
     const operations = [
+      [/^(show|list|open).*files.*folder/i,'DRIVE_LIST_FOLDER'],
       [/^(show|list|check|search|find).*drive|drive.*(search|file)/i,'DRIVE_SEARCH'],
       [/^(open|get|read).*drive file/i,'DRIVE_GET_FILE'],
       [/^(check|show|read|search).*inbox|gmail/i,'GMAIL_SEARCH'],
