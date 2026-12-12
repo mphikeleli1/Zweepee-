@@ -294,9 +294,10 @@ function whatsappEmailHarness() {
 test('Google Workspace operations survive AI normalisation only as closed typed enums', () => {
   const good = normalizeInterpretation({
     language:'en',
-    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DRIVE_SEARCH'}}]
+    tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DRIVE_SEARCH',query:'my drive'}}]
   },'please search my drive');
   assert.equal(good.tasks[0].entities.operation,'DRIVE_SEARCH');
+  assert.equal(good.tasks[0].entities.query,'my drive');
   const bad = normalizeInterpretation({
     language:'en',
     tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DELETE_ALL_FILES'}}]
@@ -330,6 +331,18 @@ test('Google Workspace continuation requires a whole-message AI answer and a ver
     actorId:'27820000000',messageId:'message-1',allowedIntents:['GOOGLE_WORKSPACE_ACTION'],stateVersion:'stale-version'
   }).ok,false);
 });
+
+ 
+test('A Google Docs answer cannot be consumed as a stale Drive file selection', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  engine.session.workspaceDraft = {kind:'calendar',step:'title',accountEmail:'b@example.com'};
+  engine.session.driveFileResults = {email:'b@example.com',files:[{id:'drive-1',name:'Old result.txt'}]};
+  const result = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(result.text,/When does it start/);
+  assert.equal(engine.session.workspaceDraft.title,'1');
+  assert.equal(calls.driveReadArgs,undefined);
+});
+
 
 test('Google Workspace incidental mentions do not create an operation contract', async () => {
   const { engine, calls } = whatsappEmailHarness();
