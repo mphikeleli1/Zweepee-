@@ -349,6 +349,21 @@ test('Paystack success event requires real reference, amount, currency, status a
 });
 
 
+test('food order status explains paid courier quote expiry and uncertain booking without implying dispatch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/whatsapp/sessionEngine.js', import.meta.url), 'utf8');
+  const start = source.indexOf("if (foodAction === 'GET_ORDER_STATUS')");
+  const end = source.indexOf("const email = String(foodTask?.entities?.email", start);
+  assert.ok(start >= 0 && end > start);
+  const statusFlow = source.slice(start, end);
+  assert.match(statusFlow, /order\.courier_booking_state === 'REJECTED'/);
+  assert.match(statusFlow, /order\.courier_booking_error === 'COURIER_QUOTE_EXPIRED'/);
+  assert.match(statusFlow, /No courier has been booked/);
+  assert.match(statusFlow, /Do not pay again/);
+  assert.match(statusFlow, /order\.courier_booking_state === 'UNCERTAIN'/);
+  assert.match(statusFlow, /until support verifies the courier record/);
+});
+
 test('courier booking adapter rejects an expired quote before making a provider request', async () => {
   let calls = 0;
   const adapter = new TransportAggregator({
