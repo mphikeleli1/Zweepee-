@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRestaurantMenu, RestaurantMenuService } from '../src/commerce/restaurantMenus.js';
+import { hashApprovalPayload } from '../src/lib/approvalLedger.js';
 
 test('parses realistic South African restaurant menu prices', () => {
   const items = parseRestaurantMenu('Chicken burger - R65\nBeef burger: R79.50\n• Chips — 25\nChicken burger - R65');
@@ -147,6 +148,24 @@ test('stock approval rejects a snapshot that changes price or other menu data', 
     approvalId: 'restaurant-stock:test', payloadHash: 'a'.repeat(64),
     expiresAt: Date.now() + 60000
   }), /INVALID_STOCK_CHANGE/);
+  assert.equal(batches, 0);
+});
+
+test('stock approval hash must bind the exact item, snapshots and availability', async () => {
+  let batches = 0;
+  const db = { batch: async () => { batches++; return []; }, prepare: () => ({ bind: () => ({}) }) };
+  const service = new RestaurantMenuService(db);
+  const expectedItemsJson = JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500 }]);
+  const nextItemsJson = JSON.stringify([{ id: 'menu_1', name: 'Chicken burger', priceCents: 6500, available: false }]);
+  const payloadHash = await hashApprovalPayload({
+    ownerPhone: '+27820000000', restaurantId: 'rest_1', itemId: 'menu_1',
+    expectedItemsJson, nextItemsJson, available: true
+  });
+  await assert.rejects(() => service.updateItemAvailabilityWithApproval({
+    ownerPhone: '+27820000000', restaurantId: 'rest_1', itemId: 'menu_1',
+    available: false, expectedItemsJson, nextItemsJson,
+    approvalId: 'restaurant-stock:test', payloadHash, expiresAt: Date.now() + 60000
+  }), /STOCK_APPROVAL_PAYLOAD_MISMATCH/);
   assert.equal(batches, 0);
 });
 
