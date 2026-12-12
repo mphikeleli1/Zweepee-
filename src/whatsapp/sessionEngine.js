@@ -2331,7 +2331,8 @@ export class WhatsAppSessionEngine {
     // Numeric choices are still validated against the current persisted option list.
     const earlyDriveSession = await this.getSession(waId);
     const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
-    if (hasActiveGoogleDraft && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
+    const isHigherPriorityControlAnswer = aiConfirmedJourneyAnswer && ['account_erasure_confirmation', 'external_action_approval'].includes(activeJourneyType);
+    if (hasActiveGoogleDraft && !isHigherPriorityControlAnswer && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
       return { text: 'I could not confirm that your message answers the current Google Workspace question. Nothing has been changed. Please answer the question directly, or send a separate request.' };
     }
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
