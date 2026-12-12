@@ -3195,7 +3195,7 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.payment_status,
           o.payment_split_state, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
@@ -3224,7 +3224,13 @@ export default {
           o.courier_failure_customer_notice_state, o.courier_failure_customer_notice_error,
           o.courier_failure_owner_notice_state, o.courier_failure_owner_notice_error,
           o.food_expiry_customer_notice_state, o.food_expiry_customer_notice_error,
-          o.food_expiry_owner_notice_state, o.food_expiry_owner_notice_error, o.updated_at
+          o.food_expiry_owner_notice_state, o.food_expiry_owner_notice_error,
+          o.prep_start_owner_notice_state, o.prep_start_owner_notice_error,
+          o.prep_delay_customer_notice_state, o.prep_delay_customer_notice_error,
+          o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
+          o.prep_customer_30_notice_state, o.prep_owner_30_notice_state,
+          o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
+          o.prep_owner_45_notice_state, o.updated_at
           FROM restaurant_orders o
           LEFT JOIN restaurant_food_delivery_recovery_quotes rq
             ON rq.order_id=o.order_id AND rq.offer_state='UNCERTAIN'
@@ -3241,7 +3247,22 @@ export default {
             OR (o.restaurant_notification_state='PROCESSING' AND o.restaurant_notification_attempted_at<?)
             OR (o.courier_booking_customer_notice_state='PROCESSING' AND o.updated_at<?)
             OR (o.courier_booking_owner_notice_state='PROCESSING' AND o.updated_at<?)
-          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore).all(),
+            OR o.prep_start_owner_notice_state='UNCERTAIN'
+            OR o.prep_delay_customer_notice_state='UNCERTAIN'
+            OR o.prep_customer_20_notice_state='UNCERTAIN' OR o.prep_owner_20_notice_state='UNCERTAIN'
+            OR o.prep_customer_30_notice_state='UNCERTAIN' OR o.prep_owner_30_notice_state='UNCERTAIN'
+            OR o.prep_owner_40_notice_state='UNCERTAIN'
+            OR o.prep_customer_45_notice_state='UNCERTAIN' OR o.prep_owner_45_notice_state='UNCERTAIN'
+            OR (o.prep_start_owner_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_delay_customer_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_customer_20_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_owner_20_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_customer_30_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_owner_30_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_owner_40_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_customer_45_notice_state='PROCESSING' AND o.updated_at<?)
+            OR (o.prep_owner_45_notice_state='PROCESSING' AND o.updated_at<?)
+          ORDER BY o.updated_at ASC LIMIT 100`).bind(staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT provider, message_id, status, updated_at, last_error, payload_json
           FROM whatsapp_inbound_events
           WHERE status='UNCERTAIN'
@@ -3264,7 +3285,13 @@ export default {
           FROM food_delivery_recovery_refunds f
           JOIN restaurant_food_delivery_recovery_quotes r ON r.approval_id=f.approval_id
           WHERE f.status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
-          ORDER BY f.updated_at ASC LIMIT 100`).all()
+          ORDER BY f.updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT event_id, order_id, booking_id, delivery_status,
+          notification_state, notification_error, created_at, updated_at
+          FROM restaurant_delivery_status_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all()
       ]);
       return new Response(JSON.stringify({
         status: 'read_only_review',
@@ -3274,6 +3301,7 @@ export default {
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
+        deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         recoveryDeliveryRefundWorkflow: {
           requestEndpoint: '/api/v25/food/recovery-refunds/request',
           independentReviewEndpoint: '/api/v25/food/recovery-refunds/execute',
