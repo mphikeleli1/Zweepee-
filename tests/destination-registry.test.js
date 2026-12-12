@@ -136,7 +136,7 @@ test('CCMA, health and legal guides prepare evidence without claiming profession
     assert.ok(guide.steps.length >= 5, id);
     assert.match(guide.officialUrl, /^https:\/\//, id);
     assert.ok(guide.checklist.length >= 4, id);
-    assert.match(guide.nextStep, /verify|seek|check/i, id);
+    assert.match(guide.nextStep, /official|published|locate/i, id);
   }
   assert.match(getHeavyweightGuide('LEGAL').prompt, /not a lawyer/i);
   assert.match(getHeavyweightGuide('HEALTH').prompt, /not share/i);
@@ -160,7 +160,7 @@ test('licensing and business regulatory guides preserve regulator-specific verif
   assert.ok(licensing.steps.length >= 5);
   assert.ok(regulatory.steps.length >= 5);
   assert.match(licensing.nextStep, /differ by licence type and province/i);
-  assert.match(regulatory.nextStep, /differ significantly between regulators/i);
+  assert.match(regulatory.nextStep, /differ between regulators/i);
   assert.match(licensing.nextStep, /does not issue, renew or amend/i);
   assert.match(regulatory.nextStep, /does not grant accreditation or registration/i);
 });
@@ -179,7 +179,7 @@ test('agriculture and property management guides avoid collecting sensitive reco
   const property = getHeavyweightGuide('PROPERTY_RENTALS');
   assert.ok(agriculture.steps.length >= 5);
   assert.ok(property.steps.length >= 5);
-  assert.match(agriculture.nextStep, /does not approve funding or issue permits/i);
+  assert.match(agriculture.nextStep, /does not determine eligibility, approve funding or issue permits/i);
   assert.match(property.nextStep, /does not collect rent, screen tenants or make legal determinations/i);
 });
 
