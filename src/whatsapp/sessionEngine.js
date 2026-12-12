@@ -10,7 +10,7 @@ import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
-import { erasePersonalAccount } from '../privacy/accountErasure.js';
+import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid } from '../privacy/accountErasure.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -2346,13 +2346,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Account deletion is irreversible, so I need it as a separate request. I have not deleted or changed anything. Please send the account-deletion request on its own.' };
       }
       const erasureSession = await this.getSession(waId);
-      const requestedAt = Date.now();
-      erasureSession.pendingAccountErasure = {
-        action: 'ERASE_PERSONAL_ACCOUNT',
-        scopeVersion: 1,
-        requestedAt,
-        expiresAt: requestedAt + (10 * 60 * 1000)
-      };
+      erasureSession.pendingAccountErasure = createAccountErasureApproval();
       await this.saveSession(waId, erasureSession);
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed within 10 minutes, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
@@ -2360,14 +2354,13 @@ export class WhatsAppSessionEngine {
     if (!buttonPayload && aiConfirmedJourneyAnswer && /^CONFIRM DELETE MY ACCOUNT[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       const erasureApproval = erasureSession.pendingAccountErasure;
-      if (!erasureApproval || erasureApproval.action !== 'ERASE_PERSONAL_ACCOUNT' ||
-          erasureApproval.scopeVersion !== 1 || !Number.isFinite(Number(erasureApproval.expiresAt))) {
+      if (!isAccountErasureApprovalValid(erasureApproval)) {
         return { text: 'There is no valid pending account-deletion approval. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
-      if (Date.now() >= Number(erasureApproval.expiresAt)) {
+      if (!isAccountErasureApprovalValid(erasureApproval)) {
         delete erasureSession.pendingAccountErasure;
         await this.saveSession(waId, erasureSession);
-        return { text: 'Your account-deletion confirmation expired. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
+        return { text: 'Your account-deletion confirmation expired or is invalid. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
       try {
         const result = await erasePersonalAccount({
