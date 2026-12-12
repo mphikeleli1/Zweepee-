@@ -108,3 +108,39 @@ test('interpretation envelope preserves only allowlisted job-search control acti
   assert.equal(result.envelope.tasks[0].entities.action, 'PAUSE');
   assert.equal(result.envelope.tasks[0].entities.invented, undefined);
 });
+
+
+test('preserves only typed approval and mandate control enums while grounding application references', () => {
+  const allowed = [...allowedIntents, 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS'];
+  const result = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'CV_APPROVAL', evidence: 'approve my CV', confidence: 0.98, entities: { decision: 'approve', invented: 'delete account' } },
+      { intent: 'EMPLOYMENT_MANDATE_CONTROL', evidence: 'revoke job applications', confidence: 0.98, entities: { action: 'REVOKE' } },
+      { intent: 'JOB_APPLICATION_DECISION', evidence: 'approve MR-ABC-12345', confidence: 0.98, entities: { decision: 'APPROVE', applicationRef: 'MR-ABC-12345', other: 'invented' } },
+      { intent: 'JOB_APPLICATION_STATUS', evidence: 'show my job applications', confidence: 0.98, entities: { action: 'LIST' } }
+    ] } },
+    messageId: 'approval-1', actorId: 'user1',
+    rawText: 'approve my CV, revoke job applications, approve MR-ABC-12345 and show my job applications',
+    allowedIntents: allowed
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.envelope.tasks.length, 4);
+  assert.equal(result.envelope.tasks[0].entities.decision, 'APPROVE');
+  assert.equal(result.envelope.tasks[0].entities.invented, undefined);
+  assert.equal(result.envelope.tasks[1].entities.action, 'REVOKE');
+  assert.equal(result.envelope.tasks[2].entities.applicationRef, 'MR-ABC-12345');
+  assert.equal(result.envelope.tasks[2].entities.other, undefined);
+  assert.equal(result.envelope.tasks[3].entities.action, 'LIST');
+});
+
+test('rejects forged or unsupported control entities during envelope validation', () => {
+  const allowed = [...allowedIntents, 'CV_APPROVAL'];
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [
+      { intent: 'CV_APPROVAL', evidence: 'approve my CV', confidence: 0.98, entities: { decision: 'APPROVE' } }
+    ] } },
+    messageId: 'approval-2', actorId: 'user1', rawText: 'approve my CV', allowedIntents: allowed
+  });
+  const forged = { ...built.envelope, tasks: [{ ...built.envelope.tasks[0], entities: { decision: 'DELETE' } }] };
+  assert.equal(validateInterpretationEnvelope(forged, { actorId: 'user1', messageId: 'approval-2', allowedIntents: allowed }).code, 'INVALID_INTERPRETATION_TASKS');
+});
