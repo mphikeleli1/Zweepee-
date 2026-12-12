@@ -755,7 +755,7 @@ test('only the registered restaurant owner can confirm a verified paid order rea
   assert.equal(result.updated, true);
   assert.match(write.sql, /status='PAID'/);
   assert.match(write.sql, /payment_split_state='VERIFIED'/);
-  assert.match(write.sql, /m\\.owner_phone=\\?/);
+  assert.match(write.sql, /m\.owner_phone=\?/);
   assert.match(write.sql, /prep_status='READY'/);
 });
 
