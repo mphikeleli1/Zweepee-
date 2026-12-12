@@ -3276,6 +3276,22 @@ export default {
 
       // Payment is the trigger to begin preparation. Restaurant acceptance alone
       // must never start the kitchen timer or courier dispatch.
+      await env.DB.prepare(`UPDATE restaurant_orders SET
+        prep_start_owner_notice_state=CASE WHEN prep_start_owner_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_start_owner_notice_state END,
+        prep_customer_20_notice_state=CASE WHEN prep_customer_20_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_20_notice_state END,
+        prep_owner_20_notice_state=CASE WHEN prep_owner_20_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_20_notice_state END,
+        prep_customer_30_notice_state=CASE WHEN prep_customer_30_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_30_notice_state END,
+        prep_owner_30_notice_state=CASE WHEN prep_owner_30_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_30_notice_state END,
+        prep_owner_40_notice_state=CASE WHEN prep_owner_40_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_40_notice_state END,
+        prep_customer_45_notice_state=CASE WHEN prep_customer_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_customer_45_notice_state END,
+        prep_owner_45_notice_state=CASE WHEN prep_owner_45_notice_state='PROCESSING' THEN 'UNCERTAIN' ELSE prep_owner_45_notice_state END,
+        updated_at=?
+        WHERE updated_at<? AND (
+          prep_start_owner_notice_state='PROCESSING' OR prep_customer_20_notice_state='PROCESSING'
+          OR prep_owner_20_notice_state='PROCESSING' OR prep_customer_30_notice_state='PROCESSING'
+          OR prep_owner_30_notice_state='PROCESSING' OR prep_owner_40_notice_state='PROCESSING'
+          OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING')`)
+        .bind(now, now - 5 * 60 * 1000).run();
       const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id,
         o.prep_start_owner_notice_state, m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
