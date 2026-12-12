@@ -1,14 +1,16 @@
 import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startFlow, stepFlow, classifyProblem } from '../src/lib/ruleBookEngine.js';
+import { startFlow, stepFlow } from '../src/lib/ruleBookEngine.js';
 import { NSFAS } from '../src/lib/nsfasRuleBook.js';
 
-test('NSFAS: classification of typical messages', () => {
-  assert.equal(classifyProblem(NSFAS, 'my nsfas application was rejected'), 'APPEAL');
-  assert.equal(classifyProblem(NSFAS, 'my nsfas allowance never came'), 'ALLOWANCE');
-  assert.equal(classifyProblem(NSFAS, 'nsfas landlord is not paid'), 'ALLOWANCE');
-  assert.equal(classifyProblem(NSFAS, 'nsfas help'), null);
+test('NSFAS Rule Book requires an AI-selected problem ID and never phrase-routes raw text', () => {
+  const unselected = startFlow(NSFAS, 'my nsfas application was rejected', 'B');
+  assert.equal(unselected.state.problem, null);
+  assert.match(unselected.text, /clarify/i);
+  const selected = startFlow(NSFAS, 'my nsfas application was rejected', 'B', null, 'APPEAL');
+  assert.equal(selected.state.problem, 'APPEAL');
+  assert.match(selected.text, /year/i);
 });
 
 test('NSFAS appeal: draft uses only user answers, respects 1000 chars, cites sources, claims nothing', () => {
