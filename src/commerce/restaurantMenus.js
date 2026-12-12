@@ -542,7 +542,7 @@ export class RestaurantMenuService {
       throw new Error('Atomic restaurant approval storage is unavailable.');
     }
     const rawOwner = String(ownerPhone || '').trim();
-    const actorMatch = rawOwner.match(/^(\\+?\\d{10,15})(?:@(c\\.us|s\\.whatsapp\\.net))?$/i);
+    const actorMatch = rawOwner.match(/^(\+?\d{10,15})(?:@(c\.us|s\.whatsapp\.net))?$/i);
     if (!actorMatch || !String(approvalId || '').trim() ||
         !/^[a-f0-9]{64}$/i.test(String(payloadHash || '')) ||
         !Number.isFinite(Number(expiresAt)) || Number(expiresAt) <= Date.now() ||
@@ -551,7 +551,7 @@ export class RestaurantMenuService {
           !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
       throw new Error('The reviewed menu or its approval is invalid or expired.');
     }
-    const actorId = actorMatch[1].replace(/^\\+/, '');
+    const actorId = actorMatch[1].replace(/^\+/, '');
     const now = Date.now();
     const id = `rest_${actorId}`;
     const itemsJson = JSON.stringify(items);
