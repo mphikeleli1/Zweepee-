@@ -82,3 +82,27 @@ export function getDestination(id) {
   const { keywords, ...publicItem } = destination;
   return { ...publicItem };
 }
+
+// AI may select a destination, but the deterministic boundary verifies that
+// the selected registered destination belongs to the classified intent family.
+const INTENT_DESTINATION_CATEGORIES = Object.freeze({
+  GOV_APPLICATION: ['GOVERNMENT', 'EDUCATION', 'BUSINESS', 'HOUSING'],
+  COMPLAINT_DISPUTE: ['CONSUMER_SERVICES', 'HOUSING', 'GOVERNMENT', 'EMPLOYMENT', 'BUSINESS', 'LEGAL', 'HEALTH', 'FINANCE', 'PAYMENTS'],
+  LEGAL_HELP: ['LEGAL', 'HOUSING', 'EMPLOYMENT', 'BUSINESS'],
+  HEALTH_REFERRAL: ['HEALTH'],
+  INSURANCE: ['FINANCE'],
+  TAX_SARS: ['GOVERNMENT'],
+  BUSINESS_REGISTRATION: ['BUSINESS'],
+  TRAVEL_BOOKING: ['TRAVEL'],
+  MOVING_TRANSPORT: ['TRANSPORT', 'LOGISTICS'],
+  JOB_SEEKING: ['EMPLOYMENT'],
+  FOOD_GROCERY_ORDER: ['COMMERCE'],
+  RETAIL_SHOPPING: ['COMMERCE'],
+  GIFT_OR_DELIVERY_TO_OTHER: ['COMMERCE', 'LOGISTICS']
+});
+
+export function getDestinationForIntent(intent, destinationId) {
+  const destination = getDestination(String(destinationId || '').trim().toUpperCase());
+  const allowed = INTENT_DESTINATION_CATEGORIES[intent] || [];
+  return destination && allowed.includes(destination.category) ? destination : null;
+}
