@@ -2349,6 +2349,46 @@ export class WhatsAppSessionEngine {
       if (foodAction === 'GET_ORDER_STATUS') {
         const order = await menuService.getCustomerOrder(orderId, waId);
         if (!order) return { text: 'I could not find an order with that number belonging to your WhatsApp account.' };
+        const recovery = await menuService.getLatestFoodDeliveryRecoveryForOrder(orderId, waId);
+        if (order.status === 'PAID' && !order.courier_booking_id && recovery) {
+          const expiry = new Date(Number(recovery.quote_expires_at)).toLocaleString('en-ZA');
+          const additionalAmount = (Number(recovery.customer_total_cents) / 100).toFixed(2);
+          if (recovery.offer_state === 'PENDING_APPROVAL' &&
+              Number(recovery.approval_expires_at) > Date.now() &&
+              Number(recovery.quote_expires_at) > Date.now()) {
+            return { text: '📦 *Order status: ' + orderId + '*\n\nYour original food payment is confirmed. A replacement ' +
+              recovery.provider_name + ' delivery quote is waiting for your approval. Additional delivery payment: *R' +
+              additionalAmount + '*; ETA: *' + recovery.eta_minutes + ' minutes*; quote expires: *' + expiry +
+              '*\n\nNothing has been charged or booked for this replacement. Reply exactly:\n*APPROVE DELIVERY ' +
+              recovery.approval_id + '* or *DECLINE DELIVERY ' + recovery.approval_id + '*.' };
+          }
+          if (recovery.offer_state === 'PAYMENT_PENDING' &&
+              recovery.payment_initialization_state === 'READY' &&
+              recovery.payment_state === 'PENDING' &&
+              Number(recovery.quote_expires_at) > Date.now() &&
+              recovery.payment_authorization_url) {
+            return { text: '📦 *Order status: ' + orderId + '*\n\nYour original food payment is confirmed and you approved the replacement delivery. The separate delivery-only payment is still pending.\n\nAdditional delivery payment: *R' +
+              additionalAmount + '*\nQuote expires: *' + expiry + '*\nPay securely using the existing Paystack link:\n' +
+              recovery.payment_authorization_url + '\n\nDo not pay more than once. The courier will not be booked until Paystack confirms this payment.' };
+          }
+          if (recovery.payment_state === 'VERIFIED' &&
+              ['PAYMENT_VERIFIED','BOOKING_PROCESSING'].includes(recovery.offer_state)) {
+            return { text: '📦 *Order status: ' + orderId + '*\n\nYour original food payment and separate replacement delivery payment are both verified. mrAI is processing the Picup booking. No further payment is required. Do not pay again.' };
+          }
+          if (recovery.offer_state === 'UNCERTAIN' || recovery.payment_initialization_state === 'UNCERTAIN' ||
+              (recovery.payment_state === 'VERIFIED' && recovery.offer_state !== 'BOOKED')) {
+            return { text: '⚠️ *Order status: ' + orderId + '*\n\nYour original food payment is confirmed.' +
+              (recovery.payment_state === 'VERIFIED' ? ' The separate replacement delivery payment is also verified.' : '') +
+              ' The replacement delivery is under support reconciliation. No further payment or automatic courier booking will be attempted. Please do not pay again.' };
+          }
+          if (['EXPIRED','DECLINED','REJECTED'].includes(recovery.offer_state)) {
+            return { text: '⚠️ *Order status: ' + orderId + '*\n\nThe replacement delivery quote is ' +
+              recovery.offer_state.toLowerCase() + '. No further payment or courier booking has been made for this quote. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.' };
+          }
+          if (recovery.offer_state === 'APPROVED') {
+            return { text: 'Your approval for the exact replacement delivery quote was recorded, but payment setup is not confirmed. No courier has been booked. Support must reconcile order ' + orderId + '; do not pay again.' };
+          }
+        }
         const statusText = {
           PENDING_RESTAURANT: 'Waiting for the restaurant to accept.',
           ACCEPTED_BY_RESTAURANT: 'Restaurant accepted. Waiting for your payment.',
