@@ -607,8 +607,12 @@ export class RestaurantMenuService {
     const validItems = items.length > 0 && items.length <= 20 && items.every(item =>
       String(item?.name || '').trim().length > 0 &&
       Number.isSafeInteger(item?.priceCents) && item.priceCents > 0 &&
-      (item?.quantity === undefined || item.quantity === 1));
-    const itemSubtotalCents = validItems ? items.reduce((sum, item) => sum + item.priceCents, 0) : 0;
+      (item?.quantity === undefined || (Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 20)));
+    const normalizedItems = validItems ? items.map(item => ({
+      id: String(item.id || ''), name: String(item.name).trim(),
+      priceCents: item.priceCents, quantity: item.quantity === undefined ? 1 : item.quantity
+    })) : [];
+    const itemSubtotalCents = validItems ? normalizedItems.reduce((sum, item) => sum + item.priceCents * item.quantity, 0) : 0;
     if (!String(order?.orderId || '').trim() || !String(order?.transactionId || '').trim() ||
         !String(order?.customerPhone || '').trim() || !String(order?.restaurantId || '').trim() ||
         !String(order?.deliveryAddress || '').trim() || !String(order?.pickupAddress || '').trim() ||
@@ -635,7 +639,7 @@ export class RestaurantMenuService {
     }
     let currentMenu;
     try { currentMenu = JSON.parse(restaurant.items_json || '[]'); } catch { currentMenu = null; }
-    if (!Array.isArray(currentMenu) || !items.every(item => currentMenu.some(current =>
+    if (!Array.isArray(currentMenu) || !normalizedItems.every(item => currentMenu.some(current =>
       (String(current?.id || '') === String(item.id || '') || `${order.restaurantId}_${String(current?.id || '')}` === String(item.id || '')) &&
       String(current?.name || '').trim() === String(item.name).trim() &&
       Number(current?.priceCents) === item.priceCents && current?.available !== false))) {
@@ -649,7 +653,7 @@ export class RestaurantMenuService {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RESTAURANT', ?, ?)`)
       .bind(order.orderId, order.transactionId, order.customerPhone, order.restaurantId,
         restaurant.restaurant_name, items.map(item => item.name).join(', ').slice(0, 1000), itemSubtotalCents,
-        JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))),
+        JSON.stringify(normalizedItems),
         order.deliveryAddress, order.pickupAddress, order.courierProvider || null, order.courierQuoteId || null,
         order.courierAmountCents, order.customerTotalCents, Number(order.quoteExpiresAt), now, now).run();
     const saved = await this.db.prepare(
@@ -661,7 +665,7 @@ export class RestaurantMenuService {
         String(saved.customer_phone) !== String(order.customerPhone) ||
         String(saved.restaurant_id) !== String(order.restaurantId) ||
         Number(saved.item_price_cents) !== itemSubtotalCents ||
-        String(saved.items_json || '') !== JSON.stringify(items.map(item => ({ id: String(item.id || ''), name: String(item.name).trim(), priceCents: item.priceCents, quantity: 1 }))) ||
+        String(saved.items_json || '') !== JSON.stringify(normalizedItems) ||
         String(saved.delivery_address) !== String(order.deliveryAddress) ||
         String(saved.pickup_address) !== String(order.pickupAddress) ||
         String(saved.courier_provider || '') !== String(order.courierProvider || '') ||
