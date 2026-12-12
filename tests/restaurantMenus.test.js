@@ -12,7 +12,7 @@ test('courier status update and customer notification are committed together', a
         bind(...args) {
           const statement = { sql, args };
           statements.push(statement);
-          if (sql.includes('FROM restaurant_orders WHERE courier_booking_id=? LIMIT 1')) {
+          if (sql.includes('FROM restaurant_orders WHERE courier_booking_id=?') && sql.includes("courier_booking_state='BOOKED'")) {
             statement.first = async () => ({
               order_id: 'food_123', customer_phone: '+27820000000',
               delivery_status: 'PICKED_UP', booking_count: 1
@@ -994,6 +994,7 @@ test('courier booking persistence refuses a booking ID already assigned to anoth
   const db = { prepare(sql) { return { bind(...args) { captured = { sql, args }; return { run: async () => ({ meta: { changes: 0 } }) }; } }; } };
   const result = await new RestaurantMenuService(db).recordCourierBooking({ orderId: 'order-new', bookingId: 'picup-booking-shared', trackingUrl: null, etaMinutes: 25 });
   assert.equal(result.updated, false);
+  assert.ok(captured.sql.includes("prep_status='READY'"));
   assert.ok(captured.sql.includes('NOT EXISTS (SELECT 1 FROM restaurant_orders other'));
   assert.deepEqual(captured.args.slice(-2), ['picup-booking-shared', 'order-new']);
 });
