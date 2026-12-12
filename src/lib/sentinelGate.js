@@ -119,7 +119,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
       if (!consumed) return { text: '🛡️ I could not match this reply to the one live approval for that exact action. Nothing has been sent or called.' };
     }
   }
-  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍'; }
+  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
   if (now >= rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
   await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
   return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
