@@ -45,7 +45,7 @@ import { buildCv, getCvMissingFields, getCvStorage } from './employment/cvBuilde
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
-import { createInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from './lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot, buildActiveJourneyContext } from './lib/interpretationEnvelope.js';
 
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1107,13 +1107,7 @@ export default {
           : null;
         const journeyStateSnapshot = buildJourneyStateSnapshot(savedSessionState || {}, savedEmploymentState);
         const interpretationStateVersion = await createStateVersion(journeyStateSnapshot);
-        const activeJourney = savedSessionState?.pendingAccountErasure
-          ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
-          : savedSessionState?.pendingUniversalExecution
-            ? { type: 'external_action_approval', currentQuestion: `A prepared ${savedSessionState.pendingUniversalExecution.service || 'Google Workspace'} action (${savedSessionState.pendingUniversalExecution.action || 'pending action'}) is awaiting your approval. Do you approve it or cancel it?`, answerContract: { type: 'choice', values: ['yes', 'no'] } }
-            : savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused
-              ? { type: 'employment', step: savedEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step), knownFields: Object.keys(savedEmploymentState.data || {}) }
-              : null;
+        const activeJourney = buildActiveJourneyContext(savedSessionState || {}, savedEmploymentState ? { ...savedEmploymentState, currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step), answerContract: getJobSeekerAnswerContract(savedEmploymentState.step) } : null);
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           if (env?.AI) {
             try {
@@ -1139,6 +1133,7 @@ export default {
           actorId: sender,
           rawText: incomingForIntent,
           stateVersion: interpretationStateVersion,
+          activeJourneyType: activeJourney?.type || null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
@@ -1206,7 +1201,7 @@ export default {
           const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const consentState = await consentEngine.getOnboardingState(sender);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyType === 'employment' && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
             const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1240,7 +1235,7 @@ export default {
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
+          const isActiveJourneyAnswer = interpretationEnvelope?.activeJourneyType === 'employment' && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true;
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = frontDoorTasks.some(task => task.intent === 'CV_DELIVERY');
           // Resume is an idempotent control command. It must never become an answer

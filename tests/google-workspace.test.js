@@ -201,12 +201,17 @@ function whatsappEmailHarness() {
   engine.aiInterpreter = async (text, context = null) => {
     const values = context?.activeJourney?.answerContract?.values || [];
     if (values.length) {
-      const value = /^(yes|y|approve|send it)$/i.test(String(text).trim()) ? (values.includes('yes') ? 'yes' : values[0])
-        : /^(no|n|cancel|stop)$/i.test(String(text).trim()) ? (values.includes('no') ? 'no' : values[values.length - 1])
+      const normalized = String(text).trim().toLowerCase();
+      const value = values.includes(normalized) ? normalized
+        : /^(yes|y|approve|send it)$/i.test(normalized) ? (values.includes('yes') ? 'yes' : values[0])
+        : /^(no|n|cancel|stop)$/i.test(normalized) ? (values.includes('no') ? 'no' : values[values.length - 1])
         : null;
       if (value) return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:value } } };
     }
     const isNewRequest = /\bjoke\b/i.test(String(text));
+    if (context?.activeJourney && !values.length && !isNewRequest) {
+      return { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:text, answer_value:text } } };
+    }
     return { ok:true, interpretation:{ tasks:[{ intent:isNewRequest?'SMALL_TALK_GREETING':'OTHER', evidence:text, confidence:0.99 }], active_journey_response:{ is_answer:false, evidence:'', answer_value:'' } } };
   };
   engine.getSession = async () => engine.session;
@@ -704,4 +709,16 @@ test('a new AI-interpreted request does not approve or erase a pending Google pr
   assert.equal(engine.session.pendingUniversalExecution.id,pendingBefore.id);
   assert.equal(engine.session.pendingUniversalExecution.previewVersion,pendingBefore.previewVersion);
   assert.doesNotMatch(result.text,/awaiting approval/i);
+});
+
+
+test('a new request does not overwrite an active Gmail draft answer', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  const draftBefore = { ...engine.session.universalEmailDraft };
+  const result = await engine.handleIncomingMessage('27820000000','tell me a joke');
+  assert.ok(result.text);
+  assert.equal(calls.execute,0);
+  assert.equal(engine.session.universalEmailDraft.step,draftBefore.step);
+  assert.equal(engine.session.universalEmailDraft.to,draftBefore.to);
 });
