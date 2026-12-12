@@ -31,3 +31,8 @@ test('worker binds a pending conversational offer into the active-journey contra
   assert.match(source, /pendingOffer\?\.command/);
   assert.match(source, /answerContract: \{ type: 'choice', values: \['yes', 'no'\] \}/);
 });
+
+test('worker does not attach a competing raw-text classifier to the session engine', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /sessionEngine\.aiInterpreter\s*=/);
+});
