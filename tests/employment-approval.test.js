@@ -904,7 +904,9 @@ test('job application approval expires after 24 hours and cannot enter the submi
                   approval_expires_at: Date.now() - 1,
                   title: 'Cashier', company_name: 'Example Retail',
                   application_url: 'https://example.com/apply'
-                } : null,
+                }
+              : sql.includes('SELECT application_id FROM employment_applications')
+                ? { application_id: 'app_expired' } : null,
             run: async () => ({ meta: { changes: 1 } })
           };
         }
