@@ -724,8 +724,8 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', applications: [] };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const result = await this.db.prepare(`
-      SELECT a.application_id, a.application_ref, a.status, v.title, v.company_name,
-             v.location, v.salary_min_cents, v.salary_max_cents, v.source_name,
+      SELECT a.application_id, a.application_ref, a.status, c.full_name, c.phone_number, c.profile_json,
+             v.title, v.company_name, v.location, v.salary_min_cents, v.salary_max_cents, v.source_name,
              v.application_url, v.expires_at
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
