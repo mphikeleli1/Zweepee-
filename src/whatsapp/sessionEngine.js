@@ -3406,14 +3406,14 @@ export class WhatsAppSessionEngine {
           payloadHash: pending.payloadHash, expiresAt: submissionExpiry
         });
         if (!submissionReserved) return { text: '🛡️ Another action is already awaiting your approval. I have not submitted anything.' };
-        const submissionConsumed = await consumeActionApproval(this.db, {
-          userId: waId, approvalId: pending.executionId, domain: 'OFFICIAL_SUBMISSION',
-          action: 'SUBMIT_OR_LODGE', resourceId: pending.executionId, payloadHash: pending.payloadHash
-        });
-        if (!submissionConsumed) return { text: '🛡️ I could not verify approval for this exact submission pack. Nothing was submitted.' };
         const result = await this.executionEngine.executeApproved(pending.executionId, {
           approved: true, actorId: waId, payloadHash: pending.payloadHash,
-          approvedAt: new Date().toISOString()
+          approvedAt: new Date().toISOString(),
+          actionApprovalLock: {
+            domain: 'OFFICIAL_SUBMISSION', action: 'SUBMIT_OR_LODGE',
+            resourceId: pending.executionId, payloadHash: pending.payloadHash,
+            expiresAt: submissionExpiry
+          }
         });
         if (result.status === 'COMPLETED') {
           delete pendingSession.pendingAgentExecution;
