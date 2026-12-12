@@ -217,6 +217,79 @@ export class RestaurantMenuService {
     return { declined: Number(result?.meta?.changes || 0) === 1 };
   }
 
+  async claimFoodDeliveryRecoveryPaymentInitialization({ approvalId, customerPhone, paymentReference, now = Date.now() }) {
+    const id = String(approvalId || '').trim();
+    const phone = String(customerPhone || '').trim();
+    const reference = String(paymentReference || '').trim();
+    if (!this.db || !/^[A-Za-z0-9_-]{16,128}$/.test(id) ||
+        !/^\+?\d{10,15}$/.test(phone) ||
+        !/^mrai-food-recovery-[A-Za-z0-9_-]{8,64}$/.test(reference) ||
+        !Number.isSafeInteger(Number(now)) || Number(now) <= 0) {
+      return { claimed: false, reason: 'INVALID_RECOVERY_PAYMENT_CLAIM' };
+    }
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_reference=?, expected_courier_share_cents=courier_cost_cents,
+          expected_platform_share_cents=courier_margin_cents,
+          payment_initialization_state='PROCESSING', payment_state='PENDING',
+          offer_state='PAYMENT_PENDING', updated_at=?
+      WHERE approval_id=? AND customer_phone=? AND offer_state='APPROVED'
+        AND payment_initialization_state='NOT_STARTED' AND payment_state='NOT_STARTED'
+        AND payment_reference IS NULL AND quote_expires_at>?
+        AND EXISTS (
+          SELECT 1 FROM restaurant_orders o
+          WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+            AND o.customer_phone=restaurant_food_delivery_recovery_quotes.customer_phone
+            AND o.status='PAID' AND o.payment_status='PAID'
+            AND o.payment_split_state='VERIFIED' AND o.prep_status='READY'
+            AND o.courier_booking_id IS NULL
+            AND o.courier_booking_state IN ('REJECTED','NOT_STARTED')
+            AND o.quote_expires_at<=?
+            AND o.customer_email IS NOT NULL AND length(o.customer_email)>5
+            AND o.paystack_courier_subaccount_code GLOB 'ACCT_[A-Za-z0-9]*'
+        )`)
+      .bind(reference, Number(now), id, phone, Number(now), Number(now)).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { claimed: false, reason: 'APPROVED_OFFER_OR_ORDER_NOT_PAYABLE' };
+    }
+    const payment = await this.db.prepare(`SELECT r.*, o.customer_email,
+        o.paystack_courier_subaccount_code
+      FROM restaurant_food_delivery_recovery_quotes r
+      JOIN restaurant_orders o ON o.order_id=r.order_id
+      WHERE r.approval_id=? AND r.customer_phone=? AND r.payment_reference=?
+        AND r.payment_initialization_state='PROCESSING'
+      LIMIT 1`).bind(id, phone, reference).first();
+    if (!payment) {
+      await this.markFoodDeliveryRecoveryPaymentInitializationUncertain(id, reference, 'PAYMENT_CLAIM_READBACK_FAILED');
+      return { claimed: false, reason: 'PAYMENT_CLAIM_READBACK_FAILED' };
+    }
+    return { claimed: true, payment };
+  }
+
+  async saveFoodDeliveryRecoveryPaymentInitialization({ approvalId, customerPhone, paymentReference, authorizationUrl, now = Date.now() }) {
+    const url = String(authorizationUrl || '').trim();
+    let parsed;
+    try { parsed = new URL(url); } catch {}
+    if (!this.db || !parsed || parsed.protocol !== 'https:' ||
+        parsed.hostname !== 'checkout.paystack.com' || parsed.username || parsed.password) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_authorization_url=?, payment_initialization_state='READY', updated_at=?
+      WHERE approval_id=? AND customer_phone=? AND payment_reference=?
+        AND payment_initialization_state='PROCESSING' AND payment_state='PENDING'
+        AND offer_state='PAYMENT_PENDING' AND quote_expires_at>?`)
+      .bind(url, Number(now), String(approvalId), String(customerPhone), String(paymentReference), Number(now)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
+  async markFoodDeliveryRecoveryPaymentInitializationUncertain(approvalId, paymentReference, reason = 'PAYSTACK_INITIALIZATION_OUTCOME_UNKNOWN') {
+    if (!this.db || !String(approvalId || '').trim() || !String(paymentReference || '').trim()) return false;
+    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+      SET payment_initialization_state='UNCERTAIN', updated_at=?
+      WHERE approval_id=? AND payment_reference=? AND payment_initialization_state='PROCESSING'
+        AND payment_state='PENDING'`)
+      .bind(Date.now(), String(approvalId), String(paymentReference)).run();
+    return Number(result?.meta?.changes || 0) === 1;
+  }
+
   async getFoodDeliveryRecoveryOffer(approvalId, customerPhone) {
     if (!this.db || !String(approvalId || '').trim() || !String(customerPhone || '').trim()) return null;
     return this.db.prepare(`SELECT * FROM restaurant_food_delivery_recovery_quotes
