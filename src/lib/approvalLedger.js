@@ -1,0 +1,49 @@
+/**
+ * Shared durable approval reservation across mrAI external-action domains.
+ * One live reservation per WhatsApp actor. A live reservation is never overwritten.
+ */
+export async function hashApprovalPayload(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function reserveActionApproval(db, { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, now = Date.now() }) {
+  if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  for (const [name, value] of Object.entries({ userId, approvalId, domain, action, resourceId, payloadHash })) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required');
+  }
+  const expiry = Number(expiresAt);
+  if (!Number.isFinite(expiry) || expiry <= now) throw new Error('APPROVAL_EXPIRY_INVALID');
+  const result = await db.prepare(`
+    INSERT INTO mrai_action_approval_locks
+      (user_id, approval_id, domain, action, resource_id, payload_hash, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      approval_id=excluded.approval_id, domain=excluded.domain, action=excluded.action,
+      resource_id=excluded.resource_id, payload_hash=excluded.payload_hash,
+      expires_at=excluded.expires_at, created_at=excluded.created_at
+    WHERE mrai_action_approval_locks.expires_at <= excluded.created_at
+  `).bind(String(userId), approvalId, domain, action, resourceId, payloadHash, expiry, now).run();
+  return Number(result.meta?.changes || 0) === 1;
+}
+
+export async function releaseActionApproval(db, userId, approvalId, domain = null) {
+  if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  const result = await db.prepare(`
+    DELETE FROM mrai_action_approval_locks
+    WHERE user_id = ? AND approval_id = ? AND (? IS NULL OR domain = ?)
+  `).bind(String(userId), String(approvalId), domain, domain).run();
+  return Number(result.meta?.changes || 0) === 1;
+}
+
+export async function consumeActionApproval(db, { userId, approvalId, domain, resourceId, payloadHash = null, now = Date.now() }) {
+  if (!db?.prepare) throw new Error('APPROVAL_STORAGE_UNAVAILABLE');
+  const result = await db.prepare(`
+    DELETE FROM mrai_action_approval_locks
+    WHERE user_id = ? AND approval_id = ? AND domain = ? AND resource_id = ?
+      AND expires_at > ? AND (? IS NULL OR payload_hash = ?)
+    RETURNING approval_id, domain, action, resource_id, payload_hash, expires_at
+  `).bind(String(userId), String(approvalId), String(domain), String(resourceId), now, payloadHash, payloadHash).first();
+  return result || null;
+}
