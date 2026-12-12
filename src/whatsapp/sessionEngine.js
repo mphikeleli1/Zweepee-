@@ -1783,24 +1783,24 @@ export class WhatsAppSessionEngine {
     }
     
     const employerRegistrationSession = await this.getSession(waId);
-    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION') && /^(?:register as an employer|register my company|employer registration)$/i.test(text)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_REGISTRATION' && String(task.entities?.action || '').toUpperCase() === 'REGISTER_EMPLOYER')) {
       employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {}, stateVersion: 1 };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nI will collect your company details for review. Registration does not automatically verify your company or give access to jobseekers.\n\n*1/7 — What is your company’s registered name?*\n\nReply CANCEL at any time to stop.' };
     }
     if (buttonPayload === 'register_employer' || buttonPayload === 'connect_job_agent') {
-      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {} };
+      employerRegistrationSession.employerRegistrationDraft = { step: 'companyName', data: {}, stateVersion: 1 };
       await this.saveSession(waId, employerRegistrationSession);
       return { text: '🏢 *Register your company with mrAI*\n\nFirst, what is your company’s registered name? Registration is subject to verification. Reply CANCEL to stop.' };
     }
-    if (employerRegistrationSession.employerRegistrationDraft && (aiConfirmedJourneyAnswer || buttonPayload)) {
+    if (employerRegistrationSession.employerRegistrationDraft && aiConfirmedJourneyAnswer) {
       const draft = employerRegistrationSession.employerRegistrationDraft;
       const expectedDraftVersion = Number(draft.stateVersion) || 1;
       const suppliedDraftVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
       if (!buttonPayload && suppliedDraftVersion !== expectedDraftVersion) {
         return { text: 'I have not added that to your employer registration because the question changed. Nothing was saved. Please answer the current question shown above.' };
       }
-      if (/^cancel$/i.test(text)) {
+      if (String(interpretationEnvelope?.activeJourneyResponse?.answerValue || '').trim().toLowerCase() === 'cancel') {
         delete employerRegistrationSession.employerRegistrationDraft;
         await this.saveSession(waId, employerRegistrationSession);
         return { text: 'Employer registration cancelled. No company details were submitted.' };
