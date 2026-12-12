@@ -2819,7 +2819,7 @@ export class WhatsAppSessionEngine {
 
     // Evidence capture is not available through this text-only handler.
     // Never fabricate a photo, GPS coordinate, hash, timestamp or storage receipt.
-    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || (hasIntent('WORK_ASSISTANT') && /\b(read photo|process camera|photo proof)\b/i.test(text))) {
+    if ((session.step === 'AWAITING_CAMERA_CAPTURE' && aiConfirmedJourneyAnswer) || String(taskForIntent('WORK_ASSISTANT')?.entities?.action || '').toUpperCase() === 'PROCESS_PHOTO_EVIDENCE') {
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
       return {
