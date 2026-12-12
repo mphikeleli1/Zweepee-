@@ -3347,7 +3347,7 @@ export default {
         .bind(now, now - 15 * 60 * 1000).run();
 
       const prepNotices = await env.DB.prepare(`SELECT o.order_id, o.customer_phone,
-        o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
+        o.prep_target_minutes, o.prep_customer_20_notice_state, o.prep_owner_20_notice_state,
         o.prep_customer_30_notice_state, o.prep_owner_30_notice_state,
         o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
         o.prep_owner_45_notice_state, o.prep_status, m.owner_phone
@@ -3370,8 +3370,8 @@ export default {
       const prepText = {
         prep_customer_20_notice_state: 'A quick update: your restaurant is preparing your order. We will keep you informed.',
         prep_owner_20_notice_state: 'Please confirm preparation progress and update the customer if delayed.',
-        prep_customer_30_notice_state: 'Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.',
-        prep_owner_30_notice_state: 'The 30-minute preparation target has passed. Please update the customer with a realistic ETA.',
+        prep_customer_30_notice_state: null,
+        prep_owner_30_notice_state: null,
         prep_owner_40_notice_state: 'The order is 40 minutes old and has been escalated for human support intervention.',
         prep_customer_45_notice_state: 'Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.',
         prep_owner_45_notice_state: 'The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.'
