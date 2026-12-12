@@ -3788,8 +3788,11 @@ export class WhatsAppSessionEngine {
       const additions = buildOrchestrationTasks({ tasks: interpretationEnvelope.tasks });
       const hasActiveJourney = Boolean(
         session.flow || session.jobOnboardingActive || session.pendingDestinationClarification ||
-        session.pendingAgentExecution || session.driveBrowseDraft || session.driveFileResults ||
-        session.universalEmailDraft || session.pendingCvProfileDraft || session.cvAwaiting ||
+        session.pendingAgentExecution || session.pendingUniversalExecution ||
+        session.driveBrowseDraft || session.driveFileResults || session.driveManagementDraft ||
+        session.driveFolderDraft || session.driveWriteDraft || session.googleDocDraft ||
+        session.gmailInboxResults || session.universalEmailDraft || session.workspaceDraft ||
+        session.pendingDocumentIntake || session.pendingCvProfileDraft || session.cvAwaiting ||
         session.employerRegistrationDraft || session.restaurantMenuDraft ||
         session.pendingCompositeText || (session.step && session.step !== 'STATE_IDLE')
       );
