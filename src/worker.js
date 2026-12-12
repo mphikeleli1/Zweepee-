@@ -1476,7 +1476,7 @@ export default {
         // Enforce the foundational no-professional-advice rule before ANY
         // worker-level Google, employment, provider or session side effect.
         // The session engine repeats this gate as defence in depth.
-        if (isProfessionalAdviceRequest(interpretationEnvelope)) {
+        if (isProfessionalAdviceRequest(frontDoorInterpretation)) {
           await transportAdapter.sendMessage(sender, { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'professional-advice-routed', status: 'SAFE_REFERRAL_ONLY' }), { headers: { 'Content-Type': 'application/json' } });
         }
