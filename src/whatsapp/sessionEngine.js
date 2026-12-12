@@ -2331,11 +2331,11 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const hasActiveGoogleDraft = !!(earlyDriveSession.googleDocDraft || earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft || earlyDriveSession.gmailInboxResults || earlyDriveSession.driveFileResults);
-    if (hasActiveGoogleDraft && !(aiConfirmedJourneyAnswer && activeJourneyType?.startsWith('google_') || aiConfirmedJourneyAnswer && activeJourneyType === 'gmail_draft') && !interpretationEnvelope?.tasks?.length) {
+    if (hasActiveGoogleDraft && !(aiConfirmedJourneyAnswer && (activeJourneyType?.startsWith('google_') || activeJourneyType?.startsWith('gmail_'))) && !interpretationEnvelope?.tasks?.length) {
       return { text: 'I could not confirm that your message answers the current Google Workspace question. Nothing has been changed. Please answer the question directly, or send a separate request.' };
     }
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if (isAnswerForJourney('google_drive_folder_selection') && earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
       if (!folder) return { text: 'That folder number is not in the latest folder results. Search Drive folders again.' };
@@ -2354,7 +2354,7 @@ export class WhatsAppSessionEngine {
         return { text: 'I could not list that folder. No Drive files were changed.' };
       }
     }
-    if (earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
+    if ((isAnswerForJourney('google_drive_file_selection') || isAnswerForJourney('google_drive_destination_folder_selection')) && earlyDriveSession.driveFileResults && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const selected = earlyDriveSession.driveFileResults.files?.[Number(String(incomingText).trim()) - 1];
       if (!selected) return { text: 'That file number is not in the latest Drive results. Search Drive again.' };
       if (isAnswerForJourney('google_drive_destination_folder_selection') && earlyDriveSession.driveManagementDraft?.step === 'folderSelect') {
@@ -2593,7 +2593,7 @@ export class WhatsAppSessionEngine {
 
     // Drive rename wizard. File selection and the final rename both require
     // deterministic steps; the shared execution service still gates the write on YES.
-    if (intakeSession.driveManagementDraft && ['google_drive_file_search', 'google_drive_rename'].includes(activeJourneyType) && aiConfirmedJourneyAnswer) {
+    if (intakeSession.driveManagementDraft && ['google_drive_file_search', 'google_drive_rename', 'google_drive_folder_search', 'google_drive_share_recipient', 'google_drive_edit_content'].includes(activeJourneyType) && aiConfirmedJourneyAnswer) {
       const draft = intakeSession.driveManagementDraft;
       if (/^(CANCEL|STOP|NO)$/i.test(normalisedMessage)) {
         delete intakeSession.driveManagementDraft;
