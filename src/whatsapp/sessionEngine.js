@@ -5185,14 +5185,19 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Welcome back, ${userProfile.name}! 👋 What can I help you with today? Tell me in your own words, or send a voice note or a 📍 pin.` };
     }
-    if (/^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
+    if (aiConfirmedJourneyAnswer && /^(cancel|stop|never ?mind)[\s!.?]*$/i.test(text) && !buttonPayload) {
       session.step = 'STATE_IDLE'; session.cart = [];
       await this.saveSession(waId, session);
       return { text: `Okay, nothing is running now. 👍 What can I help you with, ${userProfile.name}?` };
     }
-    if (/^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
+    if (aiConfirmedJourneyAnswer && /^(cancel)\b/i.test(text)) { session.step = 'STATE_IDLE'; await this.saveSession(waId, session); }
     // Dynamic Address Switcher Step
     if (session.step === 'AWAITING_NEW_ADDRESS') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not used that message as a delivery address because it was not confirmed as an answer to the current address question. Nothing has been ordered. Please send the full address shown above.' };
+      }
       const deliveryAddress = String(text || '').trim();
       if (deliveryAddress.length < 8 || deliveryAddress.length > 240 || /^saved location$/i.test(deliveryAddress)) {
         return { text: 'Please send the full delivery address, including street or building, suburb and city.' };
@@ -5245,17 +5250,25 @@ export class WhatsAppSessionEngine {
 
     // P2P Listing Details Step Handler
     if (session.step === 'AWAITING_P2P_LISTING_DETAILS') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not treated that message as listing details because it was not confirmed as an answer to the current listing question. Please send the item, exact asking price in rand, and category.' };
+      }
+      const parts = String(text || '').split(',');
+      const itemName = parts[0]?.trim() || '';
+      const priceRandStr = String(parts[1] || '').replace(/[^0-9.]/g, '');
+      const priceValue = Number(priceRandStr);
+      const priceCents = Math.round(priceValue * 100);
+      const category = parts.slice(2).join(',').trim();
+      if (!itemName || !priceRandStr || !Number.isFinite(priceValue) || !Number.isSafeInteger(priceCents) || priceCents <= 0 || !category) {
+        return { text: 'Please include all three details: item name, an explicit asking price (for example R250), and category, separated by commas. I will not invent a price or category.' };
+      }
       session.step = 'STATE_IDLE';
       await this.saveSession(waId, session);
-
-      const parts = text.split(',');
-      const itemName = parts[0]?.trim() || 'Pre-owned Item';
-      const priceRandStr = parts[1]?.replace(/[^0-9.]/g, '') || '1000';
-      const priceCents = Math.round(parseFloat(priceRandStr) * 100) || 100000;
-
       const protection = this.scamEngine.validateListingProtection({
         sellerId: waId,
-        item: { name: itemName, priceCents, category: 'General' }
+        item: { name: itemName, priceCents, category }
       });
 
       return {
@@ -5553,7 +5566,7 @@ export class WhatsAppSessionEngine {
         });
       }
 
-      if (buttonPayload === 'proceed_delivery' || /^checkout basket$/i.test(String(text || '').trim())) {
+      if (buttonPayload === 'proceed_delivery' || (aiConfirmedJourneyAnswer && /^checkout basket$/i.test(String(text || '').trim()))) {
         const cart = Array.isArray(session.cart) ? session.cart : [];
         const storeId = cart[0]?.storeId;
         if (!cart.length || cart.length > 20 || cart.some(item =>
@@ -5689,7 +5702,7 @@ export class WhatsAppSessionEngine {
       return hasVagueMatch && !hasSpecificDetails;
     };
 
-    if (isVagueProductQuery(text)) {
+    if (hasIntent('RETAIL_SHOPPING', 'FOOD_GROCERY_ORDER') && isVagueProductQuery(text)) {
       session.step = 'AWAITING_PROACTIVE_CLARIFICATION';
       session.vagueQuery = text;
       await this.saveSession(waId, session);
@@ -5701,6 +5714,11 @@ export class WhatsAppSessionEngine {
     }
 
     if (session.step === 'AWAITING_PROACTIVE_CLARIFICATION') {
+      const expectedStepVersion = Number(session.stepVersion) || 1;
+      const suppliedStepVersion = interpretationEnvelope?.stateVersion == null ? null : Number(interpretationEnvelope.stateVersion);
+      if (!aiConfirmedJourneyAnswer || suppliedStepVersion !== expectedStepVersion) {
+        return { text: 'I have not used that message to refine the product search because it was not confirmed as an answer to the current question. Please provide the missing product detail shown above.' };
+      }
       session.step = 'STATE_IDLE';
       const originalQuery = session.vagueQuery || 'Item';
       await this.saveSession(waId, session);
