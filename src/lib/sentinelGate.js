@@ -110,7 +110,7 @@ export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(
   if (db?.prepare) {
     if (!rec.payload?.approvalId) return { text: '🛡️ This older approval cannot be safely verified. Nothing has been sent or called. Please request it again.' };
     if (no || now >= rec.expires) {
-      await releaseActionApproval(db, String(waId), rec.payload.approvalId, 'SENTINEL');
+      await releaseActionApproval(db, { userId: String(waId), approvalId: rec.payload.approvalId, domain: 'SENTINEL', action: rec.payload.action, resourceId: String(rec.payload.ref), payloadHash: rec.hash });
     } else {
       const consumed = await consumeActionApproval(db, {
         userId: String(waId), approvalId: rec.payload.approvalId, domain: 'SENTINEL',
