@@ -1142,6 +1142,7 @@ export default {
           actorId: sender,
           rawText: incomingForIntent,
           stateVersion: interpretationStateVersion,
+          activeJourneyType: activeJourney?.type || null,
           allowedIntents: INTENT_WHITELIST
         });
         const interpretationEnvelope = interpretationEnvelopeResult.ok
