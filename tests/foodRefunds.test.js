@@ -304,11 +304,28 @@ test('read-only reconciliation recovers an uncertain refund without resubmitting
   await service.markSubmissionUncertain(approval.orderId);
   const result = await service.reconcileSubmission(approval.orderId, {
     refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'food-payment-123',
     amountCents: 12500, currency: 'ZAR', status: 'processing'
   });
   assert.equal(result.updated, true);
   assert.equal(getRefund().status, 'PROCESSING');
   assert.equal(getRefund().paystack_refund_id, 98765);
+});
+
+test('refund reconciliation rejects a matching refund ID attached to another payment', async () => {
+  const { db, getRefund } = makeDb();
+  const service = new FoodRefundService(db);
+  await requestAndReview(service);
+  await service.markSubmissionUncertain(approval.orderId);
+  const result = await service.reconcileSubmission(approval.orderId, {
+    refundId: 98765, refundReference: getRefund().refund_reference,
+    transactionReference: 'different-payment-999',
+    amountCents: 12500, currency: 'ZAR', status: 'processing'
+  });
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'REFUND_TRANSACTION_REFERENCE_MISMATCH');
+  assert.equal(getRefund().paystack_refund_id, null);
+  assert.equal(getRefund().status, 'UNCERTAIN');
 });
 
 test('refund reconciliation cannot revive a failed refund with an older pending status', async () => {
@@ -398,6 +415,7 @@ test('Paystack refund reconciliation is read-only and matches the unique referen
       status: true,
       data: [{
         id: 98765, reference: 'MFR_food-order-123', amount: 12500,
+        transaction: { reference: 'food-payment-123' },
         currency: 'ZAR', status: 'processed'
       }]
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -409,6 +427,7 @@ test('Paystack refund reconciliation is read-only and matches the unique referen
     assert.equal(result.found, true);
     assert.equal(result.status, 'processed');
     assert.equal(result.refundId, 98765);
+    assert.equal(result.transactionReference, 'food-payment-123');
   } finally {
     globalThis.fetch = originalFetch;
   }
