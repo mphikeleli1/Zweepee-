@@ -2383,7 +2383,7 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && hasIntent('BUSINESS_REGISTRATION', 'BUSINESS_HELP') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => ['BUSINESS_REGISTRATION', 'BUSINESS_HELP'].includes(task.intent) && String(task.entities?.action || '').toUpperCase() === 'ADD_RESTAURANT_MENU')) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuStateVersion = 1;
       session.restaurantMenuDraft = {};
@@ -2515,7 +2515,7 @@ export class WhatsAppSessionEngine {
         return { text: 'Please reply *YES* to publish this exact menu, *NO* to cancel, or send the corrected full menu.' };
       }
     }
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && /^(?:update|change) my restaurant address[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_RESTAURANT_ADDRESS')) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number.' };
       session.restaurantMenuStep = 'ADDRESS_ONLY';
@@ -2523,7 +2523,7 @@ export class WhatsAppSessionEngine {
       await this.saveSession(waId, session);
       return { text: `Send the new full pickup address for *${existing.restaurantName}*, including suburb and city.` };
     }
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && /^(?:update|change) my menu[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_RESTAURANT_MENU')) {
       const existing = await menuService.getOwnerMenu(waId);
       if (!existing) return { text: 'I could not find a published restaurant menu linked to this WhatsApp number. Start with *add my restaurant* first.' };
       session.restaurantMenuStep = 'ITEMS';
@@ -3033,7 +3033,7 @@ export class WhatsAppSessionEngine {
       }
     }
     // Back office / trades: saved business profile, one-message quotes, and the guided flows
-    if (!buttonPayload && hasIntent('BUSINESS_HELP') && !session.flow && !session.jobOnboardingActive && CLEAR_PROFILE_COMMAND.test(text)) {
+    if (!buttonPayload && interpretationEnvelope?.tasks?.some(task => task.intent === 'BUSINESS_HELP' && String(task.entities?.action || '').toUpperCase() === 'CLEAR_BUSINESS_PROFILE')) {
       await clearBizProfile(this.kvUsers, waId);
       return { text: 'Done. I have cleared your saved business details. I will ask for them again on your next quote or invoice.' };
     }
@@ -3171,9 +3171,10 @@ export class WhatsAppSessionEngine {
       const jres = await this.jobOnboardingEngine.handleJobSeekerMessage(waId, initialRole);
       return { text: jres.text };
     }
-    const nameChange = !buttonPayload && hasIntent('WORK_ASSISTANT') && String(text).trim().match(/^(my name is|call me|change my name to|rename me to|i am called)\s+(.{2,40})$/i);
+    const nameChangeTask = interpretationEnvelope?.tasks?.find(task => task.intent === 'WORK_ASSISTANT' && String(task.entities?.action || '').toUpperCase() === 'UPDATE_PROFILE_NAME');
+    const nameChange = !buttonPayload && nameChangeTask?.entities?.name ? String(nameChangeTask.entities.name).trim() : null;
     if (nameChange) {
-      const newName = cleanName(nameChange[2]);
+      const newName = cleanName(nameChange);
       if (newName.length >= 2 && newName.length <= 40 && !looksLikeNonAnswer(newName) && !/\d{3,}/.test(newName)) {
         await this.onboardingEngine.saveUserProfile(waId, { name: newName });
         return { text: `Done. I'll call you *${newName}* from now on. 😊` };
