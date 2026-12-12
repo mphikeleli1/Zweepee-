@@ -569,7 +569,7 @@ test('candidate answers resume only their approved application after every requi
               if (sql.includes('UPDATE employment_candidates SET profile_json')) {
                 storedProfile = JSON.parse(args[0]);
               }
-              if (sql.includes("SET status='QUEUED'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
+              if (sql.includes("SET status='AWAITING_APPROVAL'") && sql.includes("status='AWAITING_CANDIDATE_ANSWERS'")) {
                 applicationUpdateSql = sql;
                 applicationUpdateArgs = args;
               }
