@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../src/lib/interpretationEnvelope.js';
 import { WhatsAppSessionEngine } from '../src/whatsapp/sessionEngine.js';
+import { normalizeInterpretation } from '../src/intentLayer.js';
 
 const allowedIntents = ['JOB_SEEKING', 'FOOD_GROCERY_ORDER', 'OTHER'];
 
@@ -175,4 +176,53 @@ test('binds active approvals to a deterministic pending-state version', async ()
   });
   assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: firstVersion }).ok, true);
   assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: secondVersion }).code, 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH');
+});
+
+
+test('AI normaliser preserves typed employment control enums without requiring literal enum words', () => {
+  const rawText = 'please accept my CV, stop preparing applications, approve MR-ABC-12345 and show my applications';
+  const parsed = {
+    language: 'en',
+    tasks: [
+      { intent: 'CV_APPROVAL', evidence: 'accept my CV', confidence: 0.98, entities: { decision: 'APPROVE' } },
+      { intent: 'EMPLOYMENT_MANDATE_CONTROL', evidence: 'stop preparing applications', confidence: 0.98, entities: { action: 'REVOKE' } },
+      { intent: 'JOB_APPLICATION_DECISION', evidence: 'approve MR-ABC-12345', confidence: 0.98, entities: { decision: 'APPROVE', applicationRef: 'MR-ABC-12345' } },
+      { intent: 'JOB_APPLICATION_STATUS', evidence: 'show my applications', confidence: 0.98, entities: { action: 'LIST' } }
+    ],
+    active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+  };
+  const normalised = normalizeInterpretation(parsed, rawText);
+  assert.ok(normalised);
+  assert.equal(normalised.tasks[0].entities.decision, 'APPROVE');
+  assert.equal(normalised.tasks[1].entities.action, 'REVOKE');
+  assert.equal(normalised.tasks[2].entities.applicationRef, 'MR-ABC-12345');
+  assert.equal(normalised.tasks[3].entities.action, 'LIST');
+
+  const envelope = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: normalised },
+    messageId: 'normaliser-controls-1',
+    actorId: 'user1',
+    rawText,
+    allowedIntents: [...allowedIntents, 'CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS']
+  });
+  assert.equal(envelope.ok, true);
+  assert.equal(envelope.envelope.tasks.length, 4);
+});
+
+test('AI normaliser rejects unknown control entities and ungrounded application references', () => {
+  const rawText = 'approve the application';
+  const normalised = normalizeInterpretation({
+    language: 'en',
+    tasks: [{
+      intent: 'JOB_APPLICATION_DECISION',
+      evidence: rawText,
+      confidence: 0.98,
+      entities: { decision: 'APPROVE', applicationRef: 'MR-FAKE-12345', destination: 'somewhere' }
+    }],
+    active_journey_response: { is_answer: false, evidence: '', answer_value: '' }
+  }, rawText);
+  assert.ok(normalised);
+  assert.equal(normalised.tasks[0].entities.decision, 'APPROVE');
+  assert.equal(normalised.tasks[0].entities.applicationRef, undefined);
+  assert.equal(normalised.tasks[0].entities.destination, undefined);
 });
