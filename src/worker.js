@@ -1110,6 +1110,20 @@ export default {
         // genuinely answers the currently displayed question.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         const savedWhatsAppProfile = sender ? await sessionEngine.onboardingEngine.getUserProfile(sender) : {};
+        if (sender && !savedWhatsAppSession.pendingLeverQuestions?.applicationId && sessionEngine.employmentJourney?.getPendingLeverQuestions) {
+          try {
+            const durableQuestions = await sessionEngine.employmentJourney.getPendingLeverQuestions(sender);
+            if (durableQuestions?.success && durableQuestions.pending) {
+              savedWhatsAppSession.pendingLeverQuestions = {
+                ...durableQuestions.pending,
+                stateVersion: Number(durableQuestions.pending.stateVersion) || 1
+              };
+              await sessionEngine.saveSession(sender, savedWhatsAppSession);
+            }
+          } catch (restoreError) {
+            console.error('[intent-gate] employer question context restore failed:', restoreError?.message || 'unknown');
+          }
+        }
         let restoredDocumentState = false;
         if (!savedWhatsAppSession.pendingDocumentIntake && savedWhatsAppProfile?.pendingDocumentIntake?.objectKey) {
           savedWhatsAppSession.pendingDocumentIntake = { ...savedWhatsAppProfile.pendingDocumentIntake };
