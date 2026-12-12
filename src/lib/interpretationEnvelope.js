@@ -33,6 +33,9 @@ export async function createStateVersion(snapshot) {
 }
 
 export function getGoogleWorkspaceJourneyContext(session = {}) {
+  const hasDriveResults = Array.isArray(session?.driveFileResults?.files) && session.driveFileResults.files.length > 0;
+  const hasGmailResults = Array.isArray(session?.gmailInboxResults?.messages) && session.gmailInboxResults.messages.length > 0;
+  if (hasDriveResults && hasGmailResults && !session?.driveManagementDraft && !session?.driveBrowseDraft) return null;
   if (session?.universalEmailDraft?.step) {
     return { type: 'google_workspace_email_draft', step: session.universalEmailDraft.step,
       currentQuestion: ({to:'Who should receive this email?',subject:'What is the email subject?',body:'What should the email say?'})[session.universalEmailDraft.step] || 'Please provide the requested email detail.',
@@ -118,6 +121,7 @@ export function createInterpretationEnvelope({
   actorId,
   rawText,
   stateVersion = null,
+  activeJourneyType = null,
   allowedIntents = []
 } = {}) {
   if (interpretationResult?.ok !== true || !interpretationResult.interpretation) {
@@ -193,6 +197,7 @@ export function createInterpretationEnvelope({
       source: 'AI_INTERPRETATION',
       createdAt: Date.now(),
       stateVersion: stateVersion == null ? null : String(stateVersion).slice(0, 128),
+      activeJourneyType: clean(activeJourneyType, 64) || null,
       tasks: Object.freeze(validatedTasks),
       activeJourneyResponse,
       requiresClarification: validatedTasks.length === 0 && !activeJourneyResponse.isAnswer,
