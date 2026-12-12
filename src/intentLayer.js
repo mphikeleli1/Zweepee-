@@ -326,6 +326,7 @@ export const INTENT_DESTINATIONS = Object.freeze({
   BUSINESS_HELP: 'Business services',
   BUSINESS_REGISTRATION: 'Business registration',
   WORK_ASSISTANT: 'Work assistant',
+  WORKSPACE_ACTION: 'Google Workspace',
   INSURANCE: 'Insurance / verified referral',
   MONEY_PAYMENTS: 'Payments',
   COMPLAINT_DISPUTE: 'Complaints and disputes'
