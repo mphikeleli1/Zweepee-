@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { hashApprovalPayload } from '../src/lib/approvalLedger.js';
+
+async function approvedSnapshot(fullName, phone, profile = {}, title = 'Cashier', companyName = 'Example') {
+  const value = {
+    candidate: { fullName, phone, profile },
+    vacancy: { title, company_name: companyName, status: 'ACTIVE', source_verified: 1, raw_json: '{}' }
+  };
+  return { approved_submission_json: JSON.stringify(value), approved_submission_hash: await hashApprovalPayload(value) };
+}
 
 test('revoking job-application permission disables mandate and cancels queued work', async () => {
   const statements = [];
@@ -160,7 +169,7 @@ test('application approval atomically rechecks vacancy freshness and exact actio
             application_id: 'app_approval_race',
             status: 'AWAITING_APPROVAL',
             application_ref: 'MR-RACE',
-            candidate_id: 'candidate_race',
+            candidate_id: 'candidate_race', full_name: 'Candidate', phone_number: '27820000011', profile_json: '{}',
             vacancy_status: 'ACTIVE',
             source_verified: 1,
             expires_at: null,
@@ -221,7 +230,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
           sql, args,
           first: async () => ({
             application_id: 'app_once', status: 'AWAITING_APPROVAL',
-            application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
+            application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004', full_name: 'Candidate', phone_number: '27820000004', profile_json: '{}',
             vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
             approval_expires_at: Date.now() + 86400000,
             title: 'Store Assistant', company_name: 'Example Stores',
@@ -581,13 +590,15 @@ test('candidate answers resume only their approved application after every requi
     applicationId: 'app_answer_resume', kind: 'personal', fieldId: 'email',
     fieldName: 'email', label: 'Email address'
   }, 'candidate@example.com');
-  assert.equal(second.status, 'APPLICATION_RESUMED');
+  assert.equal(second.status, 'AWAITING_FRESH_APPROVAL');
   assert.ok(applicationUpdateSql.includes('employment_candidates'));
   assert.ok(applicationUpdateSql.includes('employment_vacancies'));
   assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
   assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
-  assert.equal(applicationUpdateArgs.length, 4);
+  assert.ok(applicationUpdateSql.includes("approval_status='PENDING'"));
+  assert.ok(applicationUpdateSql.includes('approved_submission_json=NULL'));
+  assert.equal(applicationUpdateArgs.length, 5);
   assert.equal(storedProfile.leverPendingApplications.app_answer_resume, undefined);
   assert.equal(auditEvents, 1);
 });
