@@ -176,6 +176,88 @@ export class PaystackPaymentGateway {
   }
 
   /**
+   * Initialize a separate delivery-only payment after the customer approves
+   * an expired-quote replacement. The already-paid food subtotal is used only
+   * to determine the agreed margin tier; it is never charged again. The
+   * courier receives the exact new quote and the platform retains the margin.
+   */
+  async initializeFoodDeliveryRecoveryPayment({
+    email, reference, orderId, approvalId, goodsSubtotalCents,
+    courierCostCents, courierMarginCents, courierSubaccount, callbackUrl
+  }) {
+    if (!this.secretKey || this.secretKey === 'sk_test_mock_paystack_key') {
+      throw new Error('A real Paystack secret key is required for food delivery recovery.');
+    }
+    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      throw new TypeError('A valid customer email is required by Paystack.');
+    }
+    if (!reference || !/^[A-Za-z0-9.=-]{8,100}$/.test(reference) ||
+        !/^[A-Za-z0-9._:-]{8,100}$/.test(String(orderId || '')) ||
+        !/^[A-Za-z0-9_-]{16,128}$/.test(String(approvalId || ''))) {
+      throw new TypeError('A unique recovery payment reference and exact order approval are required.');
+    }
+    const goods = Number(goodsSubtotalCents);
+    const courier = Number(courierCostCents);
+    const margin = Number(courierMarginCents);
+    if (!Number.isSafeInteger(goods) || goods <= 0 ||
+        !Number.isSafeInteger(courier) || courier <= 0 ||
+        !Number.isSafeInteger(margin) || margin < 0 ||
+        margin !== Math.round(courier * (goods < 10000 ? 10 : 20) / 100)) {
+      throw new TypeError('Recovery delivery price does not match the verified goods tier and courier quote.');
+    }
+    if (!/^ACCT_[A-Za-z0-9]{6,}$/.test(String(courierSubaccount || ''))) {
+      throw new TypeError('A verified courier Paystack subaccount is required.');
+    }
+    const amount = courier + margin;
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('Invalid delivery recovery payment amount.');
+
+    const payload = {
+      email,
+      amount,
+      currency: 'ZAR',
+      reference,
+      ...(callbackUrl ? { callback_url: callbackUrl } : {}),
+      metadata: {
+        order_type: 'FOOD_DELIVERY_RECOVERY',
+        order_id: String(orderId),
+        approval_id: String(approvalId),
+        reference
+      },
+      split: {
+        name: `mrAI delivery recovery ${reference}`,
+        type: 'flat',
+        currency: 'ZAR',
+        bearer_type: 'account',
+        subaccounts: [{ subaccount: String(courierSubaccount), share: courier }]
+      }
+    };
+
+    const response = await fetch('https://api.paystack.co/transaction/initialize', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    const result = await readPaystackJsonLimited(response);
+    let authorization;
+    try { authorization = new URL(result?.data?.authorization_url); } catch {}
+    if (!response.ok || result.status !== true ||
+        authorization?.protocol !== 'https:' || authorization?.hostname !== 'checkout.paystack.com' ||
+        authorization.username || authorization.password ||
+        String(result.data?.reference || '') !== String(reference)) {
+      throw new Error(result.message || `Paystack recovery initialization failed (HTTP ${response.status}).`);
+    }
+    return {
+      success: true, gateway: 'PAYSTACK', reference: result.data.reference,
+      authorizationUrl: result.data.authorization_url, amountCents: amount, status: 'PENDING'
+    };
+  }
+
+  /**
    * Register a merchant or courier payout destination directly with Paystack.
    * Only the generated subaccount code should be retained by mrAI.
    */
