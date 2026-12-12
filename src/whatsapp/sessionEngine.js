@@ -35,6 +35,7 @@ import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
 import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
+import { isProfessionalAdviceRequest, PROFESSIONAL_ADVICE_BLOCK_MESSAGE } from '../lib/professionalAdvicePolicy.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -464,8 +465,8 @@ export class WhatsAppSessionEngine {
     // FOUNDATIONAL POLICY GATE: advice-seeking is intercepted before every journey,
     // legacy handler, provider dispatch, generated response or execution pathway.
     // A disclaimer never makes prohibited advice acceptable.
-    if (hasIntent('PROFESSIONAL_ADVICE')) {
-      return { text: 'I cannot provide advice, recommendations or professional judgements. I can help you find the appropriate qualified professional, licensed provider or responsible authority, and prepare your facts, documents and questions for them. Tell me the relevant service area and your location. If someone is in immediate danger or needs urgent assistance, contact local emergency services now. I will not diagnose, interpret your rights, recommend a financial decision or tell you what professional action to take.' };
+    if (isProfessionalAdviceRequest(interpretationEnvelope)) {
+      return { text: PROFESSIONAL_ADVICE_BLOCK_MESSAGE };
     }
 
     const businessTask = taskForIntent('BUSINESS_HELP');
