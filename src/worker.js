@@ -3292,6 +3292,33 @@ export default {
           OR prep_owner_30_notice_state='PROCESSING' OR prep_owner_40_notice_state='PROCESSING'
           OR prep_customer_45_notice_state='PROCESSING' OR prep_owner_45_notice_state='PROCESSING')`)
         .bind(now, now - 5 * 60 * 1000).run();
+      const delayedPrepOrders = await env.DB.prepare(`SELECT order_id, customer_phone, prep_revised_deadline_at
+        FROM restaurant_orders
+        WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED'
+          AND prep_delay_customer_notice_state='PENDING'
+        ORDER BY updated_at ASC LIMIT 20`).all();
+      for (const order of delayedPrepOrders.results || []) {
+        const claim = await env.DB.prepare(`UPDATE restaurant_orders
+          SET prep_delay_customer_notice_state='PROCESSING', updated_at=?
+          WHERE order_id=? AND prep_delay_customer_notice_state='PENDING'`)
+          .bind(now, order.order_id).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) continue;
+        try {
+          const eta = new Date(Number(order.prep_revised_deadline_at)).toLocaleString('en-ZA');
+          await whatsapp.sendMessage(order.customer_phone, { text: `⏱️ *Preparation update — order ${order.order_id}*\\n\\nThe restaurant has reported a delay. Its revised preparation ETA is ${eta}. This is an estimate from the restaurant, not a courier ETA. We will arrange collection only after the restaurant confirms the food is ready.` });
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_delay_customer_notice_state='SENT',
+            prep_delay_customer_notice_error=NULL, updated_at=?
+            WHERE order_id=? AND prep_delay_customer_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+        } catch (error) {
+          await env.DB.prepare(`UPDATE restaurant_orders SET prep_delay_customer_notice_state='UNCERTAIN',
+            prep_delay_customer_notice_error='WHATSAPP_SEND_OUTCOME_UNKNOWN', updated_at=?
+            WHERE order_id=? AND prep_delay_customer_notice_state='PROCESSING'`)
+            .bind(Date.now(), order.order_id).run();
+          console.error('[food-preparation-delay-notice] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       const paidPrepStarts = await env.DB.prepare(`SELECT o.order_id, o.restaurant_id, o.prep_target_minutes,
         o.prep_start_owner_notice_state, m.owner_phone
         FROM restaurant_orders o JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
