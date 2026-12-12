@@ -21,6 +21,7 @@ import { calculateFoodDeliveryPrice } from './commerce/foodPricing.js';
 import { buildFoodDeliveryRecoveryApprovalPayload } from './commerce/restaurantMenus.js';
 import { hashApprovalPayload } from './lib/approvalLedger.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
+import { FoodDeliveryRecoveryRefundService } from './commerce/foodDeliveryRecoveryRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
@@ -2235,20 +2236,27 @@ export default {
       // another refund submission.
       const eventType = payload?.event;
       if (['refund.pending', 'refund.processing', 'refund.needs-attention', 'refund.failed', 'refund.processed'].includes(eventType)) {
-        const refundService = new FoodRefundService(env?.DB);
-        const result = await refundService.applyWebhook({
+        const webhookData = {
           event: eventType,
           transactionReference: payload?.data?.transaction_reference || payload?.data?.transaction?.reference,
           refundReference: payload?.data?.refund_reference || payload?.data?.reference,
           refundId: payload?.data?.id,
           amountCents: Number(payload?.data?.amount),
           currency: payload?.data?.currency
-        });
+        };
+        const refundService = new FoodRefundService(env?.DB);
+        const recoveryRefundService = new FoodDeliveryRecoveryRefundService(env?.DB);
+        const [result, recoveryResult] = await Promise.all([
+          refundService.applyWebhook(webhookData),
+          recoveryRefundService.applyWebhook(webhookData)
+        ]);
+        const updated = result.updated || recoveryResult.updated;
         return new Response(JSON.stringify({
-          status: result.updated ? 'refund_status_updated' : 'refund_event_not_matched',
-          updated: result.updated,
-          reason: result.reason
-        }), { status: result.updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
+          status: updated ? 'refund_status_updated' : 'refund_event_not_matched',
+          updated,
+          originalFoodRefundUpdated: result.updated,
+          replacementDeliveryRefundUpdated: recoveryResult.updated
+        }), { status: updated ? 200 : 202, headers: { 'Content-Type': 'application/json' } });
       }
 
       // Never infer a successful payment from a missing event, reference or amount.
@@ -2479,6 +2487,76 @@ export default {
         paymentRecorded: false,
         message: 'PayFast order notifications are not enabled for restaurant checkout.'
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/request' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      if (approverId.length < 2) return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), { status: 503 });
+      const authorization = request.headers.get('authorization') || '';
+      const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare) return new Response(JSON.stringify({ error: 'Durable refund ledger unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const result = await service.requestRefund({ approvalId: body.approvalId, approvedBy: approverId, reason: body.reason, evidenceReference: body.evidenceReference });
+      return new Response(JSON.stringify({ status: result.requested ? 'awaiting_independent_review' : result.duplicate ? 'already_requested_no_execution' : 'not_requested', reason: result.reason || null, refundReference: result.refund?.refund_reference || null }), {
+        status: result.requested || result.duplicate ? 202 : 409,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/execute' && method === 'POST') {
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
+      const reviewerId = String(env?.FOOD_REFUNDS_REVIEWER_ID || '').trim();
+      if (approverId.length < 2 || reviewerId.length < 2 || approverId.toLowerCase() === reviewerId.toLowerCase())
+        return new Response(JSON.stringify({ error: 'Distinct refund approver and reviewer identities must be configured' }), { status: 503 });
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, request.headers.get('x-mrai-refund-review-token') || ''))
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({ error: 'Refund execution unavailable' }), { status: 503 });
+      const parsed = await readJsonBodyLimited(request, 16 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), { status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400 });
+      const body = parsed.value || {};
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const claim = await service.claimApprovedRefund({ approvalId: body.approvalId, reviewedBy: reviewerId });
+      if (!claim.claimed) return new Response(JSON.stringify({ status: claim.duplicate ? 'already_claimed_no_resubmission' : 'not_submitted', reason: claim.reason || null }), { status: claim.duplicate ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      try {
+        const provider = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).processRefund({
+          transactionReference: claim.transactionReference,
+          refundReference: claim.refund.refund_reference,
+          amountCents: claim.amountCents,
+          customerNote: 'Refund for an unfulfilled replacement delivery.',
+          merchantNote: `Replacement delivery ${body.approvalId}; order ${claim.refund.order_id}; approved by ${claim.refund.approved_by}; reviewed by ${claim.refund.reviewed_by}; evidence ${claim.refund.evidence_reference}`
+        });
+        const saved = await service.finishSubmission(body.approvalId, provider);
+        return new Response(JSON.stringify({ status: saved ? 'refund_submitted' : 'refund_webhook_or_persistence_race', providerStatus: provider.status, refundReference: provider.refundReference, amountCents: provider.amountCents, confirmedRefund: provider.status === 'processed' }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        await service.markSubmissionUncertain(body.approvalId);
+        console.error('[food-recovery-refund] submission outcome uncertain:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'refund_submission_uncertain', message: 'Do not resubmit. Reconcile this delivery-only refund first.' }), { status: 202, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+    }
+
+    if (path === '/api/v25/food/recovery-refunds/reconcile' && method === 'GET') {
+      if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_REVIEW_TOKEN, request.headers.get('x-mrai-refund-review-token') || ''))
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({ error: 'Refund reconciliation unavailable' }), { status: 503 });
+      const approvalId = String(url.searchParams.get('approvalId') || '').trim();
+      if (approvalId.length < 8 || approvalId.length > 128) return new Response(JSON.stringify({ error: 'Valid approvalId required' }), { status: 400 });
+      const service = new FoodDeliveryRecoveryRefundService(env.DB);
+      const saved = await service.getByApproval(approvalId);
+      if (!saved) return new Response(JSON.stringify({ status: 'not_found' }), { status: 404 });
+      if (saved.status === 'PROCESSED') return new Response(JSON.stringify({ status: 'already_processed', refundReference: saved.refund_reference }), { status: 200 });
+      try {
+        const provider = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY).getRefundByReference(saved.refund_reference);
+        if (!provider.found) return new Response(JSON.stringify({ status: 'not_found_at_provider', message: 'No refund was found. Do not submit another automatically.' }), { status: 202 });
+        const result = await service.reconcileSubmission(approvalId, provider);
+        return new Response(JSON.stringify({ status: result.updated ? 'reconciled' : result.reason, providerStatus: provider.status, refundReference: provider.refundReference, amountCents: provider.amountCents }), { status: result.updated ? 200 : 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        console.error('[food-recovery-refund] reconciliation unavailable:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'reconciliation_unavailable', message: 'No new refund was submitted.' }), { status: 503 });
+      }
     }
 
     if (path === '/api/v25/food/refunds/request' && method === 'POST') {
