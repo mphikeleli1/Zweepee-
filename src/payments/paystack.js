@@ -250,7 +250,7 @@ export class PaystackPaymentGateway {
       : authorization?.protocol !== 'https:' ? 'AUTHORIZATION_URL_PROTOCOL_INVALID'
       : authorization?.hostname !== 'checkout.paystack.com' ? 'AUTHORIZATION_URL_HOST_INVALID'
       : authorization.username || authorization.password ? 'AUTHORIZATION_URL_CREDENTIALS_PRESENT'
-      : String(result.data?.reference || '') !== String(reference) ? 'PAYMENT_REFERENCE_MISMATCH'
+      : String(result.data?.reference || '') !== String(reference) ? `PAYMENT_REFERENCE_MISMATCH:${String(result.data?.reference || 'MISSING')}!=${String(reference)}`
       : null;
     if (invalidResponseReason) {
       throw new Error(result.message || `Paystack recovery initialization failed: ${invalidResponseReason} (HTTP ${response.status}).`);
