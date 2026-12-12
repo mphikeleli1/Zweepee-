@@ -17,7 +17,14 @@ function lockDb() {
               if (sql.includes('INSERT INTO mrai_action_approval_locks')) {
                 const [userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, createdAt] = args;
                 const existing = rows.get(userId);
-                if (existing && existing.expiresAt > createdAt) return { meta: { changes: 0 } };
+                const sameLiveReservation = existing &&
+                  existing.approvalId === approvalId && existing.domain === domain &&
+                  existing.action === action && existing.resourceId === resourceId &&
+                  existing.payloadHash === payloadHash && existing.expiresAt === expiresAt &&
+                  existing.expiresAt > createdAt;
+                if (existing && existing.expiresAt > createdAt && !sameLiveReservation) {
+                  return { meta: { changes: 0 } };
+                }
                 rows.set(userId, { userId, approvalId, domain, action, resourceId, payloadHash, expiresAt, createdAt });
                 return { meta: { changes: 1 } };
               }
@@ -142,4 +149,21 @@ test('actor canonicalisation accepts individual WhatsApp JIDs and E.164 numbers 
     userId: '27820000004@g.us', approvalId: 'group', domain: 'SENTINEL',
     action: 'SEND_MESSAGE', resourceId: 'r3', payloadHash: hash, expiresAt: 5000, now: 1000
   }), /INVALID_APPROVAL_ACTOR_ID/);
+});
+
+
+test('same exact live approval reservation can be resumed after an interrupted claim', async () => {
+  const db = lockDb();
+  const args = {
+    userId: '27820000009', approvalId: 'exec-recovery', domain: 'OFFICIAL_SUBMISSION',
+    action: 'SUBMIT_OR_LODGE', resourceId: 'exec-recovery', payloadHash: 'a'.repeat(64),
+    expiresAt: 9000
+  };
+  assert.equal(await reserveActionApproval(db, { ...args, now: 1000 }), true);
+  assert.equal(await reserveActionApproval(db, { ...args, now: 2000 }), true);
+  assert.equal(db.rows.get('27820000009').approvalId, 'exec-recovery');
+  assert.equal(db.rows.get('27820000009').createdAt, 2000);
+  assert.equal(await reserveActionApproval(db, {
+    ...args, action: 'DIFFERENT_ACTION', now: 2001
+  }), false);
 });
