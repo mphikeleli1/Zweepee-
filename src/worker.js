@@ -2557,11 +2557,19 @@ export default {
       });
       if (recorded.updated || recorded.duplicate) {
         await env.DB.prepare(`UPDATE payment_reconciliation_events
-          SET status='RECONCILED', resolved_at=?, resolution_note=?
-          WHERE payment_reference=? AND status='NEEDS_RECONCILIATION'`)
+          SET status='RECONCILED', resolved_at=?, resolution_note=?,
+              resolution_evidence_json=?, reviewed_by=?, provider_transaction_id=?,
+              recovery_approval_id=?
+          WHERE (payment_reference=? OR recovery_approval_id=?)
+            AND status='NEEDS_RECONCILIATION'`)
           .bind(Date.now(), 'Paystack transaction verification completed by reviewer ' + reviewer +
             '; exact reference, amount, currency, metadata and split were checked. No refund or booking was initiated by this endpoint.',
-            offer.payment_reference).run();
+            JSON.stringify({ source: 'PAYSTACK_VERIFY_API', reference: offer.payment_reference,
+              transactionId: String(providerEvidence.transactionId), amountCents: providerEvidence.amountCents,
+              currency: String(providerEvidence.currency || '').toUpperCase(),
+              status: providerEvidence.status, paidAt, splitVerified: split.splitVerified, reviewer }),
+            reviewer, String(providerEvidence.transactionId), approvalId,
+            offer.payment_reference, approvalId).run();
         return new Response(JSON.stringify({
           status: recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN'
             ? 'payment_verified_quote_expired_refund_review_required'
