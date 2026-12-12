@@ -70,12 +70,11 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
     }] : [];
     const shouldConfirmAnswer = Boolean(answerValue || hasWorkspaceJourney || activeStep || activeFlow);
     const stateVersion = this.session?.heavyweightJourney?.stateVersion ??
-      this.session?.pendingDocumentIntake?.stateVersion ??
-      this.session?.employerRegistrationDraft?.stateVersion ??
-      this.session?.flow?.stateVersion ??
-      this.session?.pendingOrchestration?.version ??
-      this.session?.stepVersion ??
-      null;
+      (this.session?.pendingDocumentIntake ? Number(this.session.pendingDocumentIntake.stateVersion) || 1 : null) ??
+      (this.session?.employerRegistrationDraft ? Number(this.session.employerRegistrationDraft.stateVersion) || 1 : null) ??
+      (this.session?.flow ? Number(this.session.flow.stateVersion) || 1 : null) ??
+      (this.session?.pendingOrchestration ? Number(this.session.pendingOrchestration.version) || 1 : null) ??
+      (activeStep ? Number(this.session.stepVersion) || 1 : null);
     const built = createInterpretationEnvelope({
       interpretationResult: {
         ok: true,
