@@ -24,11 +24,11 @@ test('NSFAS appeal: draft uses only user answers, respects 1000 chars, cites sou
 });
 
 test('NSFAS: too-short answers are re-asked; optional can be skipped; unclear problem asks then falls back', () => {
-  let r = startFlow(NSFAS, 'nsfas help', 'B', null, 'GENERAL');
+  let r = startFlow(NSFAS, 'nsfas help', 'B');
   assert.equal(r.state.problem, null);
   r = stepFlow(NSFAS, r.state, 'hmm');
   assert.equal(r.state.problem, null);
-  r = stepFlow(NSFAS, r.state, 'hmm again');
+  r = stepFlow(NSFAS, r.state, 'hmm again', 'GENERAL');
   assert.equal(r.state.problem, 'GENERAL');
   let r2 = startFlow(NSFAS, 'nsfas rejected', 'B', null, 'APPEAL');
   r2 = stepFlow(NSFAS, r2.state, '2');
@@ -77,18 +77,18 @@ test('quote item lines parse and maths is exact', () => {
   assert.equal(fmt(385250), 'R3 852.50');
 });
 test('quote flow: rejects unreadable lines, adds VAT only with a VAT number, never sends', () => {
-  let r = sf(QUOTE, 'make me a quote', 'B'); let st = r.state;
+  let r = sf(QUOTE, 'make me a quote', 'B', null, 'QUOTE'); let st = r.state;
   for (const ans of ['sipho plumbing', 'no', 'mrs dlamini']) { r = stf(QUOTE, st, ans); st = r.state; }
   r = stf(QUOTE, st, 'some work'); assert.ok(/will not guess/.test(r.text)); st = r.state;
   r = stf(QUOTE, st, 'Geyser 1 x R4500\nLabour 3 x R450'); st = r.state;
   r = stf(QUOTE, st, 'skip');
   assert.ok(r.done && r.text.includes('R5 850.00') && r.text.includes('no VAT charged') && r.text.includes('Sipho Plumbing') && r.text.includes('not* sent'));
-  r = sf(QUOTE, 'invoice please', 'B'); st = r.state;
+  r = sf(QUOTE, 'invoice please', 'B', null, 'INVOICE'); st = r.state;
   for (const ans of ['Acme', '4001234567', 'Thabo', 'Tiles 10 x R100', 'skip']) { r = stf(QUOTE, st, ans); st = r.state; }
   assert.ok(r.text.includes('VAT 15%: R150.00') && r.text.includes('Total: R1 150.00') && r.text.includes('INVOICE'));
 });
 test('quote names are capitalised without damaging acronyms', () => {
-  let r = sf(QUOTE, 'quote', 'B'); let st = r.state;
+  let r = sf(QUOTE, 'quote', 'B', null, 'QUOTE'); let st = r.state;
   for (const ans of ['busani technology solutions pty ltd', 'no', 'pika mobile', 'Tiles 2 x R10']) { r = stf(QUOTE, st, ans); st = r.state; }
   r = stf(QUOTE, st, 'skip');
   assert.ok(r.text.includes('Busani Technology Solutions Pty Ltd') && r.text.includes('Pika Mobile'));
@@ -148,11 +148,11 @@ test('accented keyboard typos are normalised before command matching', () => {
 
 import { TRADES } from '../src/lib/tradesRuleBook.js';
 test('trades quote: exact maths, CPA elements, validity date, sourced plumber note, no invented facts', () => {
-  let r = sf(TRADES, "i'm a plumber, quote", 'B'); let st = r.state;
+  let r = sf(TRADES, "i'm a plumber, quote", 'B', null, 'QUOTE'); let st = r.state;
   const answers = ['plumber', 'sipho plumbing', 'no', 'mrs dlamini', 'replace a 150L geyser', '12 Vilakazi Street, Soweto', 'Geyser 150L 1 x R4500\nLabour 3 x R450', 'abc', '14', 'skip'];
   for (const ans of answers) { r = stf(TRADES, st, ans); st = r.state; }
   assert.ok(r.done && r.text.includes('R5 850.00') && r.text.includes('valid for 14 days') && r.text.includes('Work to be done:* Replace a 150L geyser')); assert.ok(!/PIRB certificates can only/.test(r.text));
-  let e = sf(TRADES, 'x', 'B'); st = e.state;
+  let e = sf(TRADES, 'x', 'B', null, 'QUOTE'); st = e.state;
   for (const ans of ['electrician', 'spark co', 'no', 'bob', 'rewire the kitchen plugs', '12 Vilakazi Street, Soweto', 'Cable 1 x R900', '7', 'skip']) { e = stf(TRADES, st, ans); st = e.state; }
   assert.ok(!/PIRB/.test(e.text));
 });
@@ -236,7 +236,7 @@ import { looksLikeNewRequest, reask } from '../src/lib/ruleBookEngine.js';
 test('a question is a new request; an answer is not; a rejected answer counts fails', () => {
   assert.ok(looksLikeNewRequest('what is nsfas?') && looksLikeNewRequest('how much do I owe') && looksLikeNewRequest('Is it ready?'));
   assert.ok(!looksLikeNewRequest('Mrs Zulu') && !looksLikeNewRequest('replace a geyser at 12 Vilakazi Street') && !looksLikeNewRequest('14'));
-  let r = sf(TRADES, "i'm a plumber quote", 'B'); let st = r.state;
+  let r = sf(TRADES, "i'm a plumber quote", 'B', null, 'QUOTE'); let st = r.state;
   r = stf(TRADES, st, 'a'); assert.equal(r.state.fails, 1); assert.ok(r.rejected);
   r = stf(TRADES, r.state, 'plumber'); assert.equal(r.state.fails, 0);
   assert.ok(/carry on/.test(reask(TRADES, r.state)));
