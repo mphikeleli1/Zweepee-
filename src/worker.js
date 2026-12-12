@@ -1311,6 +1311,38 @@ export default {
             currentQuestion: 'Describe your actual work history and practical skills. If you have never worked, say so.',
             knownFields: []
           };
+          if (savedWhatsAppSession?.step === 'AWAITING_NEW_ADDRESS') return {
+            type: 'delivery-address-intake',
+            step: 'AWAITING_NEW_ADDRESS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'What is the full delivery address, including street or building, suburb and city?',
+            answerContract: { type: 'free_text', maxLength: 240, sensitiveDataForbidden: true },
+            knownFields: [savedWhatsAppSession.activeAddress].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_P2P_LISTING_DETAILS') return {
+            type: 'p2p-listing-intake',
+            step: 'AWAITING_P2P_LISTING_DETAILS',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Describe the item you are selling, its exact asking price in rand, and its category. Do not omit the price.',
+            answerContract: { type: 'free_text', maxLength: 500 },
+            knownFields: []
+          };
+          if (savedWhatsAppSession?.step === 'AWAITING_PROACTIVE_CLARIFICATION') return {
+            type: 'product-clarification',
+            step: 'AWAITING_PROACTIVE_CLARIFICATION',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Provide the missing product details needed to identify the exact item, such as model, brand, size or intended use.',
+            answerContract: { type: 'free_text', maxLength: 300 },
+            knownFields: [savedWhatsAppSession.vagueQuery].filter(Boolean)
+          };
+          if (savedWhatsAppSession?.step === 'STATE_CART_REVIEW') return {
+            type: 'cart-review',
+            step: 'STATE_CART_REVIEW',
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'Your basket is ready for review. Reply CHECKOUT BASKET to continue to delivery, or use the available buttons.',
+            answerContract: { type: 'choice', values: ['checkout basket'] },
+            knownFields: (savedWhatsAppSession.cart || []).map(item => item.name).filter(Boolean)
+          };
           if (savedWhatsAppSession?.driveBrowseDraft || savedWhatsAppSession?.driveFileResults ||
               savedWhatsAppSession?.driveManagementDraft || savedWhatsAppSession?.driveFolderDraft ||
               savedWhatsAppSession?.driveWriteDraft || savedWhatsAppSession?.googleDocDraft ||
