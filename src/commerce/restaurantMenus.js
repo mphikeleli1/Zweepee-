@@ -663,18 +663,58 @@ export class RestaurantMenuService {
   }
 
   async expireFoodDeliveryRecoveryOffers(now = Date.now(), limit = 100) {
-    if (!this.db || !Number.isSafeInteger(Number(now)) ||
+    if (!this.db?.batch || !Number.isSafeInteger(Number(now)) ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return 0;
-    const result = await this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
-      SET offer_state='EXPIRED', updated_at=?
-      WHERE approval_id IN (
-        SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
-        WHERE offer_state='PENDING_APPROVAL'
-          AND (quote_expires_at<=? OR approval_expires_at<=?)
-        ORDER BY quote_expires_at ASC LIMIT ?
-      ) AND offer_state='PENDING_APPROVAL'`)
-      .bind(Number(now), Number(now), Number(now), limit).run();
-    return Number(result?.meta?.changes || 0);
+    const timestamp = Number(now);
+    // Unpaid customer offers can expire normally. A verified delivery charge
+    // whose quote expires before booking is different: retain payment evidence,
+    // quarantine the offer/order, and route it to the existing two-person
+    // recovery-refund review. Never book an expired quote or refund automatically.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='EXPIRED', updated_at=?
+        WHERE approval_id IN (
+          SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+          WHERE offer_state='PENDING_APPROVAL'
+            AND (quote_expires_at<=? OR approval_expires_at<=?)
+          ORDER BY quote_expires_at ASC LIMIT ?
+        ) AND offer_state='PENDING_APPROVAL'`)
+        .bind(timestamp, timestamp, timestamp, limit),
+      this.db.prepare(`UPDATE restaurant_food_delivery_recovery_quotes
+        SET offer_state='UNCERTAIN',
+            payment_initialization_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+            updated_at=?
+        WHERE approval_id IN (
+          SELECT approval_id FROM restaurant_food_delivery_recovery_quotes
+          WHERE offer_state='PAYMENT_VERIFIED' AND payment_state='VERIFIED'
+            AND quote_expires_at<=? AND courier_booking_id IS NULL
+          ORDER BY quote_expires_at ASC LIMIT ?
+        ) AND offer_state='PAYMENT_VERIFIED' AND payment_state='VERIFIED'
+          AND courier_booking_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM restaurant_orders o
+            WHERE o.order_id=restaurant_food_delivery_recovery_quotes.order_id
+              AND o.status='PAID' AND o.payment_status='PAID'
+              AND o.payment_split_state='VERIFIED' AND o.courier_booking_id IS NULL
+              AND o.courier_booking_state='REJECTED'
+          )`)
+        .bind(timestamp, timestamp, limit),
+      this.db.prepare(`UPDATE restaurant_orders
+        SET courier_booking_state='UNCERTAIN',
+            courier_booking_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+            courier_failure_customer_notice_state='PENDING',
+            courier_failure_owner_notice_state='PENDING', updated_at=?
+        WHERE courier_booking_id IS NULL AND courier_booking_state='REJECTED'
+          AND order_id IN (
+            SELECT order_id FROM restaurant_food_delivery_recovery_quotes
+            WHERE offer_state='UNCERTAIN'
+              AND payment_initialization_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'
+              AND updated_at=?
+          ) AND status='PAID' AND payment_status='PAID'
+            AND payment_split_state='VERIFIED'`)
+        .bind(timestamp, timestamp)
+    ]);
+    return results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
   }
 
   // A worker that stops during a recipient send must not leave the notice
