@@ -2442,6 +2442,122 @@ export default {
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
     }
 
+    if (path === '/api/v25/food/recovery-payments/reconcile' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({
+        error: 'Recovery payment reconciliation unavailable'
+      }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-recovery-payment-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: 'Reconciliation rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const approvalId = String(parsed.value?.approvalId || '').trim();
+      const reviewer = String(parsed.value?.reviewer || '').trim();
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(approvalId) || reviewer.length < 2 || reviewer.length > 120) {
+        return new Response(JSON.stringify({ error: 'Valid approvalId and reviewer are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const offer = await env.DB.prepare(`SELECT r.*, o.paystack_courier_subaccount_code
+        FROM restaurant_food_delivery_recovery_quotes r
+        JOIN restaurant_orders o ON o.order_id=r.order_id
+        WHERE r.approval_id=? LIMIT 1`).bind(approvalId).first();
+      if (!offer?.payment_reference ||
+          !['PENDING','UNCERTAIN'].includes(offer.payment_state) ||
+          !['PAYMENT_PENDING','UNCERTAIN'].includes(offer.offer_state) ||
+          !['READY','UNCERTAIN'].includes(offer.payment_initialization_state)) {
+        return new Response(JSON.stringify({ status: 'not_reconcilable', reason: 'RECOVERY_PAYMENT_NOT_AWAITING_EVIDENCE' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const expectedAmountCents = Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents);
+      if (!Number.isSafeInteger(expectedAmountCents) || expectedAmountCents <= 0) {
+        return new Response(JSON.stringify({ status: 'quarantined', reason: 'INVALID_DURABLE_EXPECTED_AMOUNT' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      let providerEvidence;
+      try {
+        providerEvidence = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY)
+          .verifyFoodPayment({ reference: offer.payment_reference, expectedAmountCents });
+      } catch (error) {
+        console.error('[food-recovery-payment-reconcile] Paystack lookup failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'provider_lookup_unavailable', retryAllowed: true }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (String(providerEvidence?.reference || '') !== String(offer.payment_reference) ||
+          String(providerEvidence?.status || '').toLowerCase() !== 'success' ||
+          !providerEvidence?.transactionId) {
+        return new Response(JSON.stringify({
+          status: 'provider_has_no_matching_successful_charge',
+          paymentState: providerEvidence?.status || 'UNKNOWN',
+          automaticRetry: false
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const split = getFoodDeliveryRecoveryPaymentEvidence(offer, {
+        amount: providerEvidence.amountCents,
+        metadata: providerEvidence.metadata,
+        split: providerEvidence.split,
+        fees: providerEvidence.feeCents
+      });
+      const paidAt = typeof providerEvidence.paidAt === 'string'
+        ? Date.parse(providerEvidence.paidAt) : Number(providerEvidence.paidAt);
+      const service = new RestaurantMenuService(env.DB);
+      const recorded = await service.markFoodDeliveryRecoveryPaymentVerified({
+        paymentReference: offer.payment_reference,
+        transactionId: String(providerEvidence.transactionId),
+        eventId: 'CHARGE_' + String(providerEvidence.transactionId),
+        amountCents: providerEvidence.amountCents,
+        paidAt,
+        currency: providerEvidence.currency,
+        splitVerified: split.splitVerified,
+        actualCourierShareCents: split.actualCourierShareCents,
+        actualIntegrationShareCents: split.actualIntegrationShareCents,
+        actualPaystackShareCents: split.actualPaystackShareCents,
+        paystackFeeCents: split.paystackFeeCents
+      });
+      if (recorded.updated || recorded.duplicate) {
+        await env.DB.prepare(`UPDATE payment_reconciliation_events
+          SET status='RECONCILED', resolved_at=?, resolution_note=?
+          WHERE payment_reference=? AND status='NEEDS_RECONCILIATION'`)
+          .bind(Date.now(), 'Paystack transaction verification completed by reviewer ' + reviewer +
+            '; exact reference, amount, currency, metadata and split were checked. No refund or booking was initiated by this endpoint.',
+            offer.payment_reference).run();
+        return new Response(JSON.stringify({
+          status: recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN'
+            ? 'payment_verified_quote_expired_refund_review_required'
+            : 'payment_verified_booking_eligible',
+          evidenceVerified: true,
+          bookingSubmitted: false,
+          refundSubmitted: false,
+          reviewer
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      return new Response(JSON.stringify({
+        status: recorded.quarantined ? 'payment_evidence_mismatch_quarantined' : 'payment_not_reconciled',
+        reason: recorded.reason || 'RECOVERY_PAYMENT_RECONCILIATION_FAILED',
+        evidenceVerified: false,
+        bookingSubmitted: false,
+        refundSubmitted: false
+      }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
     if (path === '/api/v25/food/recovery-refunds/request' && method === 'POST') {
       const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
       if (approverId.length < 2) return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), { status: 503 });
