@@ -121,7 +121,7 @@ export class D1ExecutionStore {
       });
       const consumed = await consumeActionApproval(this.db, {
         userId: item.userId, approvalId: id, domain: 'UNIVERSAL_EXECUTION',
-        resourceId: id, payloadHash: currentPayloadHash, now: Date.parse(patch.approvedAt || '')
+        action: item.action, resourceId: id, payloadHash: currentPayloadHash, now: Date.parse(patch.approvedAt || '')
       });
       if (!consumed) return false;
     } else if (expectedState === 'PREPARED' && patch.state === 'FAILED') {
