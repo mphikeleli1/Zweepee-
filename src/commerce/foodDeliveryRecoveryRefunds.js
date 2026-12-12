@@ -66,6 +66,7 @@ export class FoodDeliveryRecoveryRefundService {
                 OR (o.courier_booking_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'
                   AND r.payment_initialization_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'))
               AND r.courier_booking_id IS NULL AND o.courier_booking_id IS NULL))
+          AND r.paid_at>=? AND r.paid_at<=?
       )`).bind(id, offer.order_id, offer.payment_reference, refundReference,
         Number(offer.customer_total_cents), approver, note, evidence, now, now,
         id, offer.payment_reference, Number(offer.customer_total_cents),
