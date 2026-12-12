@@ -1,5 +1,4 @@
-import { classifyIntent, INTENT_MODES, CompilerEngine } from '../lib/router.js';
-import { RuleBookDataLoader } from '../agents/factory.js';
+import { INTENT_MODES } from '../lib/router.js';
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
 import { calculatePricing, getPricingConfig } from '../lib/pricing.js';
 import { CommerceAggregator } from '../commerce/aggregator.js';
@@ -67,8 +66,6 @@ import { PaystackPaymentGateway } from '../payments/paystack.js';
 import { PayFastPaymentGateway } from '../payments/payfast.js';
 import { PayShapPaymentGateway } from '../payments/payshap.js';
 import { TripManagementEngine } from '../commerce/tripManagement.js';
-import { processRound2RuleBookRequest } from './round2Handlers.js';
-import { processRegressionRuleBookRequest } from './regressionHandlers.js';
 import { RestaurantMenuService, parseRestaurantMenu, renderMenuReview } from '../commerce/restaurantMenus.js';
 
 
