@@ -1140,36 +1140,6 @@ export default {
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
         }
-        // Consent is a deterministic WhatsApp control, not a general-assistant intent.
-        // Handle it from KV before database-dependent job matching so YES cannot be
-        // reclassified as an unrelated request when the employment DB is unavailable.
-        if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
-          const consentIncoming = String(messageText).trim();
-          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const consentState = await consentEngine.getOnboardingState(sender);
-          const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
-            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
-            await transportAdapter.sendMessage(sender, { text: consentResult.text });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
-            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
-            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
-          }
-        }
-        if (isJobSearchRequest && !env?.DB?.prepare) {
-          console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
-          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
-          return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
-          let employmentStage = 'create-employment-engine';
-          try {
-          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
-          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
-          const incoming = String(messageText).trim();
-          employmentStage = 'read-job-onboardi
         // Google account actions are dispatched only after AI has classified the
         // user's message into a dedicated capability intent. Natural-language
         // wording is interpreted by AI; these branches do not parse user phrases.
@@ -1217,7 +1187,37 @@ export default {
           }
           return await inboundResponse(JSON.stringify({ success: true, handled: 'google-connect' }), { headers: { 'Content-Type': 'application/json' } });
         }
-ng-state';
+        // Consent is a deterministic WhatsApp control, not a general-assistant intent.
+        // Handle it from KV before database-dependent job matching so YES cannot be
+        // reclassified as an unrelated request when the employment DB is unavailable.
+        if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
+          const consentIncoming = String(messageText).trim();
+          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const consentState = await consentEngine.getOnboardingState(sender);
+          const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'EMPLOYMENT_MANDATE') {
+            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
+            await transportAdapter.sendMessage(sender, { text: consentResult.text });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          if (affirmativeConsent && interpretationEnvelope?.activeJourneyResponse?.isAnswer === true && consentState.step === 'COMPLETED' && consentState.data?.applicationMandate === true) {
+            await transportAdapter.sendMessage(sender, { text: 'Your job-search permission is already saved. Nothing is submitted or shared without your separate approval for each application. Send *find jobs* to continue.' });
+            return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent-repeat', status: 'ALREADY_SAVED' }), { headers: { 'Content-Type': 'application/json' } });
+          }
+        }
+        if (isJobSearchRequest && !env?.DB?.prepare) {
+          console.error('[employment-whatsapp] job search unavailable: D1 binding missing');
+          await transportAdapter.sendMessage(sender, { text: 'I received your job-search request, but the job-search service is temporarily unavailable. Your saved profile and permission have not been changed. Please try again shortly.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-unavailable', status: 'DB_BINDING_MISSING' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim() && (frontDoorTasks.some(task => ['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)) || interpretationEnvelope?.activeJourneyResponse?.isAnswer === true)) {
+          let employmentStage = 'create-employment-engine';
+          try {
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const incoming = String(messageText).trim();
+          employmentStage = 'read-job-onboarding-state';
+          
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
