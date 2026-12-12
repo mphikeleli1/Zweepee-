@@ -573,3 +573,24 @@ test('AI destination IDs must belong to the category of the classified intent', 
   assert.equal(task.destinationId, null);
   assert.equal(task.route, null);
 });
+
+
+test('AI Workspace routing: Google operations use bounded action enums and grounded parameters', () => {
+  const parsed = { language: 'en', tasks: [{
+    intent: 'WORKSPACE_ACTION',
+    summary: 'search Drive for invoices',
+    evidence: 'find my invoices in Google Drive',
+    entities: { action: 'SEARCH_DRIVE', query: 'invoices', invented: 'another person file' },
+    missing: [], confidence: 0.97
+  }] };
+  const result = normalizeInterpretation(parsed, 'find my invoices in Google Drive');
+  assert.equal(result.tasks[0].entities.action, 'SEARCH_DRIVE');
+  assert.equal(result.tasks[0].entities.query, 'invoices');
+  assert.equal(result.tasks[0].entities.invented, undefined);
+
+  const invalid = normalizeInterpretation({ language: 'en', tasks: [{
+    intent: 'WORKSPACE_ACTION', summary: 'delete', evidence: 'delete a file',
+    entities: { action: 'TRANSFER_MONEY' }, missing: [], confidence: 0.97
+  }] }, 'delete a file');
+  assert.equal(invalid.tasks[0].entities.action, undefined);
+});
