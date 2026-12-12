@@ -1334,7 +1334,10 @@ export default {
               type: 'employer-registration',
               step: String(draft.step || 'IN_PROGRESS'),
               stateVersion: Number(draft.stateVersion) || 1,
-              currentQuestion: prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              currentQuestion: draft.step === 'REVIEW'
+                ? 'The employer registration details have been collected and are shown for review. Reply SUBMIT EMPLOYER REGISTRATION to submit these exact details, or CANCEL to stop.'
+                : prompts[draft.step] || 'Answer the current employer registration question, or say CANCEL to stop.',
+              answerContract: draft.step === 'REVIEW' ? { type: 'choice', values: ['submit employer registration', 'cancel'] } : { type: 'free_text', maxLength: 1000 },
               knownFields: Object.keys(draft.data || {})
             };
           }
