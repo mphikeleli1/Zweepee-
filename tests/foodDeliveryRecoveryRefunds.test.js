@@ -158,5 +158,5 @@ test('late recovery refund pending webhook cannot regress a processed refund', a
   assert.equal(result.updated, false);
   assert.match(capturedSql, /status IN \(\?,\?\)/);
   assert.deepEqual(capturedArgs.slice(-4, -2), ['UNCERTAIN', 'PENDING']);
-  assert.doesNotMatch(capturedArgs.slice(-4, -2), /PROCESSED/);
+  assert.equal(capturedArgs.slice(-4, -2).includes('PROCESSED'), false);
 });
