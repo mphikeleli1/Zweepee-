@@ -3840,9 +3840,11 @@ export class WhatsAppSessionEngine {
       location: userProfile.jobProfile?.locationAndTransport || userProfile.address
     };
 
-    const screeningAnswerMatch = jobCareerAction === 'ANSWER_SCREENING_QUESTION'
-      ? careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i)
-      : null;
+    const screeningQuestionNumber = Number(jobCareerEntities.questionNumber);
+    const screeningAnswerText = String(jobCareerEntities.answer || '').trim();
+    const screeningAnswerMatch = jobCareerAction === 'ANSWER_SCREENING_QUESTION' &&
+      Number.isInteger(screeningQuestionNumber) && screeningQuestionNumber > 0 && screeningAnswerText
+      ? [null, String(screeningQuestionNumber), screeningAnswerText] : null;
     if (screeningAnswerMatch) {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
