@@ -2633,6 +2633,63 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    const journeyControlTasks = interpretationEnvelope?.tasks?.filter(task => task.intent === 'JOURNEY_CONTROL') || [];
+    if (!buttonPayload && journeyControlTasks.length) {
+      if (journeyControlTasks.length !== 1 || interpretationEnvelope.tasks.length !== 1) {
+        return { text: 'Please send a pause, resume or cancel instruction for the current preparation journey separately. Nothing has been changed.' };
+      }
+      const action = String(journeyControlTasks[0].entities?.action || '').toUpperCase();
+      const journey = session.heavyweightJourney;
+      if (!journey || !['PAUSE', 'CANCEL', 'RESUME'].includes(action)) {
+        return { text: 'I could not verify an active preparation journey and a valid control action. Nothing has been changed.' };
+      }
+      const plan = session.pendingOrchestration;
+      const task = plan?.tasks?.find(item => item.id === journey.orchestrationTaskId);
+      if (action === 'PAUSE') {
+        journey.status = 'PAUSED';
+        journey.pausedAt = Date.now();
+        journey.stateVersion = (Number(journey.stateVersion) || 0) + 1;
+        if (task && task.status === 'ACTIVE') task.status = 'PAUSED';
+        if (plan?.activeTaskId === journey.orchestrationTaskId) plan.activeTaskId = null;
+        if (plan) plan.status = 'AWAITING_TASK_SELECTION';
+        await this.saveSession(waId, session);
+        return { text: 'Your preparation journey is paused. Your saved answers are safe. Reply with its task number when you want to resume.' };
+      }
+      if (action === 'CANCEL') {
+        if (task) task.status = 'CANCELLED';
+        if (plan?.activeTaskId === journey.orchestrationTaskId) plan.activeTaskId = null;
+        if (plan) plan.status = 'AWAITING_TASK_SELECTION';
+        session.lastCompletedHeavyweightJourney = { ...journey, status: 'CANCELLED' };
+        session.heavyweightJourney = null;
+        await this.saveSession(waId, session);
+        return { text: 'Your preparation journey is cancelled. Its saved answers will not be used for another task. No external action was taken.' };
+      }
+      if (action === 'RESUME') {
+        if (journey.status !== 'PAUSED' || (plan?.activeTaskId && plan.activeTaskId !== journey.orchestrationTaskId)) {
+          return { text: 'That preparation journey is not available to resume right now. Send *my tasks* to review your saved tasks.' };
+        }
+        journey.status = 'ACTIVE';
+        journey.stateVersion = (Number(journey.stateVersion) || 0) + 1;
+        delete journey.pausedAt;
+        if (task) task.status = 'ACTIVE';
+        if (plan) {
+          plan.activeTaskId = journey.orchestrationTaskId;
+          plan.status = 'IN_PROGRESS';
+        }
+        const guide = getHeavyweightGuide(journey.destinationId);
+        const step = guide?.steps?.[Number(journey.stepIndex) || 0];
+        if (!step || step.key !== journey.questionKey) {
+          journey.status = 'PAUSED';
+          if (task) task.status = 'PAUSED';
+          if (plan) { plan.activeTaskId = null; plan.status = 'AWAITING_TASK_SELECTION'; }
+          await this.saveSession(waId, session);
+          return { text: 'I could not verify the saved question, so the journey remains paused. Nothing was changed.' };
+        }
+        await this.saveSession(waId, session);
+        return { text: `Your preparation journey is resumed.\\n\\n${step.question}` };
+      }
+    }
+
     // The front-door AI envelope is the only source of new-task routing.
     // Compound requests and requests that interrupt a live journey are queued
     // before any legacy phrase handler can consume only part of the message.
