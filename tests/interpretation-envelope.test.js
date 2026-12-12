@@ -75,7 +75,7 @@ test('fails closed when AI interpretation is absent', () => {
 test('session engine rejects free text without a bound AI envelope before any route can run', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const result = await engine.handleIncomingMessage('27820000000', 'delete my account');
-  assert.match(result.text, /could not reliably understand/i);
+  assert.match(result.text, /could not reliably understand|cannot safely interpret/i);
   assert.equal(result.handled, undefined);
 });
 
@@ -309,10 +309,11 @@ test('empty AI classification cannot fall through to a legacy phrase handler', a
 test('delivery address step rejects a stale AI answer envelope', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {
-    waId: 'user-address-stale', step: 'AWAITING_NEW_ADDRESS', stepVersion: 5,
+    waId: 'user-address-stale', step: 'AWAITING_NEW_ADDRESS', stepVersion: 5, onboardingStep: 'ONBOARDING_COMPLETED',
     _lastSavedStep: 'AWAITING_NEW_ADDRESS', cart: []
   };
   engine.inMemorySessions.set('session:user-address-stale', session);
+  engine.onboardingEngine.getUserProfile = async () => ({ name: 'Test' });
   const built = createInterpretationEnvelope({
     interpretationResult: { ok: true, interpretation: {
       tasks: [], active_journey_response: { is_answer: true, evidence: '12 Main Road, Sandton', answer_value: '12 Main Road, Sandton' }
@@ -328,10 +329,11 @@ test('delivery address step rejects a stale AI answer envelope', async () => {
 test('P2P listing intake never invents a default price or category', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const session = {
-    waId: 'user-p2p-no-price', step: 'AWAITING_P2P_LISTING_DETAILS', stepVersion: 2,
+    waId: 'user-p2p-no-price', step: 'AWAITING_P2P_LISTING_DETAILS', stepVersion: 2, onboardingStep: 'ONBOARDING_COMPLETED',
     _lastSavedStep: 'AWAITING_P2P_LISTING_DETAILS', cart: []
   };
   engine.inMemorySessions.set('session:user-p2p-no-price', session);
+  engine.onboardingEngine.getUserProfile = async () => ({ name: 'Test' });
   const built = createInterpretationEnvelope({
     interpretationResult: { ok: true, interpretation: {
       tasks: [], active_journey_response: { is_answer: true, evidence: 'iPhone 12, Electronics', answer_value: 'iPhone 12, Electronics' }
