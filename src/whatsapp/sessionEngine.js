@@ -3569,7 +3569,7 @@ export class WhatsAppSessionEngine {
     }
 
     // Collect only actual required fields after approval of this exact vacancy.
-    if (!buttonPayload && session.pendingLeverQuestions?.applicationId) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.pendingLeverQuestions?.applicationId) {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
@@ -4173,13 +4173,13 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    if (!buttonPayload && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
+    if (!buttonPayload && hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION') && /^(?:add|register|onboard) my restaurant(?: menu)?[.! ]*$/i.test(menuText)) {
       session.restaurantMenuStep = 'NAME';
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
     }
-    if (!buttonPayload && session.restaurantMenuStep) {
+    if (!buttonPayload && aiConfirmedJourneyAnswer && session.restaurantMenuStep) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         const approval = session.restaurantMenuDraft?.approval;
@@ -4709,7 +4709,7 @@ export class WhatsAppSessionEngine {
     }
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
-    if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
+    if (session.flow && !buttonPayload && aiConfirmedJourneyAnswer && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
@@ -4906,7 +4906,7 @@ export class WhatsAppSessionEngine {
       return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
     // Job-seeker onboarding (Jules' intent-adaptive flow): active conversation
-    if (session.jobOnboardingActive && !buttonPayload) {
+    if (session.jobOnboardingActive && !buttonPayload && aiConfirmedJourneyAnswer) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
       const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
