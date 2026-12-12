@@ -1219,7 +1219,7 @@ export class RestaurantMenuService {
         SELECT ?, order_id, courier_booking_id, ?, customer_phone, 'PENDING', ?, ?
         FROM restaurant_orders
         WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?
-          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=? AND courier_booking_state='BOOKED')=1`)
+          AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
         .bind(eventId, normalized, now, now, safeBookingId, normalized, safeBookingId)
     ]);
     if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
