@@ -230,8 +230,11 @@ export async function interpretMessage(env, userText, context = null) {
                 interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
               } else if (!answerAgreement) {
                 // Fail closed: do not advance the journey on one model's guess.
-                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
-                interpretation.tasks = [];
+                return {
+                  ok: false,
+                  reason: 'active journey answer was not independently confirmed',
+                  ms: Date.now() - started
+                };
               }
               break;
             } catch (verifyError) {
