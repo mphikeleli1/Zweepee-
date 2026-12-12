@@ -657,6 +657,34 @@ test('unstructured legacy send and call wording cannot create external-action en
 
 
 
+
+test('standalone journey advice is blocked before evidence filtering can discard it', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  engine.aiStandaloneInterpreter = async () => ({
+    ok: true,
+    interpretation: {
+      tasks: [{
+        intent: 'PROFESSIONAL_ADVICE',
+        evidence: 'paraphrased advice evidence',
+        confidence: 0.99
+      }]
+    }
+  });
+  const messageId = 'standalone-advice-1';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: {
+      tasks: [],
+      active_journey_response: { is_answer: true, evidence: 'yes', answer_value: 'yes' }
+    } },
+    messageId, actorId: '27820000000', rawText: 'yes',
+    allowedIntents: INTENT_WHITELIST
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'yes', null, null, built.envelope, messageId
+  );
+  assert.match(result.text, /cannot provide advice/i);
+});
+
 test('professional advice is blocked when a button event also carries free text', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
   const messageId = 'button-advice-1';
