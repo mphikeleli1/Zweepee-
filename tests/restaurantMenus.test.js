@@ -2115,3 +2115,33 @@ test('stale replacement-delivery customer and owner notices are quarantined for 
   }
   assert.equal(await service.quarantineStaleFoodDeliveryRecoveryNotices(600000, 1000), 0);
 });
+
+
+test('paid UNRESOLVED food cancellation is customer-owned, one-shot and does not auto-refund', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.first = async () => null;
+      return statement;
+    },
+    batch: async statements => {
+      writes.push(...statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db)
+    .requestUnresolvedPaidOrderCancellation('+27821111111', 'food-unresolved-1');
+  assert.equal(result.updated, true);
+  assert.equal(result.notificationQueued, true);
+  assert.equal(writes.length, 2);
+  assert.match(writes[0].sql, /customer_cancel_requested_at=\?/);
+  assert.match(writes[0].sql, /customer_phone=\?/);
+  assert.match(writes[0].sql, /prep_status='UNRESOLVED'/);
+  assert.match(writes[0].sql, /courier_booking_state='NOT_STARTED'/);
+  assert.match(writes[0].sql, /courier_booking_id IS NULL/);
+  assert.match(writes[0].sql, /NOT EXISTS[\s\S]*restaurant_food_delivery_recovery_quotes/);
+  assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
+  assert.match(writes[1].args[1], /no refund has been submitted yet/i);
+});
