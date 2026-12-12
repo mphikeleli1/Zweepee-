@@ -1,13 +1,10 @@
 async function readCourierJsonLimited(response, maxBytes = 64 * 1024) {
   const declared = Number(response?.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
-  if (!response?.body?.getReader) {
-    const body = await response.text();
-    if (new TextEncoder().encode(body).byteLength > maxBytes) throw new Error('COURIER_RESPONSE_TOO_LARGE');
-    const parsed = JSON.parse(body);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('COURIER_RESPONSE_INVALID');
-    return parsed;
-  }
+  // Never fall back to response.text(): it buffers the entire body before
+  // the size check and defeats the response memory bound. Cloudflare fetch
+  // responses provide a readable stream; unsupported response bodies fail closed.
+  if (!response?.body?.getReader) throw new Error('COURIER_RESPONSE_STREAM_UNAVAILABLE');
   const reader = response.body.getReader();
   const chunks = [];
   let total = 0;
