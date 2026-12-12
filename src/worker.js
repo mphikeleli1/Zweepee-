@@ -1825,6 +1825,9 @@ export default {
                   ...question, applicationId: pending.pending.applicationId
                 }, incoming);
                 if (saved.status === 'APPLICATION_RESUMED') {
+                  const currentSession = await sessionEngine.getSession(sender);
+                  delete currentSession.pendingLeverQuestions;
+                  await sessionEngine.saveSession(sender, currentSession);
                   employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
                 } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
                   const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
