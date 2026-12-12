@@ -225,14 +225,14 @@ test('Paystack webhook never books Picup before the restaurant-ready dispatcher'
   const worker = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   const menus = await readFile(new URL('../src/commerce/restaurantMenus.js', import.meta.url), 'utf8');
   const start = worker.indexOf('async function fulfillVerifiedFoodOrder(');
-  const end = worker.indexOf('\\n}\\n\\nexport default {', start);
+  const end = worker.indexOf('export default {', start);
   assert.ok(start >= 0 && end > start);
   const paymentPath = worker.slice(start, end);
   assert.match(paymentPath, /deferred: true/);
   assert.match(paymentPath, /AWAITING_RESTAURANT_READY/);
   assert.doesNotMatch(paymentPath, /claimCourierBooking|bookLiveDelivery|recordCourierBooking/);
   const claimStart = menus.indexOf('async claimCourierBooking(');
-  const claimEnd = menus.indexOf('\\n  async getCourierBookingAttemptCount', claimStart);
+  const claimEnd = menus.indexOf('async getCourierBookingAttemptCount', claimStart);
   assert.ok(claimStart >= 0 && claimEnd > claimStart);
   const claim = menus.slice(claimStart, claimEnd);
   assert.match(claim, /payment_status='PAID'/);
