@@ -807,20 +807,27 @@ test('courier fulfilment receives the exact quantity saved in the customer order
 });
 
 
-test('scheduled food courier retries revalidate quote expiry immediately before provider booking', () => {
+test('food courier dispatch candidates are READY and split-verified; failure notices use a separate queue', () => {
   const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
-  const loopStart = workerSource.indexOf('for (const order of pendingCourierOrders.results || [])');
-  const scheduledLoop = workerSource.slice(loopStart);
-  const queryStart = workerSource.lastIndexOf('const pendingCourierOrders =', loopStart);
-  const queryEnd = workerSource.indexOf('.bind(now).all()', queryStart);
-  const quoteGuard = scheduledLoop.indexOf('isFoodCourierQuoteValidForBooking(order, Date.now())');
-  const bookingCall = scheduledLoop.indexOf('const booking = await courier.bookLiveDelivery({');
-  assert.ok(queryStart >= 0 && queryEnd > queryStart);
-  assert.ok(workerSource.slice(queryStart, queryEnd).includes('paid_at'));
+  const dispatchStart = workerSource.indexOf('const pendingCourierOrders =');
+  const noticeStart = workerSource.indexOf('const pendingCourierFailureNotices =');
+  const noticeLoop = workerSource.indexOf('for (const order of pendingCourierFailureNotices.results || [])');
+  const dispatchLoop = workerSource.indexOf('for (const order of pendingCourierOrders.results || [])');
+  const dispatchQuery = workerSource.slice(dispatchStart, noticeStart);
+  const noticeQuery = workerSource.slice(noticeStart, noticeLoop);
+  const quoteGuard = workerSource.indexOf('isFoodCourierQuoteValidForBooking(order, Date.now())', dispatchLoop);
+  const bookingCall = workerSource.indexOf('const booking = await courier.bookLiveDelivery({', dispatchLoop);
+  assert.ok(dispatchStart >= 0 && noticeStart > dispatchStart);
+  assert.match(dispatchQuery, /payment_split_state='VERIFIED'/);
+  assert.match(dispatchQuery, /prep_status='READY'/);
+  assert.match(dispatchQuery, /courier_booking_state='NOT_STARTED'/);
+  assert.doesNotMatch(dispatchQuery, /courier_failure_.*notice_state/);
+  assert.match(noticeQuery, /courier_booking_state IN \('REJECTED','UNCERTAIN'\)/);
+  assert.match(noticeQuery, /courier_failure_customer_notice_state='PENDING'/);
+  assert.ok(noticeLoop > noticeStart && dispatchLoop > noticeLoop);
   assert.ok(quoteGuard >= 0 && bookingCall > quoteGuard);
-  assert.match(scheduledLoop.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
+  assert.match(workerSource.slice(quoteGuard, bookingCall), /markCourierBookingRejected\(order\.order_id, 'COURIER_QUOTE_EXPIRED'\)/);
 });
-
 test('food delivery scheduler runs every minute without rerunning six-hour employment feeds', () => {
   const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
   const wrangler = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
