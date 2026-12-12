@@ -3394,6 +3394,28 @@ export class WhatsAppSessionEngine {
         return { text: 'Submission approval cancelled. Your prepared pack remains saved. Nothing was sent or lodged.' };
       }
       if (pending && /^\s*submit\s*[.!]?\s*$/i.test(text)) {
+        // Reconcile durable execution state before creating another approval lock.
+        // This prevents a retry after an ambiguous D1 response from minting a
+        // fresh approval for an execution that may already have been claimed.
+        const priorExecution = await this.executionEngine.get(pending.executionId, waId);
+        if (priorExecution.success && priorExecution.execution.status !== 'AWAITING_APPROVAL') {
+          const state = priorExecution.execution.status;
+          if (state === 'APPROVED') {
+            const channel = getSubmissionChannel(pending.destinationId);
+            const portalUrl = channel?.portalUrls?.[0];
+            if (portalUrl) {
+              const handoff = await this.executionEngine.beginPortalHandoff(pending.executionId, waId, portalUrl);
+              if (handoff.success) {
+                pendingSession.pendingAgentExecution.status = 'AWAITING_USER_PORTAL';
+                pendingSession.pendingAgentExecution.portalUrl = portalUrl;
+                await this.saveSession(waId, pendingSession);
+                return { text: 'Your exact submission approval was recorded, but no verified provider connection is available. Nothing has been submitted. Continue through the official portal below.', execution: handoff };
+              }
+            }
+            return { text: 'Your exact submission approval was recorded. No provider is connected and no submission has been made. I will not ask you to approve the same action again.' };
+          }
+          return { text: `This submission is already in *${state}*. I will not create or consume another approval. Send STATUS to check its recorded outcome; an uncertain provider result must be reconciled before any retry.` };
+        }
         const approvalConflict = await findApprovalConflicts(this.db, waId, pendingSession, 'submission');
         if (approvalConflict.blocked) return { text: `🛡️ I have not submitted anything. Another approval may also be pending (${(approvalConflict.conflicts || []).join(', ') || approvalConflict.reason}). Resolve or cancel it first, then send SUBMIT again.` };
         const submissionExpiry = Date.parse(pending.expiresAt || '');
