@@ -560,3 +560,16 @@ test('Production orchestration never chooses a destination from raw evidence alo
   assert.equal(routed.destinationId, 'SUBSCRIPTIONS');
   assert.equal(routed.route.dispatch, 'HEAVYWEIGHT_GUIDE');
 });
+
+
+test('AI destination IDs must belong to the category of the classified intent', () => {
+  const parsed = { language: 'en', tasks: [
+    { intent: 'FOOD_GROCERY_ORDER', summary: 'food order', evidence: 'order food',
+      entities: { destinationId: 'SARS' }, missing: [], confidence: 0.95 }
+  ] };
+  const normalized = normalizeInterpretation(parsed, 'order food');
+  assert.equal(normalized.tasks[0].entities.destinationId, undefined);
+  const [task] = buildOrchestrationTasks({ tasks: normalized.tasks });
+  assert.equal(task.destinationId, null);
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
+});
