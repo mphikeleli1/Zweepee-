@@ -4033,19 +4033,18 @@ export class WhatsAppSessionEngine {
             await releaseActionApproval(this.db, waId, approval.id, 'RESTAURANT_MENU');
             return { text: '🛡️ The menu changed after your review. Nothing has been published. Please send it again for a fresh review.' };
           }
-          const consumed = await consumeActionApproval(this.db, {
-            userId: waId, approvalId: approval.id, domain: 'RESTAURANT_MENU',
-            action: 'PUBLISH_RESTAURANT_MENU', resourceId: approval.id, payloadHash, now: Date.now()
-          });
-          if (!consumed) return { text: '🛡️ I could not verify approval for this exact menu. Nothing has been published.' };
           try {
-            const saved = await menuService.saveConfirmedMenu({ ownerPhone: waId, restaurantName: draft.restaurantName, items: draft.items || [], pickupAddress: draft.pickupAddress || null });
+            const saved = await menuService.saveConfirmedMenuWithApproval({
+              ownerPhone: waId, restaurantName: draft.restaurantName,
+              items: draft.items || [], pickupAddress: draft.pickupAddress || null,
+              approvalId: approval.id, payloadHash, expiresAt: Number(approval.expiresAt)
+            });
             session.restaurantMenuStep = null;
             session.restaurantMenuDraft = null;
             await this.saveSession(waId, session);
             return { text: `✅ *${draft.restaurantName} menu published to mrAI.*\n\n${draft.items.length} items saved. Prices are marked as owner-confirmed on ${new Date(saved.confirmedAt).toLocaleDateString('en-ZA')} and expire from customer search after 30 days unless you reconfirm them.\n\nOwner shortcuts: *update my menu* (replace prices), *we're out of Chicken burger* (hide a sold-out item), *we have Chicken burger again* (restore it), *stop taking orders* (pause), or *start taking orders* (resume). Customers only see items you have marked available.` };
           } catch (error) {
-            return { text: 'I could not save the menu. The approval has been used, so nothing will be retried automatically. Please send the menu again for a fresh review.' };
+            return { text: 'I could not confirm the menu publication transaction. I have not reported it as published. Please wait while the saved state is checked; do not send another approval for this menu yet.' };
           }
         }
         if (/^no[.! ]*$/i.test(menuText)) {
