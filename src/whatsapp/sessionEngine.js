@@ -4221,12 +4221,20 @@ export class WhatsAppSessionEngine {
       });
     }
 
-    // AI-assisted fallback: only when nothing deterministic matched. Never replaces a normal answer.
-    if (typeof this.aiInterpreter === 'function' && !buttonPayload && String(text).trim().length > 2) {
+    // AI-assisted fallback replies may use only the already validated, actor- and
+    // message-bound front-door envelope. Never make a second raw model call here:
+    // that would create a competing routing authority after the safety gate.
+    if (Array.isArray(interpretationEnvelope?.tasks) && interpretationEnvelope.tasks.length > 0 && !buttonPayload) {
       try {
-        const cached = this._lastAiInterpretation?.text === text ? this._lastAiInterpretation.result : null;
-        const ai = cached || await this.aiInterpreter(text);
-        this._lastAiInterpretation = null;
+        const ai = {
+          ok: true,
+          interpretation: {
+            tasks: interpretationEnvelope.tasks.map(task => ({
+              ...task,
+              summary: String(task.evidence || task.intent).slice(0, 160)
+            }))
+          }
+        };
         if (ai && ai.ok) {
           if (ai.interpretation?.tasks?.some((task) => task.intent === 'PROFESSIONAL_ADVICE')) {
             return { text: 'I cannot provide advice, recommendations or professional judgements. I can help locate the appropriate qualified professional or responsible authority and prepare your information and questions.' };
