@@ -70,5 +70,6 @@ test('professional matching considers structured skills, qualifications and proj
     projects: [{ name: 'Warehouse optimisation', description: 'Logistics transformation project' }]
   });
   assert.equal(result.vacancies.length, 1);
-  assert.ok(result.vacancies[0].matchEvidence.relevantSkillTerms >= 4);
+  assert.ok(result.vacancies[0].keywordMatchEvidence.relevantSkillTerms >= 4);
+  assert.match(result.vacancies[0].matchDisclaimer, /not a recommendation|job-suitability assessment/i);
 });
