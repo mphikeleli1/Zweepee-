@@ -1132,7 +1132,8 @@ export class RestaurantMenuService {
           status='COURIER_BOOKED', updated_at=?
       WHERE order_id=? AND status='PAID' AND payment_status='PAID'
         AND payment_split_state='VERIFIED'
-        AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'`)
+        AND courier_booking_id IS NULL AND courier_booking_state='PROCESSING'
+        AND NOT EXISTS (SELECT 1 FROM restaurant_orders other WHERE other.courier_booking_id=? AND other.order_id<>?)`)
       .bind(String(bookingId), safeTracking, etaMinutes, Date.now(), String(orderId), String(bookingId), String(orderId)).run();
     return { updated: Number(result?.meta?.changes || 0) === 1 };
   }
