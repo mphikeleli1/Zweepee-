@@ -52,7 +52,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
     const workspaceTitle = rawText.match(/(?:called|named) (.{1,180})$/i)?.[1]?.trim();
     const recipientEmail = rawText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
     const hasWorkspaceJourney = Boolean(this.session?.driveFolderDraft || this.session?.driveFileDraft ||
-      this.session?.driveWriteDraft || this.session?.driveRenameDraft || this.session?.driveBrowseDraft ||
+      this.session?.driveWriteDraft || this.session?.driveRenameDraft || this.session?.driveManagementDraft || this.session?.driveBrowseDraft ||
       this.session?.driveFileResults || this.session?.gmailInboxResults || this.session?.universalEmailDraft ||
       this.session?.calendarDraft || this.session?.googleDocDraft || this.session?.workspaceDraft);
     const activeStep = Boolean(this.session?.step && this.session.step !== 'STATE_IDLE');
