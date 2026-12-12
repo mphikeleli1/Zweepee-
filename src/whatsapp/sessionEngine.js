@@ -2441,8 +2441,8 @@ export class WhatsAppSessionEngine {
 
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
-    const earlyDriveSession = await this.getSession(waId);
-    if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
+    const session = await this.getSession(waId);
+    const earlyDriveSession = session;
     // A selected orchestration task carries a one-shot dispatch instruction.
     // Consume it immediately so it cannot leak into later replies or sessions.
     const orchestrationDispatch = session.orchestrationDispatch || null;
@@ -2651,6 +2651,7 @@ export class WhatsAppSessionEngine {
       return { text: `Thanks. I've assigned *Task ${task.id}* to *${choice.label}*. Nothing has been started. Reply *${task.id}* when you're ready.` };
     }
     if (hasIntent('BUSINESS_HELP', 'BUSINESS_REGISTRATION', 'FOOD_GROCERY_ORDER') || aiConfirmedJourneyAnswer || buttonPayload) {
+    if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
