@@ -108,7 +108,12 @@ test('each heavyweight answer must be AI-confirmed and bound to the exact curren
 
 test('a complete rental-housing preparation journey stores answers but never claims filing', async () => {
   const engine = new WhatsAppSessionEngine(null, null, null, null, {});
-  const session = {};
+  const session = {
+    pendingOrchestration: {
+      version: 1, activeTaskId: 4, status: 'IN_PROGRESS',
+      tasks: [{ id: 4, status: 'ACTIVE', summary: 'Rental housing preparation' }]
+    }
+  };
   engine.startHeavyweightGuideFromRoute({
     dispatch: 'HEAVYWEIGHT_GUIDE', destinationId: 'RENTAL_HOUSING', taskId: 4
   }, session);
