@@ -1205,6 +1205,14 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.cvAwaiting) return {
+            type: 'cv-experience-and-skills',
+            step: 'AWAITING_WORK_HISTORY',
+            stateVersion: Number(savedWhatsAppSession.cvAwaitingVersion) || 1,
+            currentQuestion: 'Would the user like to add their own work history and practical skills to the CV? If yes, ask them to provide those facts. If no or skip, keep the CV unchanged.',
+            answerContract: { type: 'free_text', maxLength: 1500, sensitiveDataForbidden: true },
+            knownFields: ['CV draft exists']
+          };
           if (savedWhatsAppSession?.pendingDocumentIntake) {
             const hasProfileDraft = Boolean(savedWhatsAppSession.pendingCvProfileDraft);
             return {
