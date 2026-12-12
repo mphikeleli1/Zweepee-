@@ -245,11 +245,15 @@ export class PaystackPaymentGateway {
     const result = await readPaystackJsonLimited(response);
     let authorization;
     try { authorization = new URL(result?.data?.authorization_url); } catch {}
-    if (!response.ok || result.status !== true ||
-        authorization?.protocol !== 'https:' || authorization?.hostname !== 'checkout.paystack.com' ||
-        authorization.username || authorization.password ||
-        String(result.data?.reference || '') !== String(reference)) {
-      throw new Error(result.message || `Paystack recovery initialization failed (HTTP ${response.status}).`);
+    const invalidResponseReason = !response.ok ? 'HTTP_ERROR'
+      : result.status !== true ? 'PROVIDER_STATUS_FALSE'
+      : authorization?.protocol !== 'https:' ? 'AUTHORIZATION_URL_PROTOCOL_INVALID'
+      : authorization?.hostname !== 'checkout.paystack.com' ? 'AUTHORIZATION_URL_HOST_INVALID'
+      : authorization.username || authorization.password ? 'AUTHORIZATION_URL_CREDENTIALS_PRESENT'
+      : String(result.data?.reference || '') !== String(reference) ? 'PAYMENT_REFERENCE_MISMATCH'
+      : null;
+    if (invalidResponseReason) {
+      throw new Error(result.message || `Paystack recovery initialization failed: ${invalidResponseReason} (HTTP ${response.status}).`);
     }
     return {
       success: true, gateway: 'PAYSTACK', reference: result.data.reference,
