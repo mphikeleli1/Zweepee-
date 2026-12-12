@@ -49,6 +49,7 @@ test('WhatsApp captures a user-reported provider reference without claiming veri
     put: async (_key, value) => { saved = JSON.parse(value); }
   };
   const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  assert.equal((await engine.getSession('27820000000')).pendingAgentExecution.status, 'AWAITING_USER_PORTAL');
   const submitted = portalIntent('SUBMITTED: SARS-REF-12345', { action: 'REPORT_SUBMITTED', reference: 'SARS-REF-12345' });
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMITTED: SARS-REF-12345', null, null, submitted.envelope, submitted.messageId);
   assert.equal(result.execution.status, 'USER_REPORTED_SUBMISSION');
@@ -78,6 +79,7 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
     put: async () => {}
   };
   const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  assert.equal((await engine.getSession('27820000000')).pendingAgentExecution.status, 'USER_REPORTED_SUBMISSION');
   const status = portalIntent('STATUS');
   const result = await engine.handleIncomingMessage('27820000000', 'STATUS', null, null, status.envelope, status.messageId);
   assert.match(result.text, /USER_REPORTED_SUBMISSION/);
