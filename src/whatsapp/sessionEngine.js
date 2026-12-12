@@ -2442,7 +2442,17 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
-    if (hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) {
+    const hasActiveGoogleDraft = !!(
+      earlyDriveSession.driveBrowseDraft || earlyDriveSession.driveManagementDraft ||
+      earlyDriveSession.googleDocDraft || earlyDriveSession.driveWriteDraft ||
+      earlyDriveSession.driveFolderDraft || earlyDriveSession.workspaceDraft ||
+      earlyDriveSession.universalEmailDraft
+    );
+    // A different WORK_ASSISTANT request must not be consumed as an answer to
+    // an already-open Google draft. Only a verified answer to that exact
+    // question (or a typed UI control) may enter the draft handler.
+    if ((hasIntent('WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS') || aiConfirmedJourneyAnswer || buttonPayload) &&
+        (!hasActiveGoogleDraft || aiConfirmedJourneyAnswer || buttonPayload)) {
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
