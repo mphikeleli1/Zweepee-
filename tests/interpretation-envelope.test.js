@@ -581,6 +581,27 @@ test('unstructured legacy send and call wording cannot create external-action en
 });
 
 
+
+test('professional advice is blocked when a button event also carries free text', async () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const messageId = 'button-advice-1';
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok: true, interpretation: { tasks: [{
+      intent: 'PROFESSIONAL_ADVICE',
+      evidence: 'what should I do about this contract',
+      confidence: 0.99
+    }] } },
+    messageId, actorId: '27820000000',
+    rawText: 'what should I do about this contract',
+    allowedIntents: INTENT_WHITELIST
+  });
+  const result = await engine.handleIncomingMessage(
+    '27820000000', 'what should I do about this contract', 'existing_button_payload',
+    null, built.envelope, messageId
+  );
+  assert.match(result.text, /cannot provide advice/i);
+});
+
 test('professional advice prohibition catches advice mixed with an otherwise executable task', () => {
   const built = createInterpretationEnvelope({
     interpretationResult: { ok: true, interpretation: { tasks: [
