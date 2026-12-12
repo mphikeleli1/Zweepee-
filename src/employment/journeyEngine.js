@@ -791,9 +791,10 @@ export class EmploymentJourneyEngine {
       ORDER BY a.created_at DESC LIMIT ?
     `).bind(phoneNumber, now(), now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
     const applications = [];
+    let previewUnavailable = 0;
     for (const row of result.results || []) {
       const prepared = await buildApprovedSubmissionSnapshot(row, phoneNumber, this.applicationAdapter);
-      if (!prepared.success) continue;
+      if (!prepared.success) { previewUnavailable++; continue; }
       const previewJson = JSON.stringify(prepared.snapshot);
       const previewHash = await hashApprovalPayload(prepared.snapshot);
       const previewAt = now();
@@ -845,7 +846,7 @@ export class EmploymentJourneyEngine {
         approval_preview_hash: previewHash
       });
     }
-    return { success: true, applications };
+    return { success: true, applications, previewUnavailable };
   }
 
   async approveApplication(phone, applicationRef) {
