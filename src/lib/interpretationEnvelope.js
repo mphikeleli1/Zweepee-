@@ -9,7 +9,7 @@ const MAX_TASKS = 6;
 const MAX_TEXT = 12000;
 const MAX_EVIDENCE = 200;
 
-const ACTIVE_JOURNEY_TYPES = new Set(['account_erasure_confirmation', 'external_action_approval', 'employment', 'google_docs_draft', 'gmail_draft', 'google_workspace_draft', 'google_drive_folder_search', 'google_drive_file_search', 'google_drive_rename', 'gmail_message_selection', 'google_drive_file_selection', 'google_drive_folder_selection', 'google_drive_destination_folder_selection']);
+const ACTIVE_JOURNEY_TYPES = new Set(['account_erasure_confirmation', 'external_action_approval', 'employment', 'google_docs_draft', 'gmail_draft', 'google_workspace_draft', 'google_drive_folder_search', 'google_drive_file_search', 'google_drive_rename', 'gmail_message_selection', 'google_drive_file_selection', 'google_drive_folder_selection', 'google_drive_destination_folder_selection', 'google_drive_share_recipient', 'google_drive_edit_content']);
 
 const CONTROL_ENTITY_SCHEMAS = Object.freeze({
   JOB_SEARCH_CONTROL: Object.freeze({ action: ['PAUSE', 'CANCEL', 'RESUME'] }),
@@ -81,6 +81,15 @@ export function buildActiveJourneyContext(session = {}, employment = null) {
   }
   if (session?.driveBrowseDraft?.step === 'query') {
     return { type: 'google_drive_folder_search', currentQuestion: 'Which Drive folder should I search for?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'folderQuery') {
+    return { type: 'google_drive_folder_search', currentQuestion: 'Which destination folder should receive the file?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'recipient') {
+    return { type: 'google_drive_share_recipient', currentQuestion: 'Which email address should receive access?', answerContract: { type: 'free_text' } };
+  }
+  if (session?.driveManagementDraft?.step === 'replacement') {
+    return { type: 'google_drive_edit_content', currentQuestion: 'What complete replacement text should I use?', answerContract: { type: 'free_text' } };
   }
   if (session?.driveManagementDraft?.step === 'query') {
     return { type: 'google_drive_file_search', mode: session.driveManagementDraft.mode, currentQuestion: 'Which Drive file should I find?', answerContract: { type: 'free_text' } };
