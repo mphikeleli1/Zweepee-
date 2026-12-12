@@ -94,6 +94,28 @@ test('rejected recovery refund is blocked if the original order is no longer saf
   }
 });
 
+test('paid recovery charge after quote expiry can enter the independent refund review without any booking attempt', async () => {
+  const {db,getStatements}=makeDb({
+    offer_state:'UNCERTAIN', payment_state:'VERIFIED',
+    order_status:'PAID', courier_booking_state:'UNCERTAIN',
+    courier_booking_error:'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY',
+    courier_booking_id:null, order_courier_booking_id:null
+  });
+  const service=new FoodDeliveryRecoveryRefundService(db);
+  const requested=await service.requestRefund(request);
+  assert.equal(requested.requested,true);
+  const claimed=await service.claimApprovedRefund({
+    approvalId:request.approvalId, reviewedBy:'finance-admin-b'
+  });
+  assert.equal(claimed.claimed,true);
+  const sql=getStatements();
+  const insert=sql.find(statement=>statement.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
+  const claim=sql.find(statement=>statement.includes("SET status='PROCESSING'"));
+  assert.match(insert,/o\.courier_booking_error='RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY'/);
+  assert.match(claim,/o\.courier_booking_error='RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY'/);
+  assert.match(claim,/r\.courier_booking_id IS NULL AND o\.courier_booking_id IS NULL/);
+});
+
 test('replacement delivery refund after a booked failed delivery requires explicit delivery failure', async () => {
   const {db}=makeDb({offer_state:'BOOKED',order_status:'DELIVERY_FAILED',delivery_status:'FAILED',
     courier_booking_state:'BOOKED',courier_booking_id:'replacement-booking-123',
