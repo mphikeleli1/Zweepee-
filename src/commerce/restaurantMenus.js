@@ -331,7 +331,7 @@ export class RestaurantMenuService {
         m.owner_phone, o.delivery_address, o.pickup_address
       FROM restaurant_food_delivery_recovery_quotes r
       JOIN restaurant_orders o ON o.order_id=r.order_id
-      JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+      LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
       WHERE r.payment_reference=? LIMIT 1`).bind(String(paymentReference)).first();
   }
 
@@ -566,7 +566,7 @@ export class RestaurantMenuService {
     const result = await this.db.prepare(`SELECT r.*, m.owner_phone
       FROM restaurant_food_delivery_recovery_quotes r
       JOIN restaurant_orders o ON o.order_id=r.order_id
-      JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
+      LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
       WHERE r.offer_state IN ('PENDING_APPROVAL','EXPIRED')
         AND (r.customer_notice_state='PENDING' OR r.owner_notice_state='PENDING')
       ORDER BY r.created_at ASC LIMIT ?`).bind(limit).all();
