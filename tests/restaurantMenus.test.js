@@ -746,6 +746,49 @@ test('stale original courier booking claims are quarantined and never automatica
   assert.equal(await service.quarantineStaleCourierBookingClaims(600000, 999), 0);
 });
 
+test('courier booking reconciliation requires independently recorded evidence and only resolves a verified uncertain order', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.run = async () => { statements.push(statement); return { meta: { changes: 1 } }; };
+      return statement;
+    },
+    batch: async items => {
+      statements.push(...items);
+      return items.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await new RestaurantMenuService(db).reconcileCourierBookingEvidence({
+    orderId: 'paid-order-1', bookingId: 'picup-booking-123',
+    providerId: 'picup', etaMinutes: 35, reviewer: 'Ops reviewer',
+    evidenceReference: 'Picup portal record 12345678', now: 600000
+  });
+  assert.equal(result.updated, true);
+  assert.equal(statements.length, 3);
+  assert.match(statements[0].sql, /food_courier_booking_reconciliation_audit/);
+  assert.match(statements[0].sql, /courier_booking_state='UNCERTAIN'/);
+  assert.match(statements[0].sql, /payment_split_state='VERIFIED'/);
+  assert.match(statements[1].sql, /courier_booking_state='BOOKED'/);
+  assert.match(statements[1].sql, /courier_booking_state='UNCERTAIN'/);
+  assert.match(statements[1].sql, /food_courier_booking_reconciliation_audit/);
+  assert.match(statements[2].sql, /offer_state='BOOKED'/);
+  assert.match(statements[2].sql, /offer_state='UNCERTAIN'/);
+});
+
+test('courier booking reconciliation rejects malformed or missing evidence', async () => {
+  let batches = 0;
+  const db = { batch: async () => { batches++; return []; }, prepare: () => ({ bind: () => ({}) }) };
+  const result = await new RestaurantMenuService(db).reconcileCourierBookingEvidence({
+    orderId: 'paid-order-1', bookingId: 'bad booking id', providerId: 'picup',
+    etaMinutes: 35, reviewer: 'Ops reviewer', evidenceReference: 'Picup portal record 12345678'
+  });
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'INVALID_COURIER_RECONCILIATION_EVIDENCE');
+  assert.equal(batches, 0);
+});
+
 test('courier booking claim requires a verified Paystack split', async () => {
   let write;
   const db = {
