@@ -1330,10 +1330,22 @@ export default {
               knownFields: Object.keys(draft.data || {})
             };
           }
+          if (savedWhatsAppSession?.businessStep) return {
+            type: 'business-agent-draft',
+            step: String(savedWhatsAppSession.businessStep),
+            stateVersion: Number(savedWhatsAppSession.businessStepVersion) || 1,
+            currentQuestion: savedWhatsAppSession.businessStep === 'AWAITING_BIZ_NAME'
+              ? 'What is the official name of your business or shop?'
+              : 'List the products or services your business offers. Include prices only where you have confirmed them.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
+            knownFields: [savedWhatsAppSession.businessName].filter(Boolean)
+          };
           if (savedWhatsAppSession?.restaurantMenuStep) return {
             type: 'restaurant-menu-journey',
             step: String(savedWhatsAppSession.restaurantMenuStep),
+            stateVersion: Number(savedWhatsAppSession.restaurantMenuStateVersion) || 1,
             currentQuestion: 'Continue the current restaurant menu setup or correction step. Reply with the requested menu details, or CANCEL to stop.',
+            answerContract: { type: 'free_text', maxLength: 3000 },
             knownFields: Object.keys(savedWhatsAppSession.restaurantMenuDraft || {})
           };
           if (savedWhatsAppSession?.cvAwaiting) return {
