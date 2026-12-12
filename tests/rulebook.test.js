@@ -1,3 +1,4 @@
+import './legacy-session-test-adapter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startFlow, stepFlow, classifyProblem } from '../src/lib/ruleBookEngine.js';
