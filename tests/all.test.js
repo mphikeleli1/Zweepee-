@@ -751,8 +751,9 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
 
   // Explicit Business Management Intent launches consultative Agent Factory
   const bizPrompt = await sessionEngine.handleIncomingMessage('27899999999', 'Help me run my small business');
-  assert.ok(bizPrompt.text.includes('Business AI Employee'));
-  assert.ok(bizPrompt.text.includes('R180.00 / month'));
+  assert.ok(bizPrompt.text.includes('Business-agent setup'));
+  assert.match(bizPrompt.text, /not connected in this build/i);
+  assert.doesNotMatch(bizPrompt.text, /R180\.00|Business AI Employee/);
 
   const bizNamePrompt = await sessionEngine.handleIncomingMessage('27899999999', '', 'start_business_bot');
   assert.ok(bizNamePrompt.text.includes('official name of your business'));
@@ -761,8 +762,10 @@ test('30. Consultative Business Agent Creation Isolation & Factory Interview', a
   assert.ok(bizServicesPrompt.text.includes('main products or services'));
 
   const bizActiveConfirmation = await sessionEngine.handleIncomingMessage('27899999999', 'Bread R18, Milk R22, Eggs R35');
-  assert.ok(bizActiveConfirmation.text.includes('Business Agent is Live'));
+  assert.ok(bizActiveConfirmation.text.includes('Business-agent draft captured'));
   assert.ok(bizActiveConfirmation.text.includes('Thabo Spaza'));
+  assert.match(bizActiveConfirmation.text, /not been saved to the live business directory, published or activated/i);
+  assert.doesNotMatch(bizActiveConfirmation.text, /Business Agent is Live|R180\.00|discoverable by thousands/i);
 });
 
 test('31. Declared South African providers fail closed until real adapters are connected', async () => {
