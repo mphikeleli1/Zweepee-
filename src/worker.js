@@ -41,7 +41,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 import { INTENT_WHITELIST } from './intentLayer.js';
@@ -1240,7 +1240,7 @@ export default {
           const cancelJobSearch = hasSavedJobState && ['CANCEL', 'PAUSE'].includes(jobSearchControlAction);
           const YES_JOB_CONSENT = /^(yes|y|yeah|yep|i do|i have)$/i;
           let employmentReply = null;
-          const consequentialEmploymentIntents = new Set(['CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION']);
+          const consequentialEmploymentIntents = new Set(['CV_APPROVAL', 'EMPLOYMENT_MANDATE_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATION_STATUS', 'JOB_SEARCH_CONTROL']);
           const mixedConsequentialRequest = frontDoorTasks.length > 1 && frontDoorTasks.some(task => consequentialEmploymentIntents.has(task.intent));
 
           const savedJobTitleQuery = /\b(?:what|wat|which)\b.*\b(?:job title|job titles|role|position)\b.*\b(?:saved|stored|profile|have you got)\b|\b(?:what|wat|which)\b.*\b(?:saved|stored)\b.*\b(?:job title|role|position)\b|\b(?:job title|role|position)\b.*\b(?:in|on) my profile\b/i.test(incoming);
