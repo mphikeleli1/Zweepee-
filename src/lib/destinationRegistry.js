@@ -48,34 +48,6 @@ export function listDestinations() {
   return DESTINATION_REGISTRY.map(({ keywords, ...item }) => ({ ...item }));
 }
 
-export function resolveDestination(input) {
-  const text = String(input || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!text) return null;
-  const paddedText = ` ${text} `;
-  const matches = DESTINATION_REGISTRY
-    .map((destination) => ({
-      destination,
-      score: destination.keywords.reduce((score, keyword) => {
-        const normalized = keyword.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        return score + (paddedText.includes(` ${normalized} `) || paddedText.includes(` ${normalized}s `) ? normalized.split(' ').length + 1 : 0);
-      }, 0)
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score);
-  if (!matches.length) return null;
-  const topScore = matches[0].score;
-  const topMatches = matches.filter((item) => item.score === topScore);
-  const { keywords, ...destination } = matches[0].destination;
-  return {
-    ...destination,
-    score: topScore,
-    ambiguous: topMatches.length > 1,
-    alternatives: topMatches.length > 1
-      ? topMatches.map(({ destination: item }) => ({ id: item.id, label: item.label, category: item.category }))
-      : []
-  };
-}
-
 export function getDestination(id) {
   const destination = DESTINATION_REGISTRY.find((item) => item.id === id);
   if (!destination) return null;
