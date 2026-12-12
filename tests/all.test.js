@@ -798,7 +798,8 @@ test('29. Model Context Protocol (MCP) Server Adapter & JSON-RPC 2.0 Interop', a
 
   assert.equal(discoverCall.id, 2);
   const contentObj = JSON.parse(discoverCall.result.content[0].text);
-  assert.equal(contentObj.status, 'SUCCESS');
+  assert.equal(contentObj.status, 'NO_VERIFIED_MATCHES');
+  assert.equal(contentObj.matchedCount, 0);
   assert.equal(contentObj.zeroAdBias, true);
   assert.equal(contentObj.vertical, 'JOBS');
 
