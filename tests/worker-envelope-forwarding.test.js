@@ -88,6 +88,6 @@ test('operations review includes stale courier-failure customer and owner notice
   const review = source.slice(reviewStart, reviewEnd);
   assert.match(review, /courier_failure_customer_notice_state='UNCERTAIN'/);
   assert.match(review, /courier_failure_owner_notice_state='UNCERTAIN'/);
-  assert.match(review, /courier_failure_customer_notice_state='PROCESSING' AND o\\.updated_at<\\?/);
-  assert.match(review, /courier_failure_owner_notice_state='PROCESSING' AND o\\.updated_at<\\?/);
+  assert.ok(review.includes("courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?"));
+  assert.ok(review.includes("courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?"));
 });
