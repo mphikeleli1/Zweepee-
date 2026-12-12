@@ -254,6 +254,65 @@ test('application approval atomically rechecks vacancy freshness and exact actio
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
 
+test('pending job matches save the exact preview that is shown for approval', async () => {
+  const row = {
+    application_id: 'app_preview', application_ref: 'MR-PREVIEW', status: 'AWAITING_APPROVAL',
+    approval_expires_at: Date.now() + 86400000, candidate_id: 'candidate_preview',
+    full_name: 'Preview Candidate', phone_number: '27820000021',
+    profile_json: JSON.stringify({ email: 'preview@example.com', resumeFileName: 'CV.pdf' }),
+    vacancy_id: 'vacancy_preview', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, title: 'Administrator', company_name: 'Example Ltd',
+    location: 'Soweto', source_name: 'TEST', raw_json: '{}'
+  };
+  let updateSql = '';
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          all: async () => ({ results: [row] }),
+          run: async () => { updateSql = sql; return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getPendingApplications('27820000021');
+  assert.equal(result.applications.length, 1);
+  assert.equal(result.applications[0].full_name, 'Preview Candidate');
+  assert.equal(JSON.parse(result.applications[0].profile_json).email, 'preview@example.com');
+  assert.ok(updateSql.includes('approval_preview_json=?'));
+  assert.ok(updateSql.includes('approval_preview_hash=?'));
+  assert.ok(updateSql.includes('c.profile_json=?'));
+  assert.ok(updateSql.includes('v.raw_json'));
+});
+
+test('approval is refused if candidate data changes after the preview was shown', async () => {
+  const original = {
+    application_id: 'app_preview_stale', status: 'AWAITING_APPROVAL',
+    application_ref: 'MR-PREVIEW-STALE', approval_expires_at: Date.now() + 86400000,
+    candidate_id: 'candidate_preview_stale', full_name: 'Candidate',
+    phone_number: '27820000022', profile_json: '{}',
+    vacancy_id: 'vacancy_preview_stale', employer_id: null, vacancy_status: 'ACTIVE',
+    source_verified: 1, expires_at: null, title: 'Cashier', company_name: 'Example',
+    source_name: 'TEST', raw_json: '{}'
+  };
+  const preview = await approvalPreviewFor(original);
+  const changed = { ...original, profile_json: JSON.stringify({ email: 'changed@example.com' }), ...preview };
+  let approvalReservations = 0;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return { first: async () => changed, run: async () => ({ meta: { changes: 1 } }) };
+      }};
+    },
+    async batch() { approvalReservations++; return []; }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000022', 'MR-PREVIEW-STALE');
+  assert.equal(result.status, 'APPROVAL_PREVIEW_STALE');
+  assert.equal(approvalReservations, 0);
+});
+
 test('application approval is atomic and cannot be approved twice', async () => {
   const approvalRow = {
     application_id: 'app_once', status: 'AWAITING_APPROVAL',
