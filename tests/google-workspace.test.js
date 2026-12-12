@@ -298,6 +298,12 @@ test('Google Workspace operations survive AI normalisation only as closed typed 
   },'please search my drive');
   assert.equal(good.tasks[0].entities.operation,'DRIVE_SEARCH');
   assert.equal(good.tasks[0].entities.query,'my drive');
+  const freeTextAnswer = normalizeInterpretation({
+    language:'en',tasks:[],
+    active_journey_response:{is_answer:true,evidence:'Supplier meeting',answer_value:'answer'}
+  },'Supplier meeting',{activeJourney:{type:'google_workspace_draft',answerContract:{type:'free_text'}}});
+  assert.equal(freeTextAnswer.active_journey_response.is_answer,true);
+  assert.equal(freeTextAnswer.active_journey_response.answer_value,'answer');
   const bad = normalizeInterpretation({
     language:'en',
     tasks:[{intent:'GOOGLE_WORKSPACE_ACTION',evidence:'please search my drive',confidence:0.99,entities:{operation:'DELETE_ALL_FILES'}}]
