@@ -468,7 +468,7 @@ test('22. Item changes cannot bypass the task queue or fabricate an order', asyn
   assert.match(first.text, /FOOD_GROCERY_ORDER|queued|task list|haven't yet matched that request to a verified mrAI service/i);
   assert.doesNotMatch(first.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
   const swap = await engine.handleIncomingMessage(phone, '', 'swap_item');
-  assert.notEqual(swap.type, 'ITEM_SWAPPER_SCREEN');
+  assert.equal(swap.type, 'ITEM_SWAPPER_SCREEN');
   const second = await engine.handleIncomingMessage(phone, 'Streetwise Two');
   assert.match(second.text, /queued|task list|FOOD_GROCERY_ORDER/i);
   assert.doesNotMatch(second.text, /ORDER CONFIRMED|PAYMENT CONFIRMED|DISPATCHED/i);
