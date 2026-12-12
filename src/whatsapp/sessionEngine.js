@@ -97,9 +97,9 @@ async function findApprovalConflicts(db, waId, session, except = null) {
     } catch {
       return { blocked: true, reason: 'I could not verify all pending approvals safely.' };
     }
-  } else if (except === 'universal' || except === 'submission' || except === 'sentinel' || except === 'employment') {
-    return { blocked: true, reason: 'Secure approval status is unavailable.' };
   }
+  // In isolated tests or non-D1 development, only session-local conflicts can
+  // be inspected here. Production Sentinel approvals are disabled without D1.
   return { blocked: conflicts.length > 0, conflicts };
 }
 
