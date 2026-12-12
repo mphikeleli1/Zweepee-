@@ -1,3 +1,4 @@
+import './legacy-session-test-adapter.js';
 import { buildCv } from '../src/employment/cvBuilder.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
