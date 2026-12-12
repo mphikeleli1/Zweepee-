@@ -36,7 +36,7 @@ import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.j
 import { renderRuleBook } from './ruleBookRender.js';
 import { composeReply } from './aiReply.js';
 import { buildOrchestrationPlan, buildOrchestrationTasks, formatOrchestrationPlan, formatOrchestrationStatus, INTENT_DESTINATIONS, INTENT_WHITELIST, parseTaskSelectionCommand } from '../intentLayer.js';
-import { createInterpretationEnvelope, validateInterpretationEnvelope } from '../lib/interpretationEnvelope.js';
+import { createInterpretationEnvelope, validateInterpretationEnvelope, createStateVersion, buildJourneyStateSnapshot } from '../lib/interpretationEnvelope.js';
 import { extractFoodPreferences } from '../commerce/foodPreferences.js';
 import { startFlow, stepFlow, flowExpired, reask, looksLikeNewRequest } from '../lib/ruleBookEngine.js';
 import { RULEBOOK_FLOW_REGISTRY } from '../lib/ruleBookRegistry.js';
@@ -2256,21 +2256,37 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null, interpretationEnvelope = null, expectedMessageId = null) {
     const rawInboundText = String(incomingText || '').trim();
+    // Read the exact pending-state snapshot before validating the AI envelope.
+    // The same snapshot version is checked at the Worker boundary and here.
+    const gateSession = !buttonPayload && !locationObj && rawInboundText ? await this.getSession(waId) : null;
+    const gateEmploymentState = !buttonPayload && !locationObj && rawInboundText
+      ? await this.jobOnboardingEngine.getOnboardingState(waId)
+      : null;
+    const gateStateVersion = !buttonPayload && !locationObj && rawInboundText
+      ? await createStateVersion(buildJourneyStateSnapshot(gateSession || {}, gateEmploymentState))
+      : null;
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
-      // Internal redispatches (for example, resuming a saved task) are new
-      // interpretation events. They must go through AI too; they do not inherit
-      // the original user's envelope or bypass the same contract.
+      // Internal redispatches are fresh interpretation events bound to current state.
       if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
         try {
-          const internalInterpretation = await this.aiInterpreter(rawInboundText);
+          const internalInterpretation = await this.aiInterpreter(rawInboundText, {
+            activeJourney: gateSession?.pendingAccountErasure
+              ? { type: 'account_erasure_confirmation', currentQuestion: 'You have requested deletion of your mrAI personal data. Do you confirm this deletion, or cancel it?', answerContract: { type: 'choice', values: ['confirm', 'cancel'] } }
+              : gateSession?.pendingUniversalExecution
+                ? { type: 'external_action_approval', currentQuestion: 'A prepared external action is awaiting your approval. Do you approve it or cancel it?', answerContract: { type: 'choice', values: ['yes', 'no'] } }
+                : gateEmploymentState && gateEmploymentState.step !== 'COMPLETED' && !gateEmploymentState.isPaused
+                  ? { type: 'employment', step: gateEmploymentState.step, currentQuestion: getJobSeekerCurrentQuestion(gateEmploymentState.step), answerContract: getJobSeekerAnswerContract(gateEmploymentState.step) }
+                  : null
+          });
           const internalId = `internal:${crypto.randomUUID()}`;
           const internalResult = createInterpretationEnvelope({
             interpretationResult: internalInterpretation,
             messageId: internalId,
             actorId: waId,
             rawText: rawInboundText,
+            stateVersion: gateStateVersion,
             allowedIntents: INTENT_WHITELIST
           });
           interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
@@ -2282,7 +2298,8 @@ export class WhatsAppSessionEngine {
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
-        allowedIntents: INTENT_WHITELIST
+        allowedIntents: INTENT_WHITELIST,
+        stateVersion: gateStateVersion
       });
       if (!envelopeCheck.ok) {
         console.error('[intent-gate] session engine rejected unbound or invalid AI envelope:', envelopeCheck.code);
