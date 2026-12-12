@@ -1487,3 +1487,23 @@ test('replacement courier booking persistence writes exact provider booking to o
   assert.match(offerUpdate.sql, /courier_booking_id=\?/);
   assert.match(offerUpdate.sql, /courier_booking_state='BOOKED'/);
 });
+
+
+test('expired replacement quotes are terminalized and remain eligible for one customer notice', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.run = async () => ({ meta: { changes: 2 } });
+      statement.all = async () => ({ results: [] });
+      return statement;
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.expireFoodDeliveryRecoveryOffers(200000), 2);
+  assert.match(statements[0].sql, /offer_state='EXPIRED'/);
+  assert.match(statements[0].sql, /approval_expires_at<=\?/);
+  assert.deepEqual(await service.listPendingFoodDeliveryRecoveryNotices(10), []);
+  assert.match(statements[1].sql, /offer_state IN \('PENDING_APPROVAL','EXPIRED'\)/);
+});
