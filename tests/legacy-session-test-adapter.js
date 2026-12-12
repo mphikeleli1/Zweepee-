@@ -18,13 +18,17 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = function(
     const normalised = rawText.trim().toLowerCase();
     const pendingUniversal = this.session?.pendingUniversalExecution;
     const pendingSubmission = this.session?.pendingAgentExecution;
+    const pendingSentinelTestApproval = this.session?.offer;
     const universalAnswer = pendingUniversal && /^(yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(rawText)
       ? (/^(yes|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
       : '';
     const submissionAnswer = pendingSubmission && /^(submit|cancel)[.! ]*$/i.test(rawText)
       ? normalised.replace(/[.! ]+$/g, '')
       : '';
-    const answerValue = universalAnswer || submissionAnswer;
+    const sentinelAnswer = pendingSentinelTestApproval && /^(yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(rawText)
+      ? (/^(yes|y|yes send|yes please|confirm|approve|send it)[.! ]*$/i.test(rawText) ? 'yes' : 'no')
+      : '';
+    const answerValue = universalAnswer || submissionAnswer || sentinelAnswer;
     const built = createInterpretationEnvelope({
       interpretationResult: {
         ok: true,
