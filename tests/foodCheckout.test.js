@@ -471,6 +471,30 @@ test('courier booking rejects a persisted quote from any provider other than con
   assert.equal(calls, 0);
 });
 
+test('replacement courier booking uses a distinct approval-bound provider idempotency key', async () => {
+  let idempotencyKey;
+  const transport = new TransportAggregator({
+    env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token',
+      COURIER_EXPECTED_PROVIDER_ID: 'picup' },
+    fetchImpl: async (_url, options) => {
+      idempotencyKey = options.headers['Idempotency-Key'];
+      return new Response(JSON.stringify({ status: true, booking: {
+        bookingId: 'picup-booking-recovery-1', providerId: 'picup',
+        status: 'CONFIRMED', etaMinutes: 30
+      } }), { status: 200 });
+    }
+  });
+  const result = await transport.bookLiveDelivery({
+    orderId: 'food-order-123',
+    idempotencyKey: 'food-order-123:recovery:food_recovery_0123456789abcdef0123456789abcdef',
+    providerId: 'picup', providerQuoteId: 'picup-replacement-quote',
+    pickupLocation: 'Restaurant', dropoffLocation: 'Customer',
+    items: [{ name: 'Meal', quantity: 1 }]
+  });
+  assert.equal(result.success, true);
+  assert.equal(idempotencyKey, 'food-order-123:recovery:food_recovery_0123456789abcdef0123456789abcdef');
+});
+
 test('courier booking is retryable only when provider explicitly confirms no booking was created', async () => {
   const transport = new TransportAggregator({
     env: { COURIER_BOOKINGS_URL: 'https://couriers.example.test/book', COURIER_BOOKINGS_TOKEN: 'test-token', COURIER_EXPECTED_PROVIDER_ID: 'pingo' },
