@@ -174,6 +174,13 @@ export class TransportAggregator {
         return { success: false, errorCode: 'COURIER_QUOTE_EXPIRED' };
       }
     }
+    const expectedProviderId = String(this.env?.COURIER_EXPECTED_PROVIDER_ID || '').trim();
+    if (!expectedProviderId || expectedProviderId.length > 100) {
+      return { success: false, errorCode: 'COURIER_PROVIDER_ID_NOT_CONFIGURED' };
+    }
+    if (String(providerId) !== expectedProviderId) {
+      return { success: false, errorCode: 'UNEXPECTED_COURIER_PROVIDER' };
+    }
 
     let url;
     try { url = new URL(endpoint); } catch {
