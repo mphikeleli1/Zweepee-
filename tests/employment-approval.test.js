@@ -209,12 +209,16 @@ test('application approval atomically rechecks vacancy freshness and exact actio
   assert.ok(approvalUpdateSql.includes('approval_expires_at > ?'));
   assert.ok(approvalUpdateSql.includes('mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes("l.action=?"));
-  assert.equal(approvalUpdateArgs.length, 27);
-  assert.equal(approvalUpdateArgs[23], 'SUBMIT_JOB_APPLICATION');
+  assert.equal(approvalUpdateArgs.length, 31);
+  assert.equal(approvalUpdateArgs[27], 'SUBMIT_JOB_APPLICATION');
   assert.ok(approvalUpdateSql.includes('approved_submission_json=?'));
   assert.ok(approvalUpdateSql.includes('approved_submission_hash=?'));
   assert.ok(approvalUpdateSql.includes('c.profile_json=?'));
   assert.ok(approvalUpdateSql.includes('v.raw_json'));
+  assert.ok(approvalUpdateSql.includes('v.employer_id'));
+  assert.ok(approvalUpdateSql.includes('v.salary_min_cents'));
+  assert.ok(approvalUpdateSql.includes('v.salary_max_cents'));
+  assert.ok(approvalUpdateSql.includes('v.source_name'));
   assert.ok(batchStatementsSafe(statements, 'DELETE FROM mrai_action_approval_locks'));
   assert.ok(approvalUpdateSql.includes('v.title=?'));
   assert.ok(approvalUpdateSql.includes('v.company_name=?'));
