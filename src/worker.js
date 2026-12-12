@@ -1265,6 +1265,14 @@ export default {
               knownFields: waiting.map((item) => item.summary).filter(Boolean)
             };
           }
+          if (savedWhatsAppSession?.pausedStep?.step) return {
+            type: 'paused-session-step',
+            step: savedWhatsAppSession.pausedStep.step,
+            stateVersion: Number(savedWhatsAppSession.stepVersion) || 1,
+            currentQuestion: 'A previous WhatsApp task is paused. The user may say RESUME to continue that exact step or CANCEL to abandon it. Do not treat unrelated text as an answer to the paused step.',
+            answerContract: { type: 'choice', values: ['resume', 'cancel'] },
+            knownFields: [savedWhatsAppSession.pausedStep.step]
+          };
           if (savedWhatsAppSession?.flow) {
             const flow = savedWhatsAppSession.flow;
             const ruleBook = getRuleBookFlow(flow.rb);
