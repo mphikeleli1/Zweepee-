@@ -2953,7 +2953,7 @@ export class WhatsAppSessionEngine {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
-        let inner; try { inner = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); } finally { this._parking = false; }
+        let inner; try { inner = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj, interpretationEnvelope, expectedMessageId); } finally { this._parking = false; }
         const note = '\n\n_(Your unfinished request is paused. Say *continue* to carry on, or ignore this and it will expire.)_';
         return inner && typeof inner.text === 'string' ? { ...inner, text: inner.text + note } : inner;
       }
