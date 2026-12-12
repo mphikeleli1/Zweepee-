@@ -6,10 +6,10 @@ function canonicalActorId(value) {
   const raw = String(value || '').trim();
   // Accept only documented individual WhatsApp phone JIDs or phone numbers.
   // Never turn arbitrary text, group JIDs, or malformed identifiers into an actor.
-  const jid = raw.match(/^(\+?\d{10,15})@(c\\.us|s\\.whatsapp\\.net)$/i);
+  const jid = raw.match(/^(\+?\d{10,15})@(c\.us|s\.whatsapp\.net)$/i);
   const phone = raw.match(/^\+?\d{10,15}$/);
   if (!jid && !phone) throw new TypeError('INVALID_APPROVAL_ACTOR_ID');
-  return (jid ? jid[1] : phone[0]).replace(/^\\+/, '');
+  return (jid ? jid[1] : phone[0]).replace(/^\+/, '');
 }
 
 export async function hashApprovalPayload(value) {
