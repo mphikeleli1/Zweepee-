@@ -55,7 +55,7 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
       session?.driveFileResults || session?.gmailInboxResults || session?.universalEmailDraft ||
       session?.calendarDraft || session?.googleDocDraft || session?.workspaceDraft);
     const activeStep = Boolean(session?.step && session.step !== 'STATE_IDLE');
-    const activeFlow = Boolean(session?.flow || session?.heavyweightJourney ||
+    const activeFlow = Boolean(session?.businessStep || session?.flow || session?.heavyweightJourney ||
       session?.pendingDocumentIntake || session?.employerRegistrationDraft || session?.pendingPortalHandoff ||
       session?.pendingOrchestration?.tasks?.length);
     const testIntents = [];
@@ -98,7 +98,8 @@ WhatsAppSessionEngine.prototype.handleIncomingMessage = async function(
           : {}, missing: []
       };
     }) : []);
-    const stateVersion = session?.heavyweightJourney?.stateVersion ??
+    const stateVersion = (session?.businessStep ? Number(session.businessStepVersion) || 1 : null) ??
+      session?.heavyweightJourney?.stateVersion ??
       (session?.pendingDocumentIntake ? Number(session.pendingDocumentIntake.stateVersion) || 1 : null) ??
       (session?.employerRegistrationDraft ? Number(session.employerRegistrationDraft.stateVersion) || 1 : null) ??
       (session?.flow ? Number(session.flow.stateVersion) || 1 : null) ??
