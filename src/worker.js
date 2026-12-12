@@ -1160,6 +1160,33 @@ export default {
             answerContract: { type: 'choice', values: ['confirm delete my account', 'cancel'] },
             knownFields: ['personal account erasure']
           };
+          if (savedWhatsAppSession?.pendingDestinationClarification) {
+            const candidates = savedWhatsAppSession.pendingDestinationClarification.candidates || [];
+            return {
+              type: 'destination-clarification',
+              step: 'AWAITING_DESTINATION_CHOICE',
+              currentQuestion: 'Choose one of these destinations by number or exact service name: ' + candidates.map((item, index) => (index + 1) + '. ' + item.label).join('; '),
+              answerContract: { type: 'choice', values: candidates.flatMap((item, index) => [String(index + 1), String(item.label || '').toLowerCase()]).filter(Boolean) },
+              knownFields: candidates.map((item) => item.label).filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.pendingOrchestration?.tasks?.length) {
+            const tasks = savedWhatsAppSession.pendingOrchestration.tasks;
+            const waiting = tasks.filter((item) => !['USER_CONFIRMED_COMPLETE', 'CANCELLED'].includes(item.status));
+            return {
+              type: 'universal-task-plan',
+              step: 'AWAITING_TASK_SELECTION',
+              currentQuestion: 'Choose a saved task by number, or say my tasks, cancel plan, pause task or next task. Tasks: ' + waiting.map((item) => item.id + '. ' + item.summary).join('; '),
+              answerContract: { type: 'choice', values: [...waiting.map((item) => String(item.id)), 'my tasks', 'cancel plan', 'pause task', 'next task'] },
+              knownFields: waiting.map((item) => item.summary).filter(Boolean)
+            };
+          }
+          if (savedWhatsAppSession?.flow) return {
+            type: 'guided-rulebook-flow',
+            step: String(savedWhatsAppSession.flow.step || 'IN_PROGRESS'),
+            currentQuestion: String(savedWhatsAppSession.flow.currentQuestion || savedWhatsAppSession.flow.question || 'Answer the current question in your saved guided task, or say CANCEL to stop.'),
+            knownFields: Object.keys(savedWhatsAppSession.flow.answers || {})
+          };
           return null;
         })();
         const activeJourneyContext = whatsappJourney ||
