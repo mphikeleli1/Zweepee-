@@ -176,3 +176,16 @@ test('binds active approvals to a deterministic pending-state version', async ()
   assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: firstVersion }).ok, true);
   assert.equal(validateInterpretationEnvelope(built.envelope, { actorId: 'user1', messageId: 'state-1', allowedIntents, stateVersion: secondVersion }).code, 'INTERPRETATION_ENVELOPE_STATE_VERSION_MISMATCH');
 });
+
+
+test('binds an active answer to its exact journey type', () => {
+  const built = createInterpretationEnvelope({
+    interpretationResult: { ok:true, interpretation:{ tasks:[], active_journey_response:{ is_answer:true, evidence:'yes', answer_value:'yes' } } },
+    messageId:'journey-type-1', actorId:'user1', rawText:'yes', stateVersion:'state-v1',
+    activeJourneyType:'external_action_approval', allowedIntents
+  });
+  assert.equal(built.envelope.activeJourneyType,'external_action_approval');
+  assert.equal(validateInterpretationEnvelope(built.envelope,{ actorId:'user1',messageId:'journey-type-1',allowedIntents,stateVersion:'state-v1' }).ok,true);
+  const forged={...built.envelope,activeJourneyType:'unknown_journey'};
+  assert.equal(validateInterpretationEnvelope(forged,{ actorId:'user1',messageId:'journey-type-1',allowedIntents,stateVersion:'state-v1' }).code,'INVALID_ACTIVE_JOURNEY_TYPE');
+});
