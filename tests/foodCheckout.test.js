@@ -989,3 +989,18 @@ test('recovery quote retries are bounded and cannot take payment after the origi
   const paymentClaim = menuSource.slice(paymentClaimStart, paymentClaimEnd);
   assert.match(paymentClaim, /o\.courier_booking_attempt_count<3/);
 });
+
+
+test('recovery payment exception ledger stores structured offer, transaction and resolution evidence', () => {
+  const migration = readFileSync(new URL('../migrations/0061_food_recovery_payment_reconciliation.sql', import.meta.url), 'utf8');
+  const workerSource = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+  assert.match(migration, /recovery_approval_id TEXT/);
+  assert.match(migration, /provider_transaction_id TEXT/);
+  assert.match(migration, /exception_type TEXT/);
+  assert.match(migration, /resolution_evidence_json TEXT/);
+  assert.match(migration, /reviewed_by TEXT/);
+  assert.match(workerSource, /recoveryPaymentReview: recoveryPaymentReview\.results/);
+  assert.match(workerSource, /resolution_evidence_json=\?/);
+  assert.match(workerSource, /reviewed_by=\?/);
+});
+
