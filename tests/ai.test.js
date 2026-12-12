@@ -571,7 +571,7 @@ test('AI destination IDs must belong to the category of the classified intent', 
   assert.equal(normalized.tasks[0].entities.destinationId, undefined);
   const [task] = buildOrchestrationTasks({ tasks: normalized.tasks });
   assert.equal(task.destinationId, null);
-  assert.equal(task.route, null);
+  assert.equal(task.route.dispatch, 'SESSION_DISPATCH');
 });
 
 
