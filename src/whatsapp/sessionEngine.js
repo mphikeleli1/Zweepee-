@@ -383,26 +383,6 @@ export class WhatsAppSessionEngine {
     // Every free-text message must arrive with the canonical front-door AI contract.
     // Buttons and location payloads are typed protocol events, not free text.
     if (!buttonPayload && !locationObj && rawInboundText) {
-      // Internal redispatches (for example, resuming a saved task) are new
-      // interpretation events. They must go through AI too; they do not inherit
-      // the original user's envelope or bypass the same contract.
-      if (!interpretationEnvelope && typeof this.aiInterpreter === 'function') {
-        try {
-          const internalInterpretation = await this.aiInterpreter(rawInboundText);
-          const internalId = `internal:${crypto.randomUUID()}`;
-          const internalResult = createInterpretationEnvelope({
-            interpretationResult: internalInterpretation,
-            messageId: internalId,
-            actorId: waId,
-            rawText: rawInboundText,
-            allowedIntents: INTENT_WHITELIST
-          });
-          interpretationEnvelope = internalResult.ok ? internalResult.envelope : null;
-          expectedMessageId = internalId;
-        } catch (error) {
-          console.error('[intent-gate] internal redispatch interpretation failed:', error?.message || error);
-        }
-      }
       const envelopeCheck = validateInterpretationEnvelope(interpretationEnvelope, {
         actorId: waId,
         messageId: expectedMessageId,
