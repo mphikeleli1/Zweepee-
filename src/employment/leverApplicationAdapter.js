@@ -121,6 +121,55 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
   return { success: true, uri };
 }
 
+function stableJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ':' + stableJson(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function buildLeverApprovalPreview(form, candidate, profile) {
+  const rows = [];
+  const add = (section, field, kind) => {
+    const label = clean(field?.text || field?.label || field?.description || field?.name || field?.id) || 'Employer question';
+    const isFile = String(field?.type || '').toLowerCase() === 'file-upload';
+    let value = isFile ? null : fieldValue(profile, field, kind);
+    if (isFile) {
+      const documents = [
+        ...(Array.isArray(profile.pendingDocuments) ? profile.pendingDocuments : []),
+        ...(Array.isArray(profile.documents) ? profile.documents : [])
+      ];
+      if (profile.resumeObjectKey && !documents.some((doc) =>
+        clean(doc.objectKey || doc.key) === clean(profile.resumeObjectKey))) {
+        documents.push({ objectKey: profile.resumeObjectKey, fileName: profile.resumeFileName || 'CV' });
+      }
+      const kindNeeded = documentKind(label);
+      const document = documents.find((doc) =>
+        (clean(doc.leverFieldId) && clean(doc.leverFieldId) === clean(field.id)) ||
+        (clean(doc.leverFieldLabel) && clean(doc.leverFieldLabel) === label) ||
+        (kindNeeded && String(doc.classification || '').toUpperCase() === kindNeeded));
+      value = document?.fileName || document?.name || (profile.leverFiles?.[field.id] ? 'Previously uploaded file' : null);
+    }
+    rows.push({
+      section, label, value: value == null || String(value).trim() === '' ? 'NOT PROVIDED' : String(value).slice(0, 500),
+      required: field?.required === true, type: clean(field?.type) || (isFile ? 'file-upload' : 'text')
+    });
+  };
+  for (const field of form.personalInformation || []) add('Personal information', field, 'personal');
+  for (const set of form.customQuestions || []) {
+    for (const field of set.fields || []) add('Employer questions', field, 'custom');
+  }
+  for (const field of form.urls || []) add('Links', field, 'url');
+  return rows;
+}
+
 function buildApplicationPayload(form, candidate, uploadedResumeUri = null) {
   const profile = { ...(candidate.profile || {}), fullName: candidate.fullName, phone: candidate.phone };
   const missing = [];
@@ -189,7 +238,7 @@ export class LeverApplicationAdapter {
     this.fetch = fetchImpl;
   }
 
-  async prepareApprovalSnapshot({ candidate } = {}) {
+  async prepareApprovalSnapshot({ candidate, vacancy } = {}) {
     if (!candidate || !isObject(candidate.profile)) {
       return { success: false, status: 'CANDIDATE_PROFILE_UNAVAILABLE' };
     }
@@ -232,6 +281,52 @@ export class LeverApplicationAdapter {
         .map((byte) => byte.toString(16).padStart(2, '0')).join('');
     }
     profile.approvedDocumentHashes = approvedDocumentHashes;
+    if (vacancy) {
+      const raw = (() => {
+        try { return JSON.parse(vacancy.raw_json || '{}'); } catch { return {}; }
+      })();
+      if (raw?.lever?.provider !== 'LEVER' || !clean(raw?.lever?.postingId) || !leverJobUrl(raw)) {
+        return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      }
+      const apiKey = await this.apiKeyForVacancy(vacancy, raw);
+      if (!apiKey) return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await this.fetch(
+          'https://api.lever.co/v1/postings/' + encodeURIComponent(clean(raw.lever.postingId)) + '/apply',
+          { method: 'GET', headers: { Authorization: 'Basic ' + btoa(apiKey + ':'), Accept: 'application/json' },
+            redirect: 'error', signal: controller.signal }
+        );
+      } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_LOOKUP_UNCERTAIN' };
+      }
+      if (!response.ok) {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_LOOKUP_FAILED' };
+      }
+      let formResponse;
+      try { formResponse = await response.json(); } catch {
+        clearTimeout(timeout);
+        return { success: false, status: 'LEVER_APPROVAL_FORM_INVALID' };
+      } finally {
+        clearTimeout(timeout);
+      }
+      const formData = formResponse?.data;
+      if (!isObject(formData) || !Array.isArray(formData.personalInformation) ||
+          !Array.isArray(formData.customQuestions) || !Array.isArray(formData.urls)) {
+        return { success: false, status: 'LEVER_APPROVAL_FORM_INVALID' };
+      }
+      const formJson = stableJson(formData);
+      if (formJson.length > 256 * 1024) {
+        return { success: false, status: 'LEVER_APPROVAL_FORM_TOO_LARGE' };
+      }
+      profile.approvedLeverForm = formData;
+      profile.approvedLeverFormHash = await sha256Hex(formJson);
+      profile.approvedLeverPreview = buildLeverApprovalPreview(formData, candidate, profile);
+    }
     return {
       success: true,
       candidate: { ...candidate, profile }
