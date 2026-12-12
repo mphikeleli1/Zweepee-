@@ -5367,18 +5367,14 @@ export class WhatsAppSessionEngine {
     // The front-door envelope is the sole source of new-task routing. Never
     // reclassify the same free text later or let a second model call override it.
     if (!buttonPayload && !taskPlan?.activeTaskId && interpretationEnvelope?.tasks?.length) {
-      try {
-        const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
-          if (plan) {
-            if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
-            session.pendingOrchestration = { ...plan, createdAt: Date.now() };
-            await this.saveSession(waId, session);
-            return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
-          }
+      const plan = buildOrchestrationPlan({ tasks: interpretationEnvelope.tasks });
+      if (plan) {
+        if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) {
+          return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
         }
-      } catch (error) {
-        console.error('[intent-gate] canonical orchestration failed safely:', error?.message || error);
-        return { text: 'I could not safely prepare that request. Nothing has been started or changed.' };
+        session.pendingOrchestration = { ...plan, createdAt: Date.now() };
+        await this.saveSession(waId, session);
+        return { text: formatOrchestrationPlan(plan), type: 'UNIVERSAL_TASK_PLAN' };
       }
     }
 
