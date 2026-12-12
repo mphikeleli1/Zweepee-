@@ -1183,7 +1183,7 @@ export default {
               const accounts = await oauth.listAccounts(sender);
               await transportAdapter.sendMessage(sender, {
                 text: accounts.length
-                  ? '🔗 *Your connected Google account(s)*\\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\\n') + '\\n\\nYou control access and can revoke it from your Google Account security settings.'
+                  ? '🔗 *Your connected Google account(s)*\n' + accounts.map((a, i) => `${i + 1}. ${a.email}`).join('\n') + '\n\nYou control access and can revoke it from your Google Account security settings.'
                   : 'No Google account is connected yet. Ask me to connect your Google account when you are ready.'
               });
             }
@@ -1208,7 +1208,7 @@ export default {
               }));
               const authorizationUrl = await oauth.createAuthorizationUrl({ userId: sender, returnTo: providerType });
               await transportAdapter.sendMessage(sender, {
-                text: `🔐 *Connect your Google account*\\n\\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\\n${authorizationUrl}\\n\\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
+                text: `🔐 *Connect your Google account*\n\nOpen this secure Google sign-in link and choose the account you want mrAI to use:\n${authorizationUrl}\n\nGoogle handles your password and consent. Never send your password or verification codes to mrAI.`
               });
             }
           } catch (error) {
@@ -1340,8 +1340,8 @@ ng-state';
                 const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\\n' +
-                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\n' +
+                    pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
                     : 'Your job-search permission is already saved. No applications are waiting for approval.';
@@ -1349,7 +1349,7 @@ ng-state';
                 employmentStage = 'find-matching-vacancies';
                 const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
                 employmentReply = matches.vacancies.length
-                  ? 'Your job-search permission is already saved. Current verified opportunities:\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                  ? 'Your job-search permission is already saved. Current verified opportunities:\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                   : 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.';
               }
             }
@@ -1372,15 +1372,15 @@ ng-state';
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — your decision is required for each one:*\\n' +
-                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
+                ? '*Current verified job matches — your decision is required for each one:*\n' +
+                  pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\nReference: *${item.application_ref}*\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\n\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
                   : 'Your job search is refreshed. No new applications are waiting for your approval.';
             } else {
               const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
               employmentReply = matches.vacancies.length
-                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n') + '\\n\\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
+                ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n') + '\n\nYou have not authorised applications. Send *ENABLE JOB APPLICATIONS* if you want mrAI to prepare applications for your separate approval.'
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
@@ -2188,7 +2188,7 @@ ng-state';
       const reviewer = String(body.reviewer || '').trim();
       const evidence = String(body.evidenceReference || '').trim();
       if (!orderId || orderId.length > 128 || reviewer.length < 2 || reviewer.length > 120 ||
-          evidence.length < 8 || evidence.length > 500 || /[\\r\\n<>]/.test(evidence)) {
+          evidence.length < 8 || evidence.length > 500 || /[\\r\n<>]/.test(evidence)) {
         return new Response(JSON.stringify({ error: 'Valid orderId, reviewer and evidenceReference are required' }), {
           status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
