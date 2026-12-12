@@ -4,7 +4,7 @@ export const ACCOUNT_ERASURE_APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 export async function createAccountErasureApproval(waId, now = Date.now()) {
   const actorId = String(waId || '').replace(/[^0-9]/g, '');
-  if (!/^\\d{10,15}$/.test(actorId)) throw new TypeError('INVALID_ERASURE_ACTOR');
+  if (!/^\d{10,15}$/.test(actorId)) throw new TypeError('INVALID_ERASURE_ACTOR');
   const action = 'ERASE_PERSONAL_ACCOUNT';
   const scopeVersion = 1;
   const approvalId = crypto.randomUUID();
@@ -20,7 +20,7 @@ export async function isAccountErasureApprovalValid(approval, now = Date.now(), 
   const expiresAt = Number(approval?.expiresAt);
   const actorId = String(waId ?? approval?.actorId ?? '').replace(/[^0-9]/g, '');
   if (approval?.action !== 'ERASE_PERSONAL_ACCOUNT' || approval.scopeVersion !== 1 ||
-      !/^\\d{10,15}$/.test(actorId) || actorId !== approval.actorId ||
+      !/^\d{10,15}$/.test(actorId) || actorId !== approval.actorId ||
       typeof approval.approvalId !== 'string' || !approval.approvalId ||
       !/^[a-f0-9]{64}$/i.test(String(approval.payloadHash || '')) ||
       !Number.isFinite(requestedAt) || requestedAt > now + 60 * 1000 ||
@@ -64,7 +64,7 @@ async function deletePrefix(store, prefix) {
  * Financial/order evidence is retained only in anonymised form for reconciliation
  * and statutory recordkeeping. Business/employer records are not deleted.
  */
-export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
+export async function erasePersonalAccount({ env, waId, approval, googleOAuth = null }) {
   const rawId = String(waId || '').trim();
   const phone = digitsOnly(rawId);
   const identities = [...new Set([rawId, phone].filter(Boolean))];
