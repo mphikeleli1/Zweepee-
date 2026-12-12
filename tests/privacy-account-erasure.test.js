@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { erasePersonalAccount } from '../src/privacy/accountErasure.js';
+import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid, ACCOUNT_ERASURE_APPROVAL_TTL_MS } from '../src/privacy/accountErasure.js';
 
 function kv(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -39,6 +39,19 @@ function database() {
   };
   return db;
 }
+
+test('account erasure confirmation is action-bound, versioned and expires after ten minutes', () => {
+  const now = 1_800_000_000_000;
+  const approval = createAccountErasureApproval(now);
+  assert.equal(approval.action, 'ERASE_PERSONAL_ACCOUNT');
+  assert.equal(approval.scopeVersion, 1);
+  assert.equal(approval.expiresAt, now + ACCOUNT_ERASURE_APPROVAL_TTL_MS);
+  assert.equal(isAccountErasureApprovalValid(approval, now), true);
+  assert.equal(isAccountErasureApprovalValid(approval, approval.expiresAt), false);
+  assert.equal(isAccountErasureApprovalValid({ ...approval, action: 'SUBMIT_JOB_APPLICATION' }, now), false);
+  assert.equal(isAccountErasureApprovalValid({ ...approval, expiresAt: now + ACCOUNT_ERASURE_APPROVAL_TTL_MS + 1 }, now), false);
+  assert.equal(isAccountErasureApprovalValid(true, now), false);
+});
 
 test('account erasure removes profile/session/business keys, CV objects, employment and execution data', async () => {
   const users = kv({
