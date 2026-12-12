@@ -35,7 +35,7 @@ test('courier status update and customer notification are committed together', a
   assert.equal(result.eventId, 'picup_123:IN_TRANSIT');
   const queuedNotice = statements.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
   assert.ok(queuedNotice);
-  assert.match(queuedNotice.sql, /SELECT \\?, o\\.order_id, o\\.courier_booking_id, \\?, o\\.customer_phone/);
+  assert.ok(queuedNotice.sql.includes('SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone'));
 });
 
 test('courier status notification claims are one-attempt and terminal', async () => {
