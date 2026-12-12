@@ -1607,7 +1607,7 @@ export default {
         }
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
-        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, interpretationEnvelope);
+        let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj, interpretationEnvelope, interpretationMessageId);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
