@@ -807,6 +807,24 @@ test('courier booking claim requires a verified Paystack split', async () => {
   assert.match(write.sql, /courier_booking_attempt_count < 3/);
 });
 
+test('a reported preparation delay moves the active SLA deadline, not just its display field', async () => {
+  let write;
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        run: async () => { write = { sql, args }; return { meta: { changes: 1 } }; }
+      })
+    })
+  };
+  const result = await new RestaurantMenuService(db).reportPreparationDelay(
+    '+27820000000', 'paid-order-1', 45
+  );
+  assert.equal(result.updated, true);
+  assert.match(write.sql, /prep_deadline_at=\?, prep_revised_deadline_at=\?/);
+  assert.equal(write.args[0], result.revisedEta);
+  assert.equal(write.args[1], result.revisedEta);
+});
+
 test('only the registered restaurant owner can confirm a verified paid order ready', async () => {
   let write;
   const db = {
