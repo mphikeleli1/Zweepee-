@@ -11,6 +11,7 @@ import { WhatsAppUIBuilder } from './uiBuilder.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { erasePersonalAccount, createAccountErasureApproval, isAccountErasureApprovalValid } from '../privacy/accountErasure.js';
+import { reserveActionApproval } from '../lib/approvalLedger.js';
 import { DisputeResolutionEngine } from '../trust/disputes.js';
 import { AntiAbuseGuardEngine } from '../trust/antiAbuse.js';
 import { AICostCurtailmentEngine } from '../lib/aiOptimizer.js';
@@ -2347,8 +2348,20 @@ export class WhatsAppSessionEngine {
       if (erasureTasks.length !== 1) {
         return { text: 'Account deletion is irreversible, so I need it as a separate request. I have not deleted or changed anything. Please send the account-deletion request on its own.' };
       }
+      if (!this.db?.prepare) {
+        return { text: '🛡️ Secure approval storage is unavailable. I have not started account deletion. Please try again later.' };
+      }
+      const approval = await createAccountErasureApproval(waId);
+      const reserved = await reserveActionApproval(this.db, {
+        userId: waId, approvalId: approval.approvalId, domain: 'PRIVACY',
+        action: 'ERASE_PERSONAL_ACCOUNT', resourceId: approval.actorId,
+        payloadHash: approval.payloadHash, expiresAt: approval.expiresAt
+      });
+      if (!reserved) {
+        return { text: '🛡️ Another action is already awaiting your approval. Resolve it first. Account deletion has not started.' };
+      }
       const erasureSession = await this.getSession(waId);
-      erasureSession.pendingAccountErasure = createAccountErasureApproval();
+      erasureSession.pendingAccountErasure = approval;
       await this.saveSession(waId, erasureSession);
       return { text: '⚠️ *Account deletion request*\n\nThis will erase your personal mrAI profile, WhatsApp session and saved journey data, CVs, employment candidate profile and application records, saved business profile and invoice/quote ledger, and locally stored Google connection tokens. Google access revocation will be attempted.\n\nOrder/payment evidence is retained in anonymised form where required for reconciliation and legal recordkeeping. Company records remain, but your personal employer contact details are removed; any restaurant storefront you own is paused and its owner contact is removed. Google Drive files you created remain in your Google account. WhatsApp chat history and records held by employers or payment providers are outside mrAI\'s control and are not erased here.\n\nTo proceed within 10 minutes, reply exactly: *CONFIRM DELETE MY ACCOUNT*. Reply CANCEL to keep your account.' };
     }
@@ -2360,15 +2373,28 @@ export class WhatsAppSessionEngine {
           erasureApproval.scopeVersion !== 1 || !Number.isFinite(Number(erasureApproval.expiresAt))) {
         return { text: 'There is no valid pending account-deletion approval. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
-      if (!isAccountErasureApprovalValid(erasureApproval)) {
+      if (!(await isAccountErasureApprovalValid(erasureApproval, Date.now(), waId))) {
         delete erasureSession.pendingAccountErasure;
         await this.saveSession(waId, erasureSession);
         return { text: 'Your account-deletion confirmation expired or is invalid. Nothing was deleted. Please request account deletion again if you still want to proceed.' };
       }
       try {
+        if (!this.db?.prepare) {
+          return { text: '🛡️ Secure approval storage is unavailable. Nothing was deleted. Please try again later.' };
+        }
+        // Re-reserve only the exact same erasure action so an interrupted,
+        // partially completed deletion can be retried only after the user
+        // repeats the full destructive confirmation phrase.
+        const reserved = await reserveActionApproval(this.db, {
+          userId: waId, approvalId: erasureApproval.approvalId, domain: 'PRIVACY',
+          action: 'ERASE_PERSONAL_ACCOUNT', resourceId: erasureApproval.actorId,
+          payloadHash: erasureApproval.payloadHash, expiresAt: erasureApproval.expiresAt
+        });
+        if (!reserved) return { text: '🛡️ I could not revalidate the exact account-deletion approval. Nothing was deleted.' };
         const result = await erasePersonalAccount({
           env: this.env,
           waId,
+          approval: erasureApproval,
           googleOAuth: this.universalExecution?.googleOAuth || null
         });
         if (!result.success) return { text: 'Account deletion could not start because secure storage is unavailable. No completion is being claimed. Please try again later.' };
