@@ -176,11 +176,11 @@ test('application approval atomically rechecks vacancy freshness and exact actio
       }};
     },
     async batch(batchStatements) {
-      assert.equal(batchStatements.length, 3);
+      assert.equal(batchStatements.length, 4);
       statements.push(...batchStatements);
       approvalUpdateSql = batchStatements[0].sql;
       approvalUpdateArgs = batchStatements[0].args;
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }, { meta: { changes: 0 } }];
     }
   };
   const engine = new EmploymentJourneyEngine(db);
