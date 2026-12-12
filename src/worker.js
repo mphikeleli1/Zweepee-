@@ -1209,7 +1209,7 @@ export default {
             type: 'cv-experience-and-skills',
             step: 'AWAITING_WORK_HISTORY',
             stateVersion: Number(savedWhatsAppSession.cvAwaitingVersion) || 1,
-            currentQuestion: 'Would the user like to add their own work history and practical skills to the CV? If yes, ask them to provide those facts. If no or skip, keep the CV unchanged.',
+            currentQuestion: 'The CV is awaiting the user’s own work history and practical skills. They may provide those facts or say SKIP; do not invent experience.',
             answerContract: { type: 'free_text', maxLength: 1500, sensitiveDataForbidden: true },
             knownFields: ['CV draft exists']
           };
