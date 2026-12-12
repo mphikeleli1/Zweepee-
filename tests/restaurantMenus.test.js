@@ -1400,6 +1400,39 @@ test('replacement courier quote approval consumes only the exact customer-bound 
 });
 
 
+test('replacement courier quote decline releases approval and changes offer atomically', async () => {
+  const batches = [];
+  const statements = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001', order_id: 'food_order_123',
+    customer_phone: '+27820000000', payload_hash: 'a'.repeat(64),
+    offer_state: 'PENDING_APPROVAL'
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.first = async () => offer;
+        return statement;
+      } };
+    },
+    async batch(items) {
+      batches.push(items);
+      return items.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await new RestaurantMenuService(db).declineFoodDeliveryRecoveryOffer({
+    approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000
+  });
+  assert.deepEqual(result, { declined: true });
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 3);
+  assert.match(batches[0][0].sql, /INSERT INTO mrai_action_approval_tombstones/);
+  assert.match(batches[0][2].sql, /SET offer_state='DECLINED'/);
+  assert.match(batches[0][2].sql, /terminal_state='RELEASED'/);
+});
+
 test('approved recovery payment can be claimed once only for the exact unbooked paid order', async () => {
   const statements = [];
   const payment = {
