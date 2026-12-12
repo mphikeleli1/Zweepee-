@@ -4912,14 +4912,19 @@ export class WhatsAppSessionEngine {
       return { text: reask(prb, pf) };
     }
     // A clear, complete new quote request overrides an unfinished one (never swallowed as an answer)
-    if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
+    if (session.flow && !buttonPayload && hasIntent('TRADES_HIRE', 'BUSINESS_HELP') &&
+        (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') &&
+        /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) {
+      session.flow = null;
+      await this.saveSession(waId, session);
+    }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = aiConfirmedJourneyAnswer && /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
       const frb = RULEBOOK_FLOWS[session.flow.rb];
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
       const otherIntent = Boolean(interpretationEnvelope?.tasks?.length);
-      if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && otherIntent && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
