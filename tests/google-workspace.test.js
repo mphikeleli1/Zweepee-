@@ -288,21 +288,22 @@ function whatsappEmailHarness() {
   return { engine, calls };
 }
 
-test('pending Sentinel approval takes priority over a conversational yes-offer', async () => {
+test('Sentinel approval cannot be created or approved without durable D1 storage', async () => {
   const { engine } = whatsappEmailHarness();
   engine.kvUsers = null;
   engine.session.offer = { command:'make my cv', at:Date.now() };
   const phone = '27820000009';
-  await requestApproval(null, phone, {
+  const preview = await requestApproval(null, phone, {
     action:'PLACE_PHONE_CALL',
     ref:'CALL-priority-test',
     to:'+27821234567',
     text:'Confirm the appointment'
   });
+  assert.match(preview, /secure single-use approval storage is not connected/i);
   const result = await engine.handleIncomingMessage(phone,'YES');
-  assert.equal(result.phoneCall?.authorized,true);
-  assert.equal(result.phoneCall?.toNumber,'+27821234567');
-  assert.equal(engine.session.offer,null);
+  assert.equal(result.phoneCall?.authorized, undefined);
+  assert.ok(engine.session.offer);
+  assert.match(result.text, /secure single-use approval storage is unavailable/i);
 });
 
 
