@@ -26,7 +26,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'CV_DELIVERY', 'JOB_SEARCH_CONTROL', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'GOOGLE_CONNECT', 'GOOGLE_STATUS', 'CV_DELIVERY', 'CV_REVIEW', 'JOB_SEARCH_CONTROL', 'JOB_APPLICATION_DECISION', 'JOB_APPLICATIONS_STATUS', 'JOB_APPLICATION_MANDATE', 'JOURNEY_CONTROL', 'ACCOUNT_ERASURE', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -54,7 +54,8 @@ export function buildMessages(userText, context = null) {
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
-    'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to pause, stop, exit, cancel or resume a job search must be classified as JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases.',
+    'Requests to send, forward, show or share the user\'s existing CV must be classified as CV_DELIVERY, not CV_REQUEST. Requests to approve or reject a presented CV must be CV_REVIEW with entities.action exactly APPROVE or REJECT. Requests to approve or decline one specific job application must be JOB_APPLICATION_DECISION with entities.action exactly APPROVE or DECLINE and entities.applicationRef copied exactly from the message. Requests to list application status must be JOB_APPLICATIONS_STATUS. Requests to enable or revoke standing job-application preparation permission must be JOB_APPLICATION_MANDATE with entities.action exactly ENABLE or REVOKE. Requests to pause, stop, exit, cancel or resume a job search must be JOB_SEARCH_CONTROL and include entities.action as exactly PAUSE, CANCEL or RESUME. Interpret natural language and South African languages; do not require fixed phrases.',
+    'Requests to pause, cancel, stop or resume the currently active preparation journey must be classified as JOURNEY_CONTROL with entities.action exactly PAUSE, CANCEL or RESUME. This control applies only to the current active journey; never treat it as approval for an external action.',
     'Requests to connect or link a Google account must be classified as GOOGLE_CONNECT. Requests to inspect, list, check or ask which Google accounts are connected must be classified as GOOGLE_STATUS. Understand all natural-language paraphrases and South African languages; do not require fixed command wording. These are distinct from other WORK_ASSISTANT tasks.',
     'Requests to erase or delete the user\'s mrAI account or personal data must be classified as ACCOUNT_ERASURE. Do not classify a confirmation reply as a new account-erasure request; use active_journey_response only when the entire reply answers the pending deletion confirmation.\n',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
@@ -129,8 +130,13 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // This bounded action enum is AI classification, not a user-supplied entity.
       // All other entity values must be grounded in the original message.
       for (const [k, v] of Object.entries(entities)) {
-        const allowedControlAction = intent === 'JOB_SEARCH_CONTROL' && k === 'action' &&
-          ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase());
+        const allowedControlAction = k === 'action' && (
+          (intent === 'JOB_SEARCH_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase())) ||
+          (intent === 'CV_REVIEW' && ['APPROVE', 'REJECT'].includes(String(v).toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_DECISION' && ['APPROVE', 'DECLINE'].includes(String(v).toUpperCase())) ||
+          (intent === 'JOB_APPLICATION_MANDATE' && ['ENABLE', 'REVOKE'].includes(String(v).toUpperCase())) ||
+          (intent === 'JOURNEY_CONTROL' && ['PAUSE', 'CANCEL', 'RESUME'].includes(String(v).toUpperCase()))
+        );
         if (!allowedControlAction && !inMessage(userText, v)) delete entities[k];
         else if (allowedControlAction) entities[k] = String(v).toUpperCase();
       }
@@ -193,14 +199,16 @@ export async function interpretMessage(env, userText, context = null) {
           )];
           for (const verifierModel of models.filter(candidate => candidate !== model)) {
             try {
+              // The verifier receives the same exact journey question and answer contract.
+              // Merely detecting no new request is not evidence that this message answers it.
               const verifierOut = await env.AI.run(verifierModel, {
-                messages: buildMessages(userText, null),
+                messages: buildMessages(userText, context),
                 max_tokens: 600,
                 temperature: 0.1
               });
               const verifierParsed = extractJson(pickText(verifierOut));
               if (!verifierParsed || !Array.isArray(verifierParsed.tasks)) continue;
-              const verifier = normalizeInterpretation(verifierParsed, userText, null);
+              const verifier = normalizeInterpretation(verifierParsed, userText, context);
               const actionable = (verifier?.tasks || []).filter(task =>
                 task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
               );
@@ -210,8 +218,29 @@ export async function interpretMessage(env, userText, context = null) {
                 );
                 if (!duplicate) combinedTasks.push(task);
               }
-              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
+              const firstAnswer = interpretation.active_journey_response;
+              const secondAnswer = verifier?.active_journey_response;
+              const answerAgreement = firstAnswer?.is_answer === true &&
+                secondAnswer?.is_answer === true &&
+                compact(firstAnswer.evidence) === compact(secondAnswer.evidence) &&
+                compact(firstAnswer.evidence) === compact(userText) &&
+                String(firstAnswer.answer_value || '') === String(secondAnswer.answer_value || '');
+              interpretation.verification = {
+                model: verifierModel,
+                outcome: actionable.length ? 'new-request-detected' :
+                  answerAgreement ? 'exact-journey-answer-confirmed' : 'journey-answer-not-confirmed'
+              };
               verified = true;
+              if (actionable.length) {
+                interpretation.tasks = combinedTasks.slice(0, 6);
+                interpretation.active_journey_response = { is_answer: false, evidence: '', answer_value: '' };
+              } else if (!answerAgreement) {
+                return {
+                  ok: false,
+                  reason: 'active journey answer was not independently confirmed',
+                  ms: Date.now() - started
+                };
+              }
               break;
             } catch (verifyError) {
               errors.push(`${verifierModel} verification: ${String(verifyError?.message || verifyError).slice(0, 80)}`);
