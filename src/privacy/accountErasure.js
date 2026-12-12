@@ -136,7 +136,9 @@ export async function erasePersonalAccount({ env, waId, approval, googleOAuth = 
     env.DB.prepare('DELETE FROM abuse_cooldowns WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM abuse_daily_listings WHERE user_id IN (?, ?)').bind(rawId, phone),
     env.DB.prepare('DELETE FROM sentinel_approvals WHERE user_id IN (?, ?)').bind(rawId, phone),
-    env.DB.prepare('DELETE FROM mrai_action_approval_locks WHERE user_id IN (?, ?)').bind(rawId, phone),
+    // The exact erasure approval was already consumed through the shared ledger.
+    // Do not bulk-delete actor locks here: a different action may have been
+    // reserved while external Google revocation was in progress.
     // Keep financial/order evidence, but remove the customer's direct identifiers
     // and delivery address. Do not erase amounts, item details or provider references.
     env.DB.prepare("UPDATE restaurant_orders SET customer_phone = 'DELETED', delivery_address = '[REDACTED]', updated_at = ? WHERE replace(replace(customer_phone, '+', ''), ' ', '') = ?").bind(Date.now(), phone),
