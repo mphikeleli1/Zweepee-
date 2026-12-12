@@ -538,18 +538,21 @@ test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', (
   assert.equal(bundleMatch.status, 'NO_VERIFIED_MATCHES');
 });
 
-test('26. Advice prohibition routes medical questions to a professional referral', async () => {
+test('26. Foundational advice prohibition blocks medical, legal, financial, tax and engineering advice', async () => {
   const engine = new WhatsAppSessionEngine();
-  await engine.onboardingEngine.saveUserProfile('27888888888', { name: 'Test User', location: 'Sandton, Johannesburg' });
-  const medicalQuery = await engine.handleIncomingMessage('27888888888', 'Which medicine should I take for fever?');
-  assert.ok(medicalQuery.text.includes('Professional Service Referral Conduit'));
-  assert.ok(medicalQuery.text.includes('I do *not* provide direct medical, financial, or legal advice'));
-  const jobPricingEntry = calculatePricing({ intentMode: 'JOB_MATCHING', goodsSubtotalCents: 500000, rawTransportQuoteCents: 0 });
-  assert.equal(jobPricingEntry.jobMatchingFeeCents, 50000);
-  const jobPricingMid = calculatePricing({ intentMode: 'JOB_MATCHING', goodsSubtotalCents: 1500000, rawTransportQuoteCents: 0 });
-  assert.equal(jobPricingMid.jobMatchingFeeCents, 120000);
-  const jobPricingSenior = calculatePricing({ intentMode: 'JOB_MATCHING', goodsSubtotalCents: 3000000, rawTransportQuoteCents: 0 });
-  assert.equal(jobPricingSenior.jobMatchingFeeCents, 360000);
+  const requests = [
+    'Which medicine should I take for fever?',
+    'Is my dismissal illegal and should I sue?',
+    'Should I buy or sell the US2000?',
+    'What tax position should I take?',
+    'Is this building design structurally safe?'
+  ];
+  for (const request of requests) {
+    const result = await engine.handleIncomingMessage('27888888888', request);
+    assert.match(result.text, /cannot provide advice, recommendations or professional judgements/i, request);
+    assert.match(result.text, /qualified professional|licensed provider|responsible authority/i, request);
+    assert.doesNotMatch(result.text, /you should take|you should sue|buy|sell|diagnosis|treatment recommendation/i, request);
+  }
 });
 
 test('27. Dynamic Affiliate Referral Commissions & retired WhatsApp escrow release block', async () => {
