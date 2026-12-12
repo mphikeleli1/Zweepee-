@@ -36,7 +36,7 @@ export async function audit(kv, waId, entry) {
 export async function requestApproval(kv, waId, { action, ref, to, text }, now = Date.now(), db = null) {
   // KV has no atomic compare-and-consume primitive. Never authorize an external
   // side effect from a KV-only approval record in a deployed Worker.
-  if (!db?.prepare && kv) {
+  if (!db?.prepare || typeof db.batch !== 'function') {
     return '🛡️ Approval is temporarily unavailable because secure single-use approval storage is not connected. Nothing has been sent or called. Please try again later.';
   }
   const approvalId = crypto.randomUUID();
@@ -81,9 +81,9 @@ export const isNo = (t) => /^\s*(no|n|nope|cancel|stop|don'?t send|do not send)\
 export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(), db = null } = {}) {
   const yes = isYes(text); const no = isNo(text);
   if (!yes && !no) return null;
-  // Preserve the in-memory fallback for isolated unit tests, but fail closed
-  // whenever a real KV binding is present without atomic D1 storage.
-  if (!db?.prepare && kv) {
+  // Every deployed approval must use the durable, atomic D1 ledger. KV and
+  // process memory are not acceptable substitutes, even when both are absent.
+  if (!db?.prepare || typeof db.batch !== 'function') {
     return { text: '🛡️ I cannot safely verify or consume that approval right now because secure single-use approval storage is unavailable. No action has been performed. Please try again later.' };
   }
   let rec = null;
