@@ -3343,6 +3343,12 @@ export default {
           FROM restaurant_order_customer_notifications
           WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
             OR (notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+        env.DB.prepare(`SELECT event_id, order_id, recipient_phone, notification_state,
+          notification_error, created_at, updated_at
+          FROM restaurant_order_cancellation_notifications
+          WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (notification_state='PROCESSING' AND updated_at<?)
           ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all()
       ]);
       return new Response(JSON.stringify({
@@ -3357,6 +3363,7 @@ export default {
         recoveryOfferNotifications: recoveryOfferNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
         restaurantOrderCustomerNotifications: restaurantOrderCustomerNotifications.results || [],
+        restaurantOrderCancellationNotifications: restaurantOrderCancellationNotifications.results || [],
         failedDeliveryReviewWorkflow: {
           failedPaidOrdersRemainVisibleWhileAnyPaymentLegNeedsReview: true,
           originalFoodPaymentRequestEndpoint: '/api/v25/food/refunds/request',
@@ -3929,6 +3936,36 @@ export default {
             WHERE event_id=? AND notification_state='PROCESSING'`)
             .bind(Date.now(), notice.event_id).run();
           console.error('[food-customer-notification] send outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
+      // Customer cancellation notices are a durable one-attempt outbox.
+      // Never rely on the cancelled customer's live WhatsApp request to notify the restaurant.
+      await env.DB.prepare(`UPDATE restaurant_order_cancellation_notifications
+        SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingCancellationNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        recipient_phone, message_text FROM restaurant_order_cancellation_notifications
+        WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 20`).all();
+      for (const notice of pendingCancellationNotices.results || []) {
+        if (!await menuService.claimRestaurantOrderCancellationNotification(notice.event_id)) continue;
+        try {
+          const exists = typeof whatsapp.checkWhatsapp === 'function'
+            ? await whatsapp.checkWhatsapp(notice.recipient_phone) : null;
+          if (exists === false) {
+            await menuService.finishRestaurantOrderCancellationNotification(
+              notice.event_id, 'REJECTED', 'OWNER_NUMBER_NOT_ON_WHATSAPP'
+            );
+            continue;
+          }
+          await whatsapp.sendMessage(notice.recipient_phone, { text: notice.message_text });
+          await menuService.finishRestaurantOrderCancellationNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishRestaurantOrderCancellationNotification(
+            notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
+          );
+          console.error('[food-order-cancellation-notice] send outcome uncertain:', error?.message || 'unknown');
         }
       }
 
