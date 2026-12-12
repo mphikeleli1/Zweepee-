@@ -601,22 +601,12 @@ export class RestaurantMenuService {
     return { restaurantId: id, confirmedAt: now };
   }
 
-  async saveConfirmedMenu({ ownerPhone, restaurantName, items, pickupAddress = null }) {
-    if (!this.db) throw new Error('Restaurant menu storage is not configured.');
-    if (!String(ownerPhone || '').trim() || !String(restaurantName || '').trim() ||
-        !Array.isArray(items) || items.length === 0 ||
-        items.some(item => !String(item?.name || '').trim() || !Number.isInteger(item?.priceCents) || item.priceCents <= 0)) {
-      throw new Error('A restaurant name and at least one valid, priced menu item are required.');
-    }
-    const now = Date.now();
-    const id = `rest_${String(ownerPhone).replace(/\D/g, '')}`;
-    await this.db.prepare(`INSERT INTO restaurant_menus (restaurant_id, owner_phone, restaurant_name, items_json, status, confirmed_at, updated_at, pickup_address)
-      VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?)
-      ON CONFLICT(owner_phone) DO UPDATE SET restaurant_name=excluded.restaurant_name, items_json=excluded.items_json,
-      pickup_address=COALESCE(excluded.pickup_address, restaurant_menus.pickup_address),
-      status='ACTIVE', confirmed_at=excluded.confirmed_at, updated_at=excluded.updated_at`)
-      .bind(id, String(ownerPhone), restaurantName, JSON.stringify(items), now, now, pickupAddress).run();
-    return { restaurantId: id, confirmedAt: now };
+  // Legacy publication is deliberately disabled. All menu publication must
+  // use saveConfirmedMenuWithApproval so the exact review and central approval
+  // are consumed atomically. Keeping this method fail-closed protects any
+  // forgotten or future caller from silently publishing without authorisation.
+  async saveConfirmedMenu() {
+    throw new Error('CENTRAL_ACTION_APPROVAL_REQUIRED: use saveConfirmedMenuWithApproval');
   }
 
 
