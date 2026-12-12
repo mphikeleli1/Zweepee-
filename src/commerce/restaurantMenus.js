@@ -1419,7 +1419,9 @@ export class RestaurantMenuService {
     const allowed = { PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, FAILED: 4 };
     const normalized = String(status || '').toUpperCase();
     const safeBookingId = String(bookingId || '').trim();
-    if (!this.db?.batch || !safeBookingId || !allowed[normalized]) {
+    // Provider identifiers are opaque, but constrain their accepted alphabet
+    // and length before they reach D1 queries or durable event identifiers.
+    if (!this.db?.batch || !/^[A-Za-z0-9._:-]{1,160}$/.test(safeBookingId) || !allowed[normalized]) {
       return { updated: false, reason: 'INVALID_STATUS' };
     }
     const row = await this.db.prepare(
