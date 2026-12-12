@@ -1,4 +1,4 @@
-import { hashApprovalPayload, reserveActionApproval, releaseActionApproval, consumeActionApproval } from '../lib/approvalLedger.js';
+import { hashApprovalPayload, reserveActionApproval, releaseActionApproval } from '../lib/approvalLedger.js';
 import { EXECUTION_STATES } from './index.js';
 
 const VALID_STATES = new Set(Object.values(EXECUTION_STATES));
