@@ -829,7 +829,8 @@ export class RestaurantMenuService {
     const row = await this.db.prepare(
       `SELECT o.*, m.paystack_subaccount_code, m.status AS restaurant_status,
               m.items_json AS current_items_json, m.confirmed_at AS menu_confirmed_at,
-              m.pickup_address AS current_pickup_address
+              m.pickup_address AS current_pickup_address,
+              m.prep_time_minutes AS restaurant_prep_time_minutes
        FROM restaurant_orders o
        JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
        WHERE o.order_id=? AND o.status='PENDING_RESTAURANT' LIMIT 1`
@@ -875,7 +876,9 @@ export class RestaurantMenuService {
       }
     }
     const result = decision === 'ACCEPTED_BY_RESTAURANT'
-      ? await this.db.prepare(`UPDATE restaurant_orders SET status=?, updated_at=?
+      ? await this.db.prepare(`UPDATE restaurant_orders SET status=?,
+          restaurant_accepted_at=?, prep_deadline_at=?,
+          prep_status='PREPARING', updated_at=?
           WHERE order_id=? AND status='PENDING_RESTAURANT' AND quote_expires_at>?
             AND EXISTS (
               SELECT 1 FROM restaurant_menus m
@@ -883,7 +886,9 @@ export class RestaurantMenuService {
                 AND m.status='ACTIVE' AND m.items_json=? AND m.confirmed_at=?
                 AND m.pickup_address=?
             )`)
-          .bind(decision, Date.now(), String(orderId), Date.now(),
+          .bind(decision, Date.now(),
+            Date.now() + Math.max(10, Math.min(180, Number(row.restaurant_prep_time_minutes) || 30)) * 60 * 1000,
+            Date.now(), String(orderId), Date.now(),
             String(row.current_items_json), Number(row.menu_confirmed_at),
             String(row.current_pickup_address || '')).run()
       : await this.db.prepare(
