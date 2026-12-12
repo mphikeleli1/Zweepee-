@@ -1510,6 +1510,9 @@ export default {
                   jobProfile: onboardingState.data || {},
                   seekerType: onboardingState.data?.seekerType
                 });
+                const cvDraftHash = Array.from(new Uint8Array(await crypto.subtle.digest(
+                  'SHA-256', new TextEncoder().encode(cvText)
+                )), byte => byte.toString(16).padStart(2, '0')).join('');
                 const pdfBytes = renderCvPdf(cvText);
                 let binary = '';
                 for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
@@ -1524,6 +1527,8 @@ export default {
                   'Your updated CV draft is attached. Review it carefully. Reply *CV APPROVED* only if accurate, or *CV NOT APPROVED* if anything is wrong.');
                 onboardingState.data ||= {};
                 onboardingState.data.cvApproval = 'PENDING_REVIEW';
+                onboardingState.data.cvDraftHash = cvDraftHash;
+                onboardingState.data.cvApprovedHash = null;
                 onboardingState.data.cvApprovedAt = null;
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
                 employmentReply = 'Your CV PDF has been sent. Please review it and reply *CV APPROVED* or *CV NOT APPROVED*. This does not submit or share a job application.';
@@ -1645,6 +1650,9 @@ export default {
                     jobProfile: stepResult.candidateProfile || {},
                     seekerType: stepResult.candidateProfile?.seekerType
                   });
+                  const cvDraftHash = Array.from(new Uint8Array(await crypto.subtle.digest(
+                    'SHA-256', new TextEncoder().encode(cvText)
+                  )), byte => byte.toString(16).padStart(2, '0')).join('');
                   let cvDelivered = false;
                   if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
                     try {
@@ -1660,6 +1668,13 @@ export default {
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
                         'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
+                      const cvReviewState = await jobOnboarding.getOnboardingState(sender);
+                      cvReviewState.data ||= {};
+                      cvReviewState.data.cvApproval = 'PENDING_REVIEW';
+                      cvReviewState.data.cvDraftHash = cvDraftHash;
+                      cvReviewState.data.cvApprovedHash = null;
+                      cvReviewState.data.cvApprovedAt = null;
+                      await jobOnboarding.saveOnboardingState(sender, cvReviewState);
                       cvDelivered = true;
                     } catch (error) {
                       console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
@@ -1691,21 +1706,29 @@ export default {
           } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'APPROVE')) {
             if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
+            } else if (onboardingState.data?.cvApproval !== 'PENDING_REVIEW' ||
+                !/^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
+              employmentReply = 'There is no current CV draft awaiting your review. Nothing has been approved. Send *send my CV* to generate a fresh draft.';
             } else {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'APPROVED';
+              onboardingState.data.cvApprovedHash = onboardingState.data.cvDraftHash;
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
+              employmentReply = 'Your exact current CV draft is approved. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
           } else if (frontDoorTasks.some(task => task.intent === 'CV_REVIEW' && String(task.entities?.action || '').toUpperCase() === 'REJECT')) {
-            if (hasSavedJobState) {
+            if (hasSavedJobState && onboardingState.data?.cvApproval === 'PENDING_REVIEW' &&
+                /^[a-f0-9]{64}$/i.test(String(onboardingState.data?.cvDraftHash || ''))) {
               onboardingState.data ||= {};
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
+              onboardingState.data.cvApprovedHash = null;
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Your current CV draft is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
+            } else {
+              employmentReply = 'There is no current CV draft awaiting review. Nothing has been changed. Send *send my CV* to generate a fresh draft.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
           } else if (frontDoorTasks.some(task => task.intent === 'JOB_APPLICATION_MANDATE' && String(task.entities?.action || '').toUpperCase() === 'REVOKE')) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
