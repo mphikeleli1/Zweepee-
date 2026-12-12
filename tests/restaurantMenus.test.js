@@ -1137,8 +1137,8 @@ test('replacement courier offer persists only for the exact paid, verified, read
     providerName: 'Picup',
     goodsSubtotalCents: 10000,
     courierCostCents: 2000,
-    courierMarginCents: 200,
-    customerTotalCents: 2200,
+    courierMarginCents: 400,
+    customerTotalCents: 2400,
     currency: 'ZAR',
     etaMinutes: 35,
     quoteExpiresAt: 500000,
@@ -1154,7 +1154,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.match(statements[0].sql, /quote_expires_at<=\?/);
   assert.doesNotMatch(statements[0].sql, /UPDATE restaurant_orders|INSERT INTO payment|COURIER_BOOKINGS_URL/);
   assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
-    ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2199
+    ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2399
   }), { created: false, reason: 'INVALID_RECOVERY_OFFER' });
   assert.equal(statements.length, 1);
 });
