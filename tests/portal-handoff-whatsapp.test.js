@@ -16,6 +16,9 @@ function portalIntent(rawText, entities = {}) {
     messageId, actorId: '27820000000', rawText, allowedIntents: INTENT_WHITELIST
   });
   assert.equal(built.ok, true);
+  assert.equal(built.envelope.tasks.length, 1);
+  assert.equal(built.envelope.tasks[0].intent, 'JOB_APPLICATIONS_STATUS');
+  for (const [key, value] of Object.entries(entities)) assert.equal(built.envelope.tasks[0].entities[key], value);
   return { envelope: built.envelope, messageId };
 }
 
