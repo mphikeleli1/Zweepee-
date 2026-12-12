@@ -4864,11 +4864,8 @@ export class WhatsAppSessionEngine {
         };
       }
 
-      if (buttonPayload.startsWith('release_escrow_')) {
-        const txId = buttonPayload.replace('release_escrow_', '');
-        const releaseResult = this.p2pEngine.buyerReleaseEscrowEarly(txId, waId);
-        return { text: releaseResult.message };
-      }
+      // Retired escrow-release buttons are deliberately ignored. Old WhatsApp
+      // messages cannot authorize a funds release through a stale button payload.
 
       if (buttonPayload.startsWith('accept_counter_')) {
         return { text: 'Your counter-offer acceptance has been recorded in this chat only. No provider has confirmed payment, courier collection or delivery, so no order or dispatch is marked active. The next step is to confirm both parties’ approval and obtain a real courier booking.' };
