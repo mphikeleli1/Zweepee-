@@ -112,7 +112,7 @@ export class WhatsAppTransportAdapter {
       throw new Error('Green-API typing indicator is not configured.');
     }
     const duration = Math.max(1000, Math.min(20000, Math.round(Number(typingTime) || 20000)));
-    const baseUrl = String(apiUrl).replace(/\\/+$/, '');
+    const baseUrl = String(apiUrl).replace(/\/+$/, '');
     const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendTyping/${encodeURIComponent(token)}`;
     const response = await this.fetchImpl(url, {
       method: 'POST',
