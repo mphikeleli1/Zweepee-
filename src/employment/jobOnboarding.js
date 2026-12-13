@@ -22,7 +22,15 @@ const QUESTIONS = {
   WORK_TYPE: 'What work arrangement are you looking for: permanent, contract, temporary, part-time, casual, internship, learnership or any?',
   AVAILABILITY: 'When could you start, and are there days or shifts you cannot work?',
   SALARY_EXPECTATION: 'What monthly pay range are you hoping for? You can say negotiable or prefer not to disclose.',
-  EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.'
+  EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.',
+  ACADEMIC_RESEARCH_PROFILE: 'Academic CV (1/8): Describe your research focus and doctoral thesis/dissertation. Include the exact title, institution, department, supervisor, completion year and a short summary if relevant. You may reply SKIP to omit details.',
+  ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2/8): List research appointments, postdoctoral roles, fellowships, research projects, methods, specialist equipment, software and datasets. Include institutions, titles and dates where possible. Reply SKIP if none.',
+  ACADEMIC_TEACHING: 'Academic CV (3/8): Describe teaching, lecturing, tutorials, curriculum design, assessment, student supervision and mentoring. Include course names, level, class sizes and dates where known. Reply SKIP if none.',
+  ACADEMIC_PUBLICATIONS: 'Academic CV (4/8): Add full citations for peer-reviewed articles, books, chapters and other scholarly outputs. Separate published, accepted, submitted, under-review and works-in-progress items clearly. Never describe an unpublished paper as published. Reply SKIP if none.',
+  ACADEMIC_FUNDING: 'Academic CV (5/8): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount (if public/relevant), year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
+  ACADEMIC_PRESENTATIONS: 'Academic CV (6/8): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.',
+  ACADEMIC_SERVICE: 'Academic CV (7/8): List editorial work, peer review, journal or conference committees, professional memberships, academic administration, community engagement and patents. Include dates and roles. Reply SKIP if none.',
+  ACADEMIC_CREDENTIALS: 'Academic CV (8/8): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website, research tools/software and relevant certifications. Reply SKIP for anything you do not want included.'
 };
 
 export function isCvReplacementCommand(text) {
@@ -145,7 +153,7 @@ export class JobSeekerOnboardingEngine {
       WORK_TYPE: 'AVAILABILITY',
       AVAILABILITY: 'SALARY_EXPECTATION',
       SALARY_EXPECTATION: 'EMPLOYMENT_MANDATE',
-      EMPLOYMENT_MANDATE: 'COMPLETED',
+      EMPLOYMENT_MANDATE: 'COMPLETED',\n      ACADEMIC_RESEARCH_PROFILE: 'ACADEMIC_RESEARCH_EXPERIENCE',\n      ACADEMIC_RESEARCH_EXPERIENCE: 'ACADEMIC_TEACHING',\n      ACADEMIC_TEACHING: 'ACADEMIC_PUBLICATIONS',\n      ACADEMIC_PUBLICATIONS: 'ACADEMIC_FUNDING',\n      ACADEMIC_FUNDING: 'ACADEMIC_PRESENTATIONS',\n      ACADEMIC_PRESENTATIONS: 'ACADEMIC_SERVICE',\n      ACADEMIC_SERVICE: 'ACADEMIC_CREDENTIALS',\n      ACADEMIC_CREDENTIALS: 'COMPLETED',
       AWAITING_CV: 'CONSTRAINT_WEEKENDS'
     };
     const stepField = {
@@ -156,7 +164,7 @@ export class JobSeekerOnboardingEngine {
       EDUCATION: 'highestEducation', LANGUAGES: 'languages', EMAIL: 'email',
       CONSTRAINT_LOCATION: 'locationAndTransport', WORK_TYPE: 'workType',
       AVAILABILITY: 'availability', SALARY_EXPECTATION: 'salaryExpectation',
-      EMPLOYMENT_MANDATE: 'applicationMandate'
+      EMPLOYMENT_MANDATE: 'applicationMandate',\n      ACADEMIC_RESEARCH_PROFILE: 'academicResearchProfile',\n      ACADEMIC_RESEARCH_EXPERIENCE: 'academicResearchExperience',\n      ACADEMIC_TEACHING: 'academicTeachingExperience',\n      ACADEMIC_PUBLICATIONS: 'academicPublications',\n      ACADEMIC_FUNDING: 'academicFunding',\n      ACADEMIC_PRESENTATIONS: 'academicPresentations',\n      ACADEMIC_SERVICE: 'academicService',\n      ACADEMIC_CREDENTIALS: 'academicCredentials'
     };
     const ask = async (requestedStep, message = QUESTIONS[requestedStep]) => {
       let candidateStep = requestedStep;
@@ -343,6 +351,40 @@ export class JobSeekerOnboardingEngine {
       return await ask('EMPLOYMENT_MANDATE');
     }
 
+    if (state.step.startsWith('ACADEMIC_')) {
+      const field = stepField[state.step];
+      state.data.academicCv ||= {};
+      const academicField = {
+        ACADEMIC_RESEARCH_PROFILE: 'thesis',
+        ACADEMIC_RESEARCH_EXPERIENCE: 'researchExperience',
+        ACADEMIC_TEACHING: 'teachingExperience',
+        ACADEMIC_PUBLICATIONS: 'peerReviewedPublications',
+        ACADEMIC_FUNDING: 'grants',
+        ACADEMIC_PRESENTATIONS: 'presentations',
+        ACADEMIC_SERVICE: 'academicService',
+        ACADEMIC_CREDENTIALS: 'referencesAndCredentials'
+      }[state.step];
+      if (field && academicField) {
+        state.data[field] = answer;
+        if (answer) state.data.academicCv[academicField] = answer;
+      }
+      if (state.step === 'ACADEMIC_CREDENTIALS') {
+        state.step = 'COMPLETED';
+        state.completedAt = Date.now();
+        await this.saveOnboardingState(waId, state);
+        return {
+          completed: true,
+          seekerType: state.seekerType || 'GENERAL',
+          candidateProfile: { ...state.data },
+          text: 'Your academic profile is saved. I can now prepare a role-specific academic CV. I will keep publication status and all supplied details exactly as provided.'
+        };
+      }
+      const next = nextStep[state.step];
+      state.step = next;
+      await this.saveOnboardingState(waId, state);
+      return { text: QUESTIONS[next] };
+    }
+
     if (state.step === 'EMPLOYMENT_MANDATE') {
       if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) {
         return { text: 'Please reply YES or NO. May mrAI search for suitable jobs and prepare applications for your approval? You will approve each application separately.' };
@@ -352,6 +394,13 @@ export class JobSeekerOnboardingEngine {
       state.data.applicationMandate = authorised;
       state.data.consentAt = authorised ? Date.now() : null;
       state.data.consentVersion = 'employment-search-and-prepare-v2';
+      const needsAcademicCv = /\\b(phd|doctorate|doctoral|dphil)\\b/i.test([state.data.qualification, state.data.highestEducation, state.data.intent].filter(Boolean).join(' ')) ||
+        /\\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\\b/i.test(String(state.data.targetRole || ''));
+      if (needsAcademicCv) {
+        state.step = 'ACADEMIC_RESEARCH_PROFILE';
+        await this.saveOnboardingState(waId, state);
+        return { text: QUESTIONS.ACADEMIC_RESEARCH_PROFILE };
+      }
       state.step = 'COMPLETED';
       state.completedAt = Date.now();
       await this.saveOnboardingState(waId, state);
