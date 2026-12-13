@@ -1117,12 +1117,27 @@ export default {
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
+          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
+          if (awaitingExistingCv) {
+            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
+            jobCvState.data ||= {};
+            jobCvState.data.pendingCvDocument = {
+              objectKey: stored.key, fileName: stored.fileName,
+              classificationSuggestion: stored.classification || null,
+              extractedTextAvailable: !!stored.extractedText
+            };
+            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+          }
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
             : null;
-          const suggestionText = stored.classification
-            ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
-            : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+          const suggestionText = awaitingExistingCv
+            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
+            : stored.classification
+              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = onboardingReply?.text
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
             : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
