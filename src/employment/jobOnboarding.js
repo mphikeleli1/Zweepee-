@@ -1104,11 +1104,6 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'GRAD_QUALIFICATION') {
       setAnswer('qualification');
-      // This is candidate-declared CV information, not independent qualification verification.
-      // Require a recognisable qualification/course name, but do not demand proof or completion wording.
-      state.data.cvVerification ||= {};
-      const exactAward = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+)\b/i.test(answer);
-      state.data.cvVerification.qualification = exactAward;
       return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
@@ -1159,8 +1154,6 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'EDUCATION') {
       setAnswer('highestEducation');
-      state.data.cvVerification ||= {};
-      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|matric|grade 12|national senior certificate|honours|honors|master'?s|doctorate)\b/i.test(answer);
       return ask('LANGUAGES');
     }
     if (state.step === 'LANGUAGES') {
@@ -1184,8 +1177,6 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'AVAILABILITY') {
       setAnswer('availability');
-      state.data.cvVerification ||= {};
-      state.data.cvVerification.availability = !!answer;
       return ask('SALARY_EXPECTATION');
     }
     if (state.step === 'SALARY_EXPECTATION') {
