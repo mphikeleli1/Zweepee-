@@ -895,7 +895,7 @@ export class JobSeekerOnboardingEngine {
         return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
       };
       if (/^done$/i.test(input)) return finish();
-      if (/^(give me options|options|help me answer|i don't know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
+      if (/^(?:(?:can you )?give me (?:some )?options?|options?|help me answer|i (?:don't|do not) know how to answer|not sure how to answer)(?: please)?[.!?]*$/i.test(input.trim())) {
         const current = interview.questions[interview.index];
         if (!current) return finish();
         interview.communicationStyle = 'GUIDED';
