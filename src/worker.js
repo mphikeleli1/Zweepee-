@@ -3437,11 +3437,15 @@ export default {
             OR e.provider_event_id IS NOT NULL
           ORDER BY COALESCE(e.received_at,r.updated_at) ASC LIMIT 100`).all(),
         env.DB.prepare(`SELECT event_id, order_id, booking_id, delivery_status,
-          notification_state, notification_error, created_at, updated_at
+          customer_phone, notification_state, notification_error,
+          owner_phone, owner_notification_state, owner_notification_error,
+          created_at, updated_at
           FROM restaurant_delivery_status_notifications
           WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
             OR (notification_state='PROCESSING' AND updated_at<?)
-          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+            OR owner_notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (owner_notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT approval_id, order_id, customer_phone, offer_state,
           customer_notice_state, customer_notice_error,
           owner_notice_state, owner_notice_error, created_at, updated_at
