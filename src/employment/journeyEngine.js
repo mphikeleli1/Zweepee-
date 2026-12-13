@@ -267,6 +267,27 @@ export class EmploymentJourneyEngine {
     return { success: true, vacancyId, verified };
   }
 
+  async updateCandidateProfile(phone, patch = {}) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    if (!phoneNumber || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return { success: false, status: 'INVALID_PROFILE_PATCH' };
+    }
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const profile = parseJson(candidate.profile_json, {});
+    for (const [key, value] of Object.entries(patch)) {
+      if (!/^(cvObjectKey|cvFileName|cvGeneratedAt|cvApproval|cvApprovedAt)$/.test(key)) continue;
+      profile[key] = value;
+    }
+    await this.db.prepare(
+      'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
+    ).bind(JSON.stringify(profile), now(), candidate.candidate_id).run();
+    return { success: true, status: 'PROFILE_UPDATED' };
+  }
+
   async getCandidateApplicationAnswers(phone) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', answers: {} };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
