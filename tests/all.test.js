@@ -1185,16 +1185,20 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   const onboarding = new JobSeekerOnboardingEngine();
 
   const q1 = await onboarding.handleJobSeekerMessage('27840001111', 'Code 10 Truck Driver looking for work');
-  assert.ok(q1.text.toLowerCase().includes('licence code'));
+  assert.ok(q1.text.toLowerCase().includes('already have a cv'));
+  const cvYes = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
+  assert.ok(cvYes.text.toLowerCase().includes('upload your existing cv'));
+  const cvSkip = await onboarding.handleJobSeekerMessage('27840001111', 'SKIP');
+  assert.ok(cvSkip.text.toLowerCase().includes('licence code'));
   const greeting = await onboarding.handleJobSeekerMessage('27840001111', 'Hi');
   assert.ok(greeting.text.startsWith('Hi!'));
-  assert.ok(greeting.text.toLowerCase().includes('licence code'), 'a greeting must repeat the current prompt without changing the saved step');
+  assert.ok(greeting.text.toLowerCase().includes('already have a cv'), 'a greeting must repeat the current prompt without changing the saved step');
 
   const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
   assert.ok(pauseRes.text.includes('progress is saved'));
 
   const resumeRes = await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
-  assert.ok(resumeRes.text.includes('Code 8'));
+  assert.ok(resumeRes.text.toLowerCase().includes('already have a cv'));
 
   const answers = [
     'Code 10', 'Yes', 'Code 10 delivery driver', 'I drove delivery trucks for three years',
@@ -1212,7 +1216,9 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
 
   const graduate = new JobSeekerOnboardingEngine();
   const first = await graduate.handleJobSeekerMessage('27840002222', 'I am a software engineer with a BSc CompSci');
-  assert.ok(first.text.includes('qualification'));
+  assert.ok(first.text.toLowerCase().includes('already have a cv'));
+  const noCv = await graduate.handleJobSeekerMessage('27840002222', 'NO');
+  assert.ok(noCv.text.includes('qualification'));
   const gradAnswers = [
     'BSc Computer Science from Wits, 2024', 'Software Engineer',
     'Two and a half years building Node.js services', 'English',
