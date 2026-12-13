@@ -934,3 +934,14 @@ test('job seeker who has no CV proceeds without being asked to upload one', asyn
   assert.equal(state.data.hasExistingCv, false);
   assert.equal(state.step, 'CONSTRAINT_WEEKENDS');
 });
+
+
+test('deterministic job-search shortcut accepts common apostrophe and spelling variants only', async () => {
+  const { isDeterministicJobSearchRequest } = await import('../src/employment/jobOnboarding.js');
+  assert.equal(isDeterministicJobSearchRequest("I'm looking for a job"), true);
+  assert.equal(isDeterministicJobSearchRequest("Im looking for a job"), true);
+  assert.equal(isDeterministicJobSearchRequest("I’m looking for a job!"), true);
+  assert.equal(isDeterministicJobSearchRequest("Find me a job"), true);
+  assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
+  assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
+});
