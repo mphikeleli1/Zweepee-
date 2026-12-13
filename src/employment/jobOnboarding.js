@@ -329,8 +329,9 @@ export class JobSeekerOnboardingEngine {
         interview.questions.splice(interview.index, 0, followUp);
       }
       state.data.workHistoryInterview = interview;
+      if (interview.index >= interview.questions.length) return finish();
       await this.saveOnboardingState(waId, state);
-      return { text: getWorkHistoryInterviewQuestion(state) || await finish() };
+      return { text: getWorkHistoryInterviewQuestion(state) };
     }
 
     const answer = SKIP.test(input) ? '' : input;
