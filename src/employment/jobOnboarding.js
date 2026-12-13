@@ -477,7 +477,7 @@ const WORK_HISTORY_BANKS = {
   ]
 };
 
-function getWorkHistoryQuestions(state = {}) {
+export function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
   // Specialist question banks are selected from the intended occupation only.
   // Candidate answers describe duties, not a change of profession.
