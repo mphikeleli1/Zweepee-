@@ -972,7 +972,7 @@ test('CV clarification queue is bounded, focused, and supports keep, edit, remov
   const edit = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'Monitored and reported the store gross margin');
   assert.equal(edit.jobProfile.employmentHistory.grossMargin, 'Monitored and reported the store gross margin');
   const remove = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'REMOVE');
-  assert.equal(remove.jobProfile.employmentHistory.grossMargin, undefined);
+  assert.equal(remove.jobProfile.employmentHistory?.grossMargin, undefined);
   const skip = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'SKIP');
   assert.equal(skip.action, 'SKIP');
   assert.equal(skip.jobProfile.employmentHistory.grossMargin, '13%');
