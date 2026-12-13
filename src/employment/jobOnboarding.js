@@ -491,7 +491,7 @@ function getWorkHistoryQuestions(state = {}) {
     ['sales', /\b(sales|account executive|business development|key account manager|sales representative)\b/i],
     ['fitness', /\b(personal trainer|fitness instructor|fitness coach|strength and conditioning|gym manager|group exercise|wellness coach)\b/i],
     ['property', /\b(property manager|property portfolio manager|property management|facilities manager|building manager|estate manager|body corporate|sectional title|residential portfolio|commercial property manager)\b/i],
-    ['sports', /\b(sports coach|coach|athlete|sports administrator|sports manager|referee|umpire|scout|performance analyst|sports scientist|sports development)\b/i],
+    ['sports', /\b(sports|sports coach|coach|athlete|sports administrator|sports manager|referee|umpire|scout|performance analyst|sports scientist|sports development)\b/i],
     ['technology', /\b(product manager|product owner|ux designer|ui designer|user experience|user interface|machine learning|artificial intelligence|ai engineer|data scientist|database administrator|solutions architect|technical architect|telecommunications|telecoms|platform engineer|site reliability|technical support)\b/i],
     ['realEstate', /\b(real estate|estate agent|property practitioner|property broker|letting agent|leasing consultant|property sales|commercial broker|property valuer)\b/i],
     ['construction', /\b(construction|quantity surveyor|site agent|site manager|foreman|contracts manager|estimator|construction supervisor|construction planner)\b/i],
@@ -508,10 +508,28 @@ function getWorkHistoryQuestions(state = {}) {
     ['trades', /\b(electrician|plumber|welder|carpenter|artisan|mechanic|technician|fitter|boilermaker|maintenance technician)\b/i],
     ['hospitality', /\b(hotel|hospitality|chef|restaurant manager|waiter|tourism|event manager|front office)\b/i]
   ];
-  const matched = rules.find(([, pattern]) => pattern.test(role));
-  const bank = matched ? matched[0] : 'general';
-  const questions = WORK_HISTORY_BANKS[bank].map(([field, prompt]) => ({ field, prompt }));
-  if (bank === 'general') {
+  // Hybrid roles can belong to more than one profession. Include each
+  // clearly matched specialist module rather than silently dropping disciplines.
+  const matchedBanks = [...new Set(rules.filter(([, pattern]) => pattern.test(role)).map(([bank]) => bank))];
+  const bankNames = matchedBanks.length ? matchedBanks : ['general'];
+  const seenFields = new Set();
+  const questions = bankNames.flatMap(bank => WORK_HISTORY_BANKS[bank])
+    .filter(([field]) => {
+      if (seenFields.has(field)) return false;
+      seenFields.add(field);
+      return true;
+    })
+    .map(([field, prompt]) => ({ field, prompt }));
+
+  // Work experience includes formal, informal and unpaid routes into work.
+  const workArrangementQuestion = {
+    field: 'workArrangement',
+    prompt: 'How was this work arranged: permanent or temporary employment, contract, self-employment or your own business, freelance or gig work, seasonal work, informal work, apprenticeship, internship, volunteering or unpaid work? You can describe another arrangement.'
+  };
+  const datesIndex = questions.findIndex(item => item.field === 'dates');
+  questions.splice(datesIndex >= 0 ? datesIndex + 1 : 1, 0, workArrangementQuestion);
+
+  if (!matchedBanks.length) {
     const roleName = String(profile.targetRole || 'your role').trim();
     questions.splice(3, 0, {
       field: 'roleSpecificWork',
@@ -529,9 +547,10 @@ function getWorkHistoryQuestions(state = {}) {
   return questions;
 }
 
-function getAdaptiveFollowUp(question, answer) {
+function getAdaptiveFollowUp(question, answer, profile = {}) {
   const value = String(answer || '').trim();
-  if (!value || SKIP.test(value)) return null;
+  if (!value || SKIP.test(value) || /^(no|n|none|not applicable|n\/a)$/i.test(value)) return null;
+  const roleName = String(profile.targetRole || profile.intent || 'this occupation').trim();
   const yesOnly = /^(yes|y|yeah|yep|occasionally|sometimes|assisted|helped)$/i.test(value);
   if (yesOnly) {
     const prompts = {
@@ -566,6 +585,20 @@ function getAdaptiveFollowUp(question, answer) {
   }
   if (question.field === 'decisionAuthority' && /\b(assist|help|recommend|insight|senior)\b/i.test(value)) {
     return { field: 'approvalBoundary', prompt: 'Which decisions did senior management retain final approval over, and what decisions could you make without asking them?' };
+  }
+  // Short or generic descriptions deserve a concrete, supportive probe.
+  if (value.split(/\s+/).filter(Boolean).length <= 2) {
+    return {
+      field: question.field + 'Example',
+      prompt: 'For ' + roleName + ', could you give one real example of that work? What was the task or situation, what did you personally do, and what happened?'
+    };
+  }
+  if (/\b(managed|handled|responsible for|in charge of|oversaw|worked on)\b/i.test(value) &&
+      !/\b(i personally|i independently|my responsibility|i was authorised|i approved)\b/i.test(value)) {
+    return {
+      field: question.field + 'PersonalScope',
+      prompt: 'When you say "' + value.slice(0, 180) + '", what did you personally do in ' + roleName + '? Which parts did you own, support or escalate to someone else?'
+    };
   }
   return null;
 }
@@ -734,7 +767,7 @@ export class JobSeekerOnboardingEngine {
       const question = interview.questions[interview.index];
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
-      const followUp = getAdaptiveFollowUp(question, input);
+      const followUp = getAdaptiveFollowUp(question, input, state.data);
       interview.index += 1;
       if (followUp && !Object.prototype.hasOwnProperty.call(interview.answers, followUp.field) &&
           !interview.questions.some(item => item.field === followUp.field)) {
