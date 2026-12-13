@@ -1777,13 +1777,15 @@ export default {
                   else onboardingState.data.cvDocumentId = reviewDocumentId;
                 }
               }
-              const registryApproval = candidateIdentityId && reviewDocumentId
-                ? await approveCandidateCvDraft({ db: env.DB, identityId: candidateIdentityId, documentId: reviewDocumentId, candidateConfirmed: true })
-                : { success: false, status: 'CV_DRAFT_NOT_REGISTERED' };
               const hasPendingReplacement = !!onboardingState.data.pendingCvObjectKey &&
                 onboardingState.data.pendingCvApproval === 'PENDING_REVIEW';
               const hasInitialReviewDraft = !!onboardingState.data.cvObjectKey &&
                 onboardingState.data.cvApproval === 'PENDING_REVIEW';
+              const registryApproval = hasPendingReplacement || hasInitialReviewDraft
+                ? (candidateIdentityId && reviewDocumentId
+                  ? await approveCandidateCvDraft({ db: env.DB, identityId: candidateIdentityId, documentId: reviewDocumentId, candidateConfirmed: true })
+                  : { success: false, status: 'CV_DRAFT_NOT_REGISTERED' })
+                : { success: false, status: 'NO_PENDING_REVIEW_DRAFT' };
               if (!hasPendingReplacement && !hasInitialReviewDraft) {
                 employmentReply = 'There is no CV draft awaiting your approval. Your saved CV status has not changed. Send *regenerate my CV* if you want a new review draft.';
               } else if (!registryApproval.success) {
@@ -1793,6 +1795,7 @@ export default {
                   onboardingState.data.previousCvObjectKey = onboardingState.data.cvObjectKey || null;
                   onboardingState.data.previousCvFileName = onboardingState.data.cvFileName || null;
                   onboardingState.data.cvObjectKey = onboardingState.data.pendingCvObjectKey;
+                  onboardingState.data.cvDocumentId = reviewDocumentId;
                   onboardingState.data.cvFileName = onboardingState.data.pendingCvFileName || 'mrAI-CV.pdf';
                   onboardingState.data.cvGeneratedAt = onboardingState.data.pendingCvGeneratedAt || Date.now();
                   onboardingState.data.pendingCvObjectKey = null;
@@ -1819,6 +1822,18 @@ export default {
               onboardingState.data ||= {};
               const rejectingPendingDraft = !!onboardingState.data.pendingCvObjectKey;
               if (rejectingPendingDraft) {
+                const candidateIdentityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+                const pendingDocumentId = onboardingState.data.pendingCvDocumentId;
+                if (candidateIdentityId && pendingDocumentId) {
+                  const rejected = await rejectCandidateCvDraft({
+                    db: env.DB, identityId: candidateIdentityId,
+                    documentId: pendingDocumentId, candidateConfirmed: true
+                  });
+                  if (!rejected.success) {
+                    employmentReply = 'I could not update the CV review record safely. Your saved CV and its approval status are unchanged. Please try again.';
+                  }
+                }
+                if (!employmentReply) {
                 onboardingState.data.pendingCvObjectKey = null;
                 onboardingState.data.pendingCvFileName = null;
                 onboardingState.data.pendingCvGeneratedAt = null;
@@ -1829,6 +1844,7 @@ export default {
                   pendingCvGeneratedAt: null, pendingCvApproval: 'CHANGES_REQUESTED'
                 });
                 employmentReply = 'The new CV draft has been rejected. Your previous saved CV and its approval status are unchanged. Nothing has been shared with an employer.';
+                }
               } else {
                 onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
                 onboardingState.data.cvApprovedAt = null;
