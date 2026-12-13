@@ -92,6 +92,18 @@ test('operations review includes stale courier-failure customer and owner notice
   assert.ok(review.includes("courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?"));
 });
 
+test('operations review includes pending and uncertain restaurant owner delivery-status notices', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const reviewStart = source.indexOf("const staleBefore = Date.now() - 5 * 60 * 1000;");
+  const reviewEnd = source.indexOf("status: 'read_only_review'", reviewStart);
+  assert.ok(reviewStart >= 0 && reviewEnd > reviewStart);
+  const review = source.slice(reviewStart, reviewEnd);
+  assert.match(review, /owner_phone, owner_notification_state, owner_notification_error/);
+  assert.match(review, /owner_notification_state IN \\('PENDING','UNCERTAIN','REJECTED'\\)/);
+  assert.match(review, /owner_notification_state='PROCESSING' AND updated_at<\\?/);
+  assert.match(review, /\\.bind\\(staleBefore, staleBefore\\)\\.all\\(\\)/);
+});
+
 test('restaurant preparation notices use independent five-minute claim timestamps', async () => {
   const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
   const migration = await readFile(
