@@ -338,7 +338,7 @@ export function isCvDeliveryCommand(value) {
 /** Explicitly request a fresh review draft from the saved job-seeker profile. */
 export function isCvRegenerationCommand(value) {
   const text = String(value || '').trim().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ');
-  return /^(?:(?:please )?(?:regenerate|rebuild|redo|rewrite|refresh|improve|fix|change|update) (?:my )?cv|(?:please )?(?:make|create) (?:me )?(?:a )?(?:new|better|professional) cv|update my cv draft)$/i.test(text);
+  return /^(?:(?:please )?(?:regenerate|rebuild|redo|rewrite|refresh|improve|fix|change|update) (?:my )?cv|(?:please )?(?:make|create) (?:me )?(?:a )?(?:new|better|professional) cv|make (?:my )?cv better|generate (?:me )?(?:a )?cv|update my cv draft)$/i.test(text);
 }
 
 /** Recognise candidate rejection, including a short reply to the review prompt. */
