@@ -246,7 +246,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Software Developer', /IT specialism/i],
     ['Electrician', /trade or technical specialisation/i],
     ['Hotel Operations Manager', /hospitality environment/i],
-    ['Renewable Energy Project Developer', /industry, workplace/i]
+    ['Renewable Energy Project Developer', /role as Renewable Energy Project Developer/i]
   ];
   for (const [targetRole, expected] of profiles) {
     const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager'].includes(targetRole) ? 0 : 3;
