@@ -720,3 +720,60 @@ test('store manager broad answers do not reopen already-covered stock, staff and
   assert.equal(state.data.workHistoryInterview.questions.some(q => /^responsibilityArea_/.test(q.field)), false);
   assert.match(getWorkHistoryInterviewQuestion(state), /Which best describes your work|What were your employment dates|How was this work arranged/i);
 });
+
+
+test('Store Manager interview options stay practical and role-specific', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const department = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Store Manager',
+    workHistoryInterview: { index: 0, answers: {}, questions: [
+      { field: 'departmentAndProducts', prompt: 'Which department or product areas did you look after?' }
+    ] }
+  } });
+  assert.match(department, /grocery; fresh produce; liquor; general merchandise/i);
+  const accounts = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Store Manager',
+    workHistoryInterview: { index: 0, answers: {}, questions: [
+      { field: 'accountManagement', prompt: 'Which wholesale account duties did you handle?' }
+    ] }
+  } });
+  assert.match(accounts, /quotations; bulk orders; customer discounts; credit accounts/i);
+  assert.doesNotMatch(department + accounts, /HRIS|ATS|succession planning|executives did you advise/i);
+});
+
+test('Store Manager role selection ignores incidental HR wording in intent and experience', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const outputs = [];
+  for (let index = 0; index < 30; index += 1) {
+    outputs.push(getWorkHistoryInterviewQuestion({ data: {
+      targetRole: 'Store Manager',
+      intent: 'I have HR experience and want a job managing staff',
+      experienceAndSkills: 'I supervised stock, checked HR issues and tracked daily sales.',
+      workHistoryInterview: { index, answers: {} }
+    } }));
+  }
+  assert.doesNotMatch(outputs.filter(Boolean).join(' '), /HRIS|ATS|succession planning|executives did you advise/i);
+});
+
+test('a legacy Store Manager session discards a stale HR specialist question before recording the next answer', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000093';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 1, answers: { employerAndTitle: 'Bexzone, Store Manager' },
+      questions: [
+        { field: 'employerAndTitle', prompt: 'Employer?' },
+        { field: 'hrLearningPerformance', prompt: 'Did you manage succession planning?' },
+        { field: 'stockManagement', prompt: 'Which stock duties did you handle?' }
+      ]
+    } }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Performance reviews');
+  assert.match(response.text, /stock duties/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.answers.hrLearningPerformance, undefined);
+  assert.equal(state.data.workHistoryInterview.answers.stockManagement, undefined);
+  assert.equal(state.data.workHistoryInterview.index, 1);
+});
