@@ -145,13 +145,20 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
   const skillsSummary = prepared.skills.length
-    ? 'Knowledge of ' + (prepared.skills.length === 1 ? prepared.skills[0].toLowerCase() :
+    ? 'knowledge of ' + (prepared.skills.length === 1 ? prepared.skills[0].toLowerCase() :
       prepared.skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + prepared.skills[prepared.skills.length - 1].toLowerCase())
     : '';
+  const generatedProfileParts = [];
+  if (prepared.experience) generatedProfileParts.push(prepared.experience.replace(/\.$/, ''));
+  if (skillsSummary) {
+    if (generatedProfileParts.length) generatedProfileParts[0] += ' and ' + skillsSummary;
+    else generatedProfileParts.push(skillsSummary.charAt(0).toUpperCase() + skillsSummary.slice(1));
+  }
+  if (qualification) generatedProfileParts.push('Qualification: ' + qualification);
+  if (role) generatedProfileParts.push('Seeking a ' + role + ' opportunity');
+  const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
-    isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) :
-    [prepared.experience, skillsSummary, qualification ? 'Qualification: ' + qualification + '.' : '',
-      role ? 'Seeking a ' + role + ' opportunity.' : ''].filter(Boolean).join(' ').replace(/\\. Knowledge/i, ' and knowledge');
+    isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
   if (profile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', profile, '');
 
   if (academic) {
