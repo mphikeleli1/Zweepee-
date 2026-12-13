@@ -77,4 +77,4 @@ export function stepFlow(rb, state, input) {
 export function reask(rb, state) { return nextPrompt(rb, state, 'Okay, let\'s carry on.\n\n').text; }
 
 /** True when a message looks like a NEW question or request rather than an answer. */
-export const looksLikeNewRequest = (text) => /^\s*(who|what|when|where|why|how|which|menu|help|can you|could you)\b|\?\s*$/i.test(String(text || ''));
+export const looksLikeNewRequest = (text) => /^\s*(who|what|when|where|why|how|which|menu|help|can you|could you|find(?:\s+me)?|hire|book|search(?:\s+for)?|locate|recommend|show(?:\s+me)?|get(?:\s+me)?)\b|\?\s*$/i.test(String(text || ''));
