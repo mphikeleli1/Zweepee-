@@ -25,6 +25,10 @@ const QUESTIONS = {
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.'
 };
 
+export function isCvReplacementCommand(text) {
+  return /^(?:replace|update) my cv$/i.test(String(text || '').trim().replace(/[.!?]+$/, ''));
+}
+
 export function isDeterministicJobSearchRequest(text) {
   const input = String(text || '').replace(/[.!?]+$/, '').trim();
   return /^(?:i(?:['’]?m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(input);
@@ -228,6 +232,13 @@ export class JobSeekerOnboardingEngine {
     if (state.step === 'AWAITING_CV_CONFIRMATION') {
       if (!/^cv$/i.test(input) && !/^other$/i.test(input)) {
         return { text: QUESTIONS.AWAITING_CV_CONFIRMATION };
+      }
+      if (state.data.cvReplacementPending === true && /^other$/i.test(input)) {
+        delete state.data.cvReplacementPending;
+        delete state.data.pendingCvDocument;
+        state.step = 'COMPLETED';
+        await this.saveOnboardingState(waId, state);
+        return { text: 'No problem. I have cancelled the CV replacement. Your existing saved CV and its approval status are unchanged.' };
       }
       state.data.hasExistingCv = /^cv$/i.test(input);
       if (state.data.hasExistingCv) state.data.cvDocumentConfirmed = true;
