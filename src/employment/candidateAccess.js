@@ -56,7 +56,7 @@ export async function getCandidateIdentityProfile({ db, identityId } = {}) {
     FROM employment_candidate_identities WHERE identity_id=? LIMIT 1`).bind(identityId).first();
   if (!row || row.status !== 'ACTIVE') return { success: false, status: 'CANDIDATE_NOT_FOUND' };
   return { success: true, status: 'PROFILE_FOUND', identityId: row.identity_id,
-    fullName: row.full_name, profile: parseJson(row.profile_json, {}), createdAt: row.created_at, updatedAt: row.updated_at };
+    fullName: row.full_name, profile: (() => { try { const value = JSON.parse(row.profile_json || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } })(), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 export async function updateCandidateIdentityProfile({ db, identityId, fullName, profilePatch, now = Date.now() } = {}) {
