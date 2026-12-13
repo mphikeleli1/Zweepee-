@@ -1142,15 +1142,18 @@ export default {
           }
           messageText = extracted.text;
         }
-        // Every free-form WhatsApp text message must pass through AI interpretation.
-        // AI receives the current journey context, but that context is data, not authority.
+        // AI is used for intent discovery, but an exact supported public restaurant
+        // request is already a grounded deterministic signal. Do not make the user
+        // wait for a model call before the existing restaurant journey asks for area.
         const incomingForIntent = String(messageText || '').trim();
+        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
+          isRecognizedPublicRestaurantRequest(incomingForIntent);
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
@@ -1171,11 +1174,6 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
-        // Known public restaurant names are deterministic intent signals. Let the
-        // existing restaurant journey ask for the user's area when AI classification
-        // is unavailable; this does not fetch a menu or initiate an order.
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
