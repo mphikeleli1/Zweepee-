@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from '../src/employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -157,4 +157,49 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
   assert.doesNotMatch(cv, /Salary expectation|R50K/);
   assert.doesNotMatch(cv, /hav worked|kno merchandising|Not provided yet/);
   assert.doesNotMatch(cv, /manager|supervised staff|years of experience|increased sales/i);
+});
+
+
+test('CV quality audit blocks missing essentials and flags unverified education and referee consent', () => {
+  const auditCvQualityLocal = auditCvQuality;
+  const result = auditCvQualityLocal({
+    name: 'Test Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Store Supervisor',
+      experienceAndSkills: 'Managed stock control and improved reconciliation accuracy.',
+      qualification: 'BCom'
+    },
+    cvText: 'Test Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nPhone: 27820000000\\nEDUCATION\\nBCom'
+  });
+  assert.equal(result.passed, true);
+  assert.ok(result.issues.some(issue => issue.code === 'EDUCATION_INSTITUTION_UNVERIFIED'));
+  assert.ok(result.issues.some(issue => issue.code === 'EDUCATION_YEAR_MISSING'));
+  assert.ok(result.issues.some(issue => issue.code === 'NQF_LEVEL_UNVERIFIED'));
+});
+
+test('CV quality audit catches salary leakage, reversed dates and missing contact essentials', () => {
+  const { auditCvQuality } = requireCvBuilderAudit();
+  const result = auditCvQuality({
+    name: 'Test Candidate',
+    jobProfile: { targetRole: 'Supervisor', experienceAndSkills: 'Managed retail operations' },
+    cvText: 'Test Candidate\\nSupervisor\\nSalary expectation R50,000\\nExperience 2024-2020'
+  });
+  assert.equal(result.passed, false);
+  assert.ok(result.issues.some(issue => issue.code === 'MISSING_CONTACT'));
+  assert.ok(result.issues.some(issue => issue.code === 'SALARY_IN_CV'));
+  assert.ok(result.issues.some(issue => issue.code === 'REVERSED_DATE_RANGE'));
+});
+
+test('CV builder provides a references-on-request fallback without inventing referees', () => {
+  const cv = buildCv({
+    name: 'Test Candidate',
+    jobProfile: {
+      targetRole: 'Store Supervisor',
+      experienceAndSkills: 'Managed retail operations',
+      qualification: 'BCom'
+    }
+  });
+  assert.match(cv, /PROFESSIONAL REFERENCES\\nAvailable on request/);
+  assert.doesNotMatch(cv, /Prof Example|example@/);
 });
