@@ -44,6 +44,7 @@ import { saveJobResume } from './employment/resumeStorage.js';
 
 import { buildCv, buildMasterCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
+import { renderCvDocx } from './employment/cvDocx.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
@@ -466,19 +467,23 @@ export default {
     const path = url.pathname;
     const method = request.method;
 
-    // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
-    const cvDownloadMatch = path.match(/^\/employment\/cv-download\/([a-f0-9]{64})$/);
+    // Short-lived bearer URLs for generated candidate CVs; document bytes remain in private KV.
+    const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-docx)?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
+      const isDocxDownload = path.includes('cv-download-docx/');
       const resumeStore = getCvStorage(env);
-      const encoded = await resumeStore?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
+      const encoded = await resumeStore?.get?.(`${isDocxDownload ? 'generated-docx' : 'generated-cv'}/${cvDownloadMatch[1]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       try {
         const raw = atob(encoded);
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        const fileName = isDocxDownload ? 'mrAI-CV.docx' : 'mrAI-CV.pdf';
         return new Response(bytes, { headers: {
-          'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="mrAI-CV.pdf"',
+          'Content-Type': isDocxDownload
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : 'application/pdf',
+          'Content-Disposition': `attachment; filename="${fileName}"`,
           'Cache-Control': 'private, no-store, max-age=0',
           'X-Content-Type-Options': 'nosniff'
         }});
@@ -1568,9 +1573,14 @@ export default {
                   if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
+                      const docxBytes = renderCvDocx(cvText);
                       let binary = '';
+                      let docxBinary = '';
                       for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
                         binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
+                      }
+                      for (let offset = 0; offset < docxBytes.length; offset += 0x8000) {
+                        docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
                       }
                       const masterCvText = buildMasterCv({
                         name: baseProfile.name,
@@ -1580,32 +1590,52 @@ export default {
                         seekerType: stepResult.candidateProfile?.seekerType
                       });
                       const masterPdfBytes = renderCvPdf(masterCvText);
+                      const masterDocxBytes = renderCvDocx(masterCvText);
                       let masterBinary = '';
+                      let masterDocxBinary = '';
                       for (let offset = 0; offset < masterPdfBytes.length; offset += 0x8000) {
                         masterBinary += String.fromCharCode(...masterPdfBytes.subarray(offset, offset + 0x8000));
+                      }
+                      for (let offset = 0; offset < masterDocxBytes.length; offset += 0x8000) {
+                        masterDocxBinary += String.fromCharCode(...masterDocxBytes.subarray(offset, offset + 0x8000));
                       }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
                       const masterToken = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                      const docxToken = [...crypto.getRandomValues(new Uint8Array(32))]
+                        .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                      const masterDocxToken = [...crypto.getRandomValues(new Uint8Array(32))]
+                        .map(byte => byte.toString(16).padStart(2, '0')).join('');
                       const resumeStore = getCvStorage(env);
                       const cvBytesBase64 = btoa(binary);
+                      const docxBytesBase64 = btoa(docxBinary);
                       const masterCvBytesBase64 = btoa(masterBinary);
+                      const masterDocxBytesBase64 = btoa(masterDocxBinary);
                       const durableCvKey = `candidate-cv/${token}`;
                       const durableMasterCvKey = `candidate-master-cv/${masterToken}`;
+                      const durableDocxKey = `candidate-cv-docx/${docxToken}`;
+                      const durableMasterDocxKey = `candidate-master-cv-docx/${masterDocxToken}`;
                       await resumeStore.put(durableCvKey, cvBytesBase64);
                       await resumeStore.put(durableMasterCvKey, masterCvBytesBase64);
+                      await resumeStore.put(durableDocxKey, docxBytesBase64);
+                      await resumeStore.put(durableMasterDocxKey, masterDocxBytesBase64);
                       await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
+                      await resumeStore.put(`generated-docx/${docxToken}`, docxBytesBase64, { expirationTtl: 600 });
                       stepResult.candidateProfile.cvObjectKey = durableCvKey;
                       stepResult.candidateProfile.cvFileName = 'mrAI-Application-CV.pdf';
                       stepResult.candidateProfile.cvGeneratedAt = Date.now();
                       stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.cvApprovedAt = null;
+                      stepResult.candidateProfile.cvDocxObjectKey = durableDocxKey;
+                      stepResult.candidateProfile.cvDocxFileName = 'mrAI-Application-CV.docx';
                       stepResult.candidateProfile.masterCvObjectKey = durableMasterCvKey;
                       stepResult.candidateProfile.masterCvFileName = 'mrAI-Master-CV.pdf';
                       stepResult.candidateProfile.masterCvGeneratedAt = Date.now();
                       stepResult.candidateProfile.masterCvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.masterCvApprovedAt = null;
+                      stepResult.candidateProfile.masterCvDocxObjectKey = durableMasterDocxKey;
+                      stepResult.candidateProfile.masterCvDocxFileName = 'mrAI-Master-CV.docx';
                       await jobOnboarding.saveOnboardingState(sender, {
                         ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
                       });
@@ -1613,14 +1643,20 @@ export default {
                         cvObjectKey: durableCvKey, cvFileName: 'mrAI-Application-CV.pdf',
                         cvGeneratedAt: stepResult.candidateProfile.cvGeneratedAt,
                         cvApproval: 'PENDING_REVIEW', cvApprovedAt: null,
+                        cvDocxObjectKey: durableDocxKey, cvDocxFileName: 'mrAI-Application-CV.docx',
                         masterCvObjectKey: durableMasterCvKey,
                         masterCvFileName: 'mrAI-Master-CV.pdf',
                         masterCvGeneratedAt: stepResult.candidateProfile.masterCvGeneratedAt,
-                        masterCvApproval: 'PENDING_REVIEW', masterCvApprovedAt: null
+                        masterCvApproval: 'PENDING_REVIEW', masterCvApprovedAt: null,
+                        masterCvDocxObjectKey: durableMasterDocxKey,
+                        masterCvDocxFileName: 'mrAI-Master-CV.docx'
                       });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
-                      await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
-                        'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
+                      await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-Application-CV.pdf',
+                        'Your application CV is attached as a PDF. I am also sending an editable Word copy. Your separate master CV is saved independently. Check every detail and reply *CV APPROVED* only if accurate, or *CV NOT APPROVED* if not. Nothing is shared with an employer without your separate approval.');
+                      const docxUrl = new URL(`/employment/cv-download-docx/${docxToken}`, request.url).toString();
+                      await transportAdapter.sendGreenApiFile(sender, docxUrl, 'mrAI-Application-CV.docx',
+                        'Editable Word version of your application CV.');
                       cvDelivered = true;
                     } catch (error) {
                       console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
