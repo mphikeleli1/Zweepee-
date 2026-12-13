@@ -217,6 +217,46 @@ export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
 }
 
 /**
+ * Resolve a candidate's reference to one exact employer screening question.
+ * Number references are exact; text references must identify a single question.
+ */
+export function resolveApplicationPackQuestion(pack = {}, target = '') {
+  const questions = Array.isArray(pack.screeningAnswers) ? pack.screeningAnswers : [];
+  const value = clean(target).toLowerCase();
+  if (!value || !questions.length) return { success: false, reason: 'QUESTION_NOT_FOUND' };
+  const number = value.match(/^(?:question\\s*)?#?([1-9]\\d*)$/i);
+  if (number) {
+    const index = Number(number[1]) - 1;
+    return index < questions.length
+      ? { success: true, questionNumber: index + 1, question: questions[index].question }
+      : { success: false, reason: 'QUESTION_NOT_FOUND' };
+  }
+  const normal = (text) => clean(text).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  const needle = normal(value);
+  const matches = questions.map((item, index) => ({ item, index, question: normal(item.question) }))
+    .filter(({ question }) => question.includes(needle) || needle.includes(question));
+  if (matches.length === 1) return { success: true, questionNumber: matches[0].index + 1, question: matches[0].item.question };
+  return { success: false, reason: matches.length > 1 ? 'AMBIGUOUS_QUESTION' : 'QUESTION_NOT_FOUND',
+    choices: questions.map((item, index) => ({ questionNumber: index + 1, question: item.question })) };
+}
+
+/**
+ * Replace only the selected answer, retaining a private audit trail and
+ * invalidating the previous review so the candidate must inspect the new pack.
+ */
+export function correctApplicationPackAnswer(pack = {}, questionNumber, answer) {
+  const index = Number(questionNumber) - 1;
+  const previous = pack.screeningAnswers?.[index]?.answer || null;
+  const result = recordApplicationPackAnswer(pack, questionNumber, answer);
+  if (!result.success) return result;
+  const answers = result.pack.screeningAnswers.map((item, i) => i === index
+    ? { ...item, answerHistory: [...(Array.isArray(item.answerHistory) ? item.answerHistory : []),
+      ...(previous ? [{ answer: previous, replacedAt: new Date().toISOString() }] : [])] }
+    : item);
+  return { ...result, pack: { ...result.pack, screeningAnswers: answers, readyForSubmission: result.pack.readyForSubmission } };
+}
+
+/**
  * Match employer document requirements only to documents the candidate has
  * explicitly classified. Similar wording is handled through a small,
  * deterministic vocabulary; unknown requirements are never guessed.

@@ -26,7 +26,7 @@ export const INTENT_WHITELIST = Object.freeze([
   'FOOD_GROCERY_ORDER', 'RETAIL_SHOPPING', 'GIFT_OR_DELIVERY_TO_OTHER', 'JOB_SEEKING', 'CV_REQUEST',
   'GOV_APPLICATION', 'NSFAS', 'SASSA', 'TRADES_HIRE', 'LEGAL_HELP', 'HEALTH_REFERRAL', 'TRAVEL_BOOKING',
   'MOVING_TRANSPORT', 'SELL_ITEM', 'BUY_USED_ITEM', 'TAX_SARS', 'BUSINESS_HELP', 'BUSINESS_REGISTRATION',
-  'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'SMALL_TALK_GREETING', 'OTHER'
+  'WORK_ASSISTANT', 'INSURANCE', 'MONEY_PAYMENTS', 'COMPLAINT_DISPUTE', 'APPLICATION_ANSWER_CORRECTION', 'SMALL_TALK_GREETING', 'OTHER'
 ]);
 
 /** Parse explicit task selection commands without interpreting free-form messages. */
@@ -57,6 +57,7 @@ export function buildMessages(userText, context = null) {
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
     'Distinguish CV delivery from CV editing and CV rebuilding. "Send my CV again", "resend my CV", "I need another copy" or equivalent means retrieve and send the existing approved CV; it does NOT mean edit or regenerate it. "Change my CV", "fix my CV", "make my CV better", "rewrite my CV" or equivalent means a requested update and must NOT be treated as a delivery request. "Make me a new CV", "rebuild my CV" or "regenerate my CV" means create a fresh review draft from the saved candidate profile. Preserve this operation distinction in entities.operation; never infer that a new draft is approved or may be shared.',
     'If the user asks to send a CV but there is no approved CV available, explain that and offer to prepare a new review draft; do not silently generate and send one.',
+    'When a candidate wants to change, correct, replace, edit, or revisit an answer already supplied to an employer screening question for an existing application, classify as APPLICATION_ANSWER_CORRECTION. Understand natural wording, slang, and South African languages; do not require a fixed phrase. Preserve a clearly stated question number in entities.question_number and a distinctive phrase identifying the employer question in entities.question_target. Do not invent a number or target. This intent requests correction only; it is not an answer and does not approve, submit, or share the application.',
 
     'Example input: "Please change my CV and add my new job at Shoprite"',
     'Example output: {"language":"en","tasks":[{"intent":"CV_REQUEST","summary":"update CV with a new Shoprite job","evidence":"change my CV and add my new job at Shoprite","entities":{"operation":"change and add work history","section":"work experience","change":"new job at Shoprite"},"missing":["job title","dates","main duties"],"confidence":0.98}],"clarifying_question":"What was your job title, when did you work there, and what were your main duties?"}',

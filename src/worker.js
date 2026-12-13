@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
-import { buildApplicationPack, recordApplicationPackAnswer } from './employment/professionalCareer.js';
+import { buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer } from './employment/professionalCareer.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -2224,7 +2224,32 @@ export default {
               const activePackRaw = activePackKeyForRef ? await env?.USERS_KV?.get?.(activePackKeyForRef) : null;
               let activePackRecord = null;
               try { activePackRecord = activePackRaw ? JSON.parse(activePackRaw) : null; } catch {}
-              if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
+              const correctionTask = frontDoorTasks.find(task => task.intent === 'APPLICATION_ANSWER_CORRECTION' && task.confidence >= 0.6);
+              if (activePackRecord?.awaitingCorrectionIndex && isActiveJourneyAnswer) {
+                const corrected = correctApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingCorrectionIndex, incoming);
+                if (!corrected.success) {
+                  employmentReply = 'I could not safely save that replacement answer. Please send the corrected answer in your own words.';
+                } else {
+                  activePackRecord.pack = corrected.pack;
+                  delete activePackRecord.awaitingCorrectionIndex;
+                  activePackRecord.reviewedAt = null;
+                  await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
+                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${corrected.pack.screeningAnswers.findIndex(item => item.answer === incoming) + 1}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *PACK REVIEWED ${activePackRef}* before approval.`;
+                }
+              } else if (correctionTask && activePackRecord?.pack?.screeningAnswers?.length) {
+                const target = correctionTask.entities?.question_number || correctionTask.entities?.question_target || '';
+                const resolved = resolveApplicationPackQuestion(activePackRecord.pack, target);
+                if (!resolved.success) {
+                  employmentReply = resolved.choices?.length
+                    ? 'Which employer question do you want to correct? Reply with its number:\\n' + resolved.choices.map(item => `${item.questionNumber}. ${item.question}`).join('\\n')
+                    : `I could not identify the employer question. Please tell me its number or quote part of the question. Nothing has changed.`;
+                } else {
+                  activePackRecord.awaitingCorrectionIndex = resolved.questionNumber;
+                  activePackRecord.reviewedAt = null;
+                  await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
+                  employmentReply = `You want to correct this answer for application *${activePackRef}*:\\n\\n*${resolved.questionNumber}. ${resolved.question}*\\n\\nPlease send the replacement answer in your own words. I will replace only this answer. Nothing will be submitted.`;
+                }
+              } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
                   employmentReply = 'I could not safely save that answer. Please answer the current employer question in your own words.';
@@ -2240,7 +2265,7 @@ export default {
                     delete activePackRecord.awaitingQuestionIndex;
                     activePackRecord.reviewedAt = null;
                     await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
-                    await env.USERS_KV.delete(activePackKey);
+                    // Keep the application reference addressable so the candidate can correct an answer later.
                     const missing = activePackRecord.pack.missingCandidateInput || [];
                     employmentReply = `Thank you. Your answers have been saved exactly as supplied. Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
