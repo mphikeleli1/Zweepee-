@@ -54,13 +54,25 @@ export function renderCvPdf(cvText) {
     page = [];
     pages.push(page);
     if (first) {
-      page.push('0.08 0.16 0.28 rg 0 716 595 126 re f');
-      page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
-      page.push('1 1 1 rg');
-      page.push('BT /F2 27 Tf 50 790 Td (' + escapePdf(name) + ') Tj ET');
-      if (role) page.push('BT /F1 13 Tf 52 765 Td (' + escapePdf(role) + ') Tj ET');
-      page.push('0.78 0.85 0.88 RG 0.8 w 52 748 m 543 748 l S');
-      y = 696;
+      if (academicDocument) {
+        page.push('0.08 0.16 0.28 rg');
+        page.push('BT /F2 23 Tf 50 800 Td (' + escapePdf(name) + ') Tj ET');
+        if (role) page.push('0.25 0.36 0.48 rg BT /F1 11 Tf 52 778 Td (' + escapePdf(role) + ') Tj ET');
+        page.push('0.72 0.78 0.84 RG 0.8 w 52 760 m 543 760 l S');
+        y = 740;
+      } else {
+        page.push('0.08 0.16 0.28 rg 0 716 595 126 re f');
+        page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
+        page.push('1 1 1 rg');
+        page.push('BT /F2 27 Tf 50 790 Td (' + escapePdf(name) + ') Tj ET');
+        if (role) page.push('BT /F1 13 Tf 52 765 Td (' + escapePdf(role) + ') Tj ET');
+        page.push('0.78 0.85 0.88 RG 0.8 w 52 748 m 543 748 l S');
+        y = 696;
+      }
+    } else if (academicDocument) {
+      page.push('0.08 0.16 0.28 rg BT /F2 11 Tf 50 816 Td (' + escapePdf(name) + ') Tj ET');
+      page.push('0.72 0.78 0.84 RG 0.6 w 50 802 m 545 802 l S');
+      y = 780;
     } else {
       page.push('0.08 0.16 0.28 rg 0 806 595 36 re f');
       page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
