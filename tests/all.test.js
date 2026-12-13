@@ -1788,6 +1788,7 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
     }
   };
 
+  sessionEngine.aiInterpreter = async () => sessionEngine._lastAiInterpretation.result;
   const reply = await sessionEngine.handleIncomingMessage(waId, message);
   assert.equal(reply.type, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
   assert.match(reply.text, /verified tradesperson directory/i);
