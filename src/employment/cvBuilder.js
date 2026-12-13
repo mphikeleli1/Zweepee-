@@ -452,7 +452,8 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
     /\b(?:give me options|all of the above|all th above|i don't know how to answer|i do not know how to answer|i don't see suggested options)\b/i,
     /\b(?:which|what)\s+(?:HRIS|payroll|ATS|workforce analytics systems|engineering standards|architectural software)\b/i,
     /\b(?:answer options|examples\/options|interview question|candidate response|question \d+ of \d+)\b/i
-  ];  if (rawInterviewMarkers.some(pattern => pattern.test(text))) {
+  ];
+  if (rawInterviewMarkers.some(pattern => pattern.test(text))) {
     add('RAW_INTERVIEW_INTAKE_CONTENT', 'blocker', 'The document contains raw interview prompts, intake answers or internal fields. It must be rebuilt as a professional CV before delivery.');
   }
   const education = text.match(/^EDUCATION\n([\s\S]*?)(?=\n[A-Z][A-Z &/(),-]{3,}\n|$)/m)?.[1] || '';
