@@ -367,6 +367,18 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
   if (!isFact(profile.targetRole)) add('MISSING_TARGET_ROLE', 'blocker', 'A clear target role is required.');
   if (!isFact(profile.experienceAndSkills)) add('MISSING_EXPERIENCE_OR_SKILLS', 'blocker', 'Candidate-supplied experience or relevant skills are required.');
   if (!text) add('EMPTY_CV', 'blocker', 'CV content is empty.');
+  // Never deliver an interview transcript, onboarding dump or internal profile
+  // record as a candidate CV. This is a hard release blocker, not a warning.
+  const rawInterviewMarkers = [
+    /\\bwork\\s+experience\\s*\\(\\s*\\d+\\s*\\/\\s*\\d+\\s*\\)\\s*:/i,
+    /\\bworkHistoryInterview\\b|\\bcommercialTurnoverEvidence\\b|\\bpeopleManagementFrequency\\b|\\bGuidedEvidence\\b/i,
+    /\\b(?:give me options|all of the above|all th above|i don't know how to answer|i do not know how to answer|i don't see suggested options)\\b/i,
+    /\\b(?:which|what)\\s+(?:HRIS|payroll|ATS|workforce analytics systems|engineering standards|architectural software)\\b/i,
+    /\\b(?:answer options|examples\\/options|interview question|candidate response|question \\d+ of \\d+)\\b/i
+  ];
+  if (rawInterviewMarkers.some(pattern => pattern.test(text))) {
+    add('RAW_INTERVIEW_INTAKE_CONTENT', 'blocker', 'The document contains raw interview prompts, intake answers or internal fields. It must be rebuilt as a professional CV before delivery.');
+  }
   const education = text.match(/^EDUCATION\n([\s\S]*?)(?=\n[A-Z][A-Z &/(),-]{3,}\n|$)/m)?.[1] || '';
   if (!education) add('MISSING_EDUCATION', 'warning', 'Education details are missing or have not been supplied.');
   else {
