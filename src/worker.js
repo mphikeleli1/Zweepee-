@@ -1350,13 +1350,18 @@ export default {
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
-            // Prefer the exact saved PDF. Do not silently rebuild or reset its review status.
+            // A resend is retrieval only. Never silently regenerate a replacement
+            // CV or reset its review status when the original artifact is missing.
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
             const savedCv = savedCvKey.startsWith('candidate-cv/')
               ? await resumeStore?.get?.(savedCvKey)
               : null;
-            if (savedCv && providerType === 'GREEN_API' && resumeStore?.put) {
+            if (!savedCv) {
+              employmentReply = 'I can still access your saved job profile, but the original CV PDF is not available in secure storage. I have not generated a replacement or changed its review status. Your existing draft remains NOT APPROVED until you explicitly review a new draft.';
+            } else if (providerType !== 'GREEN_API' || !resumeStore?.put) {
+              employmentReply = 'Your saved CV is available, but PDF delivery is not configured for this WhatsApp connection. I have not changed the file or its review status.';
+            } else {
               try {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -1365,73 +1370,12 @@ export default {
                 await transportAdapter.sendGreenApiFile(sender, downloadUrl,
                   String(onboardingState.data?.cvFileName || 'mrAI-CV.pdf'),
                   'Here is your previously saved CV draft. Its existing review status has not been changed. Nothing has been shared with an employer.');
-                employmentReply = 'Your saved CV PDF has been sent. Its existing approval status is unchanged.';
+                // The file caption is the sole confirmation; do not send a second text.
+                employmentReply = '';
               } catch (error) {
                 console.error('[employment-cv] saved CV resend failed:', error?.message || 'unknown error');
                 employmentReply = 'I could not resend your saved CV PDF just now. Your saved profile and CV review status have not been changed.';
               }
-            } else {
-            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
-            if (!baseProfile.name) {
-              employmentReply = 'Your saved job profile is missing your name. Complete your basic mrAI profile, then send *send my CV* again.';
-            } else if (getCvMissingFields(onboardingState.data || {}).length) {
-              const missing = getCvMissingFields(onboardingState.data || {});
-              const first = missing[0];
-              onboardingState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
-              onboardingState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
-              onboardingState.isPaused = false;
-              if (first === 'targetRole') delete onboardingState.data.targetRole;
-              if (first === 'experienceAndSkills') delete onboardingState.data.experienceAndSkills;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = first === 'targetRole'
-                ? 'I am holding your CV because your saved work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
-                : 'I am holding your CV because your saved work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
-            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
-              employmentReply = 'Your job profile is saved, but PDF delivery is not configured for this WhatsApp connection yet. I will not claim the CV was sent.';
-            } else {
-              try {
-                const cvText = buildCv({
-                  name: baseProfile.name,
-                  phone: sender,
-                  address: baseProfile.address,
-                  jobProfile: onboardingState.data || {},
-                  seekerType: onboardingState.data?.seekerType
-                });
-                const pdfBytes = renderCvPdf(cvText);
-                let binary = '';
-                for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
-                  binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
-                }
-                const token = [...crypto.getRandomValues(new Uint8Array(32))]
-                  .map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const resumeStore = getCvStorage(env);
-                const cvBytesBase64 = btoa(binary);
-                const durableCvKey = `candidate-cv/${token}`;
-                // Keep the actual CV privately for future retrieval; only the
-                // one-time WhatsApp download token expires after ten minutes.
-                await resumeStore.put(durableCvKey, cvBytesBase64);
-                await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
-                const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
-                await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
-                  'Your updated CV draft is attached. Review it carefully. Reply *CV APPROVED* only if accurate, or *CV NOT APPROVED* if anything is wrong.');
-                onboardingState.data ||= {};
-                onboardingState.data.cvObjectKey = durableCvKey;
-                onboardingState.data.cvFileName = 'mrAI-CV.pdf';
-                onboardingState.data.cvGeneratedAt = Date.now();
-                onboardingState.data.cvApproval = 'PENDING_REVIEW';
-                onboardingState.data.cvApprovedAt = null;
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                await employment.updateCandidateProfile(sender, {
-                  cvObjectKey: durableCvKey, cvFileName: 'mrAI-CV.pdf',
-                  cvGeneratedAt: onboardingState.data.cvGeneratedAt,
-                  cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
-                });
-                employmentReply = 'Your CV PDF has been sent. Please review it and reply *CV APPROVED* or *CV NOT APPROVED*. This does not submit or share a job application.';
-              } catch (error) {
-                console.error('[employment-cv] resend failed:', error?.message || 'unknown error');
-                employmentReply = 'I could not send your CV PDF just now. Your saved job profile has not been changed. Please try again shortly.';
-              }
-            }
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
