@@ -282,7 +282,7 @@ test('employment interview selects distinct professional paths across HR, procur
   }
 });
 
-test('CV builder preserves evidence fields from any current or future professional interview bank', () => {
+test('CV builder preserves explicitly mapped profession-specific evidence fields', () => {
   const cv = buildCv({
     name: 'Candidate',
     phone: '27820000000',
