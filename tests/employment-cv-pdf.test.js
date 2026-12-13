@@ -245,16 +245,24 @@ test('role-aware work-history interview saves each answer and returns a durable 
     'Bexzone — Department Manager',
     '2020 to 2022',
     'FMCG wholesale',
-    'FMCG products; both business and walk-in retail customers',
+    'FMCG department',
+    'Both business and walk-in retail customers',
     'Managed 8 people, including 4 direct reports',
-    'Set and monitored sales targets; regularly met them',
-    'Approximately R9 million monthly turnover, 1,000 SKUs and 13% gross margin',
-    'Merchandising, daily operations and customer service',
-    'Stock ordering, receiving, replenishment, expiry monitoring and supplier negotiations',
-    'Cash-ups, banking, reconciliations and supplier invoice checks',
-    'Customer complaints, quotations, wholesale accounts and credit queries',
-    'Staff scheduling, training, recruitment support, performance and store compliance',
-    'Made day-to-day decisions; senior management retained final pricing and budget approval',
+    'Set departmental and individual sales targets',
+    'Regularly met sales targets',
+    'Monitored daily turnover against targets',
+    'Approximately R9 million per month',
+    'Approximately 1,000 SKUs',
+    'Approximately 13% gross margin',
+    'Ordering, receiving, replenishment and expiry-date monitoring',
+    'Negotiated supplier prices and terms; checked invoices and followed up orders',
+    'Cash-ups, banking and financial reconciliations',
+    'Resolved customer complaints and escalations',
+    'Prepared quotations, bulk orders and assisted with credit and invoicing queries',
+    'Trained staff, scheduled shifts, monitored performance and occasionally assisted with recruitment',
+    'Oversaw opening and closing, daily operations, company standards and health and safety',
+    'Prepared regular sales and operational reports for senior management',
+    'Made day-to-day decisions; senior management had final pricing and budget approval',
     'Company-wide Three-Month Sales Target Consistency Award'
   ];
   let result;
@@ -262,11 +270,14 @@ test('role-aware work-history interview saves each answer and returns a durable 
   assert.equal(result.profileUpdateCompleted, true);
   assert.equal(result.candidateProfile.employmentHistory.employerAndTitle, answers[0]);
   assert.equal(result.candidateProfile.employmentHistory.dates, answers[1]);
-  assert.equal(result.candidateProfile.employmentHistory.productAndCustomerScope, answers[3]);
-  assert.equal(result.candidateProfile.employmentHistory.salesAndTargets, answers[5]);
-  assert.equal(result.candidateProfile.employmentHistory.commercialScope, answers[6]);
-  assert.equal(result.candidateProfile.employmentHistory.stockAndSupplierManagement, answers[8]);
-  assert.equal(result.candidateProfile.employmentHistory.decisionAuthority, answers[12]);
+  assert.equal(result.candidateProfile.employmentHistory.departmentAndProducts, answers[3]);
+  assert.equal(result.candidateProfile.employmentHistory.customerSegments, answers[4]);
+  assert.equal(result.candidateProfile.employmentHistory.salesTargets, answers[6]);
+  assert.equal(result.candidateProfile.employmentHistory.commercialTurnover, answers[9]);
+  assert.equal(result.candidateProfile.employmentHistory.productRange, answers[10]);
+  assert.equal(result.candidateProfile.employmentHistory.grossMargin, answers[11]);
+  assert.equal(result.candidateProfile.employmentHistory.stockManagement, answers[12]);
+  assert.equal(result.candidateProfile.employmentHistory.decisionAuthority, answers[20]);
   assert.equal((await engine.getOnboardingState('27820000055')).step, 'COMPLETED');
 });
 
@@ -282,9 +293,23 @@ test('CV builder renders structured work history without leaking salary or inven
         dates: '2020 to 2022',
         industryAndEnvironment: 'FMCG wholesale',
         teamAndLeadership: 'Managed 8 people, including 4 direct reports',
-        responsibilities: 'Sales targets, customer service, stock ordering, merchandising and daily operations',
-        commercialScope: 'Approximately R9 million monthly turnover and 1,000 SKUs',
-        financialAndOperationalControl: 'Monitored 13% gross margin and recommended price changes; senior management had final approval',
+        departmentAndProducts: 'FMCG department',
+        customerSegments: 'Both business and walk-in retail customers',
+        salesTargets: 'Set departmental and individual sales targets',
+        targetPerformance: 'Regularly met sales targets',
+        dailySalesMonitoring: 'Monitored daily turnover against targets',
+        commercialTurnover: 'Approximately R9 million per month',
+        productRange: 'Approximately 1,000 SKUs',
+        grossMargin: 'Approximately 13%',
+        stockManagement: 'Managed ordering, receiving, replenishment and expiry-date monitoring',
+        supplierManagement: 'Negotiated supplier prices and terms',
+        financialControls: 'Handled cash-ups, banking and financial reconciliations',
+        customerService: 'Resolved customer complaints and escalations',
+        accountManagement: 'Prepared quotations and bulk orders',
+        peopleManagement: 'Trained staff and scheduled shifts',
+        storeOperations: 'Oversaw opening, closing and daily operations',
+        reporting: 'Prepared regular reports for senior management',
+        decisionAuthority: 'Senior management retained final pricing approval',
         achievements: 'Company-wide Three-Month Sales Target Consistency Award'
       },
       salaryExpectation: 'R50,000 negotiable'
@@ -293,10 +318,12 @@ test('CV builder renders structured work history without leaking salary or inven
   assert.match(cv, /PROFESSIONAL EXPERIENCE/);
   assert.match(cv, /Bexzone — Department Manager/);
   assert.match(cv, /2020 to 2022/);
-  assert.match(cv, /R9 million monthly turnover/);
+  assert.match(cv, /R9 million per month/);
   assert.match(cv, /1,000 SKUs/);
-  assert.match(cv, /13% gross margin/);
-  assert.match(cv, /senior management had final approval/);
+  assert.match(cv, /13%/);
+  assert.match(cv, /senior management retained final pricing approval/);
+  assert.match(cv, /Prepared regular reports for senior management/);
+  assert.match(cv, /Resolved customer complaints and escalations/);
   assert.match(cv, /Three-Month Sales Target Consistency Award/);
   assert.doesNotMatch(cv, /R50,000/);
 });
