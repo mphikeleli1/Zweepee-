@@ -98,7 +98,9 @@ test('operations review includes pending and uncertain restaurant owner delivery
   const reviewEnd = source.indexOf("status: 'read_only_review'", reviewStart);
   assert.ok(reviewStart >= 0 && reviewEnd > reviewStart);
   const review = source.slice(reviewStart, reviewEnd);
-  assert.match(review, /owner_phone, owner_notification_state, owner_notification_error/);
+  assert.match(review, /owner_notification_state, owner_notification_error/);
+  assert.ok(!review.includes("customer_phone, notification_state"));
+  assert.ok(!review.includes("owner_phone, owner_notification_state"));
   assert.ok(review.includes("owner_notification_state IN ('PENDING','UNCERTAIN','REJECTED')"));
   assert.ok(review.includes("owner_notification_state='PROCESSING' AND updated_at<?"));
   assert.ok(review.includes(".bind(staleBefore, staleBefore).all()"));
