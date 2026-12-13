@@ -851,33 +851,32 @@ test('a legacy Store Manager session discards a stale HR specialist question bef
 });
 
 
-test('CV compiler omits qualifications and availability until explicitly verified', () => {
-  const unverified = buildCv({
+test('CV compiler includes candidate-declared qualification and availability without external verification', () => {
+  const candidateDeclared = buildCv({
     name: 'Candidate',
     jobProfile: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'Retail store operations',
-      qualification: 'BCom degree',
+      qualification: 'BCom degree — currently studying',
       highestEducation: 'University of Johannesburg',
       availability: 'Immediately available'
     }
   });
-  assert.doesNotMatch(unverified, /BCom|University of Johannesburg|Immediately available/);
-  const verified = buildCv({
+  assert.match(candidateDeclared, /BCom degree — currently studying/);
+  assert.doesNotMatch(candidateDeclared, /University of Johannesburg/);
+  assert.match(candidateDeclared, /Availability: Immediately available/);
+  const institutionOnly = buildCv({
     name: 'Candidate',
     jobProfile: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'Retail store operations',
-      qualification: 'BCom degree',
-      availability: 'Immediately available',
-      cvVerification: { qualification: true, availability: true }
+      highestEducation: 'University of Johannesburg'
     }
   });
-  assert.match(verified, /BCom degree/);
-  assert.match(verified, /Availability: Immediately available/);
+  assert.doesNotMatch(institutionOnly, /University of Johannesburg/);
 });
 
-test('CV compiler omits unverified commercial, target and HR claims but retains them when verified', () => {
+test('CV compiler includes candidate-declared commercial, target and HR claims without external verification', () => {
   const jobProfile = {
     targetRole: 'Store Manager',
     experienceAndSkills: 'Retail and wholesale FMCG store management',
@@ -890,8 +889,12 @@ test('CV compiler omits unverified commercial, target and HR claims but retains 
       hrWorkforceScope: 'Managed all HR for 9 employees'
     }
   };
-  const unverified = buildCv({ name: 'Candidate', jobProfile });
-  assert.doesNotMatch(unverified, /13%|Consistently met|R9m|Responsible for sales targets|Managed all HR/);
+  const candidateDeclared = buildCv({ name: 'Candidate', jobProfile });
+  assert.match(candidateDeclared, /13% gross-profit margin/);
+  assert.match(candidateDeclared, /Consistently met and exceeded targets/);
+  assert.match(candidateDeclared, /R9m monthly turnover/);
+  assert.match(candidateDeclared, /Responsible for sales targets/);
+  assert.match(candidateDeclared, /Managed all HR for 9 employees/);
   const verified = buildCv({
     name: 'Candidate',
     jobProfile: {
@@ -926,12 +929,12 @@ test('CV quality audit gives targeted confirmation checks for claims needing evi
     cvText: 'Candidate\\nStore Manager\\nCONTACT DETAILS\\nPhone: 27820000000\\nPROFESSIONAL EXPERIENCE\\nStore Manager'
   });
   const codes = result.issues.map(issue => issue.code);
-  assert.ok(codes.includes('QUALIFICATION_CONFIRMATION_REQUIRED'));
-  assert.ok(codes.includes('AVAILABILITY_CONFIRMATION_REQUIRED'));
-  assert.ok(codes.includes('GROSS_MARGIN_CONFIRMATION_REQUIRED'));
-  assert.ok(codes.includes('TARGET_PERFORMANCE_CONFIRMATION_REQUIRED'));
-  assert.ok(codes.includes('BUSINESS_DEVELOPMENT_EVIDENCE_REQUIRED'));
-  assert.ok(codes.includes('HR_SCOPE_CONFIRMATION_REQUIRED'));
+  assert.ok(codes.includes('EDUCATION_TITLE_CLARIFICATION'));
+
+  assert.ok(codes.includes('GROSS_MARGIN_SCOPE_CLARIFICATION'));
+  assert.ok(codes.includes('TARGET_PERFORMANCE_CONTEXT'));
+  assert.ok(codes.includes('BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION'));
+  assert.ok(codes.includes('HR_SCOPE_CLARIFICATION'));
 });
 
 
