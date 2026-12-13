@@ -587,7 +587,7 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
     return { field: 'approvalBoundary', prompt: 'Which decisions did senior management retain final approval over, and what decisions could you make without asking them?' };
   }
   // Short or generic descriptions deserve a concrete, supportive probe.
-  if (value.split(/\s+/).filter(Boolean).length <= 3) {
+  if (value.split(/\s+/).filter(Boolean).length <= 2) {
     return {
       field: question.field + 'Example',
       prompt: 'For ' + roleName + ', could you give one real example of that work? What was the task or situation, what did you personally do, and what happened?'
