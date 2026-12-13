@@ -617,3 +617,53 @@ test('broad responsibility answers are broken into separate stock, HR and sales 
   state = await engine.getOnboardingState(id);
   assert.match(getWorkHistoryInterviewQuestion(state), /For sales, did you track daily turnover/i);
 });
+
+
+test('work-history questions always show concrete answer options and options requests do not advance', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000081';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Which stock duties did you personally handle?' }]
+    } }
+  });
+  const before = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(before), /Examples\/options: ordering; receiving; stock counts/i);
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.match(response.text, /Examples\/options: ordering; receiving; stock counts/i);
+  const after = await engine.getOnboardingState(id);
+  assert.equal(after.data.workHistoryInterview.index, 0);
+  assert.equal(after.data.workHistoryInterview.answers.stockManagement, undefined);
+});
+
+test('store manager answers mentioning HR duties do not select the HR specialist interview bank', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = {
+    data: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'I supervised stock, checked HR issues and tracked daily sales.',
+      workHistoryInterview: { index: 23, answers: {} }
+    }
+  };
+  assert.equal(getWorkHistoryInterviewQuestion(state), null);
+});
+
+test('a detailed team answer is not followed by a duplicate guided yes/no question', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000082';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, communicationStyle: 'GUIDED', communicationStyleLocked: true,
+      answers: {}, questions: [{ field: 'teamAndLeadership', prompt: 'How many employees did you lead?' }]
+    } }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'I led 9 employees, with 4 reporting directly to me.');
+  assert.doesNotMatch(response.text, /Did you supervise other employees\?/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.answers.teamAndLeadership, 'I led 9 employees, with 4 reporting directly to me.');
+  assert.equal(state.data.workHistoryInterview.questions.some(q => q.field === 'teamAndLeadershipGuided'), false);
+});
