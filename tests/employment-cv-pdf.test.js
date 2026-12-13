@@ -292,6 +292,7 @@ test('CV builder preserves explicitly mapped profession-specific evidence fields
     jobProfile: {
       targetRole: 'HR Manager',
       experienceAndSkills: 'Human resources',
+      cvVerification: { hrScope: true },
       employmentHistory: {
         employerAndTitle: 'Example Group — HR Manager',
         dates: '2021 to 2025',
@@ -315,6 +316,7 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
     jobProfile: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'Retail and wholesale FMCG store management',
+      cvVerification: { grossMargin: true, commercialTurnover: true },
       employmentHistory: {
         employerAndTitle: 'Bexzone — Store Manager',
         dates: '2019 to 2022',
