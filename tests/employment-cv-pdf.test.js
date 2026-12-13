@@ -1067,3 +1067,34 @@ test('natural-language job search recognises punctuation and extracts the reques
   assert.equal(isDeterministicJobSearchRequest(message), true);
   assert.equal(getJobSearchTargetRole(message), 'drone specialist pilot');
 });
+
+
+test('legacy 57-question sales interview is reduced to pending role-specific questions', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000157';
+  const questions = Array.from({ length: 57 }, (_, index) => ({
+    field: index === 50 ? 'salesCycle' : `legacyQuestion${index}`,
+    prompt: index === 50
+      ? 'Describe your sales cycle: prospecting, qualification, presentations, proposals, negotiation, closing and account growth.'
+      : `Unrelated legacy question ${index + 1}?`
+  }));
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: {
+      targetRole: 'Sales Representative',
+      workHistoryInterview: {
+        index: 50,
+        answers: { salesMarket: 'I sold industrial equipment to businesses.' },
+        questions
+      }
+    }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.match(response.text, /How did you identify and approach potential customers\?/i);
+  assert.doesNotMatch(response.text, /sales cycle|prospecting, qualification|legacy question/i);
+  const state = await engine.getOnboardingState(id);
+  assert.ok(state.data.workHistoryInterview.questions.length <= 10);
+  assert.equal(state.data.workHistoryInterview.answers.salesMarket, 'I sold industrial equipment to businesses.');
+  assert.equal(state.data.workHistoryInterview.index, 0);
+});
