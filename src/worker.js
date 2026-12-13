@@ -1003,6 +1003,17 @@ export default {
             return getWhatsAppDuplicateInboundResponse(inboundEventClaim);
           }
         }
+        // Acknowledge receipt immediately with WhatsApp's native typing indicator.
+        // Keep it off the critical path: a slow presence API must never delay the actual reply.
+        if (sender && (String(messageText || '').trim() || buttonPayload || locationObj || greenMessage?.media)) {
+          const typingTransport = new WhatsAppTransportAdapter(providerType, env);
+          const typingTask = typingTransport.sendTyping(sender, 20000).catch((error) => {
+            console.warn('[whatsapp-typing] indicator unavailable:', error?.message || 'unknown');
+          });
+          if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(typingTask);
+          else await typingTask;
+        }
+
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         // Voice notes: transcribe, then handle exactly like typed text. Always show what was heard.
         let voiceHeard = null;

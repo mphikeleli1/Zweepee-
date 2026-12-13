@@ -101,6 +101,30 @@ export class WhatsAppTransportAdapter {
     this.fetchImpl = (...args) => fetchImpl(...args);
   }
 
+  // Shows WhatsApp's native typing indicator without sending a placeholder message.
+  // Green-API supports a 1–20 second typing notification; other providers are no-ops.
+  async sendTyping(toPhoneNumber, typingTime = 20000) {
+    if (this.providerType !== 'GREEN_API') return { success: false, unsupported: true };
+    const instanceId = this.env?.GREEN_API_INSTANCE_ID;
+    const token = this.env?.GREEN_API_TOKEN;
+    const apiUrl = this.env?.GREEN_API_URL;
+    if (!instanceId || !token || !apiUrl) {
+      throw new Error('Green-API typing indicator is not configured.');
+    }
+    const duration = Math.max(1000, Math.min(20000, Math.round(Number(typingTime) || 20000)));
+    const baseUrl = String(apiUrl).replace(/\/+$/, '');
+    const url = `${baseUrl}/waInstance${encodeURIComponent(instanceId)}/sendTyping/${encodeURIComponent(token)}`;
+    const response = await this.fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatId: toChatId(toPhoneNumber), typingTime: duration })
+    });
+    if (!response.ok) {
+      throw new Error(`Green-API typing indicator failed (HTTP ${response.status}).`);
+    }
+    return { success: true, provider: 'GREEN_API', typingTime: duration };
+  }
+
   async sendMessage(toPhoneNumber, messagePayload) {
     const text = typeof messagePayload === 'string'
       ? brandWhatsAppText(messagePayload)
