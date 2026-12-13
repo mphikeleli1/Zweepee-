@@ -39,3 +39,31 @@ test('CV intent guidance distinguishes sending an existing CV from editing or re
   assert.match(system, /does NOT mean edit or regenerate it/);
   assert.match(system, /must NOT be treated as a delivery request/);
 });
+
+
+test('active journey help is classified separately and never becomes an answer', () => {
+  const message = 'I am not sure what you mean by this question';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [],
+    active_journey_response: {
+      is_answer: false,
+      is_help_request: true,
+      evidence: message,
+      answer_value: ''
+    }
+  }, message, { activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS' } });
+  assert.ok(result);
+  assert.equal(result.active_journey_response.is_help_request, true);
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.active_journey_response.evidence, message);
+  assert.equal(result.tasks.length, 0);
+});
+
+test('active journey help prompt accepts natural wording, not only command phrases', () => {
+  const system = buildMessages('Could you explain what this involves?', {
+    activeJourney: { type: 'employment', step: 'EXPERIENCE_SKILLS' }
+  })[0].content;
+  assert.match(system, /recognise natural-language requests for help, explanation, examples, simpler wording/);
+  assert.match(system, /Do not treat the help request as an answer/);
+});
