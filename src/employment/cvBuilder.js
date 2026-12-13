@@ -143,7 +143,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const jp = jobProfile || {};
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
   const academicCv = jp.academicCv && typeof jp.academicCv === 'object' ? jp.academicCv : {};
-  const academic = variant === 'academic' || isAcademicCandidate(jp, role) || Object.keys(academicCv).length > 0;
+  const academic = variant === 'academic' || /\\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|academic|faculty|principal investigator)\\b/i.test(role);
   const rawExperience = isFact(extras.experienceAndSkills)
     ? extras.experienceAndSkills
     : isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
@@ -172,7 +172,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     appendAcademicSections(lines, academicCv, role);
     if (qualification) lines.push('EDUCATION', qualification, '');
   } else {
-    if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
+    if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');\n    const researchEvidence = academicValue(academicCv.researchExperience || academicCv.thesis);\n    if (researchEvidence && isAcademicCandidate(jp, role)) lines.push('SELECTED RESEARCH & PROJECT EXPERIENCE', researchEvidence, '');
     if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
     if (qualification) lines.push('EDUCATION', qualification, '');
   }
