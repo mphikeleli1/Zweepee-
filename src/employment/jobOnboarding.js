@@ -153,7 +153,15 @@ export class JobSeekerOnboardingEngine {
       WORK_TYPE: 'AVAILABILITY',
       AVAILABILITY: 'SALARY_EXPECTATION',
       SALARY_EXPECTATION: 'EMPLOYMENT_MANDATE',
-      EMPLOYMENT_MANDATE: 'COMPLETED',\n      ACADEMIC_RESEARCH_PROFILE: 'ACADEMIC_RESEARCH_EXPERIENCE',\n      ACADEMIC_RESEARCH_EXPERIENCE: 'ACADEMIC_TEACHING',\n      ACADEMIC_TEACHING: 'ACADEMIC_PUBLICATIONS',\n      ACADEMIC_PUBLICATIONS: 'ACADEMIC_FUNDING',\n      ACADEMIC_FUNDING: 'ACADEMIC_PRESENTATIONS',\n      ACADEMIC_PRESENTATIONS: 'ACADEMIC_SERVICE',\n      ACADEMIC_SERVICE: 'ACADEMIC_CREDENTIALS',\n      ACADEMIC_CREDENTIALS: 'COMPLETED',
+      EMPLOYMENT_MANDATE: 'COMPLETED',
+      ACADEMIC_RESEARCH_PROFILE: 'ACADEMIC_RESEARCH_EXPERIENCE',
+      ACADEMIC_RESEARCH_EXPERIENCE: 'ACADEMIC_TEACHING',
+      ACADEMIC_TEACHING: 'ACADEMIC_PUBLICATIONS',
+      ACADEMIC_PUBLICATIONS: 'ACADEMIC_FUNDING',
+      ACADEMIC_FUNDING: 'ACADEMIC_PRESENTATIONS',
+      ACADEMIC_PRESENTATIONS: 'ACADEMIC_SERVICE',
+      ACADEMIC_SERVICE: 'ACADEMIC_CREDENTIALS',
+      ACADEMIC_CREDENTIALS: 'COMPLETED',
       AWAITING_CV: 'CONSTRAINT_WEEKENDS'
     };
     const stepField = {
@@ -164,7 +172,15 @@ export class JobSeekerOnboardingEngine {
       EDUCATION: 'highestEducation', LANGUAGES: 'languages', EMAIL: 'email',
       CONSTRAINT_LOCATION: 'locationAndTransport', WORK_TYPE: 'workType',
       AVAILABILITY: 'availability', SALARY_EXPECTATION: 'salaryExpectation',
-      EMPLOYMENT_MANDATE: 'applicationMandate',\n      ACADEMIC_RESEARCH_PROFILE: 'academicResearchProfile',\n      ACADEMIC_RESEARCH_EXPERIENCE: 'academicResearchExperience',\n      ACADEMIC_TEACHING: 'academicTeachingExperience',\n      ACADEMIC_PUBLICATIONS: 'academicPublications',\n      ACADEMIC_FUNDING: 'academicFunding',\n      ACADEMIC_PRESENTATIONS: 'academicPresentations',\n      ACADEMIC_SERVICE: 'academicService',\n      ACADEMIC_CREDENTIALS: 'academicCredentials'
+      EMPLOYMENT_MANDATE: 'applicationMandate',
+      ACADEMIC_RESEARCH_PROFILE: 'academicResearchProfile',
+      ACADEMIC_RESEARCH_EXPERIENCE: 'academicResearchExperience',
+      ACADEMIC_TEACHING: 'academicTeachingExperience',
+      ACADEMIC_PUBLICATIONS: 'academicPublications',
+      ACADEMIC_FUNDING: 'academicFunding',
+      ACADEMIC_PRESENTATIONS: 'academicPresentations',
+      ACADEMIC_SERVICE: 'academicService',
+      ACADEMIC_CREDENTIALS: 'academicCredentials'
     };
     const ask = async (requestedStep, message = QUESTIONS[requestedStep]) => {
       let candidateStep = requestedStep;
