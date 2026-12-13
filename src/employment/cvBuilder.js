@@ -211,6 +211,11 @@ export function isCvDeliveryCommand(value) {
   return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
 }
 
+/** Recognise an explicit request for the comprehensive, non-tailored master CV. */
+export function isMasterCvDeliveryCommand(value) {
+  return /^(?:send|resend|show|download)(?: me)? (?:my )?master cv$|^(?:my )?master cv$/i.test(String(value || '').trim());
+}
+
 /** Recognise candidate rejection, including a short reply to the review prompt. */
 export function isCvRejectionCommand(value) {
   return /^(?:cv\s+)?(?:not\s+approved|not\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
