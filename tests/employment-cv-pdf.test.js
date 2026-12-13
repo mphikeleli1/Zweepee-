@@ -537,4 +537,13 @@ test('adaptive interview asks for a concrete example when an unfamiliar-role ans
   await engine.handleJobSeekerMessage(id, 'Freelance and contract work');
   const after = await engine.getOnboardingState(id);
   assert.match(getWorkHistoryInterviewQuestion(after), /employment dates|main roles or projects/i);
+
+  const vagueId = '27820000062';
+  await engine.saveOnboardingState(vagueId, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 4, answers: {} } }
+  });
+  await engine.handleJobSeekerMessage(vagueId, 'Mapping');
+  const vagueState = await engine.getOnboardingState(vagueId);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /give one real example of that work/i);
 });
