@@ -4,6 +4,9 @@
  */
 const QUESTIONS = {
   AWAITING_INTENT: 'What kind of work are you looking for? You can describe a job, trade, industry or qualification in your own words.',
+  AWAITING_CV: 'Before we build or update anything, do you already have a CV? Please answer yes or no.',
+  AWAITING_CV_UPLOAD: 'Please upload your existing CV as a PDF, DOC or DOCX. I will keep the original and use it as the source for your job profile. If you do not want to upload it, reply SKIP.',
+  AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
   DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
   GRAD_QUALIFICATION: 'What qualification do you have, where did you study, and when did you complete it?',
@@ -110,7 +113,8 @@ export class JobSeekerOnboardingEngine {
       WORK_TYPE: 'AVAILABILITY',
       AVAILABILITY: 'SALARY_EXPECTATION',
       SALARY_EXPECTATION: 'EMPLOYMENT_MANDATE',
-      EMPLOYMENT_MANDATE: 'COMPLETED'
+      EMPLOYMENT_MANDATE: 'COMPLETED',
+      AWAITING_CV: 'CONSTRAINT_WEEKENDS'
     };
     const stepField = {
       DRIVER_LICENSE_CODE: 'licenseCode', DRIVER_PDP: 'hasPdp',
@@ -153,18 +157,57 @@ export class JobSeekerOnboardingEngine {
       const lower = answer.toLowerCase();
       if (/\b(driver|driving|truck|taxi|delivery|code\s*(8|10|14)|pdp)\b/.test(lower)) {
         state.seekerType = 'DRIVER';
-        return ask('DRIVER_LICENSE_CODE', `🚚 Driver profile. ${QUESTIONS.DRIVER_LICENSE_CODE}`);
+        return ask('AWAITING_CV', QUESTIONS.AWAITING_CV);
       }
       if (/\b(graduate|degree|diploma|bsc|bcom|honours|masters|engineer|advocate)\b/.test(lower)) {
         state.seekerType = 'GRADUATE';
-        return ask('GRAD_QUALIFICATION', QUESTIONS.GRAD_QUALIFICATION);
+        return ask('AWAITING_CV', QUESTIONS.AWAITING_CV);
       }
       if (/\b(first.?time|never worked|no work experience|matric|grade 12|school leaver)\b/.test(lower)) {
         state.seekerType = 'FIRST_TIME';
-        return ask('FIRST_TIME_EDUCATION', QUESTIONS.FIRST_TIME_EDUCATION);
+        return ask('AWAITING_CV', QUESTIONS.AWAITING_CV);
       }
       state.seekerType = 'GENERAL';
-      return ask('CONSTRAINT_WEEKENDS', QUESTIONS.CONSTRAINT_WEEKENDS);
+      return ask('AWAITING_CV', QUESTIONS.AWAITING_CV);
+    }
+
+
+    if (state.step === 'AWAITING_CV') {
+      if (!YES.test(input) && !NO.test(input) && !SKIP.test(input)) {
+        return { text: 'Please answer yes or no. Do you already have a CV?' };
+      }
+      state.data.hasExistingCv = YES.test(input);
+      if (state.data.hasExistingCv) {
+        state.step = 'AWAITING_CV_UPLOAD';
+        await this.saveOnboardingState(waId, state);
+        return { text: QUESTIONS.AWAITING_CV_UPLOAD };
+      }
+      const next = state.seekerType === 'DRIVER' ? 'DRIVER_LICENSE_CODE'
+        : state.seekerType === 'GRADUATE' ? 'GRAD_QUALIFICATION'
+          : state.seekerType === 'FIRST_TIME' ? 'FIRST_TIME_EDUCATION' : 'CONSTRAINT_WEEKENDS';
+      return ask(next);
+    }
+    if (state.step === 'AWAITING_CV_UPLOAD') {
+      if (SKIP.test(input)) {
+        state.data.hasExistingCv = false;
+        const next = state.seekerType === 'DRIVER' ? 'DRIVER_LICENSE_CODE'
+          : state.seekerType === 'GRADUATE' ? 'GRAD_QUALIFICATION'
+            : state.seekerType === 'FIRST_TIME' ? 'FIRST_TIME_EDUCATION' : 'CONSTRAINT_WEEKENDS';
+        return ask(next);
+      }
+      return { text: QUESTIONS.AWAITING_CV_UPLOAD };
+    }
+    if (state.step === 'AWAITING_CV_CONFIRMATION') {
+      if (!/^cv$/i.test(input) && !/^other$/i.test(input)) {
+        return { text: QUESTIONS.AWAITING_CV_CONFIRMATION };
+      }
+      state.data.hasExistingCv = /^cv$/i.test(input);
+      if (state.data.hasExistingCv) state.data.cvDocumentConfirmed = true;
+      else delete state.data.cvDocumentConfirmed;
+      const next = state.seekerType === 'DRIVER' ? 'DRIVER_LICENSE_CODE'
+        : state.seekerType === 'GRADUATE' ? 'GRAD_QUALIFICATION'
+          : state.seekerType === 'FIRST_TIME' ? 'FIRST_TIME_EDUCATION' : 'CONSTRAINT_WEEKENDS';
+      return ask(next);
     }
 
     if (state.step === 'DRIVER_LICENSE_CODE') {
