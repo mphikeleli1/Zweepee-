@@ -287,7 +287,7 @@ test('adaptive role-specific work-history interviews ask relevant questions and 
     decisionAuthorityBoundary: 'I made day-to-day operational decisions; senior management approved pricing and budgets',
     achievements: 'Company-wide Three-Month Sales Target Consistency Award'
   };
-  let result;
+  let result = await engine.handleJobSeekerMessage(id, answers.employerAndTitle);
   for (let turn = 0; turn < 60; turn++) {
     const state = await engine.getOnboardingState(id);
     const interview = state.data.workHistoryInterview;
