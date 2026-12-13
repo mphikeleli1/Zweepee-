@@ -48,6 +48,19 @@ const SKIP = /^(skip|none|not applicable|n\/a|prefer not to say|prefer not to di
 const YES = /^(yes|y|yeah|yep|i do|i have)$/i;
 const NO = /^(no|n|nope|i don't|i do not|i have not)$/i;
 
+/**
+ * CV-first onboarding is for genuinely new candidates. A durable candidate
+ * profile or a previously generated CV draft means mrAI already has work to
+ * continue; do not ask that returning candidate to upload a CV as a new user.
+ */
+export function shouldAskForExistingCv({ hasDurableCandidate = false, state = {} } = {}) {
+  if (hasDurableCandidate) return false;
+  const approval = String(state?.data?.cvApproval || '').trim().toUpperCase();
+  const hasGeneratedCv = ['PENDING_REVIEW', 'APPROVED', 'CHANGES_REQUESTED'].includes(approval) ||
+    Boolean(state?.data?.cvGeneratedAt);
+  return !hasGeneratedCv;
+}
+
 export class JobSeekerOnboardingEngine {
   constructor(kvUsers) {
     this.kvUsers = kvUsers;
