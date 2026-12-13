@@ -9,7 +9,7 @@ const QUESTIONS = {
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
   DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
-  GRAD_QUALIFICATION: 'What exact qualification did you earn, where did you study, and when did you complete it? For example: BCom degree, University of Johannesburg, completed 2019. If you did not complete it, say so. Options: completed qualification / still studying / attended but did not complete / no qualification / skip. You can also answer in your own words.',
+  GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
   TARGET_ROLE: 'Which specific job titles or roles should mrAI target for you? You can list more than one.',
@@ -1104,11 +1104,11 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'GRAD_QUALIFICATION') {
       setAnswer('qualification');
-      // Only mark a credential as candidate-confirmed when an exact award title is supplied.
+      // This is candidate-declared CV information, not independent qualification verification.
+      // Require a recognisable qualification/course name, but do not demand proof or completion wording.
       state.data.cvVerification ||= {};
       const exactAward = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+)\b/i.test(answer);
-      const completionConfirmed = /\b(?:completed|graduated|obtained|earned|awarded|finished|passed)\b/i.test(answer);
-      state.data.cvVerification.qualification = exactAward && completionConfirmed;
+      state.data.cvVerification.qualification = exactAward;
       return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
