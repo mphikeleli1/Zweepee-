@@ -3,10 +3,11 @@
  * Uber remains responsible for showing the fare and collecting the rider's final confirmation.
  */
 export function buildUberRideDeepLink({ latitude, longitude, address, name } = {}) {
+  const hasCoordinate = value => value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value));
   const lat = Number(latitude);
   const lng = Number(longitude);
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
-      !Number.isFinite(lng) || lng < -180 || lng > 180) {
+  if (!hasCoordinate(latitude) || lat < -90 || lat > 90 ||
+      !hasCoordinate(longitude) || lng < -180 || lng > 180) {
     return { ok: false, code: 'INVALID_DESTINATION_COORDINATES' };
   }
 
