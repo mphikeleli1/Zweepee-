@@ -7,6 +7,7 @@ const QUESTIONS = {
   AWAITING_CV: 'Before we build or update anything, do you already have a CV? Please answer yes or no.',
   AWAITING_CV_UPLOAD: 'Please upload your existing CV as a PDF, DOC or DOCX. I will keep the original and use it as the source for your job profile. If you do not want to upload it, reply SKIP.',
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
+  AWAITING_CV_PROFILE_CONFIRMATION: 'I extracted some details from your CV. Would you like me to add these details to your private job profile? Reply yes to add them, or no to attach the original CV only.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
   DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
   GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
@@ -772,6 +773,7 @@ export function getJobSeekerAnswerContract(step) {
   if (step === 'EMPLOYMENT_MANDATE') return { type: 'choice', values: ['yes', 'no', 'skip'] };
   if (step === 'AWAITING_CV') return { type: 'choice', values: ['yes', 'no', 'skip'] };
   if (step === 'AWAITING_CV_CONFIRMATION') return { type: 'choice', values: ['cv', 'other'] };
+  if (step === 'AWAITING_CV_PROFILE_CONFIRMATION') return { type: 'choice', values: ['yes', 'no'] };
   return { type: 'free_text' };
 }
 
