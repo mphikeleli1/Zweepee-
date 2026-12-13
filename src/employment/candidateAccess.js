@@ -1,0 +1,152 @@
+const HELPER_SCOPES = new Set(['CAPTURE_DICTATED_INFORMATION','UPLOAD_DOCUMENTS','VIEW_DRAFT_WITH_CANDIDATE','ASSIST_PRINTING']);
+const MAX_GRANT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_PRINT_TTL_MS = 15 * 60 * 1000;
+
+function randomId(prefix) {
+  return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
+}
+function randomSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+}
+async function digest(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('');
+}
+function cleanPhone(value) {
+  return String(value || '').replace(/[^0-9]/g, '');
+}
+function validDb(db) {
+  return !!db?.prepare;
+}
+function jsonArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+export function allowedAssistedScopes() {
+  return [...HELPER_SCOPES];
+}
+
+export async function createAssistedAccessGrant({
+  db, identityId, helperPhone, scopes, candidateConfirmed = false,
+  consentText, now = Date.now(), ttlMs = 60 * 60 * 1000
+} = {}) {
+  if (!validDb(db)) return { success: false, status: 'DATABASE_UNAVAILABLE' };
+  if (!identityId || !cleanPhone(helperPhone)) return { success: false, status: 'INVALID_GRANT_DETAILS' };
+  if (candidateConfirmed !== true || typeof consentText !== 'string' || consentText.trim().length < 20) {
+    return { success: false, status: 'CANDIDATE_CONSENT_REQUIRED' };
+  }
+  const requested = [...new Set(jsonArray(scopes).map((scope) => String(scope)))];
+  if (!requested.length || requested.some((scope) => !HELPER_SCOPES.has(scope))) {
+    return { success: false, status: 'INVALID_ASSISTED_SCOPE' };
+  }
+  const ttl = Math.min(Math.max(Number(ttlMs) || 0, 60_000), MAX_GRANT_TTL_MS);
+  const identity = await db.prepare(
+    "SELECT identity_id FROM employment_candidate_identities WHERE identity_id=? AND status='ACTIVE'"
+  ).bind(identityId).first();
+  if (!identity) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+  const grantId = randomId('assist');
+  const helperHash = await digest(cleanPhone(helperPhone));
+  const expiresAt = now + ttl;
+  await db.prepare(`INSERT INTO employment_assisted_access_grants
+    (grant_id, identity_id, helper_contact_hash, scopes_json, consent_text, granted_at, expires_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`)
+    .bind(grantId, identityId, helperHash, JSON.stringify(requested), consentText.trim().slice(0, 500), now, expiresAt).run();
+  return { success: true, status: 'GRANT_CREATED', grantId, expiresAt };
+}
+
+export async function verifyAssistedAccessGrant({ db, grantId, helperPhone, requiredScope, now = Date.now() } = {}) {
+  if (!validDb(db) || !grantId || !cleanPhone(helperPhone)) return { success: false, status: 'INVALID_ACCESS' };
+  if (!HELPER_SCOPES.has(String(requiredScope || ''))) return { success: false, status: 'INVALID_ASSISTED_SCOPE' };
+  const helperHash = await digest(cleanPhone(helperPhone));
+  const row = await db.prepare(`SELECT grant_id, identity_id, helper_contact_hash, scopes_json, expires_at, revoked_at, status
+    FROM employment_assisted_access_grants WHERE grant_id=? LIMIT 1`).bind(grantId).first();
+  if (!row || row.status !== 'ACTIVE' || row.revoked_at || Number(row.expires_at) <= now ||
+      row.helper_contact_hash !== helperHash) return { success: false, status: 'ACCESS_DENIED' };
+  let scopes = [];
+  try { scopes = JSON.parse(row.scopes_json); } catch {}
+  if (!Array.isArray(scopes) || !scopes.includes(requiredScope)) return { success: false, status: 'SCOPE_NOT_GRANTED' };
+  return { success: true, status: 'ACCESS_GRANTED', identityId: row.identity_id, grantId: row.grant_id };
+}
+
+export async function revokeAssistedAccessGrant({ db, grantId, identityId, candidateConfirmed = false, now = Date.now() } = {}) {
+  if (!validDb(db) || !grantId || !identityId) return { success: false, status: 'INVALID_REQUEST' };
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const result = await db.prepare(`UPDATE employment_assisted_access_grants
+    SET status='REVOKED', revoked_at=?
+    WHERE grant_id=? AND identity_id=? AND status='ACTIVE'`).bind(now, grantId, identityId).run();
+  const changes = Number(result?.meta?.changes || 0);
+  if (changes !== 1) return { success: false, status: 'GRANT_NOT_ACTIVE' };
+  await db.prepare(`UPDATE employment_assisted_sessions SET status='ENDED', ended_at=?
+    WHERE grant_id=? AND status='ACTIVE'`).bind(now, grantId).run();
+  return { success: true, status: 'GRANT_REVOKED' };
+}
+
+export async function issueCandidateRecoveryCredential({ db, identityId, candidateConfirmed = false, now = Date.now() } = {}) {
+  if (!validDb(db) || !identityId) return { success: false, status: 'INVALID_REQUEST' };
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const identity = await db.prepare(
+    "SELECT identity_id FROM employment_candidate_identities WHERE identity_id=? AND status='ACTIVE'"
+  ).bind(identityId).first();
+  if (!identity) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+  const secret = randomSecret();
+  const credentialId = randomId('recovery');
+  const secretHash = await digest(secret);
+  await db.prepare(`UPDATE employment_candidate_recovery_credentials SET revoked_at=?
+    WHERE identity_id=? AND revoked_at IS NULL`).bind(now, identityId).run();
+  await db.prepare(`INSERT INTO employment_candidate_recovery_credentials
+    (credential_id, identity_id, secret_hash, issued_at, revoked_at)
+    VALUES (?, ?, ?, ?, NULL)`).bind(credentialId, identityId, secretHash, now).run();
+  return { success: true, status: 'RECOVERY_CREDENTIAL_ISSUED', credentialId, recoverySecret: secret };
+}
+
+export async function createCvPrintGrant({
+  db, identityId, documentObjectKey, documentVersion, recoverySecret,
+  candidateConfirmed = false, now = Date.now(), ttlMs = 10 * 60 * 1000
+} = {}) {
+  if (!validDb(db) || !identityId || !documentObjectKey || !documentVersion || !recoverySecret) {
+    return { success: false, status: 'INVALID_PRINT_REQUEST' };
+  }
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const credentialHash = await digest(recoverySecret);
+  const credential = await db.prepare(`SELECT credential_id FROM employment_candidate_recovery_credentials
+    WHERE identity_id=? AND secret_hash=? AND revoked_at IS NULL
+    AND (expires_at IS NULL OR expires_at>?) ORDER BY issued_at DESC LIMIT 1`)
+    .bind(identityId, credentialHash, now).first();
+  if (!credential) return { success: false, status: 'RECOVERY_VERIFICATION_FAILED' };
+  const token = randomSecret();
+  const tokenHash = await digest(token);
+  const grantId = randomId('print');
+  const ttl = Math.min(Math.max(Number(ttlMs) || 0, 30_000), MAX_PRINT_TTL_MS);
+  const expiresAt = now + ttl;
+  await db.prepare(`INSERT INTO employment_cv_print_grants
+    (print_grant_id, identity_id, document_object_key, document_version, token_hash,
+     recovery_credential_id, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(grantId, identityId, documentObjectKey, String(documentVersion), tokenHash,
+      credential.credential_id, now, expiresAt).run();
+  return { success: true, status: 'PRINT_GRANT_CREATED', printGrantId: grantId, retrievalToken: token, expiresAt };
+}
+
+export async function consumeCvPrintGrant({ db, retrievalToken, recoverySecret, now = Date.now() } = {}) {
+  if (!validDb(db) || !retrievalToken || !recoverySecret) return { success: false, status: 'INVALID_PRINT_CREDENTIALS' };
+  const tokenHash = await digest(retrievalToken);
+  const recoveryHash = await digest(recoverySecret);
+  const row = await db.prepare(`SELECT g.print_grant_id, g.identity_id, g.document_object_key, g.document_version,
+      g.expires_at, c.secret_hash
+    FROM employment_cv_print_grants g
+    JOIN employment_candidate_recovery_credentials c
+      ON c.credential_id=g.recovery_credential_id AND c.identity_id=g.identity_id
+    WHERE g.token_hash=? AND c.secret_hash=? AND c.revoked_at IS NULL
+      AND g.consumed_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>?
+      AND (c.expires_at IS NULL OR c.expires_at>?) LIMIT 1`)
+    .bind(tokenHash, recoveryHash, now, now).first();
+  if (!row) return { success: false, status: 'PRINT_ACCESS_DENIED' };
+  const updated = await db.prepare(`UPDATE employment_cv_print_grants SET consumed_at=?
+    WHERE print_grant_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?`)
+    .bind(now, row.print_grant_id, now).run();
+  if (Number(updated?.meta?.changes || 0) !== 1) return { success: false, status: 'PRINT_GRANT_ALREADY_USED' };
+  return { success: true, status: 'PRINT_ACCESS_GRANTED', identityId: row.identity_id,
+    documentObjectKey: row.document_object_key, documentVersion: row.document_version };
+}
