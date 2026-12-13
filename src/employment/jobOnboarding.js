@@ -27,10 +27,12 @@ const QUESTIONS = {
   ACADEMIC_RESEARCH_EXPERIENCE: 'Academic CV (2/10): List research appointments, postdoctoral roles, fellowships, research projects, methods, specialist equipment, software and datasets. Include institutions, titles and dates where possible. Reply SKIP if none.',
   ACADEMIC_TEACHING: 'Academic CV (3/10): Describe teaching, lecturing, tutorials, curriculum design, assessment, student supervision and mentoring. Include course names, level, class sizes and dates where known. Reply SKIP if none.',
   ACADEMIC_PUBLICATIONS: 'Academic CV (4/10): List peer-reviewed journal articles with full citations and DOI/URL where available. Clearly label each as published, accepted/in press, submitted or under review. Never describe an unpublished paper as published. Reply SKIP if none.',
-  ACADEMIC_FUNDING: 'Academic CV (5/10): List books, edited volumes and book chapters with full citations, publisher and year. Reply SKIP if none.',
-  ACADEMIC_PRESENTATIONS: 'Academic CV (6/10): List works in progress separately: manuscripts in preparation, submitted work, working papers, datasets, software, policy outputs or other research products. State the exact status. Reply SKIP if none.',
-  ACADEMIC_SERVICE: 'Academic CV (7/10): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount if relevant, year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
-  ACADEMIC_CREDENTIALS: 'Academic CV (8/10): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.'
+  ACADEMIC_BOOKS: 'Academic CV (5/10): List books, edited volumes and book chapters with full citations, publisher and year. Reply SKIP if none.',
+  ACADEMIC_WORKS: 'Academic CV (6/10): List works in progress separately: manuscripts in preparation, submitted work, working papers, datasets, software, policy outputs or other research products. State the exact status. Reply SKIP if none.',
+  ACADEMIC_FUNDING: 'Academic CV (7/10): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount if relevant, year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
+  ACADEMIC_PRESENTATIONS: 'Academic CV (8/10): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.',
+  ACADEMIC_SERVICE: 'Academic CV (9/10): List editorial work, peer review, journal or conference committees, professional memberships, academic administration, community engagement and patents. Include dates and roles. Reply SKIP if none.',
+  ACADEMIC_CREDENTIALS: 'Academic CV (10/10): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website, research tools/software, supervision, academic skills and relevant certifications. Reply SKIP for anything you do not want included.'
 };
 
 export function isCvReplacementCommand(text) {
