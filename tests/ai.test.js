@@ -455,6 +455,22 @@ test('AI active journey: mixed requests and partial evidence cannot advance a pe
 });
 
 
+test('AI does not force a new request into an active yes/no/depends question', async () => {
+  let receivedMessages;
+  const env = { AI: { run: async (_model, args) => {
+    receivedMessages = args.messages;
+    return { response: JSON.stringify({ language: 'en', tasks: [
+      { intent: 'TRADES_HIRE', summary: 'find a plumber', evidence: 'Find me a plumber', entities: { trade: 'plumber' }, missing: ['location'], confidence: 0.96 }
+    ], active_journey_response: { is_answer: false, evidence: '', answer_value: '' } }) };
+  } } };
+  const result = await interpretMessage(env, 'Find me a plumber', {
+    activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS', answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.tasks[0].intent, 'TRADES_HIRE');
+  assert.match(receivedMessages[0].content, /Active journey context: none/);
+});
+
 test('AI independently checks an active answer for hidden new requests', async () => {
   const calls = [];
   const env = { AI: { run: async (model) => {
