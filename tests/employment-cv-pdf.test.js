@@ -305,6 +305,45 @@ test('CV builder preserves evidence fields from any current or future profession
   assert.doesNotMatch(cv, /123456789/);
 });
 
+test('CV compiler excludes raw interview prompts, helper fields, placeholders and unknown fields', () => {
+  const cv = buildCv({
+    name: 'Busani',
+    phone: '27734857065',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail and wholesale FMCG store management',
+      employmentHistory: {
+        employerAndTitle: 'Bexzone — Store Manager',
+        dates: '2019 to 2022',
+        industryAndEnvironment: 'FMCG wholesaler',
+        teamAndLeadership: 'Led 9 employees, 4 direct reports',
+        commercialTurnover: 'Approximately R9m monthly turnover',
+        productRange: 'Approximately 1,000 SKUs',
+        grossMargin: 'Approximately 13% gross-profit margin',
+        stockManagement: 'All of the above',
+        customerSegments: 'Both',
+        salesTargets: 'Give me options',
+        dailySalesMonitoring: "I don't know how to answer",
+        departmentAndProductsGuided: "I don't see suggested options",
+        commercialTurnoverGuidedEvidenceExamplePersonalScope: 'Give me options',
+        peopleManagementGuidedDetail: 'Already answered this question',
+        hrSystemsAnalytics: 'Give me options',
+        futureUnknownInterviewField: 'Raw intake answer must not appear',
+        updatedAt: 123456789
+      }
+    }
+  });
+  assert.match(cv, /Bexzone — Store Manager/);
+  assert.match(cv, /2019 to 2022/);
+  assert.match(cv, /FMCG wholesaler/);
+  assert.match(cv, /Led 9 employees, 4 direct reports/);
+  assert.match(cv, /Approximately R9m monthly turnover/);
+  assert.match(cv, /Approximately 1,000 SKUs/);
+  assert.match(cv, /Approximately 13% gross-profit margin/);
+  assert.doesNotMatch(cv, /All of the above|Give me options|don't know how to answer|suggested options|Already answered|Raw intake answer|Guided|Personal Scope|123456789|Customer segments: Both/);
+  assert.equal((cv.match(/Led 9 employees, 4 direct reports/g) || []).length, 1);
+});
+
 test('adaptive role-specific work-history interviews ask relevant questions and save evidence', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion, isWorkHistoryInterviewCommand } = await import('../src/employment/jobOnboarding.js');
   assert.equal(isWorkHistoryInterviewCommand('update my work experience'), true);
