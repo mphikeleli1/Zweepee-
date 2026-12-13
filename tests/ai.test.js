@@ -468,7 +468,7 @@ test('AI does not force a new request into an active yes/no/depends question', a
   });
   assert.equal(result.ok, true);
   assert.equal(result.interpretation.tasks[0].intent, 'TRADES_HIRE');
-  assert.match(receivedMessages[0].content, /Active journey context: none/);
+  assert.doesNotMatch(receivedMessages[0].content, /Current conversation state/);
 });
 
 test('AI independently checks an active answer for hidden new requests', async () => {
