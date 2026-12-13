@@ -565,6 +565,8 @@ const GUIDED_INTERVIEW_PROMPTS = {
   reporting: 'Did you prepare or present reports to management? Reply YES or NO.',
   decisionAuthority: 'Could you make some decisions yourself, or did most decisions need a manager’s approval? Reply SELF, APPROVAL, or BOTH.',
   coreResponsibilities: 'Which best describes your work: doing the task yourself, helping someone else, supervising others, or being accountable for the result?',
+  industryAndEnvironment: 'Which type of operation was it: FMCG wholesaler, supermarket, convenience retailer, factory, office or something else?',
+  customerSegments: 'Did you mainly serve business customers, walk-in customers, or both?',
   workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
 };
 function getGuidedFollowUp(question) {
@@ -615,6 +617,8 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   }
   // Short or generic descriptions deserve a concrete, supportive probe.
   if (value.split(/\\s+/).filter(Boolean).length <= 2) {
+    const nonProbeFields = new Set(['employerAndTitle', 'dates', 'workArrangement']);
+    if (nonProbeFields.has(question.field) || /Guided$/.test(String(question.field || ''))) return null;
     const guided = getGuidedFollowUp(question);
     if (guided) return guided;
     return {
