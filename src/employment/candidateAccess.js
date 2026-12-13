@@ -29,6 +29,53 @@ export function allowedAssistedScopes() {
 }
 
 
+
+const FORBIDDEN_PROFILE_KEYS = new Set([
+  'applicationMandate','employerOutreachConsent','consentAt','consentRevokedAt',
+  'cvApproval','cvApprovedAt','pendingCvApproval','pendingCvApprovedAt',
+  'recoverySecret','password','pin','secret','helperPhone','phone'
+]);
+
+function safeProfilePatch(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return null;
+  const patch = {};
+  for (const [key, value] of Object.entries(profile)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || FORBIDDEN_PROFILE_KEYS.has(key)) continue;
+    if (value === undefined || typeof value === 'function') continue;
+    let encoded;
+    try { encoded = JSON.stringify(value); } catch { return null; }
+    if (encoded === undefined || encoded.length > 12000) return null;
+    patch[key] = value;
+  }
+  return patch;
+}
+
+export async function getCandidateIdentityProfile({ db, identityId } = {}) {
+  if (!validDb(db) || !identityId) return { success: false, status: 'INVALID_REQUEST' };
+  const row = await db.prepare(`SELECT identity_id, full_name, profile_json, status, created_at, updated_at
+    FROM employment_candidate_identities WHERE identity_id=? LIMIT 1`).bind(identityId).first();
+  if (!row || row.status !== 'ACTIVE') return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+  return { success: true, status: 'PROFILE_FOUND', identityId: row.identity_id,
+    fullName: row.full_name, profile: parseJson(row.profile_json, {}), createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+export async function updateCandidateIdentityProfile({ db, identityId, fullName, profilePatch, now = Date.now() } = {}) {
+  if (!validDb(db) || !identityId) return { success: false, status: 'INVALID_REQUEST' };
+  const patch = safeProfilePatch(profilePatch);
+  if (!patch) return { success: false, status: 'INVALID_PROFILE_PATCH' };
+  const current = await getCandidateIdentityProfile({ db, identityId });
+  if (!current.success) return current;
+  const nextName = fullName === undefined ? current.fullName : String(fullName || '').trim();
+  if (!nextName || nextName.length > 160) return { success: false, status: 'INVALID_CANDIDATE_NAME' };
+  const nextProfile = { ...current.profile, ...patch };
+  const encoded = JSON.stringify(nextProfile);
+  if (encoded.length > 48000) return { success: false, status: 'PROFILE_TOO_LARGE' };
+  await db.prepare(`UPDATE employment_candidate_identities
+    SET full_name=?, profile_json=?, updated_at=?
+    WHERE identity_id=? AND status='ACTIVE'`).bind(nextName, encoded, now, identityId).run();
+  return { success: true, status: 'PROFILE_UPDATED', identityId, fullName: nextName, profile: nextProfile, updatedAt: now };
+}
+
 export async function createCandidateIdentity({ db, fullName, profile = {}, now = Date.now() } = {}) {
   if (!validDb(db)) return { success: false, status: 'DATABASE_UNAVAILABLE' };
   const name = String(fullName || '').trim();
