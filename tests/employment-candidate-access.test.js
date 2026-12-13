@@ -45,7 +45,7 @@ function fakeDb() {
             } else if (sql.includes('INSERT INTO employment_assisted_access_grants')) {
               grants.set(v[0], { grant_id:v[0], identity_id:v[1], helper_contact_hash:v[2], scopes_json:v[3], consent_text:v[4], granted_at:v[5], expires_at:v[6], status:'ACTIVE' });
             } else if (sql.includes('INSERT INTO employment_candidate_cv_documents')) {
-              documents.set(v[0], {document_id:v[0],identity_id:v[1],document_object_key:v[2],document_version:v[3],status:v[4],created_at:v[5]});
+              documents.set(v[0], {document_id:v[0],identity_id:v[1],document_object_key:v[2],document_version:v[3],status:'PENDING_REVIEW',created_at:v[4]});
             } else if (sql.includes('UPDATE employment_candidate_cv_documents') && sql.includes('CASE WHEN document_id=?')) {
               const target=documents.get(v[0]); if(!target || target.identity_id!==v[3] || target.status!=='PENDING_REVIEW') return {meta:{changes:0}};
               let changes=0; for(const x of documents.values()) if(x.identity_id===v[3] && x.status==='APPROVED'){x.status='SUPERSEDED';changes++;}
