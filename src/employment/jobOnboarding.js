@@ -609,7 +609,7 @@ function getResponsibilityAreaProbes(question, answer, existingAnswers = {}) {
   const value = String(answer || '').toLowerCase();
   const alreadyCovered = (fieldPattern, valuePattern) =>
     Object.entries(existingAnswers).some(([answeredField, answeredValue]) =>
-      fieldPattern.test(answeredField) || valuePattern.test(String(answeredValue || ''))
+      answeredField !== field && (fieldPattern.test(answeredField) || valuePattern.test(String(answeredValue || '')))
     );
   const probes = [];
   if (!/stockManagement/i.test(field) &&
