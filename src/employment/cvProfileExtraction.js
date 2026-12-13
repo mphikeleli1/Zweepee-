@@ -76,10 +76,8 @@ export function mergeConfirmedCvFields(existingProfile = {}, fields = {}, docume
         typeof value === 'string' && value.trim()) profile[key] = value.trim();
   };
   putIfMissing('email', fields.email);
-  putIfMissing('experienceAndSkills', [
-    fields.experience,
-    fields.skills ? 'Skills: ' + fields.skills : ''
-  ].filter(Boolean).join('\n'));
+  putIfMissing('experienceAndSkills', fields.experience);
+  putIfMissing('skills', fields.skills);
   if (!String(profile.qualification || '').trim() && !String(profile.highestEducation || '').trim()) {
     putIfMissing('highestEducation', fields.education);
   }
