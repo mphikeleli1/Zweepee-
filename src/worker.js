@@ -35,7 +35,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, shouldAskForExistingCv } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1180,6 +1180,7 @@ export default {
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
+        let hasDurableEmploymentCandidate = false;
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
@@ -1194,6 +1195,7 @@ export default {
               'SELECT profile_json, target_role, location, application_mandate, employer_outreach_consent, consent_version, consent_at FROM employment_candidates WHERE phone_number = ?'
             ).bind(phoneNumber).first();
             if (candidate) {
+              hasDurableEmploymentCandidate = true;
               let durableProfile = {};
               try {
                 const parsed = JSON.parse(candidate.profile_json || '{}');
@@ -1463,7 +1465,8 @@ export default {
               });
             } else if (startJobSearch && hasSavedJobState &&
                 onboardingState.step !== 'COMPLETED' &&
-                !Object.prototype.hasOwnProperty.call(onboardingState.data || {}, 'hasExistingCv')) {
+                !Object.prototype.hasOwnProperty.call(onboardingState.data || {}, 'hasExistingCv') &&
+                shouldAskForExistingCv({ hasDurableCandidate: hasDurableEmploymentCandidate, state: onboardingState })) {
               // Upgrade an in-progress legacy onboarding journey without discarding
               // existing answers. Ask about the user's CV before collecting more facts.
               onboardingState.step = 'AWAITING_CV';
