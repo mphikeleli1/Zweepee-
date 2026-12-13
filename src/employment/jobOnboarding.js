@@ -491,7 +491,7 @@ function getWorkHistoryQuestions(state = {}) {
     ['sales', /\b(sales|account executive|business development|key account manager|sales representative)\b/i],
     ['fitness', /\b(personal trainer|fitness instructor|fitness coach|strength and conditioning|gym manager|group exercise|wellness coach)\b/i],
     ['property', /\b(property manager|property portfolio manager|property management|facilities manager|building manager|estate manager|body corporate|sectional title|residential portfolio|commercial property manager)\b/i],
-    ['sports', /\b(sports coach|coach|athlete|sports administrator|sports manager|referee|umpire|scout|performance analyst|sports scientist|sports development)\b/i],
+    ['sports', /\b(sports|sports coach|coach|athlete|sports administrator|sports manager|referee|umpire|scout|performance analyst|sports scientist|sports development)\b/i],
     ['technology', /\b(product manager|product owner|ux designer|ui designer|user experience|user interface|machine learning|artificial intelligence|ai engineer|data scientist|database administrator|solutions architect|technical architect|telecommunications|telecoms|platform engineer|site reliability|technical support)\b/i],
     ['realEstate', /\b(real estate|estate agent|property practitioner|property broker|letting agent|leasing consultant|property sales|commercial broker|property valuer)\b/i],
     ['construction', /\b(construction|quantity surveyor|site agent|site manager|foreman|contracts manager|estimator|construction supervisor|construction planner)\b/i],
