@@ -1186,6 +1186,8 @@ export default {
         // unavailable AI classifier cannot block retrieval of a saved CV.
         const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
           isCvDeliveryCommand(incomingForIntent);
+        const deterministicCvRegenerationIntent = !buttonPayload && !locationObj &&
+          isCvRegenerationCommand(incomingForIntent);
         const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
           /^(?:replace|update) my cv$/i.test(incomingForIntent);
 
@@ -1236,7 +1238,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvReplacementIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1259,7 +1261,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvReplacementIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1432,7 +1434,7 @@ export default {
                 for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
                 for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                 const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-                const resumeStore = getCvStorage(env), pendingKey = `candidate-cv-pending/${token}`;
+                const resumeStore = getCvStorage(env), pendingKey = `candidate-cv/${token}`;
                 await resumeStore.put(pendingKey, btoa(binary));
                 await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
@@ -1450,6 +1452,8 @@ export default {
                 employmentReply = 'I could not generate and deliver the new CV draft. Your existing saved CV has not been changed.';
               }
             }
+          } else if (regenerateCvCommand) {
+            employmentReply = 'I could not find a completed saved job profile to rebuild your CV from. Your existing files have not been changed. Send *find jobs* to complete your profile first.';
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A resend is retrieval only. Never silently regenerate a replacement
             // CV or reset its review status when the original artifact is missing.
@@ -1702,20 +1706,30 @@ export default {
           } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
             if (hasSavedJobState) {
               onboardingState.data ||= {};
-              if (onboardingState.data.pendingCvObjectKey) {
+              const rejectingPendingDraft = !!onboardingState.data.pendingCvObjectKey;
+              if (rejectingPendingDraft) {
                 onboardingState.data.pendingCvObjectKey = null;
                 onboardingState.data.pendingCvFileName = null;
+                onboardingState.data.pendingCvGeneratedAt = null;
                 onboardingState.data.pendingCvApproval = 'CHANGES_REQUESTED';
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await employment.updateCandidateProfile(sender, {
+                  pendingCvObjectKey: null, pendingCvFileName: null,
+                  pendingCvGeneratedAt: null, pendingCvApproval: 'CHANGES_REQUESTED'
+                });
+                employmentReply = 'The new CV draft has been rejected. Your previous saved CV and its approval status are unchanged. Nothing has been shared with an employer.';
+              } else {
+                onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
+                onboardingState.data.cvApprovedAt = null;
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await employment.updateCandidateProfile(sender, {
+                  cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null
+                });
+                employmentReply = 'Your active CV is marked not approved and will not be used. Your job profile remains saved. Send *regenerate my CV* when you want a new review draft.';
               }
-              onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
-              onboardingState.data.cvApprovedAt = null;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              await employment.updateCandidateProfile(sender, {
-                cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null,
-                pendingCvObjectKey: null, pendingCvFileName: null, pendingCvApproval: 'CHANGES_REQUESTED'
-              });
+            } else {
+              employmentReply = 'I could not find a saved job profile. Nothing has been changed.';
             }
-            employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
           } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
             const revoked = await employment.revokeCandidateMandate(sender);
             if (revoked.success) {
