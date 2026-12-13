@@ -1452,6 +1452,8 @@ export default {
                 employmentReply = 'I could not generate and deliver the new CV draft. Your existing saved CV has not been changed.';
               }
             }
+          } else if (regenerateCvCommand) {
+            employmentReply = 'I could not find a completed saved job profile to rebuild your CV from. Your existing files have not been changed. Send *find jobs* to complete your profile first.';
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A resend is retrieval only. Never silently regenerate a replacement
             // CV or reset its review status when the original artifact is missing.
