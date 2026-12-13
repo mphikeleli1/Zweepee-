@@ -573,7 +573,7 @@ const GUIDED_INTERVIEW_PROMPTS = {
 };
 function isRetailTarget(profile = {}) {
   const role = String(profile.targetRole || '').toLowerCase();
-  return /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i.test(role);
+  return /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i.test(role);
 }
 
 const HR_SPECIALIST_FIELDS = new Set([
@@ -605,19 +605,24 @@ function getResponsibilityAreaProbes(question, answer, existingAnswers = {}) {
   const field = String(question?.field || '');
   if (/^responsibilityArea_/.test(field)) return [];
   const value = String(answer || '').toLowerCase();
-  const covered = (pattern, keys) => keys.some(key =>
+  const alreadyCovered = (fieldPattern, valuePattern) =>
     Object.entries(existingAnswers).some(([answeredField, answeredValue]) =>
-      key.test(answeredField) || (pattern.test(String(answeredValue || '')) && String(answeredValue || '').trim())
-    )
-  );
+      fieldPattern.test(answeredField) || valuePattern.test(String(answeredValue || ''))
+    );
   const probes = [];
-  if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
+  if (!/stockManagement/i.test(field) &&
+      /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value) &&
+      !alreadyCovered(/stockManagement|responsibilityArea_stock/i, /\b(stock|inventory|stocktaking|replenish|ordering)\b/i)) {
     probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
   }
-  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) && /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
+  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) &&
+      /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)\b/.test(value) &&
+      !alreadyCovered(/peopleManagement|teamAndLeadership|responsibilityArea_hr/i, /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)\b/i)) {
     probes.push({ field: 'responsibilityArea_hr', prompt: 'For HR and staff, did you handle attendance, disciplinary issues, recruitment, training, or staff performance? Which ones did you personally handle?' });
   }
-  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) && /\b(sales|turnover|targets|revenue)\b/.test(value)) {
+  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) &&
+      /\b(sales|turnover|targets|revenue)\b/.test(value) &&
+      !alreadyCovered(/salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover|responsibilityArea_sales/i, /\b(sales|turnover|targets|revenue)\b/i)) {
     probes.push({ field: 'responsibilityArea_sales', prompt: 'For sales, did you track daily turnover against targets, report results, or take action when sales were behind? Which did you do?' });
   }
   return probes;
