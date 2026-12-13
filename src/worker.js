@@ -35,7 +35,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1318,6 +1318,7 @@ export default {
           const sendCvCommand = isCvDeliveryCommand(incoming);
           const replaceCvCommand = deterministicCvReplacementIntent;
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
+          const workHistoryUpdateCommand = isWorkHistoryInterviewCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
@@ -1365,6 +1366,29 @@ export default {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getJobSeekerCurrentQuestion('ACADEMIC_RESEARCH_PROFILE');
+            }
+
+          } else if (workHistoryUpdateCommand) {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
+              employmentReply = 'Please complete your job-seeker profile first. Your current CV and approval status have not been changed.';
+            } else {
+              onboardingState.step = 'WORK_HISTORY_INTERVIEW';
+              onboardingState.isPaused = false;
+              onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
+            }
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+            if (stepResult.profileUpdateCompleted) {
+              const savedProfile = await employment.updateCandidateProfile(sender, stepResult.candidateProfile || {});
+              if (savedProfile.success) {
+                employmentReply = '✅ Your work-history answers have been saved to your mrAI job profile. Your existing CV has not been replaced. Send *regenerate my CV* when you are ready for a new review draft.';
+              } else {
+                employmentReply = 'Your answers are saved in your WhatsApp job-profile progress, but I could not sync them to your candidate record yet. Your existing CV is unchanged. Please send *find jobs* to retry the profile sync.';
+              }
+            } else {
+              employmentReply = stepResult.text;
             }
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
