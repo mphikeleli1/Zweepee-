@@ -194,7 +194,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
-  const safeProfile = qualificationVerified ? profile : profile.replace(/\b(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim();
+  const safeProfile = qualificationVerified ? profile : profile.replace(/\bqualification:\s*(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\b(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim();
   if (safeProfile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', safeProfile, '');
 
   if (academic) {
@@ -213,7 +213,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       const industry = cvEvidence(history.industryAndEnvironment);
       const team = cvEvidence(history.teamAndLeadership);
       const responsibilities = cvEvidence(history.responsibilities);
-      const scale = cvEvidence(history.commercialScope);
+      const scaleValue = cvEvidence(history.commercialScope);\n      const scale = /(?:\\bR\\s?\\d|\\b\\d+(?:\\.\\d+)?\\s?%)/i.test(scaleValue) && jp.cvVerification?.commercialTurnover !== true ? '' : scaleValue;
       const controls = cvEvidence(history.financialAndOperationalControl);
       const achievements = cvEvidence(history.achievements);
       lines.push('PROFESSIONAL EXPERIENCE');
