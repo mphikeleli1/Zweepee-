@@ -246,10 +246,10 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Software Developer', /IT specialism/i],
     ['Electrician', /trade or technical specialisation/i],
     ['Hotel Operations Manager', /hospitality environment/i],
-    ['Renewable Energy Project Developer', /role as Renewable Energy Project Developer/i]
+    ['Renewable Energy Project Developer', /energy or environmental field/i]
   ];
   for (const [targetRole, expected] of profiles) {
-    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager'].includes(targetRole) ? 0 : 3;
+    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager','Renewable Energy Project Developer'].includes(targetRole) ? 0 : 3;
     const state = { data: { targetRole, workHistoryInterview: { index, answers: {} } } };
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
@@ -484,4 +484,30 @@ test('education update saves institution and completion year as supplied without
   assert.equal(result.candidateProfile.qualification, 'BCom, University of Johannesburg, 2019');
   assert.equal(result.candidateProfile.highestEducation, 'BCom, University of Johannesburg, 2019');
   assert.equal(result.candidateProfile.nqfLevel, undefined);
+});
+
+
+test('employment interview covers fitness, property, sport, technology and a broad range of additional professions', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const profiles = [
+    ['Personal Trainer', /fitness role/i],
+    ['Property Portfolio Manager', /property type and portfolio/i],
+    ['Sports Coach', /sport, code, discipline/i],
+    ['Product Manager', /technology field/i],
+    ['Real Estate Agent', /property market/i],
+    ['Quantity Surveyor', /construction sector/i],
+    ['Production Manager', /manufacturing sector/i],
+    ['Laboratory Scientist', /scientific discipline/i],
+    ['Social Worker', /social-care setting/i],
+    ['Security Manager', /security environment/i],
+    ['Executive Assistant', /industry, department/i],
+    ['Graphic Designer', /creative or media discipline/i],
+    ['Farm Manager', /agricultural sector/i],
+    ['Insurance Claims Specialist', /financial-services area/i],
+    ['Renewable Energy Manager', /energy or environmental field/i]
+  ];
+  for (const [targetRole, expected] of profiles) {
+    const state = { data: { targetRole, workHistoryInterview: { index: 0, answers: {} } } };
+    assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
+  }
 });
