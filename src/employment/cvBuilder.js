@@ -280,7 +280,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         clientAndStakeholders: 'Client and stakeholder engagement',
         architectureOutcomes: 'Architecture and project outcomes',
         professionalStatus: 'Professional registration and status',
-        businessDevelopmentActivities: 'Business development activities',\n        hrWorkforceScope: 'HR workforce scope',
+        businessDevelopmentActivities: 'Business development activities',
+        hrWorkforceScope: 'HR workforce scope',
         hrEmployeeRelations: 'Employee relations',
         hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
