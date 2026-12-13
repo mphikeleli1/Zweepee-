@@ -369,10 +369,10 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
   if (!education) add('MISSING_EDUCATION', 'warning', 'Education details are missing or have not been supplied.');
   else {
     if (!/\b(?:university|college|technikon|school|institute|institution)\b/i.test(education)) {
-      add('EDUCATION_INSTITUTION_UNVERIFIED', 'warning', 'Education institution is not identifiable; ask the candidate to confirm it.');
+      add('EDUCATION_INSTITUTION_UNVERIFIED', 'warning', 'Education institution was not supplied; ask the candidate if they want to add it.');
     }
     if (!/\b(?:19|20)\d{2}\b/.test(education)) {
-      add('EDUCATION_YEAR_MISSING', 'warning', 'Education completion year is missing; ask the candidate to confirm it.');
+      add('EDUCATION_YEAR_MISSING', 'warning', 'Education year was not supplied; ask the candidate if they want to add it.');
     }
     if (!/\bNQF\s*(?:level\s*)?[1-10]\b/i.test(education)) {
       add('NQF_LEVEL_UNVERIFIED', 'info', 'No NQF level was supplied. Do not infer one from the qualification title.');
@@ -380,10 +380,12 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
   }
   const sourceHistory = profile.employmentHistory && typeof profile.employmentHistory === 'object' ? profile.employmentHistory : {};
   const educationDeclared = clean(profile.qualification || profile.highestEducation);
-  if (educationDeclared && !/\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\b/i.test(educationDeclared)) {
+  if (educationDeclared && !/\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+|Diploma in [A-Za-z ]+|Certificate in [A-Za-z ]+|trade test|artisan)\b/i.test(educationDeclared)) {
     add('EDUCATION_TITLE_CLARIFICATION', 'info', 'The education entry does not identify a qualification title. Ask the candidate what course or qualification, if any, they want listed; do not infer one from an institution name.');
   }
   if (isFact(sourceHistory.grossMargin)) add('GROSS_MARGIN_SCOPE_CLARIFICATION', 'info', 'If the candidate wants this figure included, clarify whether it is a business result, target, monitored figure or personally achieved result.');
+  if (isFact(sourceHistory.commercialTurnover)) add('TURNOVER_SCOPE_CLARIFICATION', 'info', 'If the candidate wants this figure included, clarify whether it is typical turnover, a peak, a target or a figure they personally managed.');
+  if (isFact(sourceHistory.salesTargets)) add('SALES_TARGET_SCOPE_CLARIFICATION', 'info', 'Clarify whether the candidate set, allocated, monitored, reported on or contributed to sales targets.');
   if (isFact(sourceHistory.targetPerformance)) add('TARGET_PERFORMANCE_CONTEXT', 'info', 'If the candidate wants this claim included, clarify the period and what “met” or “exceeded” means in their role.');
   if (/business development/i.test(String(profile.experienceAndSkills || ''))) add('BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION', 'info', 'Ask what activities the candidate means by business development; do not upgrade account support or sales assistance into broader responsibility.');
   if (Object.keys(sourceHistory).some(key => /^hr/i.test(key) && isFact(sourceHistory[key]))) add('HR_SCOPE_CLARIFICATION', 'info', 'Clarify which HR duties the candidate personally performed, assisted with or supervised; do not imply full HR ownership.');
