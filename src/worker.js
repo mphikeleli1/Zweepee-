@@ -1318,7 +1318,7 @@ export default {
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
-            const packKey = \`employment_application_pack:\${phoneKey}:\${ref}\`;
+            const packKey = `employment_application_pack:${phoneKey}:${ref}`;
             const priorRaw = await env?.USERS_KV?.get?.(packKey);
             if (priorRaw) {
               try { if (JSON.parse(priorRaw)?.deliveredAt) return { delivered: false, alreadyDelivered: true }; } catch {}
@@ -1351,20 +1351,20 @@ export default {
             for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
             const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
             const resumeStore = getCvStorage(env);
-            await resumeStore.put(\`generated-cv/\${token}\`, btoa(pdfBinary), { expirationTtl: 600 });
-            await resumeStore.put(\`generated-cv-docx/\${token}\`, btoa(docxBinary), { expirationTtl: 600 });
-            await transportAdapter.sendGreenApiFile(sender, new URL(\`/employment/cv-download/\${token}\`, request.url).toString(),
-              \`mrAI-\${ref}-CV.pdf\`, \`Private tailored CV for \${application.title} at \${application.company_name}. Review draft only; not shared or submitted.\`);
-            await transportAdapter.sendGreenApiFile(sender, new URL(\`/employment/cv-download-docx/\${token}\`, request.url).toString(),
-              \`mrAI-\${ref}-CV.docx\`, 'Editable Word copy of the same tailored application CV.');
+            await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 600 });
+            await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
+            await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download/${token}`, request.url).toString(),
+              `mrAI-${ref}-CV.pdf`, `Private tailored CV for ${application.title} at ${application.company_name}. Review draft only; not shared or submitted.`);
+            await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download-docx/${token}`, request.url).toString(),
+              `mrAI-${ref}-CV.docx`, 'Editable Word copy of the same tailored application CV.');
             const questions = pack.screeningAnswers.length
-              ? pack.screeningAnswers.map((item, index) => \`\${index + 1}. \${item.question} — \${item.answer ? 'existing answer needs your review' : 'YOUR ANSWER REQUIRED'}\`).join('\n')
+              ? pack.screeningAnswers.map((item, index) => `${index + 1}. ${item.question} — ${item.answer ? 'existing answer needs your review' : 'YOUR ANSWER REQUIRED'}`).join('\n')
               : 'No employer screening questions were supplied with this vacancy.';
             const documents = pack.documentChecklist.length
-              ? pack.documentChecklist.map(item => \`\${item.requirement}: \${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}\`).join('\n')
+              ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
             await transportAdapter.sendMessage(sender, { text:
-              \`*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *\${application.title}* at *\${application.company_name}* (\${ref})\n\n*Vacancy-specific cover letter*\n\${pack.coverLetter}\n\n*Employer questions*\n\${questions}\n\n*Required documents*\n\${documents}\n\n*Fit check:* \${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached CV and this cover letter. Nothing has been shared or submitted. When you have reviewed the pack, reply *PACK REVIEWED \${ref}*. You must then separately reply *APPROVE \${ref}* to authorise this individual application, or *DECLINE \${ref}*.\`
+              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached CV and this cover letter. Nothing has been shared or submitted. When you have reviewed the pack, reply *PACK REVIEWED ${ref}*. You must then separately reply *APPROVE ${ref}* to authorise this individual application, or *DECLINE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
@@ -2142,8 +2142,8 @@ export default {
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            if (/^pack reviewed\\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
-              const ref = incoming.match(/^pack reviewed\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+            if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
