@@ -927,7 +927,7 @@ test('CV quality audit gives targeted confirmation checks for claims needing evi
     jobProfile: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'Retail experience in business development',
-      qualification: 'BCom degree',
+      qualification: 'I have a degree',
       availability: 'Immediately available',
       employmentHistory: {
         grossMargin: '13%',
