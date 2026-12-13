@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { saveJobResume, extractDocxText, extractLegacyDocText } from '../src/employment/resumeStorage.js';
+import { extractCandidateProfileDraft, mergeConfirmedCvFields } from '../src/employment/cvProfileExtraction.js';
 
 function makeStoredZip(name, value) {
   const encoder = new TextEncoder();
@@ -102,4 +103,46 @@ test('OCRs common Flate-compressed RGB scanned PDF images after converting them 
   assert.equal(calls, 1);
   assert.equal(result.extractionMethod, 'pdf-image-ocr');
   assert.equal(result.classification, 'CV');
+});
+
+
+test('confirmed CV extraction maps only available fields and preserves candidate-entered details', () => {
+  const draft = extractCandidateProfileDraft([
+    'Candidate Name', 'candidate@example.com', 'Professional Summary', 'Retail operations supervisor.',
+    'Work Experience', 'Store Supervisor at Example Retail, 2020 to 2025.',
+    'Education', 'BCom, currently studying, University of Johannesburg.',
+    'Skills', 'Stock control, staff supervision.',
+    'Languages', 'English, isiZulu.'
+  ].join('\n'));
+  const profile = mergeConfirmedCvFields({
+    targetRole: 'Store Manager',
+    highestEducation: 'Matric',
+    experienceAndSkills: 'Candidate-entered retail experience.'
+  }, draft.fields, {
+    objectKey: 'job-resumes/private/cv.pdf',
+    fileName: 'candidate-cv.pdf',
+    contentType: 'application/pdf',
+    receivedAt: 123
+  });
+  assert.equal(profile.targetRole, 'Store Manager');
+  assert.equal(profile.highestEducation, 'Matric');
+  assert.equal(profile.experienceAndSkills, 'Candidate-entered retail experience.');
+  assert.equal(profile.email, 'candidate@example.com');
+  assert.equal(profile.professionalProfile, 'Retail operations supervisor.');
+  assert.equal(profile.languages, 'English, isiZulu.');
+  assert.equal(profile.resumeObjectKey, 'job-resumes/private/cv.pdf');
+  assert.equal(profile.resumeFileName, 'candidate-cv.pdf');
+});
+
+test('CV-only confirmation attaches the original without importing extracted content', () => {
+  const profile = mergeConfirmedCvFields({ targetRole: 'Cashier' }, {}, {
+    objectKey: 'job-resumes/private/original.pdf',
+    fileName: 'original.pdf',
+    contentType: 'application/pdf',
+    receivedAt: 456
+  });
+  assert.equal(profile.targetRole, 'Cashier');
+  assert.equal(profile.email, undefined);
+  assert.equal(profile.experienceAndSkills, undefined);
+  assert.equal(profile.resumeObjectKey, 'job-resumes/private/original.pdf');
 });
