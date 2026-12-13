@@ -524,7 +524,7 @@ test('open occupational interview supports hybrid roles and formal, informal and
   assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
   const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 12, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(secondProfessionModule), /sport, code, discipline/i);
-  const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
+  const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 4, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
 });
 
