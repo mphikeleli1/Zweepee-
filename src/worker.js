@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, buildMasterCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, buildMasterCv, getCvMissingFields, isCvDeliveryCommand, isMasterCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
@@ -1316,6 +1316,7 @@ export default {
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = isCvDeliveryCommand(incoming);
+          const sendMasterCvCommand = isMasterCvDeliveryCommand(incoming);
           const replaceCvCommand = deterministicCvReplacementIntent;
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
@@ -1416,6 +1417,40 @@ export default {
             employmentReply = savedTitle
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
+          } else if (sendMasterCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            const masterPdfKey = String(onboardingState.data?.masterCvObjectKey || '');
+            const masterDocxKey = String(onboardingState.data?.masterCvDocxObjectKey || '');
+            const resumeStore = getCvStorage(env);
+            const masterPdf = masterPdfKey.startsWith('candidate-master-cv/')
+              ? await resumeStore?.get?.(masterPdfKey) : null;
+            const masterDocx = masterDocxKey.startsWith('candidate-master-cv-docx/')
+              ? await resumeStore?.get?.(masterDocxKey) : null;
+            if (!masterPdf) {
+              employmentReply = 'I could not find a saved master CV. Your existing application CV has not been changed. Send *update my CV* only if you want to replace the application draft.';
+            } else if (providerType !== 'GREEN_API' || !resumeStore?.put) {
+              employmentReply = 'Your master CV is saved, but document delivery is not configured for this WhatsApp connection.';
+            } else {
+              try {
+                const pdfToken = [...crypto.getRandomValues(new Uint8Array(32))]
+                  .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                await resumeStore.put(`generated-cv/${pdfToken}`, masterPdf, { expirationTtl: 600 });
+                const pdfUrl = new URL(`/employment/cv-download/${pdfToken}`, request.url).toString();
+                await transportAdapter.sendGreenApiFile(sender, pdfUrl, 'mrAI-Master-CV.pdf',
+                  'Your comprehensive master CV. This is separate from your vacancy/application CV. Its approval status has not been changed.');
+                if (masterDocx) {
+                  const docxToken = [...crypto.getRandomValues(new Uint8Array(32))]
+                    .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                  await resumeStore.put(`generated-docx/${docxToken}`, masterDocx, { expirationTtl: 600 });
+                  const docxUrl = new URL(`/employment/cv-download-docx/${docxToken}`, request.url).toString();
+                  await transportAdapter.sendGreenApiFile(sender, docxUrl, 'mrAI-Master-CV.docx',
+                    'Editable Word version of your master CV.');
+                }
+                employmentReply = '';
+              } catch (error) {
+                console.error('[employment-cv] master CV delivery failed:', error?.message || 'unknown error');
+                employmentReply = 'I could not resend your master CV just now. Your saved master and application CVs have not been changed.';
+              }
+            }
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A resend is retrieval only. Never silently regenerate a replacement
             // CV or reset its review status when the original artifact is missing.
