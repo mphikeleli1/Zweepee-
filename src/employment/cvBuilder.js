@@ -10,6 +10,16 @@ const INVALID_ANSWER = /^(?:hi|hello|hey|hiya|howzit|good morning|good afternoon
 const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
   !/^(?:what|which|tell me|please|send|show|find)\b/i.test(clean(value));
 
+// Interview answers are evidence for the CV, not CV copy. Never publish coaching,
+// navigation, placeholder, or unqualified yes/no responses as professional content.
+const INTERVIEW_ARTIFACT = /^(?:all(?: of)? (?:the|th)? ?above|give me (?:options|suggested options)|i don't know(?: how to answer)?|i do not know(?: how to answer)?|i don't see suggested options|already answered (?:this )?question|question as already asked|as already asked|yes|no|skip|done|both|exact|typical and exact|not sure)$/i;
+const cvEvidence = value => {
+  const text = clean(value);
+  if (!isFact(text) || INTERVIEW_ARTIFACT.test(text)) return '';
+  if (/^(?:give me|help me|guide me|show me|i need options|i can choose|choose from options)\b/i.test(text)) return '';
+  return text;
+};
+
 function correctCommonTypos(value) {
   return clean(value)
     .replace(/\bhav\b/gi, 'have')
@@ -191,14 +201,14 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
 
     const history = jp.employmentHistory && typeof jp.employmentHistory === 'object' ? jp.employmentHistory : null;
     if (history && Object.values(history).some(value => typeof value === 'string' && value.trim())) {
-      const heading = clean(history.employerAndTitle);
-      const dates = clean(history.dates);
-      const industry = clean(history.industryAndEnvironment);
-      const team = clean(history.teamAndLeadership);
-      const responsibilities = clean(history.responsibilities);
-      const scale = clean(history.commercialScope);
-      const controls = clean(history.financialAndOperationalControl);
-      const achievements = clean(history.achievements);
+      const heading = cvEvidence(history.employerAndTitle);
+      const dates = cvEvidence(history.dates);
+      const industry = cvEvidence(history.industryAndEnvironment);
+      const team = cvEvidence(history.teamAndLeadership);
+      const responsibilities = cvEvidence(history.responsibilities);
+      const scale = cvEvidence(history.commercialScope);
+      const controls = cvEvidence(history.financialAndOperationalControl);
+      const achievements = cvEvidence(history.achievements);
       lines.push('PROFESSIONAL EXPERIENCE');
       if (heading) lines.push(heading);
       if (dates) lines.push(dates);
@@ -226,7 +236,6 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         workEnvironment: 'Industry and work environment',
         coreResponsibilities: 'Core responsibilities',
         toolsAndSystems: 'Tools, systems and methods',
-        teamAndLeadership: 'Team leadership and supervision',
         directReports: 'Direct reports',
         scopeAndScale: 'Scope and scale',
         qualityAndCompliance: 'Quality, safety and compliance',
@@ -258,22 +267,17 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         siteAndContractAdminDetail: 'Site and contract-administration authority',
         clientAndStakeholders: 'Client and stakeholder engagement',
         architectureOutcomes: 'Architecture and project outcomes',
-        professionalStatus: 'Professional registration and status'
+        professionalStatus: 'Professional registration and status',
+        hrWorkforceScope: 'HR workforce scope',
+        hrEmployeeRelations: 'Employee relations',
+        hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
       for (const [field, label] of Object.entries(detailLabels)) {
-        const value = clean(history[field]);
+        const value = cvEvidence(history[field]);
         if (value) lines.push(label + ': ' + value);
       }
-      // Preserve profession-specific answers from current and future interview banks.
-      // The work-history object contains candidate-supplied interview answers only;
-      // omit internal timestamps and fields already rendered above.
-      for (const [field, rawValue] of Object.entries(history)) {
-        if (Object.prototype.hasOwnProperty.call(detailLabels, field) || field === 'updatedAt') continue;
-        const value = clean(rawValue);
-        if (!value) continue;
-        const label = field.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase());
-        lines.push(label + ': ' + value);
-      }
+      // Unknown interview fields are intentionally excluded. New fields must
+      // receive an explicit, profession-appropriate CV label before publication.
       if (scale) lines.push('Operational scale: ' + scale);
       if (controls) lines.push('Financial and operational controls: ' + controls);
       if (achievements) lines.push('Achievements: ' + achievements);
