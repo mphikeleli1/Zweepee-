@@ -183,6 +183,11 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     if (qualification) lines.push('EDUCATION', qualification, '');
   }
 
+  if (!academic) {
+    const refsAllowed = jp.referencesPermission === true || jp.refereesPermission === true;
+    const refs = refsAllowed ? academicValue(jp.professionalReferees || jp.references) : '';
+    lines.push('PROFESSIONAL REFERENCES', refs || 'Available on request', '');
+  }
   if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
   if (isFact(jp.certifications)) lines.push('CERTIFICATIONS & PROFESSIONAL REGISTRATION', academicValue(jp.certifications), '');
   const preferences = [];
