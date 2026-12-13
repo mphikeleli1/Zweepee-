@@ -174,7 +174,10 @@ test('Universal orchestration: tasks carry explicit bindings to existing executi
   assert.equal(nsfas.handler, 'RULEBOOK_FLOW');
   assert.equal(nsfas.ruleBookId, 'NSFAS');
   const trades = resolveOrchestrationRoute('TRADES_HIRE');
-  assert.equal(trades.ruleBookId, 'TRADES');
+  assert.equal(trades.handler, 'TRADES_PROVIDER_SEARCH');
+  assert.equal(trades.dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
+  assert.equal(trades.availability, 'NOT_CONNECTED');
+  assert.equal(trades.ruleBookId, undefined);
   const jobs = resolveOrchestrationRoute('JOB_SEEKING');
   assert.equal(jobs.handler, 'EMPLOYMENT_JOURNEY');
   assert.equal(jobs.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
@@ -193,7 +196,7 @@ test('Universal orchestration: task records preserve the resolved route binding'
 
 test('Universal orchestration: route bindings select concrete existing dispatch adapters', () => {
   assert.equal(resolveOrchestrationRoute('NSFAS').dispatch, 'NSFAS_FLOW');
-  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_QUOTE_FLOW');
+  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
   assert.equal(resolveOrchestrationRoute('JOB_SEEKING').dispatch, 'JOB_SEEKER_ONBOARDING');
   assert.equal(resolveOrchestrationRoute('CV_REQUEST').dispatch, 'CV_BUILDER');
   assert.equal(resolveOrchestrationRoute('TRAVEL_BOOKING').dispatch, 'TRAVEL_UNAVAILABLE');
@@ -216,7 +219,7 @@ test('Universal orchestration: missing Rule Books cannot be started through gene
 
 test('Universal orchestration: unverified Rule Book labels are never advertised as executable IDs', () => {
   assert.equal(resolveOrchestrationRoute('NSFAS').ruleBookId, 'NSFAS');
-  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').ruleBookId, 'TRADES');
+  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').ruleBookId, undefined);
   for (const intent of ['SASSA', 'TAX_SARS', 'BUSINESS_REGISTRATION']) {
     assert.equal(resolveOrchestrationRoute(intent).ruleBookId, undefined);
     assert.equal(resolveOrchestrationRoute(intent).availability, 'PREPARATION_ONLY');
@@ -241,11 +244,13 @@ test('Rule Book registry: only real executable flow modules are discoverable', (
 });
 
 test('Orchestration: executable Rule Book routes are validated by the live registry', () => {
-  for (const intent of ['NSFAS', 'TRADES_HIRE']) {
-    const route = resolveOrchestrationRoute(intent);
-    assert.equal(route.availability, 'CONNECTED');
-    assert.equal(getRuleBookFlow(route.ruleBookId)?.id, route.ruleBookId);
-  }
+  const nsfasRoute = resolveOrchestrationRoute('NSFAS');
+  assert.equal(nsfasRoute.availability, 'CONNECTED');
+  assert.equal(getRuleBookFlow(nsfasRoute.ruleBookId)?.id, nsfasRoute.ruleBookId);
+  const tradesRoute = resolveOrchestrationRoute('TRADES_HIRE');
+  assert.equal(tradesRoute.availability, 'NOT_CONNECTED');
+  assert.equal(tradesRoute.dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
+  assert.equal(tradesRoute.ruleBookId, undefined);
   assert.equal(resolveOrchestrationRoute('SASSA').availability, 'PREPARATION_ONLY');
   assert.equal(resolveOrchestrationRoute('SASSA').dispatch, 'HEAVYWEIGHT_GUIDE');
 });

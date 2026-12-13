@@ -3531,6 +3531,12 @@ export class WhatsAppSessionEngine {
     if (orchestrationDispatch?.dispatch === 'TRAVEL_UNAVAILABLE') {
       return { text: FLIGHTS_NOT_LIVE_TEXT, type: 'FLIGHTS_NOT_LIVE' };
     }
+    if (orchestrationDispatch?.dispatch === 'TRADES_PROVIDER_SEARCH_UNAVAILABLE') {
+      return {
+        type: 'TRADES_PROVIDER_SEARCH_UNAVAILABLE',
+        text: '🔧 I understand you want to hire a plumber or tradesperson — not prepare a quote. I do not currently have a connected, verified tradesperson directory to search, so I cannot give you names or claim I found someone. The quote-preparation flow is not being started. Nothing has been booked or sent.'
+      };
+    }
     if (orchestrationDispatch?.dispatch === 'HEAVYWEIGHT_GUIDE') {
       session.activeOrchestrationTaskId = orchestrationDispatch.taskId;
       const guided = this.processHeavyweightRuleBookRequest(waId, orchestrationDispatch.evidence || text, session, null);
@@ -5802,6 +5808,7 @@ export class WhatsAppSessionEngine {
               'CV_BUILDER',
               'NSFAS_FLOW',
               'TRADES_QUOTE_FLOW',
+              'TRADES_PROVIDER_SEARCH_UNAVAILABLE',
               'TRAVEL_UNAVAILABLE'
             ]);
             if (dispatch && executableDispatches.has(dispatch) && !orchestrationDispatch) {

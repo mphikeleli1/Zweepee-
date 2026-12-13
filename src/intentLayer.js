@@ -319,7 +319,7 @@ export const ORCHESTRATION_ROUTE_BINDINGS = Object.freeze({
   GOV_APPLICATION: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'government-application', availability: 'RULEBOOK_REQUIRED' },
   NSFAS: { handler: 'RULEBOOK_FLOW', dispatch: 'NSFAS_FLOW', ruleBookId: 'NSFAS', capability: 'nsfas-appeal-flow', availability: 'CONNECTED' },
   SASSA: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'sassa-support', availability: 'RULEBOOK_REQUIRED' },
-  TRADES_HIRE: { handler: 'RULEBOOK_FLOW', dispatch: 'TRADES_QUOTE_FLOW', ruleBookId: 'TRADES', capability: 'trades-quote-flow', availability: 'CONNECTED' },
+  TRADES_HIRE: { handler: 'TRADES_PROVIDER_SEARCH', dispatch: 'TRADES_PROVIDER_SEARCH_UNAVAILABLE', capability: 'verified-tradesperson-discovery', availability: 'NOT_CONNECTED' },
   LEGAL_HELP: { handler: 'SESSION_RULEBOOK_DISPATCHER', capability: 'legal-preparation-and-referral', availability: 'RULEBOOK_REQUIRED' },
   HEALTH_REFERRAL: { handler: 'SESSION_SERVICE_REFERRAL', capability: 'verified-health-referral', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
   TRAVEL_BOOKING: { handler: 'TRAVEL_SESSION', dispatch: 'TRAVEL_UNAVAILABLE', capability: 'travel-request', availability: 'CONNECTION_CHECKED_AT_RUNTIME' },
@@ -380,6 +380,7 @@ export function getTaskOperationalStatus(route) {
   if (route.dispatch === 'DESTINATION_CLARIFICATION') return 'DESTINATION_NEEDS_CLARIFICATION';
   if (route.dispatch === 'TRAVEL_UNAVAILABLE') return 'NOT_AVAILABLE';
   if (route.availability === 'RULEBOOK_REQUIRED') return 'RULEBOOK_NOT_REGISTERED';
+  if (route.availability === 'NOT_CONNECTED') return 'PROVIDER_DIRECTORY_NOT_CONNECTED';
   if (route.handler === 'RULEBOOK_FLOW' && route.availability === 'CONNECTED') return 'RULEBOOK_EXECUTABLE_EXTERNAL_ACTION_NOT_CONFIRMED';
   if (route.availability === 'CONNECTION_CHECKED_AT_RUNTIME') return 'CHECKED_WHEN_STARTED';
   return 'ROUTE_REQUIRES_VERIFICATION';
