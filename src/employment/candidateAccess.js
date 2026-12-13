@@ -38,16 +38,39 @@ const FORBIDDEN_PROFILE_KEYS = new Set([
 
 function safeProfilePatch(profile) {
   if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return null;
-  const patch = {};
-  for (const [key, value] of Object.entries(profile)) {
-    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || FORBIDDEN_PROFILE_KEYS.has(key)) continue;
-    if (value === undefined || typeof value === 'function') continue;
-    let encoded;
-    try { encoded = JSON.stringify(value); } catch { return null; }
-    if (encoded === undefined || encoded.length > 12000) return null;
-    patch[key] = value;
+  const forbidden = new Set([...FORBIDDEN_PROFILE_KEYS].map((key) => key.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  const clean = (value, depth = 0) => {
+    if (depth > 8) return null;
+    if (value === null || ['string','number','boolean'].includes(typeof value)) return value;
+    if (Array.isArray(value)) return value.slice(0, 100).map((item) => clean(item, depth + 1));
+    if (!value || typeof value !== 'object') return null;
+    const result = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) ||
+          forbidden.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))) continue;
+      result[key] = clean(item, depth + 1);
+    }
+    return result;
+  };
+  const patch = clean(profile);
+  if (!patch || Array.isArray(patch)) return null;
+  let encoded;
+  try { encoded = JSON.stringify(patch); } catch { return null; }
+  return encoded.length <= 12000 ? patch : null;
+}
+
+async function recordCandidateAccessEvent(db, { identityId, actorType, eventType, grantId = null, sessionId = null, now = Date.now(), metadata = {} } = {}) {
+  if (!validDb(db) || !identityId || !actorType || !eventType) return false;
+  const safeMetadata = {};
+  for (const [key, value] of Object.entries(metadata || {})) {
+    if (/cv|profile|secret|token|phone|email|name|answer|content/i.test(key)) continue;
+    if (['string','number','boolean'].includes(typeof value)) safeMetadata[key] = value;
   }
-  return patch;
+  await db.prepare(`INSERT INTO employment_candidate_access_events
+    (event_id, identity_id, actor_type, event_type, grant_id, session_id, occurred_at, metadata_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(randomId('access'), identityId, actorType, eventType, grantId, sessionId, now, JSON.stringify(safeMetadata)).run();
+  return true;
 }
 
 export async function getCandidateIdentityProfile({ db, identityId } = {}) {
@@ -73,20 +96,23 @@ export async function updateCandidateIdentityProfile({ db, identityId, fullName,
   await db.prepare(`UPDATE employment_candidate_identities
     SET full_name=?, profile_json=?, updated_at=?
     WHERE identity_id=? AND status='ACTIVE'`).bind(nextName, encoded, now, identityId).run();
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'CANDIDATE', eventType: 'PROFILE_UPDATED', now });
   return { success: true, status: 'PROFILE_UPDATED', identityId, fullName: nextName, profile: nextProfile, updatedAt: now };
 }
 
 export async function createCandidateIdentity({ db, fullName, profile = {}, now = Date.now() } = {}) {
   if (!validDb(db)) return { success: false, status: 'DATABASE_UNAVAILABLE' };
   const name = String(fullName || '').trim();
-  if (!name || name.length > 160 || !profile || typeof profile !== 'object' || Array.isArray(profile)) {
+  const cleanProfile = safeProfilePatch(profile);
+  if (!name || name.length > 160 || !cleanProfile) {
     return { success: false, status: 'INVALID_CANDIDATE_PROFILE' };
   }
   const identityId = randomId('identity');
   await db.prepare(`INSERT INTO employment_candidate_identities
     (identity_id, legacy_candidate_id, full_name, profile_json, status, created_at, updated_at)
     VALUES (?, NULL, ?, ?, 'ACTIVE', ?, ?)`)
-    .bind(identityId, name, JSON.stringify(profile), now, now).run();
+    .bind(identityId, name, JSON.stringify(cleanProfile), now, now).run();
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'CANDIDATE', eventType: 'IDENTITY_CREATED', now });
   return { success: true, status: 'CANDIDATE_IDENTITY_CREATED', identityId };
 }
 
@@ -105,6 +131,7 @@ export async function createAssistedAccessSession({
     (session_id, grant_id, identity_id, helper_contact_hash, started_at, expires_at, status)
     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')`)
     .bind(sessionId, grantId, grant.identityId, helperHash, now, expiresAt).run();
+  await recordCandidateAccessEvent(db, { identityId: grant.identityId, actorType: 'HELPER', eventType: 'ASSISTED_SESSION_STARTED', grantId, sessionId, now });
   return { success: true, status: 'ASSISTED_SESSION_STARTED', sessionId, identityId: grant.identityId, expiresAt };
 }
 
@@ -131,9 +158,9 @@ export async function endAssistedAccessSession({ db, sessionId, helperPhone, can
   if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
   const result = await db.prepare(`UPDATE employment_assisted_sessions SET status='ENDED', ended_at=?
     WHERE session_id=? AND status='ACTIVE'`).bind(now, sessionId).run();
-  return Number(result?.meta?.changes || 0) === 1
-    ? { success: true, status: 'SESSION_ENDED' }
-    : { success: false, status: 'SESSION_NOT_ACTIVE' };
+  if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'SESSION_NOT_ACTIVE' };
+  await recordCandidateAccessEvent(db, { identityId: session.identity_id, actorType: 'CANDIDATE', eventType: 'ASSISTED_SESSION_ENDED', sessionId, now });
+  return { success: true, status: 'SESSION_ENDED' };
 }
 
 export async function createAssistedAccessGrant({
@@ -257,4 +284,26 @@ export async function consumeCvPrintGrant({ db, retrievalToken, recoverySecret, 
   if (Number(updated?.meta?.changes || 0) !== 1) return { success: false, status: 'PRINT_GRANT_ALREADY_USED' };
   return { success: true, status: 'PRINT_ACCESS_GRANTED', identityId: row.identity_id,
     documentObjectKey: row.document_object_key, documentVersion: row.document_version };
+}
+
+/**
+ * A helper may capture only ordinary profile facts inside a live, scoped session.
+ * Approval, recovery, contact ownership and employer permissions are never writable here.
+ */
+export async function captureAssistedCandidateProfile({
+  db, sessionId, helperPhone, profilePatch, fullName, now = Date.now()
+} = {}) {
+  const access = await verifyAssistedAccessSession({
+    db, sessionId, helperPhone, requiredScope: 'CAPTURE_DICTATED_INFORMATION', now
+  });
+  if (!access.success) return { success: false, status: 'ACCESS_DENIED' };
+  const saved = await updateCandidateIdentityProfile({
+    db, identityId: access.identityId, fullName, profilePatch, now
+  });
+  if (!saved.success) return saved;
+  await recordCandidateAccessEvent(db, {
+    identityId: access.identityId, actorType: 'HELPER',
+    eventType: 'ASSISTED_PROFILE_CAPTURED', sessionId, now
+  });
+  return { ...saved, status: 'ASSISTED_PROFILE_CAPTURED' };
 }
