@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
