@@ -25,6 +25,10 @@ const QUESTIONS = {
   EMPLOYMENT_MANDATE: 'May mrAI search for suitable jobs and prepare applications for your approval? You will approve EACH application separately before your CV is shared or an application is submitted. Reply YES or NO.'
 };
 
+export function isCvReplacementCommand(text) {
+  return /^(?:replace|update) my cv$/i.test(String(text || '').trim().replace(/[.!?]+$/, ''));
+}
+
 export function isDeterministicJobSearchRequest(text) {
   const input = String(text || '').replace(/[.!?]+$/, '').trim();
   return /^(?:i(?:['’]?m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(input);
