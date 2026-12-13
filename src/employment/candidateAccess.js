@@ -28,6 +28,67 @@ export function allowedAssistedScopes() {
   return [...HELPER_SCOPES];
 }
 
+
+export async function createCandidateIdentity({ db, fullName, profile = {}, now = Date.now() } = {}) {
+  if (!validDb(db)) return { success: false, status: 'DATABASE_UNAVAILABLE' };
+  const name = String(fullName || '').trim();
+  if (!name || name.length > 160 || !profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    return { success: false, status: 'INVALID_CANDIDATE_PROFILE' };
+  }
+  const identityId = randomId('identity');
+  await db.prepare(`INSERT INTO employment_candidate_identities
+    (identity_id, legacy_candidate_id, full_name, profile_json, status, created_at, updated_at)
+    VALUES (?, NULL, ?, ?, 'ACTIVE', ?, ?)`)
+    .bind(identityId, name, JSON.stringify(profile), now, now).run();
+  return { success: true, status: 'CANDIDATE_IDENTITY_CREATED', identityId };
+}
+
+export async function createAssistedAccessSession({
+  db, grantId, helperPhone, requiredScope = 'CAPTURE_DICTATED_INFORMATION', now = Date.now(), ttlMs = 60 * 60 * 1000
+} = {}) {
+  const grant = await verifyAssistedAccessGrant({ db, grantId, helperPhone, requiredScope, now });
+  if (!grant.success) return grant;
+  const helperHash = await digest(cleanPhone(helperPhone));
+  const sessionId = randomId('session');
+  const expiresAt = Math.min(now + Math.max(60_000, Number(ttlMs) || 0), now + 60 * 60 * 1000);
+  await db.prepare(`UPDATE employment_assisted_sessions
+    SET status='ENDED', ended_at=?
+    WHERE helper_contact_hash=? AND status='ACTIVE'`).bind(now, helperHash).run();
+  await db.prepare(`INSERT INTO employment_assisted_sessions
+    (session_id, grant_id, identity_id, helper_contact_hash, started_at, expires_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')`)
+    .bind(sessionId, grantId, grant.identityId, helperHash, now, expiresAt).run();
+  return { success: true, status: 'ASSISTED_SESSION_STARTED', sessionId, identityId: grant.identityId, expiresAt };
+}
+
+export async function verifyAssistedAccessSession({
+  db, sessionId, helperPhone, requiredScope = 'CAPTURE_DICTATED_INFORMATION', now = Date.now()
+} = {}) {
+  if (!validDb(db) || !sessionId || !cleanPhone(helperPhone)) return { success: false, status: 'INVALID_ACCESS' };
+  const helperHash = await digest(cleanPhone(helperPhone));
+  const session = await db.prepare(`SELECT session_id, grant_id, identity_id, helper_contact_hash, expires_at, status
+    FROM employment_assisted_sessions WHERE session_id=? LIMIT 1`).bind(sessionId).first();
+  if (!session || session.status !== 'ACTIVE' || Number(session.expires_at) <= now ||
+      session.helper_contact_hash !== helperHash) return { success: false, status: 'SESSION_NOT_ACTIVE' };
+  const grant = await verifyAssistedAccessGrant({ db, grantId: session.grant_id, helperPhone, requiredScope, now });
+  if (!grant.success || grant.identityId !== session.identity_id) return { success: false, status: 'ACCESS_DENIED' };
+  return { success: true, status: 'SESSION_VERIFIED', identityId: session.identity_id, sessionId };
+}
+
+export async function endAssistedAccessSession({ db, sessionId, helperPhone, candidateConfirmed = false, now = Date.now() } = {}) {
+  if (!validDb(db) || !sessionId || !cleanPhone(helperPhone)) return { success: false, status: 'INVALID_REQUEST' };
+  const helperHash = await digest(cleanPhone(helperPhone));
+  const session = await db.prepare(`SELECT session_id, identity_id, helper_contact_hash
+    FROM employment_assisted_sessions WHERE session_id=? AND status='ACTIVE' LIMIT 1`).bind(sessionId).first();
+  if (!session || session.helper_contact_hash !== helperHash) return { success: false, status: 'SESSION_NOT_FOUND' };
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const result = await db.prepare(`UPDATE employment_assisted_sessions SET status='ENDED', ended_at=?
+    WHERE session_id=? AND status='ACTIVE'`).bind(now, sessionId).run();
+  return Number(result?.meta?.changes || 0) === 1
+    ? { success: true, status: 'SESSION_ENDED' }
+    : { success: false, status: 'SESSION_NOT_ACTIVE' };
+}
+
 export async function createAssistedAccessGrant({
   db, identityId, helperPhone, scopes, candidateConfirmed = false,
   consentText, now = Date.now(), ttlMs = 60 * 60 * 1000
