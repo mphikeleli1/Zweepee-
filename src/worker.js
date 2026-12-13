@@ -1572,7 +1572,16 @@ export default {
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
             const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
-            if (!audit.passed) {
+            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
+              ? [] : getCvClarificationQueue(audit);
+            if (audit.passed && clarificationItems.length) {
+              onboardingState.data.cvReviewQueue = {
+                status: 'ACTIVE', items: clarificationItems, index: 0,
+                resolvedCodes: [], awaitingEdit: false, startedAt: Date.now()
+              };
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
+            } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
             } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
               employmentReply = 'Your saved profile is ready, but secure PDF and Word delivery is not configured for this WhatsApp connection. Your existing CV remains unchanged.';
