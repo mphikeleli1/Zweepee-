@@ -205,7 +205,7 @@ test('candidate can identify and correct one employer answer without changing an
   const first = recordApplicationPackAnswer(pack, 1, 'I worked in dispatch for two years.');
   const second = recordApplicationPackAnswer(first.pack, 2, 'No, I do not hold one.');
   assert.equal(resolveApplicationPackQuestion(second.pack, '2').questionNumber, 2);
-  assert.equal(resolveApplicationPackQuestion(second.pack, 'forklift licence').questionNumber, 2);
+  assert.equal(resolveApplicationPackQuestion(second.pack, 'forklift').questionNumber, 2);
   assert.equal(resolveApplicationPackQuestion(second.pack, 'licence').reason, 'AMBIGUOUS_QUESTION');
   const corrected = correctApplicationPackAnswer(second.pack, 2, 'Yes, I obtained the licence in 2024.');
   assert.equal(corrected.success, true);

@@ -234,7 +234,8 @@ export function resolveApplicationPackQuestion(pack = {}, target = '') {
   const normal = (text) => clean(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const needle = normal(value);
   const matches = questions.map((item, index) => ({ item, index, question: normal(item.question) }))
-    .filter(({ question }) => question.includes(needle) || needle.includes(question));
+    .filter(({ question }) => question.includes(needle) ||
+      needle.split(' ').filter(Boolean).every(token => question.split(' ').includes(token)));
   if (matches.length === 1) return { success: true, questionNumber: matches[0].index + 1, question: matches[0].item.question };
   return { success: false, reason: matches.length > 1 ? 'AMBIGUOUS_QUESTION' : 'QUESTION_NOT_FOUND',
     choices: questions.map((item, index) => ({ questionNumber: index + 1, question: item.question })) };
