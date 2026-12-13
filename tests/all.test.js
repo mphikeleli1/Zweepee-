@@ -1,4 +1,5 @@
 import { buildCv } from '../src/employment/cvBuilder.js';
+import { interpretMessage } from '../src/intentLayer.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -1795,4 +1796,32 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   assert.doesNotMatch(reply.text, /KFC|restaurant|menu|ordering site/i);
   const after = await sessionEngine.getSession(waId);
   assert.equal(after.pendingPublicRestaurantBrand, undefined);
+});
+
+
+test('Deterministic employment choice replies bypass AI only for exact allowed answers', async () => {
+  let aiCalls = 0;
+  const env = { AI: { run: async () => { aiCalls++; throw new Error('AI must not be called'); } } };
+  const context = { activeJourney: { type: 'employment', step: 'availability', answerContract: { type: 'choice', values: ['yes', 'no', 'depends'] } } };
+
+  for (const [message, expected] of [['yes', 'yes'], ['No.', 'no'], ['it depends', 'depends']]) {
+    const result = await interpretMessage(env, message, context);
+    assert.equal(result.ok, true);
+    assert.equal(result.model, 'deterministic-choice');
+    assert.deepEqual(result.interpretation.tasks, []);
+    assert.deepEqual(result.interpretation.active_journey_response, {
+      is_answer: true, evidence: message.trim(), answer_value: expected
+    });
+  }
+  assert.equal(aiCalls, 0);
+});
+
+test('Deterministic employment choice matcher never accepts a message with an appended request', async () => {
+  let aiCalls = 0;
+  const env = { AI: { run: async () => { aiCalls++; return { response: 'not-json' }; } } };
+  const context = { activeJourney: { type: 'employment', step: 'availability', answerContract: { type: 'choice', values: ['yes', 'no', 'depends'] } } };
+  const result = await interpretMessage(env, 'yes, find me a plumber', context);
+  assert.equal(result.ok, false);
+  assert.equal(result.interpretation, undefined);
+  assert.ok(aiCalls > 0);
 });

@@ -158,7 +158,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
 
-function isExplicitChoiceAnswer(userText, allowedValues = []) {
+function matchExplicitChoiceAnswer(userText, allowedValues = []) {
   const text = String(userText || '').trim().toLowerCase()
     .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
   const patterns = {
@@ -167,16 +167,35 @@ function isExplicitChoiceAnswer(userText, allowedValues = []) {
     depends: /^(depends|maybe|it depends|not sure|sometimes|only sometimes)$/,
     skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/
   };
-  return allowedValues.some(value => patterns[String(value).toLowerCase()]?.test(text));
+  return allowedValues.find(value => patterns[String(value).toLowerCase()]?.test(text)) ?? null;
 }
 
 export async function interpretMessage(env, userText, context = null) {
-  if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
-  // Only explicit choices may answer constrained onboarding questions. A different
-  // message is classified as a fresh request without changing saved journey state.
+  // Exact whole-message matches against a constrained choice contract are safe to
+  // accept deterministically: the anchored patterns reject appended new requests.
+  // This avoids model latency and does not weaken the separate-request gate.
   const choiceContract = context?.activeJourney?.answerContract;
-  if (choiceContract?.type === 'choice' && !isExplicitChoiceAnswer(userText, choiceContract.values || [])) context = null;
+  if (choiceContract?.type === 'choice') {
+    const answerValue = matchExplicitChoiceAnswer(userText, choiceContract.values || []);
+    if (answerValue !== null) {
+      return {
+        ok: true,
+        interpretation: {
+          language: 'unknown',
+          tasks: [],
+          droppedUnsupported: [],
+          active_journey_response: { is_answer: true, evidence: String(userText).trim(), answer_value: String(answerValue).toLowerCase() },
+          clarifying_question: null
+        },
+        ms: 0,
+        model: 'deterministic-choice'
+      };
+    }
+    // A non-choice message is a fresh request, never an onboarding answer.
+    context = null;
+  }
+  if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   const started = Date.now();
   const primary = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : AI_MODELS[0];
   // Try every configured model in order. A retired or malformed first response
