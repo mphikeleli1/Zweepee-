@@ -139,18 +139,18 @@ function getAdaptiveFollowUp(question, answer) {
     };
     return prompts[question.field] ? { field: question.field + 'Detail', prompt: prompts[question.field] } : null;
   }
+  if (question.field === 'teamAndLeadership' && !/direct|reported|reporting/i.test(value)) {
+    return { field: 'directReports', prompt: 'How many people reported directly to you, as distinct from the wider team you coordinated or supervised?' };
+  }
+  if (/\b(occasionally|sometimes|once in a while)\b/i.test(value)) {
+    return { field: question.field + 'Frequency', prompt: 'How often did that happen, and was it a supporting duty rather than one of your regular responsibilities?' };
+  }
   if (/\b(assist(?:ed)?|help(?:ed)?|support(?:ed)?|contribut(?:ed|ing))\b/i.test(value) &&
       !/\b(final|approval|approved|sign.?off|authority|senior|manager)\b/i.test(value)) {
     return { field: question.field + 'Boundary', prompt: 'To describe your contribution accurately, what did you personally do, what did the senior person or team do, and who held final responsibility or approval?' };
   }
   if (/(?:\bR\s?\d|\b\d[\d,]*\s?(?:million|thousand)|\b\d+(?:\.\d+)?\s?%|\b\d[\d,]*\s?(?:employees|staff|people|skus|projects))/i.test(value)) {
     return { field: question.field + 'Evidence', prompt: 'Is that figure approximate or exact, and does it describe a typical result, a peak, a target or a one-off? Please clarify only what you know.' };
-  }
-  if (/\b(occasionally|sometimes|once in a while)\b/i.test(value)) {
-    return { field: question.field + 'Frequency', prompt: 'How often did that happen, and was it a supporting duty rather than one of your regular responsibilities?' };
-  }
-  if (question.field === 'teamAndLeadership' && !/direct|reported|reporting/i.test(value)) {
-    return { field: 'directReports', prompt: 'How many people reported directly to you, as distinct from the wider team you coordinated or supervised?' };
   }
   if (question.field === 'decisionAuthority' && /\b(assist|help|recommend|insight|senior)\b/i.test(value)) {
     return { field: 'approvalBoundary', prompt: 'Which decisions did senior management retain final approval over, and what decisions could you make without asking them?' };
