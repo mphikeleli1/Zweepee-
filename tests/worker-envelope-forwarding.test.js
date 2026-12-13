@@ -90,6 +90,8 @@ test('operations review includes stale courier-failure customer and owner notice
   assert.match(review, /courier_failure_owner_notice_state='UNCERTAIN'/);
   assert.ok(review.includes("courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?"));
   assert.ok(review.includes("courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?"));
+  assert.ok(review.includes("o.customer_cancel_requested_at>0"));
+  assert.ok(!review.includes("o.customer_cancel_requested_at IS NOT NULL"));
 });
 
 test('operations review includes pending and uncertain restaurant owner delivery-status notices', async () => {
