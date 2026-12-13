@@ -550,5 +550,44 @@ test('adaptive interview asks for a concrete example when an unfamiliar-role ans
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
-  assert.match(getWorkHistoryInterviewQuestion(vagueState), /give one real example of that work/i);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /one specific task you personally handled/i);
+});
+
+
+test('work-history interview lets candidates switch between guided prompts and their own words', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+
+  const guidedId = '27820000071';
+  await engine.saveOnboardingState(guidedId, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Describe your stock-management responsibilities.' }]
+    } }
+  });
+  const guided = await engine.handleJobSeekerMessage(guidedId, 'GUIDE ME');
+  assert.match(guided.text, /ordering, receiving, stock counts, replenishment/i);
+  let guidedState = await engine.getOnboardingState(guidedId);
+  assert.equal(guidedState.data.workHistoryInterview.index, 0);
+  assert.equal(guidedState.data.workHistoryInterview.communicationStyle, 'GUIDED');
+
+  const open = await engine.handleJobSeekerMessage(guidedId, 'OWN WORDS');
+  assert.match(open.text, /Describe your stock-management responsibilities/i);
+  guidedState = await engine.getOnboardingState(guidedId);
+  assert.equal(guidedState.data.workHistoryInterview.index, 0);
+  assert.equal(guidedState.data.workHistoryInterview.communicationStyle, 'OPEN');
+
+  const automaticId = '27820000072';
+  await engine.saveOnboardingState(automaticId, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Describe your stock-management responsibilities.' }]
+    } }
+  });
+  const next = await engine.handleJobSeekerMessage(automaticId, 'Yes');
+  assert.match(next.text, /ordering, receiving, stock counts, replenishment/i);
+  const automaticState = await engine.getOnboardingState(automaticId);
+  assert.equal(automaticState.data.workHistoryInterview.communicationStyle, 'GUIDED');
+  assert.equal(automaticState.data.workHistoryInterview.answers.stockManagement, 'Yes');
+  assert.equal(automaticState.data.workHistoryInterview.questions[1].field, 'stockManagementGuided');
 });
