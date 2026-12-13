@@ -1333,6 +1333,10 @@ export default {
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
+          const activeJourneyHelpRequested = frontDoorInterpretation?.ok === true &&
+            frontDoorInterpretation.interpretation.active_journey_response?.is_help_request === true &&
+            frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
+            frontDoorInterpretation.interpretation.tasks.length === 0;
           const startJobSearch = isJobSearchRequest;
           const regenerateCvCommand = isCvRegenerationCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
@@ -1370,7 +1374,14 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
+          if (activeJourneyHelpRequested && onboardingActive) {
+            // Help is not an answer. Preserve the exact saved step and repeat
+            // its current deterministic guidance; never advance or save the request.
+            const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
+            employmentReply = currentQuestion
+              ? `No problem. I will keep this question open. ${currentQuestion}`
+              : 'No problem. Your progress is saved. Please tell me which part of the current question you would like explained.';
+          } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
             onboardingState.step = 'AWAITING_CV_UPLOAD';
             onboardingState.isPaused = false;
             onboardingState.data.cvReplacementPending = true;
