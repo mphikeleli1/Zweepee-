@@ -3311,6 +3311,9 @@ export default {
           o.recovery_quote_state, o.recovery_quote_attempted_at, o.recovery_quote_error,
           o.prep_status, o.prep_started_at, o.prep_deadline_at, o.prep_revised_deadline_at,
           o.customer_cancel_requested_at,
+          CASE WHEN o.customer_cancel_requested_at>0
+            AND (m.owner_phone IS NULL OR TRIM(m.owner_phone)='')
+            THEN 'RESTAURANT_CONTACT_MISSING' ELSE NULL END AS cancellation_notification_error,
           rq.approval_id AS recovery_approval_id,
           rq.provider_id AS recovery_provider_id,
           rq.provider_name AS recovery_provider_name,
@@ -3338,6 +3341,7 @@ export default {
           o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
           o.prep_owner_45_notice_state, o.updated_at
           FROM restaurant_orders o
+          LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
           LEFT JOIN restaurant_food_delivery_recovery_quotes rq
             ON rq.approval_id=(
               SELECT latest.approval_id
