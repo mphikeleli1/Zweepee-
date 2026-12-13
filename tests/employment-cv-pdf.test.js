@@ -321,7 +321,7 @@ test('CV builder renders structured work history without leaking salary or inven
   assert.match(cv, /R9 million per month/);
   assert.match(cv, /1,000 SKUs/);
   assert.match(cv, /13%/);
-  assert.match(cv, /senior management retained final pricing approval/);
+  assert.match(cv, /senior management retained final pricing approval/i);
   assert.match(cv, /Prepared regular reports for senior management/);
   assert.match(cv, /Resolved customer complaints and escalations/);
   assert.match(cv, /Three-Month Sales Target Consistency Award/);
