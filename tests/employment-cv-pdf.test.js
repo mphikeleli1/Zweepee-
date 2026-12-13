@@ -2,7 +2,7 @@ import { renderCvDocx } from '../src/employment/cvDocx.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from '../src/employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from '../src/employment/cvBuilder.js';
 
 test('CV renderer creates a valid PDF document with candidate text', () => {
   const pdf = renderCvPdf('CURRICULUM VITAE\nName: Thabo\nEducation: Matric 2022');
@@ -941,6 +941,42 @@ test('CV compiler includes candidate-declared commercial, target and HR claims w
   assert.match(verified, /Consistently met and exceeded targets/);
   assert.match(verified, /R9m monthly turnover/);
   assert.match(verified, /Managed all HR for 9 employees/);
+});
+
+test('CV clarification queue is bounded, focused, and supports keep, edit, remove and skip', () => {
+  const audit = { issues: [
+    { code: 'EDUCATION_TITLE_CLARIFICATION' },
+    { code: 'GROSS_MARGIN_SCOPE_CLARIFICATION' },
+    { code: 'TURNOVER_SCOPE_CLARIFICATION' },
+    { code: 'SALES_TARGET_SCOPE_CLARIFICATION' },
+    { code: 'TARGET_PERFORMANCE_CONTEXT' },
+    { code: 'NQF_LEVEL_UNVERIFIED' }
+  ] };
+  assert.deepEqual(getCvClarificationQueue(audit), [
+    'EDUCATION_TITLE_CLARIFICATION',
+    'GROSS_MARGIN_SCOPE_CLARIFICATION',
+    'TURNOVER_SCOPE_CLARIFICATION',
+    'SALES_TARGET_SCOPE_CLARIFICATION'
+  ]);
+  assert.deepEqual(getCvClarificationQueue(audit, { resolvedCodes: ['EDUCATION_TITLE_CLARIFICATION'] }), [
+    'GROSS_MARGIN_SCOPE_CLARIFICATION',
+    'TURNOVER_SCOPE_CLARIFICATION',
+    'SALES_TARGET_SCOPE_CLARIFICATION',
+    'TARGET_PERFORMANCE_CONTEXT'
+  ]);
+  assert.match(getCvClarificationQuestion('HR_SCOPE_CLARIFICATION'), /performance reviews[\\s\\S]*assisted another manager/i);
+  const original = { qualification: 'BCom degree', employmentHistory: { grossMargin: '13%' } };
+  const keep = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'KEEP AS STATED');
+  assert.equal(keep.action, 'KEEP');
+  assert.equal(keep.jobProfile.employmentHistory.grossMargin, '13%');
+  const edit = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'Monitored and reported the store gross margin');
+  assert.equal(edit.jobProfile.employmentHistory.grossMargin, 'Monitored and reported the store gross margin');
+  const remove = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'REMOVE');
+  assert.equal(remove.jobProfile.employmentHistory.grossMargin, undefined);
+  const skip = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'SKIP');
+  assert.equal(skip.action, 'SKIP');
+  assert.equal(skip.jobProfile.employmentHistory.grossMargin, '13%');
+  assert.equal(original.employmentHistory.grossMargin, '13%', 'the source profile is not mutated');
 });
 
 test('CV quality audit gives targeted confirmation checks for claims needing evidence', () => {
