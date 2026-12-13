@@ -472,7 +472,9 @@ const WORK_HISTORY_BANKS = {
 
 function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
-  const role = [profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' ');
+  // Specialist question banks are selected from the intended occupation only.
+  // Candidate answers describe duties, not a change of profession.
+  const role = [profile.targetRole, profile.intent].filter(Boolean).join(' ');
   const rules = [
     ['architecture', /\b(architect|architecture|architectural technologist|sacap)\b/i],
     ['engineering', /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\b/i],
@@ -658,12 +660,43 @@ export function isWorkHistoryInterviewCommand(value) {
     .test(String(value || '').trim().replace(/[.!?]+$/, ''));
 }
 
+const INTERVIEW_ANSWER_OPTIONS = {
+  customerSegments: 'business/wholesale customers; walk-in retail customers; both',
+  teamAndLeadership: 'team size; number of direct reports; shifts or departments supervised; training; scheduling; performance',
+  salesTargets: 'set targets; allocate targets; monitor targets; report results; contribute to targets only',
+  targetPerformance: 'usually met; sometimes exceeded; sometimes missed; varied by season or period',
+  dailySalesMonitoring: 'POS/till reports; daily turnover reports; compare actual sales with targets; identify slow-moving products; brief staff or take corrective action',
+  commercialTurnover: 'average monthly turnover; peak month; target turnover; approximate range; not responsible for turnover figures',
+  productRange: 'number of SKUs; product categories; department range; approximate number of lines',
+  grossMargin: 'monitor selling prices; check gross profit; apply approved mark-ups; report margin changes; no pricing authority',
+  stockManagement: 'ordering; receiving; stock counts; replenishment; expiry dates; stock rotation; losses or discrepancies',
+  supplierManagement: 'place orders; check supplier prices; negotiate terms; check invoices; follow up deliveries; recommend suppliers for approval',
+  financialControls: 'cash-ups; banking; reconciliations; expense checks; invoice controls; credit controls',
+  customerService: 'complaints; returns; pricing disputes; delivery problems; escalations; customer retention',
+  peopleManagement: 'attendance; staff schedules; training; performance; discipline; recruitment; onboarding',
+  storeOperations: 'opening; closing; daily operations; health and safety; housekeeping; compliance; incident handling',
+  reporting: 'daily sales; stock; staff; finance; operational reports; verbal updates; written reports',
+  decisionAuthority: 'made decisions independently; recommended and senior approved; worked within delegated limits; a combination',
+  coreResponsibilities: 'performed tasks personally; assisted; supervised others; managed the process; accountable for the outcome',
+  industryAndEnvironment: 'FMCG wholesaler; supermarket; convenience retailer; specialist store; factory; office; site; another setting',
+  workArrangement: 'permanent; temporary; contract; self-employed; freelance/gig; seasonal; informal; apprenticeship; internship; volunteering',
+  engineeringDiscipline: 'civil; mechanical; electrical; structural; chemical; mining; software; another discipline',
+  toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
+  achievements: 'cost; time; quality; sales; service; safety; efficiency; delivery; recognition, with evidence where available'
+};
+function getInterviewAnswerOptions(question) {
+  const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
+  if (INTERVIEW_ANSWER_OPTIONS[field]) return INTERVIEW_ANSWER_OPTIONS[field];
+  return 'You can mention the main tasks you personally performed; tools or systems you used; the scale or frequency; decisions you could make; who approved the work; and any result you can support.';
+}
+
 export function getWorkHistoryInterviewQuestion(state = {}) {
   const interview = state?.data?.workHistoryInterview || { index: 0, questions: [] };
   const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
   const item = questions[interview.index];
   if (!item) return null;
-  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} You can answer with the suggested options where they fit, or explain in your own words. Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
+  const options = getInterviewAnswerOptions(item);
+  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt}\\n\\nExamples/options: ${options}.\\n\\nYou can choose any that apply, add your own answer, or explain in your own words. Reply SKIP if you do not know or do not want to include this. Reply DONE to save what we have.`;
 }
 
 
@@ -814,6 +847,14 @@ export class JobSeekerOnboardingEngine {
         return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
       };
       if (/^done$/i.test(input)) return finish();
+      if (/^(give me options|options|help me answer|i don't know how to answer|i do not know how to answer|not sure how to answer)$/i.test(input)) {
+        const current = interview.questions[interview.index];
+        if (!current) return finish();
+        interview.communicationStyle = 'GUIDED';
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        return { text: getWorkHistoryInterviewQuestion(state) };
+      }
       if (/^(guide me|guided|help me)$/i.test(input)) {
         interview.communicationStyle = 'GUIDED';
         interview.communicationStyleLocked = true;
@@ -844,7 +885,9 @@ export class JobSeekerOnboardingEngine {
         interview.communicationStyle = yesNoOrUncertain || (answerWords <= 2 && !factualFields.has(question.field)) ? 'GUIDED' : 'OPEN';
       }
       const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;
-      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED'
+      const shortOrYesAnswer = /^(yes|y|yeah|yep|no|n|nope|sometimes|partly|not sure)$/i.test(input.trim()) ||
+        input.trim().split(/\\s+/).filter(Boolean).length <= 2;
+      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED' && shortOrYesAnswer
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
         : getAdaptiveFollowUp(question, input, state.data));
       interview.index += 1;
