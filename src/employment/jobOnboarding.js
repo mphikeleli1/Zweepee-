@@ -37,48 +37,47 @@ const QUESTIONS = {
 };
 
 
-const WORK_HISTORY_QUESTIONS = [
-  {
-    field: 'employerAndTitle',
-    retail: 'Which company did you work for, and what was your exact job title there?',
-    general: 'Which employer did you work for, and what was your exact job title?'
-  },
-  {
-    field: 'dates',
-    retail: 'What were your employment dates there? Give the start and end month/year if you remember them.',
-    general: 'What were your employment dates? Give the start and end month/year if you remember them.'
-  },
-  {
-    field: 'industryAndEnvironment',
-    retail: 'What type of retail operation was it — for example FMCG wholesale, supermarket, convenience retail or another environment?',
-    general: 'What industry and type of working environment was it?'
-  },
-  {
-    field: 'teamAndLeadership',
-    retail: 'How many people did you lead, and how many reported directly to you?',
-    general: 'Did you supervise or lead a team? If so, how many people and what were your leadership responsibilities?'
-  },
-  {
-    field: 'responsibilities',
-    retail: 'Which areas did you personally manage? Consider sales targets, daily turnover, customer service, stock ordering, replenishment, merchandising, suppliers, cash-ups, reconciliations, staff scheduling, training and store operations. Include only what you actually did.',
-    general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.'
-  },
-  {
-    field: 'commercialScope',
-    retail: 'What was the scale of your department or operation? You can include monthly turnover, number of product lines/SKUs, gross margin or customer volume. Give approximate figures only if you genuinely know them.',
-    general: 'What was the scale of your work? Include team size, budgets, customers, projects, volumes or other figures only if you know them.'
-  },
-  {
-    field: 'financialAndOperationalControl',
-    retail: 'What financial or operational controls were you personally responsible for — for example gross-profit monitoring, pricing recommendations, supplier terms, cash-ups, reconciliations, expense control or stock-loss reduction? Clarify where a manager had final approval.',
-    general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify anything that required a manager’s final approval.'
-  },
-  {
-    field: 'achievements',
-    retail: 'What results or recognition did you achieve? Examples include consistently meeting targets, improving availability, reducing wastage, customer-service results or awards. Add numbers only when you can support them.',
-    general: 'What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.'
-  }
+const RETAIL_WORK_HISTORY_QUESTIONS = [
+  { field: 'employerAndTitle', retail: 'Which company did you work for, and what was your exact job title there?' },
+  { field: 'dates', retail: 'What were your employment dates there? Give the start and end month/year if you remember them.' },
+  { field: 'industryAndEnvironment', retail: 'Was it a supermarket, FMCG wholesaler, convenience retailer or another type of operation?' },
+  { field: 'departmentAndProducts', retail: 'Which department did you manage, and what types of products did it cover?' },
+  { field: 'customerSegments', retail: 'Did you serve business customers, walk-in retail customers, or both?' },
+  { field: 'teamAndLeadership', retail: 'How many employees did you lead, and how many reported directly to you?' },
+  { field: 'salesTargets', retail: 'Were you responsible for setting or allocating departmental and individual sales targets?' },
+  { field: 'targetPerformance', retail: 'Did your department regularly meet or exceed its sales targets? Tell me what you can substantiate.' },
+  { field: 'dailySalesMonitoring', retail: 'Did you monitor daily turnover and sales performance against targets?' },
+  { field: 'commercialTurnover', retail: 'What was the approximate monthly turnover under your department’s responsibility? An estimate is fine if you genuinely know it.' },
+  { field: 'productRange', retail: 'Approximately how many product lines or SKUs did your department manage?' },
+  { field: 'grossMargin', retail: 'What gross-profit margin were you responsible for monitoring or maintaining, if known?' },
+  { field: 'stockManagement', retail: 'Which stock duties did you personally handle: ordering, receiving, replenishment, expiry dates, stock rotation or inventory monitoring?' },
+  { field: 'supplierManagement', retail: 'Did you negotiate supplier prices or trading terms, check invoices, and follow up on supplier orders or deliveries?' },
+  { field: 'financialControls', retail: 'Did you personally handle cash-ups, banking, financial reconciliations or departmental expense controls?' },
+  { field: 'customerService', retail: 'Did you resolve customer complaints, service escalations and difficult customer issues?' },
+  { field: 'accountManagement', retail: 'Did you manage wholesale accounts, prepare quotations or bulk orders, negotiate customer discounts, or assist with credit and invoicing queries?' },
+  { field: 'peopleManagement', retail: 'Did you train staff, manage schedules and attendance, monitor performance, or participate in recruitment?' },
+  { field: 'storeOperations', retail: 'Did you oversee opening and closing, daily store operations, company standards, health and safety or compliance?' },
+  { field: 'reporting', retail: 'Did you prepare or present sales, stock or operational reports to senior management? How often, if known?' },
+  { field: 'decisionAuthority', retail: 'Which decisions could you make independently, and which required senior-management approval? Consider pricing, budgets and customer credit.' },
+  { field: 'achievements', retail: 'What awards, recognition or measurable results did you achieve? Include only details you can support.' }
 ];
+
+const GENERAL_WORK_HISTORY_QUESTIONS = [
+  { field: 'employerAndTitle', general: 'Which employer did you work for, and what was your exact job title?' },
+  { field: 'dates', general: 'What were your employment dates? Give the start and end month/year if you remember them.' },
+  { field: 'industryAndEnvironment', general: 'What industry and type of working environment was it?' },
+  { field: 'teamAndLeadership', general: 'Did you supervise or lead a team? If so, how many people and what were your leadership responsibilities?' },
+  { field: 'responsibilities', general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.' },
+  { field: 'commercialScope', general: 'What was the scale of your work? Include team size, budgets, customers, projects, volumes or other figures only if you know them.' },
+  { field: 'financialAndOperationalControl', general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify where a manager had final approval.' },
+  { field: 'achievements', general: 'What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.' }
+];
+
+function getWorkHistoryQuestions(state = {}) {
+  return isRetailManagementProfile(state.data || {})
+    ? RETAIL_WORK_HISTORY_QUESTIONS
+    : GENERAL_WORK_HISTORY_QUESTIONS;
+}
 
 function isRetailManagementProfile(profile = {}) {
   return /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i
@@ -92,10 +91,11 @@ export function isWorkHistoryInterviewCommand(value) {
 
 export function getWorkHistoryInterviewQuestion(state = {}) {
   const index = Number(state?.data?.workHistoryInterview?.index || 0);
-  const item = WORK_HISTORY_QUESTIONS[index];
+  const questions = getWorkHistoryQuestions(state);
+  const item = questions[index];
   if (!item) return null;
-  const retail = isRetailManagementProfile(state.data || {});
-  return `Work experience (${index + 1}/${WORK_HISTORY_QUESTIONS.length}): ${retail ? item.retail : item.general} Reply SKIP if you do not know or do not want to include this.`;
+  const prompt = item.retail || item.general;
+  return `Work experience (${index + 1}/${questions.length}): ${prompt} Reply SKIP if you do not know or do not want to include this.`;
 }
 
 
@@ -235,7 +235,8 @@ export class JobSeekerOnboardingEngine {
 
     if (state.step === 'WORK_HISTORY_INTERVIEW') {
       const interview = state.data.workHistoryInterview || { index: 0, answers: {} };
-      const question = WORK_HISTORY_QUESTIONS[interview.index];
+      const questions = getWorkHistoryQuestions(state);
+      const question = questions[interview.index];
       if (!question) {
         state.step = 'COMPLETED';
         delete state.data.workHistoryInterview;
@@ -245,7 +246,7 @@ export class JobSeekerOnboardingEngine {
       interview.answers ||= {};
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
       interview.index += 1;
-      if (interview.index < WORK_HISTORY_QUESTIONS.length) {
+      if (interview.index < questions.length) {
         state.data.workHistoryInterview = interview;
         await this.saveOnboardingState(waId, state);
         return { text: getWorkHistoryInterviewQuestion(state) };

@@ -186,6 +186,29 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       if (industry) lines.push('Industry / environment: ' + industry);
       if (team) lines.push('Leadership: ' + team);
       if (responsibilities) lines.push('Key responsibilities: ' + responsibilities);
+      const detailLabels = {
+        departmentAndProducts: 'Department and products',
+        customerSegments: 'Customer segments',
+        salesTargets: 'Sales target responsibility',
+        targetPerformance: 'Target performance',
+        dailySalesMonitoring: 'Daily sales monitoring',
+        commercialTurnover: 'Monthly turnover',
+        productRange: 'Product range',
+        grossMargin: 'Gross-profit margin',
+        stockManagement: 'Stock management',
+        supplierManagement: 'Supplier management',
+        financialControls: 'Financial controls',
+        customerService: 'Customer service',
+        accountManagement: 'Wholesale accounts',
+        peopleManagement: 'People management',
+        storeOperations: 'Store operations and compliance',
+        reporting: 'Management reporting',
+        decisionAuthority: 'Decision-making authority'
+      };
+      for (const [field, label] of Object.entries(detailLabels)) {
+        const value = clean(history[field]);
+        if (value) lines.push(label + ': ' + value);
+      }
       if (scale) lines.push('Operational scale: ' + scale);
       if (controls) lines.push('Financial and operational controls: ' + controls);
       if (achievements) lines.push('Achievements: ' + achievements);
