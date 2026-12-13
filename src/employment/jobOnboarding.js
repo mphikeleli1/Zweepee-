@@ -523,10 +523,10 @@ export function getWorkHistoryQuestions(state = {}) {
       return true;
     });
   // Keep a professional interview focused. A single bank contributes at most
-  // eight core questions; hybrid roles are also bounded to eight. Retain the
+  // nine core questions; hybrid roles are also bounded to nine. Retain the
   // opening context plus the final evidence/authority questions.
-  const focusedQuestions = selectedQuestions.length > 8
-    ? [...selectedQuestions.slice(0, 6), ...selectedQuestions.slice(-2)]
+  const focusedQuestions = selectedQuestions.length > 9
+    ? [...selectedQuestions.slice(0, 7), ...selectedQuestions.slice(-2)]
     : selectedQuestions;
   const questions = focusedQuestions.map(([field, prompt]) => ({ field, prompt }));
 
@@ -765,15 +765,15 @@ export function isCvReplacementCommand(text) {
 }
 
 export function isDeterministicJobSearchRequest(text) {
-  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   return /^(?:i(?:['’]?m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(input) ||
-    /\\b(?:find|get|look for|search for|help me find)\\b.*\\b(?:job|jobs|work|employment|vacanc(?:y|ies))\\b/i.test(input);
+    /\b(?:find|get|look for|search for|help me find)\b.*\b(?:job|jobs|work|employment|vacanc(?:y|ies))\b/i.test(input);
 }
 
 export function getJobSearchTargetRole(text) {
-  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
-  const match = input.match(/\\b(?:job|work|employment|vacanc(?:y|ies))\\b\\s+(?:as|for)\\s+(?:an?\\s+)?(.+)$/i) ||
-    input.match(/\\b(?:as|for)\\s+(?:an?\\s+)?(.+)$/i);
+  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const match = input.match(/\b(?:job|work|employment|vacanc(?:y|ies))\b\s+(?:as|for)\s+(?:an?\s+)?(.+)$/i) ||
+    input.match(/\b(?:as|for)\s+(?:an?\s+)?(.+)$/i);
   const role = String(match?.[1] || '').replace(/[.!?]+$/g, '').trim();
   return role && role.length <= 100 ? role : null;
 }
