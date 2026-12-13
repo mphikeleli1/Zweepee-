@@ -1,3 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildCv } from '../src/employment/cvBuilder.js';
+import { renderCvPdf } from '../src/employment/cvPdf.js';
 
 
 test('academic CV builder preserves doctoral evidence and separates scholarly sections', async () => {
