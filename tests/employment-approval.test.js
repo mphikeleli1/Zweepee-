@@ -898,3 +898,39 @@ test('employment onboarding skips fields already present in the saved profile', 
   assert.equal(state.data.targetRole, 'Store supervisor');
   assert.equal(state.data.workWeekends, true);
 });
+
+
+test('job seeker is asked about an existing CV before experience questions', async () => {
+  const onboarding = new JobSeekerOnboardingEngine(null);
+  await onboarding.saveOnboardingState('27820000041', { step: 'AWAITING_INTENT', data: {} });
+  const start = await onboarding.handleJobSeekerMessage('27820000041', "I'm looking for a job");
+  assert.match(start.text, /already have a CV/i);
+  let state = await onboarding.getOnboardingState('27820000041');
+  assert.equal(state.step, 'AWAITING_CV');
+
+  const yes = await onboarding.handleJobSeekerMessage('27820000041', 'YES');
+  assert.match(yes.text, /upload your existing CV/i);
+  state = await onboarding.getOnboardingState('27820000041');
+  assert.equal(state.step, 'AWAITING_CV_UPLOAD');
+
+  state.step = 'AWAITING_CV_CONFIRMATION';
+  state.data.pendingCvDocument = { fileName: 'existing-cv.pdf', extractedTextAvailable: true };
+  await onboarding.saveOnboardingState('27820000041', state);
+  const confirmed = await onboarding.handleJobSeekerMessage('27820000041', 'CV');
+  assert.match(confirmed.text, /weekends or public holidays/i);
+  state = await onboarding.getOnboardingState('27820000041');
+  assert.equal(state.data.hasExistingCv, true);
+  assert.equal(state.data.cvDocumentConfirmed, true);
+  assert.equal(state.step, 'CONSTRAINT_WEEKENDS');
+});
+
+test('job seeker who has no CV proceeds without being asked to upload one', async () => {
+  const onboarding = new JobSeekerOnboardingEngine(null);
+  await onboarding.saveOnboardingState('27820000042', { step: 'AWAITING_INTENT', data: {}, seekerType: 'GENERAL' });
+  await onboarding.handleJobSeekerMessage('27820000042', "I'm looking for a job");
+  const next = await onboarding.handleJobSeekerMessage('27820000042', 'NO');
+  assert.match(next.text, /weekends or public holidays/i);
+  const state = await onboarding.getOnboardingState('27820000042');
+  assert.equal(state.data.hasExistingCv, false);
+  assert.equal(state.step, 'CONSTRAINT_WEEKENDS');
+});
