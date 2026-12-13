@@ -201,12 +201,20 @@ export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
     : item);
   const missingCandidateInput = (pack.missingCandidateInput || [])
     .filter((item) => item !== 'answer: ' + screeningAnswers[index].question);
-  const nextPack = { ...pack, screeningAnswers, missingCandidateInput };
+  const nextMissing = (pack.missingCandidateInput || [])
+    .filter((item) => item !== 'answer: ' + screeningAnswers[index].question);
+  const readyForSubmission = Boolean(
+    pack.readyForCandidateReview &&
+    screeningAnswers.every((item) => item.answer) &&
+    nextMissing.length === 0
+  );
+  const nextPack = { ...pack, screeningAnswers, missingCandidateInput: nextMissing, readyForSubmission };
   return {
     success: true,
     pack: nextPack,
     remainingQuestions: screeningAnswers.filter((item) => !item.answer).length,
-    readyForCandidateReview: Boolean(nextPack.readyForCandidateReview && screeningAnswers.every((item) => item.answer))
+    readyForCandidateReview: Boolean(nextPack.readyForCandidateReview && screeningAnswers.every((item) => item.answer)),
+    readyForSubmission
   };
 }
 
@@ -338,6 +346,8 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
     documentChecklist,
     missingCandidateInput: [...new Set(missing)],
     readyForCandidateReview: Boolean(vacancySnapshot.id && vacancySnapshot.title && vacancySnapshot.company && facts.name && facts.email),
+    readyForSubmission: Boolean(vacancySnapshot.id && vacancySnapshot.title && vacancySnapshot.company &&
+      facts.name && facts.email && facts.phone && missing.length === 0),
     approvalRequired: true,
     submissionStatus: 'NOT_SUBMITTED',
     accuracyRule: 'Candidate review and explicit approval are required. No unsupported answer is supplied and pack creation does not submit an application.'
