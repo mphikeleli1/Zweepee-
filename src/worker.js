@@ -1208,6 +1208,15 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // The work-history interview is a deterministic, persisted sub-journey.
+        // Its answers belong to the exact active question and must not be blocked
+        // by an unrelated front-door intent-classification failure.
+        const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
+          isWorkHistoryInterviewCommand(incomingForIntent);
+        const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
+          savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
+          savedEmploymentState?.isPaused !== true;
+        const isWorkHistoryFlowMessage = deterministicWorkHistoryUpdateIntent || activeWorkHistoryInterview;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1249,7 +1258,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1272,7 +1281,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
