@@ -1117,12 +1117,27 @@ export default {
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
+          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
+          if (awaitingExistingCv) {
+            jobCvState.step = 'AWAITING_CV_CONFIRMATION';
+            jobCvState.data ||= {};
+            jobCvState.data.pendingCvDocument = {
+              objectKey: stored.key, fileName: stored.fileName,
+              classificationSuggestion: stored.classification || null,
+              extractedTextAvailable: !!stored.extractedText
+            };
+            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+          }
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
             : null;
-          const suggestionText = stored.classification
-            ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
-            : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
+          const suggestionText = awaitingExistingCv
+            ? 'Does this document contain your CV? Reply *CV* to confirm or *OTHER* if it is another document.'
+            : stored.classification
+              ? `The extracted text suggests this may be a *${stored.classification.toLowerCase()}* (${stored.confidence} confidence). Please confirm by replying *${stored.classification}*, or reply *OTHER* if that is incorrect.`
+              : `I could not reliably identify the document type from its text. Please tell me what it is: *CV*, *QUALIFICATION*, *REFERENCE*, or *OTHER*.`;
           const reply = onboardingReply?.text
             ? `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted readable text (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${onboardingReply.text}`
             : `I received *${stored.fileName}* and saved it privately. ${stored.extractedText ? `I extracted its text for matching (${stored.extractionMethod || 'document text'}).` : 'I could not extract readable text; it may be scanned, image-only, or an unsupported Word structure.'}\n\n${suggestionText}`;
@@ -1149,6 +1164,9 @@ export default {
         const incomingForIntent = String(messageText || '').trim();
         const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
           isRecognizedPublicRestaurantRequest(incomingForIntent);
+        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
+          /^(?:i(?:'m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(incomingForIntent.replace(/[.!?]+$/, '').trim());
+
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         const savedEmploymentState = env?.USERS_KV && sender
@@ -1194,7 +1212,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1216,8 +1234,8 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
+        const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1428,7 +1446,18 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             if (startJobSearch && !hasSavedJobState) {
-              await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
+              await jobOnboarding.saveOnboardingState(sender, {
+                step: 'AWAITING_CV', seekerType: 'GENERAL',
+                data: { intent: incoming }
+              });
+            } else if (startJobSearch && hasSavedJobState &&
+                onboardingState.step !== 'COMPLETED' &&
+                !Object.prototype.hasOwnProperty.call(onboardingState.data || {}, 'hasExistingCv')) {
+              // Upgrade an in-progress legacy onboarding journey without discarding
+              // existing answers. Ask about the user's CV before collecting more facts.
+              onboardingState.step = 'AWAITING_CV';
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
           const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
