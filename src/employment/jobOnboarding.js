@@ -584,10 +584,10 @@ function getResponsibilityAreaProbes(question, answer) {
   if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
     probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
   }
-  if (/\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
+  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) && /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
     probes.push({ field: 'responsibilityArea_hr', prompt: 'For HR and staff, did you handle attendance, disciplinary issues, recruitment, training, or staff performance? Which ones did you personally handle?' });
   }
-  if (/\b(sales|turnover|targets|revenue)\b/.test(value)) {
+  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) && /\b(sales|turnover|targets|revenue)\b/.test(value)) {
     probes.push({ field: 'responsibilityArea_sales', prompt: 'For sales, did you track daily turnover against targets, report results, or take action when sales were behind? Which did you do?' });
   }
   return probes;
