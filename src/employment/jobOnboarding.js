@@ -813,7 +813,7 @@ export class JobSeekerOnboardingEngine {
       const question = interview.questions[interview.index];
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
-      const answerWords = input.split(/\\s+/).filter(Boolean).length;
+      const answerWords = input.split(/\s+/).filter(Boolean).length;
       if (!interview.communicationStyleLocked) interview.communicationStyle = answerWords <= 4 ? 'GUIDED' : 'OPEN';
       const followUp = interview.communicationStyle === 'GUIDED'
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
