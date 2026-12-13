@@ -25,7 +25,7 @@ test('academic CV builder preserves doctoral evidence and separates scholarly se
       }
     }
   });
-  assert.match(cv, /THESIS \\/ DISSERTATION/);
+  assert.ok(cv.includes('THESIS / DISSERTATION'));
   assert.match(cv, /RESEARCH EXPERIENCE/);
   assert.match(cv, /TEACHING EXPERIENCE/);
   assert.match(cv, /PEER-REVIEWED PUBLICATIONS/);
