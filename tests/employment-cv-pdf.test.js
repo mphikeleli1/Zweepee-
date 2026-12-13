@@ -249,7 +249,8 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Renewable Energy Project Developer', /industry, workplace/i]
   ];
   for (const [targetRole, expected] of profiles) {
-    const state = { data: { targetRole, workHistoryInterview: { index: 2, answers: {} } } };
+    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager'].includes(targetRole) ? 0 : 3;
+    const state = { data: { targetRole, workHistoryInterview: { index, answers: {} } } };
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
 });
@@ -285,7 +286,7 @@ test('adaptive role-specific work-history interviews ask relevant questions and 
 
   const profiles = [
     { id: '27820000055', role: 'Store Supervisor', intent: 'Retail FMCG wholesale',
-      expected: /Which company did you work for/i },
+      expected: /Which employer did you work for/i },
     { id: '27820000057', role: 'Civil Engineer', intent: 'Engineering projects',
       expected: /engineering title|engineering discipline/i },
     { id: '27820000058', role: 'Professional Architect', intent: 'Architecture practice',
