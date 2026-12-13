@@ -104,6 +104,7 @@ export class EmploymentJourneyEngine {
       'activeOrchestrationTaskId',
       'lastCompletedHeavyweightJourney',
       'pendingAccountErasure',
+      'pendingUberRide',
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
