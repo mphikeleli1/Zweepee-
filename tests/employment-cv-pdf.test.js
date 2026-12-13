@@ -40,6 +40,32 @@ test('CV renderer rejects empty content', () => {
   assert.throws(() => renderCvPdf('  '), /CV text is required/);
 });
 
+test('rejecting a replacement upload leaves the existing CV state intact', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  let saved = null;
+  const kv = {
+    get: async () => saved,
+    put: async (_key, value) => { saved = value; }
+  };
+  const engine = new JobSeekerOnboardingEngine(kv);
+  await engine.saveOnboardingState('27820000000', {
+    step: 'AWAITING_CV_CONFIRMATION',
+    data: {
+      cvObjectKey: 'candidate-cv/old',
+      cvApproval: 'APPROVED',
+      cvReplacementPending: true,
+      pendingCvDocument: { objectKey: 'job-resumes/new', replacement: true }
+    }
+  });
+  const result = await engine.handleJobSeekerMessage('27820000000', 'OTHER');
+  const state = await engine.getOnboardingState('27820000000');
+  assert.match(result.text, /cancelled the CV replacement/i);
+  assert.equal(state.step, 'COMPLETED');
+  assert.equal(state.data.cvObjectKey, 'candidate-cv/old');
+  assert.equal(state.data.cvApproval, 'APPROVED');
+  assert.equal(state.data.cvReplacementPending, undefined);
+});
+
 test('CV replacement command recognises only explicit replacement requests', async () => {
   const { isCvReplacementCommand } = await import('../src/employment/jobOnboarding.js');
   for (const command of ['replace my CV', 'Replace my cv.', 'update my CV']) {
