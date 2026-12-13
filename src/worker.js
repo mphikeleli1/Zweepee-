@@ -1652,6 +1652,19 @@ export default {
               }
             }
           }
+          // A successful CV resend sends its PDF and caption directly. An empty
+          // employmentReply is intentional in that case, so return here rather than
+          // falling through to the general assistant and generating a second text CV.
+          if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            if (employmentReply) {
+              await transportAdapter.sendMessage(sender, { text: employmentReply });
+            }
+            return await inboundResponse(JSON.stringify({
+              success: true,
+              handled: 'employment-cv-resend',
+              status: employmentReply ? 'REPLIED' : 'FILE_SENT'
+            }), { headers: { 'Content-Type': 'application/json' } });
+          }
           if (isJobSearchRequest && !employmentReply) {
             employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
           }
