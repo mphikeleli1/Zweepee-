@@ -157,9 +157,15 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const doctoral = isAcademicCandidate(jp, role);
   const rawExperience = isFact(extras.experienceAndSkills) ? extras.experienceAndSkills :
     isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
-  const prepared = prepareExperience(rawExperience);
-  const qualification = isFact(jp.qualification) ? tidyQualification(clean(jp.qualification)) :
-    isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
+  const hasAccountSupportEvidence = cvEvidence(jp.employmentHistory?.accountManagement) || cvEvidence(jp.employmentHistory?.accountManagementDetail);
+  const experienceForCv = /business development/i.test(rawExperience)
+    ? (hasAccountSupportEvidence ? rawExperience.replace(/\bbusiness development\b/ig, 'wholesale account support') : rawExperience.replace(/\b(?:business development|business-development)\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim())
+    : rawExperience;
+  const prepared = prepareExperience(experienceForCv);
+  const qualificationVerified = jp.cvVerification?.qualification === true || jp.qualificationConfirmed === true;
+  const qualification = qualificationVerified
+    ? (isFact(jp.qualification) ? tidyQualification(clean(jp.qualification)) : isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '')
+    : '';
   const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport)) :
     isFact(address) ? polishPhrase(clean(address)) : '';
   const lines = [clean(name) || 'Candidate', role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile'), ''];
@@ -188,7 +194,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
-  if (profile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', profile, '');
+  const safeProfile = qualificationVerified ? profile : profile.replace(/\bqualification:\s*(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\b(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim();
+  if (safeProfile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', safeProfile, '');
 
   if (academic) {
     if (qualification) lines.push('EDUCATION', qualification, '');
@@ -206,7 +213,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       const industry = cvEvidence(history.industryAndEnvironment);
       const team = cvEvidence(history.teamAndLeadership);
       const responsibilities = cvEvidence(history.responsibilities);
-      const scale = cvEvidence(history.commercialScope);
+      const scaleValue = cvEvidence(history.commercialScope);
+      const scale = /(?:\bR\s?\d|\b\d+(?:\.\d+)?\s?%)/i.test(scaleValue) && jp.cvVerification?.commercialTurnover !== true ? '' : scaleValue;
       const controls = cvEvidence(history.financialAndOperationalControl);
       const achievements = cvEvidence(history.achievements);
       lines.push('PROFESSIONAL EXPERIENCE');
@@ -273,6 +281,11 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
       for (const [field, label] of Object.entries(detailLabels)) {
+        if (field === 'grossMargin' && jp.cvVerification?.grossMargin !== true) continue;
+        if (field === 'targetPerformance' && jp.cvVerification?.targetPerformance !== true) continue;
+        if (field === 'commercialTurnover' && jp.cvVerification?.commercialTurnover !== true) continue;
+        if (field === 'salesTargets' && jp.cvVerification?.salesTargetResponsibility !== true) continue;
+        if (/^hr/i.test(field) && jp.cvVerification?.hrScope !== true) continue;
         const value = cvEvidence(history[field]);
         if (value) lines.push(label + ': ' + value);
       }
@@ -298,7 +311,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.certifications)) lines.push('CERTIFICATIONS & PROFESSIONAL REGISTRATION', academicValue(jp.certifications), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
-  if (isFact(jp.availability)) preferences.push('Availability: ' + polishAvailability(jp.availability));
+  if (isFact(jp.availability) && (jp.cvVerification?.availability === true || jp.availabilityConfirmed === true)) preferences.push('Availability: ' + polishAvailability(jp.availability));
   if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
   if (preferences.length && !academic) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
 
@@ -366,6 +379,14 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
       add('NQF_LEVEL_UNVERIFIED', 'info', 'No verified NQF level is recorded. Do not infer one from the qualification title.');
     }
   }
+  const verification = profile.cvVerification && typeof profile.cvVerification === 'object' ? profile.cvVerification : {};
+  if (isFact(profile.qualification || profile.highestEducation) && verification.qualification !== true && profile.qualificationConfirmed !== true) add('QUALIFICATION_CONFIRMATION_REQUIRED', 'warning', 'Confirm the exact qualification title and whether it was completed. A university name alone is not a qualification.');
+  if (isFact(profile.availability) && verification.availability !== true && profile.availabilityConfirmed !== true) add('AVAILABILITY_CONFIRMATION_REQUIRED', 'warning', 'Confirm current availability before including it.');
+  const sourceHistory = profile.employmentHistory && typeof profile.employmentHistory === 'object' ? profile.employmentHistory : {};
+  if (isFact(sourceHistory.grossMargin) && verification.grossMargin !== true) add('GROSS_MARGIN_CONFIRMATION_REQUIRED', 'warning', 'Confirm whether the margin is the business result, a target, or a result personally achieved, and the candidate’s responsibility for it.');
+  if (isFact(sourceHistory.targetPerformance) && verification.targetPerformance !== true) add('TARGET_PERFORMANCE_CONFIRMATION_REQUIRED', 'warning', 'Clarify the period, frequency and evidence for target performance.');
+  if (/business development/i.test(String(profile.experienceAndSkills || '')) && verification.businessDevelopment !== true) add('BUSINESS_DEVELOPMENT_EVIDENCE_REQUIRED', 'warning', 'Confirm specific business-development duties before using that claim.');
+  if (Object.keys(sourceHistory).some(key => /^hr/i.test(key) && isFact(sourceHistory[key])) && verification.hrScope !== true) add('HR_SCOPE_CONFIRMATION_REQUIRED', 'warning', 'Confirm exact HR duties personally performed, assisted with or supervised.');
   const years = [...text.matchAll(/\b(?:19|20)\d{2}\b/g)].map(match => Number(match[0]));
   if (years.some(year => year > new Date().getFullYear())) {
     add('FUTURE_DATE', 'warning', 'A future year appears in the CV; confirm dates and status.');

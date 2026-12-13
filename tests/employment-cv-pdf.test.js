@@ -104,6 +104,7 @@ test('CV builder uses the specific target role and excludes greetings and comman
       targetRole: 'Store Supervisor',
       experienceAndSkills: 'Resume job search',
       qualification: 'BCom degree',
+      cvVerification: { qualification: true },
       languages: 'English',
       locationAndTransport: 'Sandton',
       workType: 'Permanent'
@@ -142,10 +143,12 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
       locationAndTransport: 'Sandton',
       workType: 'Permanent',
       availability: 'Immediately..I’m flexible',
+      cvVerification: { qualification: true, availability: true },
+      employmentHistory: { accountManagementDetail: 'Reviewed wholesale account sales and escalated approvals to my senior' },
       salaryExpectation: 'R50K but negotiable'
     }
   });
-  assert.match(cv, /Retail experience in business development and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
+  assert.match(cv, /Retail experience in wholesale account support and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
   assert.match(cv, /RELEVANT EXPERIENCE/);
   assert.match(cv, /KEY SKILLS/);
   assert.match(cv, /- Merchandising/);
@@ -289,6 +292,7 @@ test('CV builder preserves explicitly mapped profession-specific evidence fields
     jobProfile: {
       targetRole: 'HR Manager',
       experienceAndSkills: 'Human resources',
+      cvVerification: { hrScope: true },
       employmentHistory: {
         employerAndTitle: 'Example Group — HR Manager',
         dates: '2021 to 2025',
@@ -312,6 +316,7 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
     jobProfile: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'Retail and wholesale FMCG store management',
+      cvVerification: { grossMargin: true, commercialTurnover: true },
       employmentHistory: {
         employerAndTitle: 'Bexzone — Store Manager',
         dates: '2019 to 2022',
@@ -450,6 +455,7 @@ test('CV builder renders structured work history without leaking salary or inven
     jobProfile: {
       targetRole: 'Store Supervisor',
       experienceAndSkills: 'Retail management and FMCG wholesale operations',
+      cvVerification: { grossMargin: true, targetPerformance: true, commercialTurnover: true, salesTargetResponsibility: true },
       employmentHistory: {
         employerAndTitle: 'Bexzone — Department Manager',
         dates: '2020 to 2022',
@@ -842,4 +848,108 @@ test('a legacy Store Manager session discards a stale HR specialist question bef
   assert.equal(state.data.workHistoryInterview.answers.hrLearningPerformance, undefined);
   assert.equal(state.data.workHistoryInterview.answers.stockManagement, undefined);
   assert.equal(state.data.workHistoryInterview.index, 1);
+});
+
+
+test('CV compiler omits qualifications and availability until explicitly verified', () => {
+  const unverified = buildCv({
+    name: 'Candidate',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail store operations',
+      qualification: 'BCom degree',
+      highestEducation: 'University of Johannesburg',
+      availability: 'Immediately available'
+    }
+  });
+  assert.doesNotMatch(unverified, /BCom|University of Johannesburg|Immediately available/);
+  const verified = buildCv({
+    name: 'Candidate',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail store operations',
+      qualification: 'BCom degree',
+      availability: 'Immediately available',
+      cvVerification: { qualification: true, availability: true }
+    }
+  });
+  assert.match(verified, /BCom degree/);
+  assert.match(verified, /Availability: Immediately available/);
+});
+
+test('CV compiler omits unverified commercial, target and HR claims but retains them when verified', () => {
+  const jobProfile = {
+    targetRole: 'Store Manager',
+    experienceAndSkills: 'Retail and wholesale FMCG store management',
+    employmentHistory: {
+      employerAndTitle: 'Bexzone — Store Manager',
+      grossMargin: '13% gross-profit margin',
+      targetPerformance: 'Consistently met and exceeded targets',
+      commercialTurnover: 'R9m monthly turnover',
+      salesTargets: 'Responsible for sales targets',
+      hrWorkforceScope: 'Managed all HR for 9 employees'
+    }
+  };
+  const unverified = buildCv({ name: 'Candidate', jobProfile });
+  assert.doesNotMatch(unverified, /13%|Consistently met|R9m|Responsible for sales targets|Managed all HR/);
+  const verified = buildCv({
+    name: 'Candidate',
+    jobProfile: {
+      ...jobProfile,
+      cvVerification: {
+        grossMargin: true, targetPerformance: true, commercialTurnover: true,
+        salesTargetResponsibility: true, hrScope: true
+      }
+    }
+  });
+  assert.match(verified, /13% gross-profit margin/);
+  assert.match(verified, /Consistently met and exceeded targets/);
+  assert.match(verified, /R9m monthly turnover/);
+  assert.match(verified, /Managed all HR for 9 employees/);
+});
+
+test('CV quality audit gives targeted confirmation checks for claims needing evidence', () => {
+  const result = auditCvQuality({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail experience in business development',
+      qualification: 'BCom degree',
+      availability: 'Immediately available',
+      employmentHistory: {
+        grossMargin: '13%',
+        targetPerformance: 'Met targets twice',
+        hrWorkforceScope: 'HR duties'
+      }
+    },
+    cvText: 'Candidate\\nStore Manager\\nCONTACT DETAILS\\nPhone: 27820000000\\nPROFESSIONAL EXPERIENCE\\nStore Manager'
+  });
+  const codes = result.issues.map(issue => issue.code);
+  assert.ok(codes.includes('QUALIFICATION_CONFIRMATION_REQUIRED'));
+  assert.ok(codes.includes('AVAILABILITY_CONFIRMATION_REQUIRED'));
+  assert.ok(codes.includes('GROSS_MARGIN_CONFIRMATION_REQUIRED'));
+  assert.ok(codes.includes('TARGET_PERFORMANCE_CONFIRMATION_REQUIRED'));
+  assert.ok(codes.includes('BUSINESS_DEVELOPMENT_EVIDENCE_REQUIRED'));
+  assert.ok(codes.includes('HR_SCOPE_CONFIRMATION_REQUIRED'));
+});
+
+
+test('onboarding records qualification confirmation only when an exact award is stated and records explicit availability', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  await engine.saveOnboardingState('27820000101', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000101', 'University of Johannesburg');
+  let state = await engine.getOnboardingState('27820000101');
+  assert.equal(state.data.cvVerification.qualification, false);
+
+  await engine.saveOnboardingState('27820000102', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000102', 'BCom degree, University of Johannesburg, completed in 2019');
+  state = await engine.getOnboardingState('27820000102');
+  assert.equal(state.data.cvVerification.qualification, true);
+
+  await engine.saveOnboardingState('27820000103', { step: 'AVAILABILITY', data: {} });
+  await engine.handleJobSeekerMessage('27820000103', 'Immediately available');
+  state = await engine.getOnboardingState('27820000103');
+  assert.equal(state.data.cvVerification.availability, true);
 });
