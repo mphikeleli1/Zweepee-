@@ -98,6 +98,14 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   return `Work experience (${index + 1}/${WORK_HISTORY_QUESTIONS.length}): ${retail ? item.retail : item.general} Reply SKIP if you do not know or do not want to include this.`;
 }
 
+
+const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
+
+export function isEducationUpdateCommand(value) {
+  return /^(?:update|add|correct) my education$|^update my qualification$/i
+    .test(String(value || '').trim().replace(/[.!?]+$/, ''));
+}
+
 export function isAcademicCvUpdateCommand(text) {
   return /^(?:update|add|complete) my academic (?:cv|profile|details)$/i.test(
     String(text || '').trim().replace(/[.!?]+$/, '')
@@ -206,6 +214,24 @@ export class JobSeekerOnboardingEngine {
     }
     if (!input) return { text: QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT };
 
+
+
+    if (state.step === 'EDUCATION_UPDATE') {
+      if (!SKIP.test(input)) {
+        state.data.qualification = input;
+        state.data.highestEducation = input;
+      }
+      state.step = 'COMPLETED';
+      state.completedAt = Date.now();
+      await this.saveOnboardingState(waId, state);
+      return {
+        completed: true,
+        profileUpdateCompleted: true,
+        educationUpdateCompleted: true,
+        candidateProfile: { ...state.data },
+        text: 'Your education details have been saved.'
+      };
+    }
 
     if (state.step === 'WORK_HISTORY_INTERVIEW') {
       const interview = state.data.workHistoryInterview || { index: 0, answers: {} };
