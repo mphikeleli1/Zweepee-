@@ -32,7 +32,11 @@ function fakeDb() {
             } else if (sql.includes('INSERT INTO employment_assisted_sessions')) {
               sessions.set(v[0], {session_id:v[0],grant_id:v[1],identity_id:v[2],helper_contact_hash:v[3],started_at:v[4],expires_at:v[5],status:'ACTIVE'});
             } else if (sql.includes("SET status='ENDED'")) {
-              for (const x of sessions.values()) if(x.helper_contact_hash===v[1]&&x.status==='ACTIVE'){x.status='ENDED';x.ended_at=v[0];}
+              if (sql.includes('WHERE helper_contact_hash=?')) {
+                for (const x of sessions.values()) if(x.helper_contact_hash===v[1]&&x.status==='ACTIVE'){x.status='ENDED';x.ended_at=v[0];}
+              } else {
+                const x=sessions.get(v[1]); if(x&&x.status==='ACTIVE'){x.status='ENDED';x.ended_at=v[0];return {meta:{changes:1}};} return {meta:{changes:0}};
+              }
             } else if (sql.includes('INSERT INTO employment_assisted_access_grants')) {
               grants.set(v[0], { grant_id:v[0], identity_id:v[1], helper_contact_hash:v[2], scopes_json:v[3], consent_text:v[4], granted_at:v[5], expires_at:v[6], status:'ACTIVE' });
             } else if (sql.includes('INSERT INTO employment_candidate_recovery_credentials')) {
