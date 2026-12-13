@@ -94,7 +94,199 @@ const WORK_HISTORY_BANKS = {
     ['decisionAuthority','Which decisions could you make independently, which did you recommend or assist with, and which required senior-management approval?'],
     ['achievements','What awards, recognition or measurable results did you achieve? Include only details you can support.']
   ],
+  hr: [
+    ['hrWorkforceScope','What workforce size, employee groups, sites or business units did your HR role support?'],
+    ['hrLifecycle','Which HR lifecycle activities did you personally handle: recruitment, onboarding, employee relations, performance, learning, payroll liaison or offboarding?'],
+    ['hrEmployeeRelations','What employee-relations cases did you handle, and what was your role in investigations, grievances, discipline or dispute resolution?'],
+    ['hrRecruitment','Which roles and recruitment volumes did you recruit for? Which stages did you own versus support?'],
+    ['hrPoliciesCompliance','Which labour laws, collective agreements, HR policies or compliance processes did you apply? Give examples you personally handled.'],
+    ['hrSystemsAnalytics','Which HRIS, payroll, ATS or workforce analytics systems did you use, and what reports or insights did you produce?'],
+    ['hrLearningPerformance','Did you manage training, skills development, performance reviews or succession planning? Describe your actual responsibility.'],
+    ['hrBusinessPartnering','Which managers or executives did you advise, and what recommendations did you make? Who approved the final decisions?'],
+    ['hrOutcomes','What measurable HR outcomes can you evidence: time-to-hire, retention, absenteeism, compliance, training completion or employee relations?'],
+    ['hrAuthority','What HR decisions could you make independently, and which required HR leadership, legal or executive approval?']
+  ],
+  procurement: [
+    ['procurementCategory','Which categories, materials, services or spend areas did you procure, and for which industry?'],
+    ['procurementSpend','What annual or monthly spend, number of suppliers, purchase orders or sourcing events did you manage? State approximate figures only if known.'],
+    ['sourcingProcess','How did you run sourcing: specifications, RFQs/RFPs, tender documents, bid evaluation, negotiation and award recommendations?'],
+    ['supplierManagement','How did you identify, assess, onboard, monitor and develop suppliers? Which supplier KPIs did you track?'],
+    ['contractManagement','Did you draft, negotiate, administer or monitor contracts, SLAs, renewals and supplier performance? Clarify your authority.'],
+    ['procurementSystems','Which ERP, e-procurement, tendering or spend-analysis systems did you use, and for what tasks?'],
+    ['procurementCompliance','Which procurement policies, delegations, audit requirements, BBBEE, public-sector or industry rules applied to your work?'],
+    ['costSavings','What savings, cost avoidance, lead-time or quality improvements did you deliver? Explain the baseline and how the result was measured.'],
+    ['procurementStakeholders','Which internal departments, technical teams, finance, legal and suppliers did you work with?'],
+    ['procurementAuthority','What could you approve or award yourself, what did you recommend, and who held final approval?']
+  ],
+  lecturer: [
+    ['academicDiscipline','Which subject, discipline, modules and qualification levels did you teach?'],
+    ['teachingLoad','How many modules, classes, students or contact hours did you typically handle?'],
+    ['curriculumDesign','Did you design curricula, learning outcomes, lecture materials, assessments or practical activities? Which did you personally create?'],
+    ['teachingMethods','Which teaching methods did you use for lectures, tutorials, labs, online learning or practical instruction?'],
+    ['assessment','How did you set, mark, moderate and provide feedback on assessments? What moderation responsibility did you hold?'],
+    ['learningPlatforms','Which LMS, classroom technologies, research databases or specialist teaching tools did you use?'],
+    ['studentSupport','How did you support students through consultation, academic advising, supervision or referrals?'],
+    ['research','What research, publications, conferences, grants, postgraduate supervision or industry collaboration can you evidence?'],
+    ['academicGovernance','Did you participate in accreditation, quality assurance, departmental committees or programme reviews? Describe your role.'],
+    ['teachingOutcomes','What evidence demonstrates teaching effectiveness, student progression, pass rates or curriculum improvement?'],
+    ['academicAuthority','Which academic decisions could you make, and which required programme leaders, heads of department or faculty approval?']
+  ],
+  marketing: [
+    ['marketingPortfolio','Which products, services, brands, audiences or markets did you market, and in which sectors?'],
+    ['marketingStrategy','Did you develop or execute marketing strategy, positioning, campaign plans or go-to-market launches? Clarify ownership.'],
+    ['marketingChannels','Which channels did you manage: digital, social, SEO/SEM, email, content, PR, events, media or traditional advertising?'],
+    ['marketingTools','Which analytics, CRM, automation, ad platforms, CMS, design or research tools did you use?'],
+    ['marketingBudget','What marketing budget or media spend did you manage or influence, and what approval limits applied?'],
+    ['marketingResearch','How did you research customers, competitors, market trends, segmentation or campaign insights?'],
+    ['marketingCampaigns','Describe campaigns you personally planned or delivered, including objective, audience, channel and your contribution.'],
+    ['marketingMetrics','Which KPIs did you track: reach, engagement, leads, conversion, CAC, ROAS, revenue or retention? Give verified results.'],
+    ['marketingStakeholders','Which agencies, creatives, sales teams, product teams or executives did you coordinate?'],
+    ['marketingOutcomes','What measurable brand, pipeline, customer or revenue outcomes can you substantiate?'],
+    ['marketingAuthority','Which campaign, creative, supplier or spend decisions could you approve, and which required sign-off?']
+  ],
+  financialAnalysis: [
+    ['financeDomain','Which financial-analysis area did you work in: FP&A, corporate finance, investment research, credit, treasury, risk, pricing or another area?'],
+    ['financialOutputs','Which outputs did you prepare: budgets, forecasts, management accounts, valuation models, business cases or investment reports?'],
+    ['financialModels','Which models and methods did you personally build or maintain, and what assumptions or scenarios did they cover?'],
+    ['financeSystems','Which ERP, accounting, BI, database or financial-modelling tools did you use, and at what level?'],
+    ['financialStatements','Which financial statements, ratios, reconciliations or management reports did you analyse?'],
+    ['forecastingBudgeting','What role did you play in budgeting, forecasting, variance analysis and financial planning cycles?'],
+    ['financialRisk','Did you assess credit, liquidity, market, operational or investment risk? Describe your methodology and role.'],
+    ['financeStakeholders','Which executives, business units, auditors, lenders or clients used your analysis, and how did you present findings?'],
+    ['financialOutcomes','What decisions or measurable improvements did your analysis support? Do not claim causation unless established.'],
+    ['financeControls','What controls, accounting standards, regulatory rules or audit requirements applied to your work?'],
+    ['financeAuthority','Were you preparing analysis and recommendations, reviewing others’ work, or authorised to approve transactions or financial decisions?']
+  ],
+  accounting: [
+    ['accountingScope','Which accounting area did you work in: financial, management, tax, cost, payroll, audit or bookkeeping?'],
+    ['accountingEntities','How many entities, accounts, transactions or monthly reporting cycles did you support?'],
+    ['accountingProcesses','Which processes did you personally handle: AP, AR, GL, journals, reconciliations, fixed assets, month-end or year-end close?'],
+    ['accountingStandards','Which accounting standards, tax rules and statutory filings did you apply?'],
+    ['accountingSystems','Which accounting or ERP systems did you use, and which functions did you perform in them?'],
+    ['accountingAudit','What audit preparation, evidence gathering, internal controls or external auditor liaison did you handle?'],
+    ['accountingReporting','Which financial statements, management reports, tax returns or schedules did you prepare or review?'],
+    ['accountingOutcomes','What improvements in accuracy, close time, compliance, recovery or cost can you evidence?'],
+    ['accountingAuthority','Which entries, reconciliations, returns or payments could you approve, and what required review or sign-off?'],
+    ['accountingCredentials','What exact accounting qualifications, professional-body memberships and registration status do you hold?']
+  ],
+  it: [
+    ['itSpecialism','Which IT specialism best describes your work: software, infrastructure, cloud, cybersecurity, data, support, networking, QA or systems analysis?'],
+    ['itEnvironment','What systems, applications, platforms, users, devices or infrastructure were in your scope?'],
+    ['itProjects','Which projects, products, systems or services did you build, implement, maintain or support?'],
+    ['itTools','Which programming languages, frameworks, cloud platforms, databases, tools or ticketing systems did you use?'],
+    ['itArchitecture','What architecture, integration, design or technical decisions did you personally make?'],
+    ['itOperations','What deployment, incident, service-desk, uptime, change or problem-management duties did you perform?'],
+    ['itSecurity','Which security, privacy, access-control, backup, disaster-recovery or compliance practices did you apply?'],
+    ['itMethods','Which SDLC, Agile, DevOps, ITIL, testing or documentation methods did you use?'],
+    ['itScale','What system scale can you describe: users, transactions, endpoints, availability, data volumes or service levels?'],
+    ['itOutcomes','What reliability, security, performance, delivery or cost outcomes can you evidence?'],
+    ['itAuthority','What could you design, deploy, administer or approve independently, and what required change or security approval?']
+  ],
+  healthcare: [
+    ['healthcareSetting','Which healthcare setting, patient group and clinical or allied-health discipline did you work in?'],
+    ['clinicalScope','What services, procedures, caseload or patient volumes did you personally handle?'],
+    ['clinicalResponsibilities','Which assessments, interventions, care plans, procedures or treatments were within your verified scope of practice?'],
+    ['clinicalSystems','Which clinical records, diagnostic equipment, treatment systems or specialist tools did you use?'],
+    ['clinicalStandards','Which clinical guidelines, infection-control, patient-safety and regulatory standards did you apply?'],
+    ['multidisciplinary','Which clinicians, support teams, patients, families or external providers did you coordinate with?'],
+    ['clinicalDocumentation','What clinical records, reports, handovers or care documentation did you complete?'],
+    ['clinicalOutcomes','What quality, safety, service or patient outcomes can you evidence without disclosing patient-identifying information?'],
+    ['healthcareCredentials','What exact qualifications, licences, registrations and current professional status do you hold?'],
+    ['clinicalAuthority','What decisions were within your scope, and which required referral, supervision or another registered professional?']
+  ],
+  legal: [
+    ['legalPracticeArea','Which legal practice areas, jurisdictions and client types did you work with?'],
+    ['legalMatterScope','What types and approximate volumes of matters, transactions, cases or files did you handle?'],
+    ['legalResearchDrafting','What legal research, opinions, pleadings, contracts, agreements or submissions did you personally prepare?'],
+    ['legalProcedure','Which court, tribunal, regulatory, conveyancing or corporate procedures did you work with?'],
+    ['legalClientWork','What client advice, negotiations, consultations or matter management did you personally undertake?'],
+    ['legalSystems','Which case-management, document-management, research or e-discovery tools did you use?'],
+    ['legalRiskCompliance','What due diligence, risk, confidentiality, ethics or compliance work did you perform?'],
+    ['legalOutcomes','What matter outcomes, transaction milestones or process improvements can you describe without breaching confidentiality?'],
+    ['legalCredentials','What exact law qualifications, admission status, practising certificates or professional memberships do you hold?'],
+    ['legalAuthority','Which work could you sign, certify, advise on or settle independently, and what required supervision or client approval?']
+  ],
+  projectManagement: [
+    ['pmProjectPortfolio','What projects or programmes did you manage, in which industries and at what scale?'],
+    ['pmLifecycle','Which project stages did you own: initiation, planning, delivery, monitoring, change control or close-out?'],
+    ['pmBudgetSchedule','What budget, timeline, milestones and resource levels were within your responsibility?'],
+    ['pmMethodsTools','Which project methods and tools did you use: Agile, Scrum, Waterfall, PRINCE2, MS Project, Jira or others?'],
+    ['pmRiskChange','How did you manage risks, issues, dependencies, change requests and project governance?'],
+    ['pmTeamVendors','How many team members, contractors or suppliers did you coordinate, and what authority did you hold?'],
+    ['pmStakeholders','Which sponsors, clients, users or steering committees did you report to?'],
+    ['pmDeliveryOutcomes','Which projects were delivered on time, within budget or to scope? State verified variances and your contribution.'],
+    ['pmAuthority','What could you approve or reallocate yourself, and what required sponsor or executive approval?'],
+    ['pmCredentials','What project-management qualifications or certifications do you hold, with exact status?']
+  ],
+  logistics: [
+    ['logisticsNetwork','Which logistics, transport, warehousing, distribution or supply-chain operation did you work in?'],
+    ['logisticsVolume','What shipment, fleet, warehouse, route, order or inventory volumes were in your scope?'],
+    ['logisticsOperations','Which planning, dispatch, receiving, picking, delivery, fleet or inventory tasks did you personally manage?'],
+    ['logisticsSystems','Which WMS, TMS, ERP, route-planning or tracking systems did you use?'],
+    ['logisticsCompliance','Which transport, customs, safety, dangerous-goods or operating requirements applied to your work?'],
+    ['logisticsSuppliers','Which carriers, clearing agents, suppliers, customers or internal teams did you coordinate?'],
+    ['logisticsKpis','Which KPIs did you monitor: OTIF, cost per delivery, utilisation, damage, shrinkage or order accuracy?'],
+    ['logisticsOutcomes','What delivery, cost, service, safety or inventory improvements can you evidence?'],
+    ['logisticsAuthority','What dispatch, routing, procurement or operational decisions could you make, and what needed approval?']
+  ],
+  sales: [
+    ['salesMarket','What products or services did you sell, to which customers, sectors and territories?'],
+    ['salesCycle','Describe your sales cycle: prospecting, qualification, presentations, proposals, negotiation, closing and account growth.'],
+    ['salesTargets','What targets, quota, pipeline or revenue responsibility did you have?'],
+    ['salesResults','What results did you achieve against target, over what period, and how were they measured?'],
+    ['salesCrm','Which CRM, pipeline, prospecting or sales-enablement tools did you use?'],
+    ['salesAccounts','What account portfolio, deal size, customer retention or repeat-business responsibility did you hold?'],
+    ['salesNegotiation','What pricing, discounting, contract or commercial negotiation authority did you have?'],
+    ['salesCollaboration','Which marketing, product, operations or customer-success teams did you work with?'],
+    ['salesOutcomes','Give examples of wins, new accounts, renewals or growth that you can substantiate.']
+  ],
+  education: [
+    ['educationLevel','Which learner age groups, subjects, grades or qualification levels did you teach?'],
+    ['educationLoad','How many learners, classes or subjects did you typically handle?'],
+    ['educationPlanning','What lesson plans, learning materials, curriculum or assessments did you prepare?'],
+    ['educationMethods','Which teaching, inclusive-learning, classroom-management or online methods did you use?'],
+    ['educationAssessment','How did you assess learner progress, record results and provide feedback?'],
+    ['educationSupport','How did you support learners with different needs or performance challenges?'],
+    ['educationSystems','Which school, LMS, learner-management or education tools did you use?'],
+    ['educationGovernance','What curriculum, safeguarding, quality assurance or education policy requirements did you follow?'],
+    ['educationOutcomes','What learner progress, pass-rate or programme outcomes can you evidence?'],
+    ['educationCredentials','What exact teaching qualifications, registration and subject specialisations do you hold?']
+  ],
+  trades: [
+    ['tradeSpecialism','What trade or technical specialisation do you work in, and what work are you qualified and authorised to perform?'],
+    ['tradeProjects','What types and scale of jobs, installations, repairs or maintenance work have you completed?'],
+    ['tradeMethods','Which tools, equipment, materials, drawings, diagnostics or technical methods do you use?'],
+    ['tradeStandards','Which safety rules, building codes, technical standards or inspection requirements apply to your work?'],
+    ['tradeSiteWork','Do you work independently, on customer sites, in teams or under a supervisor? Describe your exact responsibility.'],
+    ['tradeQuoting','Do you inspect, estimate, quote, order materials, schedule work or invoice customers? Which steps do you own?'],
+    ['tradeQuality','How do you test, commission, inspect or verify completed work?'],
+    ['tradeOutcomes','What examples demonstrate workmanship, turnaround, reduced rework or customer satisfaction?'],
+    ['tradeCredentials','What trade tests, licences, certificates or registrations do you hold? State exact status.'],
+    ['tradeAuthority','What work can you sign off independently, and what requires a qualified supervisor or inspector?']
+  ],
+  hospitality: [
+    ['hospitalitySetting','Which hospitality environment did you work in: hotel, restaurant, catering, events, tourism or another setting?'],
+    ['hospitalityOperations','Which front-office, guest service, food and beverage, housekeeping, kitchen or event functions did you handle?'],
+    ['hospitalityScale','What guest volumes, covers, rooms, events, shifts or revenue were in your scope?'],
+    ['hospitalitySystems','Which booking, POS, property-management or stock systems did you use?'],
+    ['hospitalityTeam','What staff did you supervise, train, schedule or coordinate?'],
+    ['hospitalityStandards','Which food safety, hygiene, service, licensing or quality standards did you apply?'],
+    ['hospitalityCommercial','Did you manage budgets, purchasing, stock, revenue, upselling or cost control? Clarify your authority.'],
+    ['hospitalityOutcomes','What guest satisfaction, service, revenue, efficiency or event outcomes can you evidence?']
+  ],
   general: [
+    ['employerAndTitle','Which employer did you work for, and what was your exact job title and department?'],
+    ['dates','What were your employment dates and the main roles or projects you handled?'],
+    ['workEnvironment','What industry, workplace and type of operation was it?'],
+    ['coreResponsibilities','Walk me through your most important day-to-day responsibilities. Which tasks did you personally perform?'],
+    ['toolsAndSystems','What specialist tools, equipment, software, systems or methods did you use? What could you do independently?'],
+    ['teamAndLeadership','Did you lead, supervise, train or coordinate others? How many, how many reported directly to you, and what did you oversee?'],
+    ['scopeAndScale','What was the scale of your work: customers, cases, projects, budgets, assets, volumes or service levels? Give figures only if known.'],
+    ['qualityAndCompliance','What quality, safety, regulatory or operational standards did you personally apply or monitor?'],
+    ['decisionAuthority','What decisions could you make independently, what did you recommend, and what required approval?'],
+    ['stakeholders','Who did you work with internally and externally, and what did you personally handle?'],
+    ['achievements','What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.']
+  ]
     ['employerAndTitle','Which employer did you work for, and what was your exact job title and department?'],
     ['dates','What were your employment dates and the main roles or projects you handled?'],
     ['workEnvironment','What industry, workplace and type of operation was it?'],
@@ -112,10 +304,45 @@ const WORK_HISTORY_BANKS = {
 function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
   const role = [profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' ');
-  const bank = /\b(architect|architecture|architectural technologist|sacap)\b/i.test(role) ? 'architecture'
-    : /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer|software engineer)\b/i.test(role) ? 'engineering'
-      : /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i.test(role) ? 'retail' : 'general';
-  return WORK_HISTORY_BANKS[bank].map(([field, prompt]) => ({ field, prompt }));
+  const rules = [
+    ['architecture', /\\b(architect|architecture|architectural technologist|sacap)\\b/i],
+    ['engineering', /\\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\\b/i],
+    ['retail', /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i],
+    ['hr', /\\b(hr|human resources|people and culture|talent acquisition|recruiter|recruitment|employee relations|hr business partner)\\b/i],
+    ['procurement', /\\b(procurement|purchasing|buyer|sourcing|supply officer|category manager|tender specialist)\\b/i],
+    ['lecturer', /\\b(lecturer|academic|professor|research fellow|university tutor|higher education)\\b/i],
+    ['marketing', /\\b(marketer|marketing|brand manager|digital marketing|communications|public relations|content strategist)\\b/i],
+    ['financialAnalysis', /\\b(financial analyst|finance analyst|fp&a|investment analyst|credit analyst|treasury analyst|risk analyst|financial planning)\\b/i],
+    ['accounting', /\\b(accountant|accounting|bookkeeper|auditor|tax practitioner|payroll officer|financial controller)\\b/i],
+    ['it', /\\b(software developer|software engineer|developer|programmer|it specialist|systems analyst|data analyst|data engineer|cybersecurity|network engineer|cloud engineer|devops|qa engineer|it support)\\b/i],
+    ['healthcare', /\\b(nurse|doctor|medical officer|clinician|physiotherapist|occupational therapist|pharmacist|radiographer|clinical|healthcare|paramedic)\\b/i],
+    ['legal', /\\b(attorney|lawyer|advocate|paralegal|legal adviser|legal counsel|conveyancer)\\b/i],
+    ['projectManagement', /\\b(project manager|programme manager|program manager|project coordinator|scrum master|pmo)\\b/i],
+    ['logistics', /\\b(logistics|supply chain|warehouse manager|fleet manager|dispatcher|transport manager|distribution)\\b/i],
+    ['sales', /\\b(sales|account executive|business development|key account manager|sales representative)\\b/i],
+    ['education', /\\b(teacher|educator|school principal|education|school administrator|teaching)\\b/i],
+    ['trades', /\\b(electrician|plumber|welder|carpenter|artisan|mechanic|technician|fitter|boilermaker|maintenance technician)\\b/i],
+    ['hospitality', /\\b(hotel|hospitality|chef|restaurant manager|waiter|tourism|event manager|front office)\\b/i]
+  ];
+  const matched = rules.find(([, pattern]) => pattern.test(role));
+  const bank = matched ? matched[0] : 'general';
+  const questions = WORK_HISTORY_BANKS[bank].map(([field, prompt]) => ({ field, prompt }));
+  if (bank === 'general') {
+    const roleName = String(profile.targetRole || 'your role').trim();
+    questions.splice(3, 0, {
+      field: 'roleSpecificWork',
+      prompt: 'For your role as ' + roleName + ', what specialist tasks, deliverables or professional responsibilities were central to your work? Describe what you personally did.'
+    });
+    questions.splice(5, 0, {
+      field: 'roleSpecificTools',
+      prompt: 'Which role-specific tools, systems, methods, standards or technical knowledge did you use in this work? Give the names and explain how you used them.'
+    });
+    questions.splice(8, 0, {
+      field: 'roleSpecificEvidence',
+      prompt: 'What are the strongest examples that demonstrate your capability in ' + roleName + '? Include scope, outcomes and evidence where known.'
+    });
+  }
+  return questions;
 }
 
 function getAdaptiveFollowUp(question, answer) {
