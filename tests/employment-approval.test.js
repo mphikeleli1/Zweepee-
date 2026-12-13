@@ -900,6 +900,13 @@ test('employment onboarding skips fields already present in the saved profile', 
 });
 
 
+test('returning candidate can recover from an already-persisted CV-first step', async () => {
+  const { getReturningCandidateStep } = await import('../src/employment/jobOnboarding.js');
+  assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: { targetRole: 'Store supervisor', experienceAndSkills: 'Retail management' } }), 'COMPLETED');
+  assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: { targetRole: 'Store supervisor' } }), 'EXPERIENCE_SKILLS');
+  assert.equal(getReturningCandidateStep({ step: 'AWAITING_CV', data: {} }), 'TARGET_ROLE');
+});
+
 test('CV-first onboarding is reserved for new candidates without an existing mrAI CV', async () => {
   const { shouldAskForExistingCv } = await import('../src/employment/jobOnboarding.js');
   assert.equal(shouldAskForExistingCv({}), true);
