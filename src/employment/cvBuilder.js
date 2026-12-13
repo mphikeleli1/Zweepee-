@@ -183,7 +183,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.professionalWebsite)) contact.push('Professional website: ' + clean(jp.professionalWebsite));
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
-  const declaredSkills = Array.isArray(jp.skills) ? jp.skills : String(jp.skills || '').split(/[,;\\n]+/);
+  const declaredSkills = Array.isArray(jp.skills) ? jp.skills : String(jp.skills || '').split(/[,;\n]+/);
   const cvSkills = [...new Set([...prepared.skills, ...declaredSkills.map(clean).filter(Boolean)])];
   const skillsSummary = cvSkills.length
     ? 'knowledge of ' + (cvSkills.length === 1 ? cvSkills[0].toLowerCase() :
