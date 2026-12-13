@@ -1368,6 +1368,7 @@ export default {
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
                 const newCvKey = `candidate-cv/${token}`;
                 const savedAt = Date.now();
+                await resumeStore.put(newCvKey, uploadedCv);
                 const dbUpdate = await employment.updateCandidateProfile(sender, {
                   cvObjectKey: newCvKey, cvFileName: String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120),
                   cvGeneratedAt: savedAt, cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
@@ -1375,7 +1376,6 @@ export default {
                 if (!dbUpdate.success) {
                   employmentReply = 'I received the replacement PDF, but could not update your saved job profile. Your current CV remains active and its approval status is unchanged. Please try again later.';
                 } else {
-                  await resumeStore.put(newCvKey, uploadedCv);
                   onboardingState.data.cvObjectKey = newCvKey;
                   onboardingState.data.cvFileName = String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120);
                   onboardingState.data.cvGeneratedAt = savedAt;
