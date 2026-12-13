@@ -233,6 +233,13 @@ export class JobSeekerOnboardingEngine {
       if (!/^cv$/i.test(input) && !/^other$/i.test(input)) {
         return { text: QUESTIONS.AWAITING_CV_CONFIRMATION };
       }
+      if (state.data.cvReplacementPending === true && /^other$/i.test(input)) {
+        delete state.data.cvReplacementPending;
+        delete state.data.pendingCvDocument;
+        state.step = 'COMPLETED';
+        await this.saveOnboardingState(waId, state);
+        return { text: 'No problem. I have cancelled the CV replacement. Your existing saved CV and its approval status are unchanged.' };
+      }
       state.data.hasExistingCv = /^cv$/i.test(input);
       if (state.data.hasExistingCv) state.data.cvDocumentConfirmed = true;
       else delete state.data.cvDocumentConfirmed;
