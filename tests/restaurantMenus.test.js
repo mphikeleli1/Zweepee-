@@ -63,6 +63,8 @@ test('courier status transition snapshots restaurant contact and queues a separa
   assert.ok(insert);
   assert.match(insert.sql, /owner_phone/);
   assert.match(insert.sql, /owner_notification_state/);
+  assert.match(insert.sql, /owner_notification_error/);
+  assert.match(insert.sql, /RESTAURANT_CONTACT_MISSING/);
   assert.match(insert.sql, /CASE WHEN m\.owner_phone IS NULL/);
 });
 
