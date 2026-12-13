@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowedAssistedScopes, getCandidateIdentityProfile, updateCandidateIdentityProfile, createCandidateIdentity, createAssistedAccessSession, verifyAssistedAccessSession, endAssistedAccessSession, createAssistedAccessGrant, verifyAssistedAccessGrant,
+  allowedAssistedScopes, captureAssistedCandidateProfile, getCandidateIdentityProfile, updateCandidateIdentityProfile, createCandidateIdentity, createAssistedAccessSession, verifyAssistedAccessSession, endAssistedAccessSession, createAssistedAccessGrant, verifyAssistedAccessGrant,
   revokeAssistedAccessGrant, issueCandidateRecoveryCredential,
   createCvPrintGrant, consumeCvPrintGrant
 } from '../src/employment/candidateAccess.js';
 
 function fakeDb() {
-  const grants = new Map(), credentials = new Map(), printGrants = new Map(), identities = new Map(), sessions = new Map();
+  const grants = new Map(), credentials = new Map(), printGrants = new Map(), identities = new Map(), sessions = new Map(), events = new Map();
   return {
-    grants, credentials, printGrants, identities, sessions,
+    grants, credentials, printGrants, identities, sessions, events,
     prepare(sql) {
       return { bind(...v) {
         return {
@@ -27,7 +27,9 @@ function fakeDb() {
             return null;
           },
           run: async () => {
-            if (sql.includes('INSERT INTO employment_candidate_identities')) {
+            if (sql.includes('INSERT INTO employment_candidate_access_events')) {
+              events.set(v[0], {event_id:v[0],identity_id:v[1],actor_type:v[2],event_type:v[3],grant_id:v[4],session_id:v[5],occurred_at:v[6],metadata_json:v[7]});
+            } else if (sql.includes('INSERT INTO employment_candidate_identities')) {
               identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2],status:'ACTIVE',created_at:v[3],updated_at:v[4]});
             } else if (sql.includes('UPDATE employment_candidate_identities')) {
               const x=identities.get(v[3]); if(x){x.full_name=v[0];x.profile_json=v[1];x.updated_at=v[2];}
@@ -145,4 +147,33 @@ test('candidate profile updates cannot change consent, CV approval or recovery s
   assert.equal(saved.profile.cvApproval,undefined);
   assert.equal(saved.profile.recoverySecret,undefined);
   assert.equal(saved.profile.targetRole,'Driver');
+});
+
+test('assisted helper can capture candidate-dictated profile facts but cannot set approval or consent', async () => {
+  const db=fakeDb();
+  const created=await createCandidateIdentity({db,fullName:'Shared Phone Candidate'});
+  const grant=await createAssistedAccessGrant({db,identityId:created.identityId,helperPhone:'27820000000',
+    scopes:['CAPTURE_DICTATED_INFORMATION'],candidateConfirmed:true,
+    consentText:'Candidate explicitly permits this helper to capture dictated CV information.'});
+  const session=await createAssistedAccessSession({db,grantId:grant.grantId,helperPhone:'27820000000'});
+  const captured=await captureAssistedCandidateProfile({db,sessionId:session.sessionId,helperPhone:'27820000000',
+    profilePatch:{targetRole:'Warehouse Supervisor',experience:{summary:'Stock control',cvApproval:'APPROVED'},applicationMandate:true}});
+  assert.equal(captured.success,true);
+  assert.equal(captured.profile.targetRole,'Warehouse Supervisor');
+  assert.equal(captured.profile.experience.cvApproval,undefined);
+  assert.equal(captured.profile.applicationMandate,undefined);
+  assert.ok([...db.events.values()].some(x=>x.event_type==='ASSISTED_PROFILE_CAPTURED'));
+});
+
+test('assisted profile capture fails after the helper session is ended or expired', async () => {
+  const db=fakeDb();
+  const created=await createCandidateIdentity({db,fullName:'Session Candidate'});
+  const grant=await createAssistedAccessGrant({db,identityId:created.identityId,helperPhone:'27820000000',
+    scopes:['CAPTURE_DICTATED_INFORMATION'],candidateConfirmed:true,
+    consentText:'Candidate explicitly permits this helper to capture dictated CV information.'});
+  const session=await createAssistedAccessSession({db,grantId:grant.grantId,helperPhone:'27820000000'});
+  await endAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000',candidateConfirmed:true});
+  const result=await captureAssistedCandidateProfile({db,sessionId:session.sessionId,helperPhone:'27820000000',
+    profilePatch:{targetRole:'Driver'}});
+  assert.equal(result.status,'ACCESS_DENIED');
 });
