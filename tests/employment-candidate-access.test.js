@@ -55,8 +55,8 @@ function fakeDb() {
             } else if (sql.includes('INSERT INTO employment_candidate_recovery_credentials')) {
               credentials.set(v[0], { credential_id:v[0], identity_id:v[1], secret_hash:v[2], issued_at:v[3], revoked_at:null });
             } else if (sql.includes('INSERT INTO employment_cv_print_grants')) {
-              const credential=[...credentials.values()].find(x=>x.identity_id===v[1]&&!x.revoked_at);
-              printGrants.set(v[0], { print_grant_id:v[0], identity_id:v[1], document_object_key:v[2], document_version:v[3], token_hash:v[4], recovery_credential_id:v[5], created_at:v[6], expires_at:v[7], secret_hash:credential.secret_hash });
+              const credential=[...credentials.values()].find(x=>x.credential_id===v[6]&&!x.revoked_at);
+              printGrants.set(v[0], { print_grant_id:v[0], identity_id:v[1], document_id:v[2], document_object_key:v[3], document_version:v[4], token_hash:v[5], recovery_credential_id:v[6], created_at:v[7], expires_at:v[8], secret_hash:credential.secret_hash });
             } else if (sql.includes("SET status='REVOKED'")) {
               const g=grants.get(v[1]); if(g&&g.identity_id===v[2]&&g.status==='ACTIVE'){g.status='REVOKED';g.revoked_at=v[0];return {meta:{changes:1}};}
               return {meta:{changes:0}};
@@ -105,7 +105,7 @@ test('print retrieval requires recovery credential and token and is single-use',
   assert.equal((await consumeCvPrintGrant({db,retrievalToken:grant.retrievalToken,recoverySecret:'wrong'})).status,'PRINT_ACCESS_DENIED');
   const used=await consumeCvPrintGrant({db,retrievalToken:grant.retrievalToken,recoverySecret:recovery.recoverySecret});
   assert.equal(used.success,true);
-  assert.equal(used.documentObjectKey,'approved/cv-v3.pdf');
+  assert.equal(used.documentObjectKey,'candidate-cv/identity_test/v3.pdf');
   assert.equal((await consumeCvPrintGrant({db,retrievalToken:grant.retrievalToken,recoverySecret:recovery.recoverySecret})).success,false);
 });
 
