@@ -81,7 +81,7 @@ const WORK_HISTORY_QUESTIONS = [
 ];
 
 function isRetailManagementProfile(profile = {}) {
-  return /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i
+  return /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i
     .test([profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' '));
 }
 
