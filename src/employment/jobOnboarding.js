@@ -36,6 +36,12 @@ const QUESTIONS = {
   ACADEMIC_CREDENTIALS: 'Academic CV (11/11): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website and relevant professional registrations. Reply SKIP for anything you do not want included.'
 };
 
+export function isAcademicCvUpdateCommand(text) {
+  return /^(?:update|add|complete) my academic (?:cv|profile|details)$/i.test(
+    String(text || '').trim().replace(/[.!?]+$/, '')
+  );
+}
+
 export function isCvReplacementCommand(text) {
   return /^(?:replace|update) my cv$/i.test(String(text || '').trim().replace(/[.!?]+$/, ''));
 }
