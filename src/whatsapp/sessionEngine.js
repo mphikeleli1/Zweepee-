@@ -4553,8 +4553,18 @@ export class WhatsAppSessionEngine {
     if (session.jobOnboardingActive && !buttonPayload) {
       const jstate = await this.jobOnboardingEngine.getOnboardingState(waId);
       const exitWords = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const cachedIntent = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const classifiedTasks = cachedIntent?.ok
+        ? buildOrchestrationTasks(cachedIntent.interpretation)
+        : [];
+      const classifiedUnrelatedTask = classifiedTasks.some(task =>
+        !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
+      );
       const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text);
+        (classifiedUnrelatedTask ||
+          (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
