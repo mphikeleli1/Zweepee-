@@ -293,24 +293,24 @@ function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
   const role = [profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' ');
   const rules = [
-    ['architecture', /\\b(architect|architecture|architectural technologist|sacap)\\b/i],
-    ['engineering', /\\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\\b/i],
-    ['retail', /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i],
-    ['hr', /\\b(hr|human resources|people and culture|talent acquisition|recruiter|recruitment|employee relations|hr business partner)\\b/i],
-    ['procurement', /\\b(procurement|purchasing|buyer|sourcing|supply officer|category manager|tender specialist)\\b/i],
-    ['lecturer', /\\b(lecturer|academic|professor|research fellow|university tutor|higher education)\\b/i],
-    ['marketing', /\\b(marketer|marketing|brand manager|digital marketing|communications|public relations|content strategist)\\b/i],
-    ['financialAnalysis', /\\b(financial analyst|finance analyst|fp&a|investment analyst|credit analyst|treasury analyst|risk analyst|financial planning)\\b/i],
-    ['accounting', /\\b(accountant|accounting|bookkeeper|auditor|tax practitioner|payroll officer|financial controller)\\b/i],
-    ['it', /\\b(software developer|software engineer|developer|programmer|it specialist|systems analyst|data analyst|data engineer|cybersecurity|network engineer|cloud engineer|devops|qa engineer|it support)\\b/i],
-    ['healthcare', /\\b(nurse|doctor|medical officer|clinician|physiotherapist|occupational therapist|pharmacist|radiographer|clinical|healthcare|paramedic)\\b/i],
-    ['legal', /\\b(attorney|lawyer|advocate|paralegal|legal adviser|legal counsel|conveyancer)\\b/i],
-    ['projectManagement', /\\b(project manager|programme manager|program manager|project coordinator|scrum master|pmo)\\b/i],
-    ['logistics', /\\b(logistics|supply chain|warehouse manager|fleet manager|dispatcher|transport manager|distribution)\\b/i],
-    ['sales', /\\b(sales|account executive|business development|key account manager|sales representative)\\b/i],
-    ['education', /\\b(teacher|educator|school principal|education|school administrator|teaching)\\b/i],
-    ['trades', /\\b(electrician|plumber|welder|carpenter|artisan|mechanic|technician|fitter|boilermaker|maintenance technician)\\b/i],
-    ['hospitality', /\\b(hotel|hospitality|chef|restaurant manager|waiter|tourism|event manager|front office)\\b/i]
+    ['architecture', /\b(architect|architecture|architectural technologist|sacap)\b/i],
+    ['engineering', /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\b/i],
+    ['retail', /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i],
+    ['hr', /\b(hr|human resources|people and culture|talent acquisition|recruiter|recruitment|employee relations|hr business partner)\b/i],
+    ['procurement', /\b(procurement|purchasing|buyer|sourcing|supply officer|category manager|tender specialist)\b/i],
+    ['lecturer', /\b(lecturer|academic|professor|research fellow|university tutor|higher education)\b/i],
+    ['marketing', /\b(marketer|marketing|brand manager|digital marketing|communications|public relations|content strategist)\b/i],
+    ['financialAnalysis', /\b(financial analyst|finance analyst|fp&a|investment analyst|credit analyst|treasury analyst|risk analyst|financial planning)\b/i],
+    ['accounting', /\b(accountant|accounting|bookkeeper|auditor|tax practitioner|payroll officer|financial controller)\b/i],
+    ['it', /\b(software developer|software engineer|developer|programmer|it specialist|systems analyst|data analyst|data engineer|cybersecurity|network engineer|cloud engineer|devops|qa engineer|it support)\b/i],
+    ['healthcare', /\b(nurse|doctor|medical officer|clinician|physiotherapist|occupational therapist|pharmacist|radiographer|clinical|healthcare|paramedic)\b/i],
+    ['legal', /\b(attorney|lawyer|advocate|paralegal|legal adviser|legal counsel|conveyancer)\b/i],
+    ['projectManagement', /\b(project manager|programme manager|program manager|project coordinator|scrum master|pmo)\b/i],
+    ['logistics', /\b(logistics|supply chain|warehouse manager|fleet manager|dispatcher|transport manager|distribution)\b/i],
+    ['sales', /\b(sales|account executive|business development|key account manager|sales representative)\b/i],
+    ['education', /\b(teacher|educator|school principal|education|school administrator|teaching)\b/i],
+    ['trades', /\b(electrician|plumber|welder|carpenter|artisan|mechanic|technician|fitter|boilermaker|maintenance technician)\b/i],
+    ['hospitality', /\b(hotel|hospitality|chef|restaurant manager|waiter|tourism|event manager|front office)\b/i]
   ];
   const matched = rules.find(([, pattern]) => pattern.test(role));
   const bank = matched ? matched[0] : 'general';
