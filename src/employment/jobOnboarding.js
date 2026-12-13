@@ -663,7 +663,7 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
   const item = questions[interview.index];
   if (!item) return null;
-  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
+  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} You can answer with the suggested options where they fit, or explain in your own words. Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
 }
 
 
@@ -821,7 +821,7 @@ export class JobSeekerOnboardingEngine {
         await this.saveOnboardingState(waId, state);
         const current = interview.questions[interview.index];
         const guided = getGuidedFollowUp(current);
-        return { text: guided ? guided.prompt : 'No problem. I will break the next questions into simpler steps. ' + (current?.prompt || '') };
+        return { text: (guided ? guided.prompt : 'No problem. I will break the next questions into simpler steps. ' + (current?.prompt || '')) + ' You can also explain in your own words.' };
       }
       if (/^(own words|open interview|let me explain)$/i.test(input)) {
         interview.communicationStyle = 'OPEN';
