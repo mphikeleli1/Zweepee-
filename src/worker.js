@@ -1149,6 +1149,9 @@ export default {
         const incomingForIntent = String(messageText || '').trim();
         const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
           isRecognizedPublicRestaurantRequest(incomingForIntent);
+        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
+          /^(?:i(?:'m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(incomingForIntent.replace(/[.!?]+$/, '').trim());
+
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         const savedEmploymentState = env?.USERS_KV && sender
@@ -1194,7 +1197,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1216,8 +1219,8 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-        const isJobSearchRequest = frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING';
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
+        const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
