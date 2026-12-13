@@ -18,7 +18,7 @@ const escapePdf = value => ascii(value)
 const SECTION_HEADINGS = new Set([
   'CONTACT DETAILS', 'PROFESSIONAL PROFILE', 'PROFESSIONAL SUMMARY', 'RELEVANT EXPERIENCE', 'KEY SKILLS', 'WORK EXPERIENCE & SKILLS',
   'EDUCATION', 'LANGUAGES', 'WORK PREFERENCES & AVAILABILITY',
-  'DRIVING DETAILS', 'INTERESTS & ACTIVITIES'
+  'DRIVING DETAILS', 'INTERESTS & ACTIVITIES', 'PROFILE', 'RESEARCH EXPERIENCE', 'RESEARCH INTERESTS & METHODS', 'TEACHING EXPERIENCE', 'PEER-REVIEWED PUBLICATIONS', 'BOOKS & BOOK CHAPTERS', 'WORKS IN PROGRESS', 'CONFERENCE PRESENTATIONS & INVITED TALKS', 'RESEARCH FUNDING & GRANTS', 'HONOURS & AWARDS', 'ACADEMIC SERVICE & LEADERSHIP', 'EDITORIAL & PEER-REVIEW ACTIVITIES', 'PROFESSIONAL MEMBERSHIPS', 'PATENTS & INTELLECTUAL PROPERTY', 'ACADEMIC / TECHNICAL SKILLS', 'SUPERVISION & MENTORING', 'PROFESSIONAL TRAINING', 'THESIS / DISSERTATION', 'DOCTORAL EDUCATION', 'ACADEMIC REFEREES', 'CERTIFICATIONS & PROFESSIONAL REGISTRATION'
 ]);
 
 function wrapText(value, maxChars = 92) {
@@ -42,7 +42,7 @@ export function renderCvPdf(cvText) {
   const name = nonEmpty[0].slice(0, 100);
   const role = (nonEmpty[1] && !SECTION_HEADINGS.has(nonEmpty[1].toUpperCase()) ? nonEmpty[1] : '').slice(0, 120);
   const secondLine = nonEmpty[1] || nonEmpty[0];
-  const rest = input.slice(input.indexOf(secondLine) + 1);
+  const rest = input.slice(input.indexOf(secondLine) + 1);\n  const academicDocument = rest.some(line => /^(RESEARCH EXPERIENCE|PEER-REVIEWED PUBLICATIONS|TEACHING EXPERIENCE|RESEARCH FUNDING & GRANTS)$/i.test(line));\n  const bodyFontSize = academicDocument ? 11 : 10.5;\n  const wrapWidth = academicDocument ? 86 : 94;
   const pages = [];
   let page = [];
   let y = 0;
@@ -81,11 +81,11 @@ export function renderCvPdf(cvText) {
       y -= 23;
       continue;
     }
-    for (const line of wrapText(raw, 94)) {
+    for (const line of wrapText(raw, wrapWidth)) {
       ensure(15);
       const isBullet = /^[-*]\s/.test(line);
       const bodyLine = isBullet ? line.replace(/^[-*]\s*/, '') : line;
-      page.push('0.16 0.19 0.23 rg BT /F1 10.5 Tf ' + (isBullet ? '62' : '54') + ' ' + y + ' Td (' + escapePdf(isBullet ? '- ' + bodyLine : line) + ') Tj ET');
+      page.push('0.16 0.19 0.23 rg BT /F1 ' + bodyFontSize + ' Tf ' + (isBullet ? '62' : '54') + ' ' + y + ' Td (' + escapePdf(isBullet ? '- ' + bodyLine : line) + ') Tj ET');
       y -= 15;
     }
   }
