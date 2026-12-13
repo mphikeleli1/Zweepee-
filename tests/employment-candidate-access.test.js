@@ -1,20 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowedAssistedScopes, createAssistedAccessGrant, verifyAssistedAccessGrant,
+  allowedAssistedScopes, createCandidateIdentity, createAssistedAccessSession, verifyAssistedAccessSession, endAssistedAccessSession, createAssistedAccessGrant, verifyAssistedAccessGrant,
   revokeAssistedAccessGrant, issueCandidateRecoveryCredential,
   createCvPrintGrant, consumeCvPrintGrant
 } from '../src/employment/candidateAccess.js';
 
 function fakeDb() {
-  const grants = new Map(), credentials = new Map(), printGrants = new Map();
+  const grants = new Map(), credentials = new Map(), printGrants = new Map(), identities = new Map(), sessions = new Map();
   return {
-    grants, credentials, printGrants,
+    grants, credentials, printGrants, identities, sessions,
     prepare(sql) {
       return { bind(...v) {
         return {
           first: async () => {
-            if (sql.includes('FROM employment_candidate_identities')) return v[0] === 'identity_test' ? { identity_id: v[0] } : null;
+            if (sql.includes('FROM employment_candidate_identities')) return v[0] === 'identity_test' || identities.has(v[0]) ? { identity_id: v[0] } : null;
+            if (sql.includes('FROM employment_assisted_sessions')) return sessions.get(v[0]) || null;
             if (sql.includes('FROM employment_assisted_access_grants')) return grants.get(v[0]) || null;
             if (sql.includes('FROM employment_candidate_recovery_credentials')) {
               return [...credentials.values()].find(x => x.identity_id === v[0] && x.secret_hash === v[1] && !x.revoked_at) || null;
@@ -26,7 +27,13 @@ function fakeDb() {
             return null;
           },
           run: async () => {
-            if (sql.includes('INSERT INTO employment_assisted_access_grants')) {
+            if (sql.includes('INSERT INTO employment_candidate_identities')) {
+              identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2]});
+            } else if (sql.includes('INSERT INTO employment_assisted_sessions')) {
+              sessions.set(v[0], {session_id:v[0],grant_id:v[1],identity_id:v[2],helper_contact_hash:v[3],started_at:v[4],expires_at:v[5],status:'ACTIVE'});
+            } else if (sql.includes("SET status='ENDED'")) {
+              for (const x of sessions.values()) if(x.helper_contact_hash===v[1]&&x.status==='ACTIVE'){x.status='ENDED';x.ended_at=v[0];}
+            } else if (sql.includes('INSERT INTO employment_assisted_access_grants')) {
               grants.set(v[0], { grant_id:v[0], identity_id:v[1], helper_contact_hash:v[2], scopes_json:v[3], consent_text:v[4], granted_at:v[5], expires_at:v[6], status:'ACTIVE' });
             } else if (sql.includes('INSERT INTO employment_candidate_recovery_credentials')) {
               credentials.set(v[0], { credential_id:v[0], identity_id:v[1], secret_hash:v[2], issued_at:v[3], revoked_at:null });
@@ -86,4 +93,24 @@ test('expired print grants are rejected', async () => {
   const recovery=await issueCandidateRecoveryCredential({db,identityId:'identity_test',candidateConfirmed:true,now:1000});
   const grant=await createCvPrintGrant({db,identityId:'identity_test',documentObjectKey:'approved/cv.pdf',documentVersion:'v1',recoverySecret:recovery.recoverySecret,candidateConfirmed:true,now:1000,ttlMs:30000});
   assert.equal((await consumeCvPrintGrant({db,retrievalToken:grant.retrievalToken,recoverySecret:recovery.recoverySecret,now:40000})).status,'PRINT_ACCESS_DENIED');
+});
+
+test('candidate identity can be created without a phone or email', async () => {
+  const db=fakeDb();
+  const result=await createCandidateIdentity({db,fullName:'Candidate Without a Phone',profile:{targetRole:'General worker'}});
+  assert.equal(result.success,true);
+  assert.match(result.identityId,/^identity_/);
+  assert.equal(db.identities.get(result.identityId).full_name,'Candidate Without a Phone');
+});
+
+test('assisted sessions are bound to helper and candidate and expire or end', async () => {
+  const db=fakeDb();
+  const grant=await createAssistedAccessGrant({db,identityId:'identity_test',helperPhone:'27820000000',scopes:['CAPTURE_DICTATED_INFORMATION'],candidateConfirmed:true,consentText:'Candidate grants limited capture assistance.'});
+  const session=await createAssistedAccessSession({db,grantId:grant.grantId,helperPhone:'27820000000'});
+  assert.equal(session.success,true);
+  assert.equal((await verifyAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000'})).success,true);
+  assert.equal((await verifyAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000001'})).status,'SESSION_NOT_ACTIVE');
+  assert.equal((await endAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000'})).status,'CANDIDATE_CONFIRMATION_REQUIRED');
+  assert.equal((await endAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000',candidateConfirmed:true})).success,true);
+  assert.equal((await verifyAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000'})).status,'SESSION_NOT_ACTIVE');
 });
