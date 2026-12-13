@@ -77,18 +77,18 @@ const WORK_HISTORY_BANKS = {
     ['departmentAndProducts','Which department did you manage, and what types of products did it cover?'],
     ['customerSegments','Did you serve business customers, walk-in retail customers, or both?'],
     ['teamAndLeadership','How many employees did you lead, how many reported directly to you, and what did you personally supervise?'],
-    ['salesTargets','Were you responsible for setting, allocating, monitoring or only contributing to departmental and individual sales targets?'],
+    ['salesTargets','Did you personally set sales targets, allocate them to staff, monitor performance against them, or only report the results? You can answer yes/no for each.'],
     ['targetPerformance','Did your department regularly meet or exceed its sales targets? Give the period and evidence you can substantiate.'],
-    ['dailySalesMonitoring','How did you monitor daily turnover and sales performance against targets?'],
+    ['dailySalesMonitoring','Did you check daily sales or turnover reports? Did you compare actual sales with targets and follow up when sales were behind? Reply yes/no to each.'],
     ['commercialTurnover','What was the approximate monthly turnover under your department’s responsibility? Was that typical, a peak, or a target?'],
     ['productRange','Approximately how many product lines or SKUs did your department manage?'],
     ['grossMargin','What gross-profit margin was monitored or maintained, and what was your personal contribution to it?'],
-    ['stockManagement','Which stock duties did you personally handle: ordering, receiving, replenishment, expiry dates, stock rotation or inventory monitoring?'],
+    ['stockManagement','Which stock duties did you personally handle? Reply yes/no for each: ordering; receiving; stock counts; replenishment; expiry dates and stock rotation; investigating shortages or stock losses.'],
     ['supplierManagement','Did you negotiate supplier prices or trading terms, check invoices, and follow up on supplier orders or deliveries? What could you approve?'],
     ['financialControls','Did you personally handle cash-ups, banking, financial reconciliations or departmental expense controls?'],
     ['customerService','What customer complaints or service escalations did you personally resolve?'],
     ['accountManagement','Did you manage wholesale accounts, prepare quotations or bulk orders, negotiate customer discounts, or assist with credit and invoicing queries?'],
-    ['peopleManagement','Did you train staff, manage schedules and attendance, monitor performance, or participate in recruitment? Which were regular duties?'],
+    ['peopleManagement','Which staff duties did you personally handle? Reply yes/no for each: attendance and leave; staff schedules; training; performance monitoring; recruitment; disciplinary matters.'],
     ['storeOperations','Did you oversee opening and closing, daily store operations, company standards, health and safety or compliance?'],
     ['reporting','What sales, stock or operational reports did you prepare or present, and to whom?'],
     ['decisionAuthority','Which decisions could you make independently, which did you recommend or assist with, and which required senior-management approval?'],
@@ -551,6 +551,24 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   const value = String(answer || '').trim();
   if (!value || SKIP.test(value) || /^(no|n|none|not applicable|n\/a)$/i.test(value)) return null;
   const roleName = String(profile.targetRole || profile.intent || 'this occupation').trim();
+  // Short classification answers are complete answers, not invitations for generic examples.
+  const classificationFields = new Set([
+    'employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment',
+    'departmentAndProducts', 'customerSegments'
+  ]);
+  const retailAreas = [
+    /\b(stock|inventory|ordering|replenishment|receiving)\b/i.test(value),
+    /\b(hr|human resources|attendance|disciplin|staff issues|employee)\b/i.test(value),
+    /\b(sales|turnover|targets|revenue)\b/i.test(value)
+  ].filter(Boolean).length;
+  if (retailAreas >= 2 && /\b(store|retail|wholesale|fmcg|manager)\b/i.test(roleName + ' ' + String(profile.experienceAndSkills || ''))) {
+    return {
+      field: 'retailStockProbe',
+      prompt: 'You mentioned stock, HR and sales. Let us take them one at a time. Starting with stock: did you personally handle ordering, receiving, stock counts, replenishment or investigating stock shortages? Reply YES or NO, and mention which ones.'
+    };
+  }
+  if (classificationFields.has(question.field)) return null;
+
   const yesOnly = /^(yes|y|yeah|yep|occasionally|sometimes|assisted|helped)$/i.test(value);
   if (yesOnly) {
     const prompts = {
@@ -566,7 +584,8 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
       supplierManagement: 'What did you personally negotiate or recommend, and who had final approval?',
       peopleManagement: 'Which people-management tasks did you perform regularly, and which did you only assist with occasionally?',
       customerService: 'Describe one difficult complaint you personally resolved and the outcome.',
-      financialControls: 'Which financial controls did you personally operate, and who approved or reconciled the final figures?'
+      financialControls: 'Which financial controls did you personally operate, and who approved or reconciled the final figures?',
+      retailStockProbe: 'Which stock duties did you personally handle: ordering, receiving, stock counts, replenishment, stock rotation or investigating shortages? You can answer with the relevant items.'
     };
     return { field: question.field + 'Detail', prompt: prompts[question.field] || 'Please give one specific example, explain exactly what you personally did, how often you did it, and who reviewed or approved the work.' };
   }
@@ -587,7 +606,7 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
     return { field: 'approvalBoundary', prompt: 'Which decisions did senior management retain final approval over, and what decisions could you make without asking them?' };
   }
   // Short or generic descriptions deserve a concrete, supportive probe.
-  if (value.split(/\s+/).filter(Boolean).length <= 2) {
+  if (!classificationFields.has(question.field) && value.split(/\s+/).filter(Boolean).length <= 2) {
     return {
       field: question.field + 'Example',
       prompt: 'For ' + roleName + ', could you give one real example of that work? What was the task or situation, what did you personally do, and what happened?'
