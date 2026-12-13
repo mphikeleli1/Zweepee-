@@ -1154,6 +1154,46 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
+        // On a fresh job-search request, hydrate any missing WhatsApp onboarding
+        // fields from the durable D1 candidate record. KV is the active journey
+        // state; D1 is the durable profile source. Existing KV answers win.
+        if (savedEmploymentState && env?.DB?.prepare && sender &&
+            /\\b(job|jobs|work|employment|career|vacanc|cv|resume)\\b/i.test(incomingForIntent)) {
+          try {
+            const phoneNumber = String(sender).replace(/[^0-9]/g, '');
+            const candidate = await env.DB.prepare(
+              'SELECT profile_json, target_role, location, application_mandate, employer_outreach_consent, consent_version, consent_at FROM employment_candidates WHERE phone_number = ?'
+            ).bind(phoneNumber).first();
+            if (candidate) {
+              let durableProfile = {};
+              try {
+                const parsed = JSON.parse(candidate.profile_json || '{}');
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) durableProfile = parsed;
+              } catch {}
+              if (!durableProfile.targetRole && candidate.target_role) durableProfile.targetRole = candidate.target_role;
+              if (!durableProfile.locationAndTransport && candidate.location) durableProfile.locationAndTransport = candidate.location;
+              durableProfile.applicationMandate = Number(candidate.application_mandate) === 1;
+              durableProfile.employerOutreachConsent = Number(candidate.employer_outreach_consent) === 1;
+              if (candidate.consent_version) durableProfile.consentVersion = candidate.consent_version;
+              if (candidate.consent_at) durableProfile.consentAt = Number(candidate.consent_at);
+              savedEmploymentState.data = {
+                ...durableProfile,
+                ...(savedEmploymentState.data || {})
+              };
+              const hasStoredKvState = !!(await env.USERS_KV.get(`job_onboard:${sender}`));
+              if (!hasStoredKvState) {
+                savedEmploymentState.step = savedEmploymentState.data.targetRole
+                  ? (savedEmploymentState.data.experienceAndSkills ? 'COMPLETED' : 'EXPERIENCE_SKILLS')
+                  : 'TARGET_ROLE';
+                savedEmploymentState.isPaused = false;
+              }
+              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
+              console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
+            }
+          } catch (error) {
+            console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
+          }
+        }
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
