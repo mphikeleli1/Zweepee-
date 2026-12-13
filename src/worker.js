@@ -3347,7 +3347,7 @@ export default {
               ORDER BY latest.created_at DESC LIMIT 1
             )
           WHERE (o.status='PAID' AND o.prep_status='UNRESOLVED'
-              AND o.customer_cancel_requested_at IS NOT NULL
+              AND o.customer_cancel_requested_at>0
               AND o.courier_booking_state='NOT_STARTED' AND o.courier_booking_id IS NULL)
             OR (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
               AND o.courier_booking_state='REJECTED')
