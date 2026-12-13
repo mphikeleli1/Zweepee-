@@ -230,6 +230,53 @@ test('CV regeneration command is explicit and does not confuse retrieval with re
 });
 
 
+test('employment interview selects distinct professional paths across HR, procurement, academia, marketing and finance', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const profiles = [
+    ['HR Manager', /workforce size|employee groups/i],
+    ['Procurement Specialist', /categories, materials, services/i],
+    ['University Lecturer', /subject, discipline, modules/i],
+    ['Marketing Manager', /products or services, brands/i],
+    ['Financial Analyst', /financial-analysis area/i],
+    ['Accountant', /accounting area/i],
+    ['Registered Nurse', /healthcare setting/i],
+    ['Attorney', /legal practice areas/i],
+    ['Project Manager', /projects or programmes/i],
+    ['Supply Chain Manager', /logistics, transport/i],
+    ['Software Developer', /IT specialism/i],
+    ['Electrician', /trade or technical specialisation/i],
+    ['Hotel Operations Manager', /hospitality environment/i],
+    ['Renewable Energy Project Developer', /industry, workplace/i]
+  ];
+  for (const [targetRole, expected] of profiles) {
+    const state = { data: { targetRole, workHistoryInterview: { index: 2, answers: {} } } };
+    assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
+  }
+});
+
+test('CV builder preserves evidence fields from any current or future professional interview bank', () => {
+  const cv = buildCv({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'HR Manager',
+      experienceAndSkills: 'Human resources',
+      employmentHistory: {
+        employerAndTitle: 'Example Group — HR Manager',
+        dates: '2021 to 2025',
+        hrWorkforceScope: 'Supported 650 employees across 3 sites',
+        hrEmployeeRelations: 'Handled grievance processes and investigations',
+        hrSystemsAnalytics: 'Used Sage HR and produced monthly workforce reports',
+        updatedAt: 123456789
+      }
+    }
+  });
+  assert.match(cv, /Hr Workforce Scope: Supported 650 employees across 3 sites/);
+  assert.match(cv, /Hr Employee Relations: Handled grievance processes and investigations/);
+  assert.match(cv, /Hr Systems Analytics: Used Sage HR and produced monthly workforce reports/);
+  assert.doesNotMatch(cv, /123456789/);
+});
+
 test('adaptive role-specific work-history interviews ask relevant questions and save evidence', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion, isWorkHistoryInterviewCommand } = await import('../src/employment/jobOnboarding.js');
   assert.equal(isWorkHistoryInterviewCommand('update my work experience'), true);
