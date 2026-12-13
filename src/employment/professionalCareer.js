@@ -199,8 +199,6 @@ export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
   const screeningAnswers = pack.screeningAnswers.map((item, i) => i === index
     ? { ...item, answer: value, status: 'CANDIDATE_SUPPLIED_REVIEW_REQUIRED' }
     : item);
-  const missingCandidateInput = (pack.missingCandidateInput || [])
-    .filter((item) => item !== 'answer: ' + screeningAnswers[index].question);
   const nextMissing = (pack.missingCandidateInput || [])
     .filter((item) => item !== 'answer: ' + screeningAnswers[index].question);
   const readyForSubmission = Boolean(
