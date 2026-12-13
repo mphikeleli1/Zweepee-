@@ -1,0 +1,101 @@
+
+
+test('academic CV builder preserves doctoral evidence and separates scholarly sections', async () => {
+  const cv = buildCv({
+    name: 'Dr Test Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Postdoctoral Research Fellow',
+      qualification: 'PhD in Molecular Biology, University of Cape Town, 2024',
+      email: 'researcher@example.org',
+      orcid: '0000-0000-0000-0000',
+      academicCv: {
+        thesis: 'CRISPR-mediated resistance mechanisms in crop pathogens',
+        researchExperience: 'Postdoctoral Researcher, UCT, 2024-present; led laboratory research.',
+        teachingExperience: 'Guest lecturer, postgraduate molecular biology, 2023.',
+        peerReviewedPublications: 'Surname A. (2025). A verified sample article. Journal of Example Studies.',
+        grants: 'NRF Postdoctoral Fellowship, 2024; recipient.',
+        presentations: 'Oral paper, African Plant Science Congress, 2024.',
+        academicService: 'Peer reviewer, Example Journal, 2025.',
+        referencesAndCredentials: 'Prof Example, UCT, supervisor, example@uct.ac.za; ORCID 0000-0000-0000-0000.'
+      }
+    }
+  });
+  assert.match(cv, /THESIS \\/ DISSERTATION/);
+  assert.match(cv, /RESEARCH EXPERIENCE/);
+  assert.match(cv, /TEACHING EXPERIENCE/);
+  assert.match(cv, /PEER-REVIEWED PUBLICATIONS/);
+  assert.match(cv, /RESEARCH FUNDING & GRANTS/);
+  assert.match(cv, /CONFERENCE PRESENTATIONS & INVITED TALKS/);
+  assert.match(cv, /ACADEMIC SERVICE & LEADERSHIP/);
+  assert.match(cv, /ACADEMIC REFEREES & CREDENTIALS/);
+  assert.match(cv, /ORCID/);
+  assert.doesNotMatch(cv, /Salary expectation|R50,000/);
+});
+
+test('doctoral candidate applying outside academia receives a focused professional CV', () => {
+  const cv = buildCv({
+    name: 'Dr Test Candidate',
+    jobProfile: {
+      targetRole: 'Business Strategy Manager',
+      qualification: 'PhD in Economics',
+      experienceAndSkills: 'Led economic research projects and stakeholder workshops.',
+      academicCv: {
+        thesis: 'A study of labour market dynamics',
+        researchExperience: 'Doctoral researcher, University X, 2020-2024.',
+        peerReviewedPublications: 'A long academic publication list.'
+      }
+    }
+  });
+  assert.match(cv, /PROFESSIONAL SUMMARY/);
+  assert.match(cv, /RELEVANT EXPERIENCE/);
+  assert.match(cv, /SELECTED RESEARCH & PROJECT EXPERIENCE/);
+  assert.doesNotMatch(cv, /PEER-REVIEWED PUBLICATIONS/);
+});
+
+test('academic PDF renderer supports academic headings, 11-point body text and pagination', () => {
+  const text = new TextDecoder().decode(renderCvPdf(
+    'Dr Candidate\\nPostdoctoral Research Fellow\\nEDUCATION\\nPhD, University X\\nRESEARCH EXPERIENCE\\n' +
+    Array.from({ length: 100 }, (_, i) => 'Research project evidence item ' + (i + 1)).join('\\n') +
+    '\\nPEER-REVIEWED PUBLICATIONS\\nVerified citation'
+  ));
+  assert.match(text, /11 Tf/);
+  assert.match(text, /PEER-REVIEWED PUBLICATIONS/);
+  assert.match(text, /Page 2 of/);
+});
+
+test('doctoral onboarding collects academic evidence in a resumable sequence', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  let saved = null;
+  const kv = {
+    get: async () => saved,
+    put: async (_key, value) => { saved = value; }
+  };
+  const engine = new JobSeekerOnboardingEngine(kv);
+  await engine.saveOnboardingState('27820000001', {
+    step: 'EMPLOYMENT_MANDATE',
+    seekerType: 'GRADUATE',
+    data: { qualification: 'PhD in Economics', targetRole: 'Lecturer', experienceAndSkills: 'Research and teaching' }
+  });
+  let result = await engine.handleJobSeekerMessage('27820000001', 'YES');
+  assert.match(result.text, /Academic CV \\(1\\/8\\)/);
+  const answers = [
+    'Thesis: Labour economics; University X; 2024.',
+    'Research assistant, University X, 2021-2024; quantitative analysis.',
+    'Tutorials in economics, undergraduate level.',
+    'Surname A. (2024). Verified sample paper. Journal X.',
+    'Doctoral scholarship, University X, 2021.',
+    'Oral paper, Economics Conference, 2023.',
+    'Department seminar organiser, 2022-2024.',
+    'Prof Example, supervisor, example@university.ac.za; ORCID 0000-0000-0000-0000.'
+  ];
+  for (let i = 0; i < answers.length; i++) {
+    result = await engine.handleJobSeekerMessage('27820000001', answers[i]);
+  }
+  assert.equal(result.completed, true);
+  assert.equal(result.candidateProfile.academicCv.thesis, answers[0]);
+  assert.equal(result.candidateProfile.academicCv.peerReviewedPublications, answers[3]);
+  assert.equal(result.candidateProfile.academicCv.referencesAndCredentials, answers[7]);
+  const state = await engine.getOnboardingState('27820000001');
+  assert.equal(state.step, 'COMPLETED');
+});
