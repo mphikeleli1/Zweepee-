@@ -882,3 +882,19 @@ test('stale onboarding consent cannot restore a revoked application mandate, but
   assert.equal(inserts[1][7], 1, 'a newly timestamped explicit YES may restore the mandate');
   assert.equal(inserts[1][10], null, 'fresh explicit consent clears the prior revocation marker');
 });
+
+
+test('employment onboarding skips fields already present in the saved profile', async () => {
+  const onboarding = new JobSeekerOnboardingEngine(null);
+  await onboarding.saveOnboardingState('27820000031', {
+    step: 'CONSTRAINT_WEEKENDS',
+    seekerType: 'GENERAL',
+    data: { targetRole: 'Store supervisor', qualification: 'BCom', languages: 'English', locationAndTransport: 'Sandton', workType: 'Permanent' }
+  });
+  const result = await onboarding.handleJobSeekerMessage('27820000031', 'YES');
+  assert.match(result.text, /work experience and practical skills/i);
+  const state = await onboarding.getOnboardingState('27820000031');
+  assert.equal(state.step, 'EXPERIENCE_SKILLS');
+  assert.equal(state.data.targetRole, 'Store supervisor');
+  assert.equal(state.data.workWeekends, true);
+});
