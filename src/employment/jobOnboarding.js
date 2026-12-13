@@ -568,6 +568,7 @@ const GUIDED_INTERVIEW_PROMPTS = {
   workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
 };
 function getGuidedFollowUp(question) {
+  if (/(?:Guided)$/.test(String(question?.field || ''))) return null;
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
   const prompt = GUIDED_INTERVIEW_PROMPTS[field];
   return prompt ? { field: field + 'Guided', prompt } : null;
@@ -794,6 +795,7 @@ export class JobSeekerOnboardingEngine {
       if (/^done$/i.test(input)) return finish();
       if (/^(guide me|guided|help me)$/i.test(input)) {
         interview.communicationStyle = 'GUIDED';
+        interview.communicationStyleLocked = true;
         state.data.workHistoryInterview = interview;
         await this.saveOnboardingState(waId, state);
         const current = interview.questions[interview.index];
@@ -802,6 +804,7 @@ export class JobSeekerOnboardingEngine {
       }
       if (/^(own words|open interview|let me explain)$/i.test(input)) {
         interview.communicationStyle = 'OPEN';
+        interview.communicationStyleLocked = true;
         state.data.workHistoryInterview = interview;
         await this.saveOnboardingState(waId, state);
         const current = interview.questions[interview.index];
@@ -811,7 +814,7 @@ export class JobSeekerOnboardingEngine {
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
       const answerWords = input.split(/\\s+/).filter(Boolean).length;
-      if (!interview.communicationStyle) interview.communicationStyle = answerWords <= 4 ? 'GUIDED' : 'OPEN';
+      if (!interview.communicationStyleLocked) interview.communicationStyle = answerWords <= 4 ? 'GUIDED' : 'OPEN';
       const followUp = interview.communicationStyle === 'GUIDED'
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
         : getAdaptiveFollowUp(question, input, state.data);
