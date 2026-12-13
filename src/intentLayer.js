@@ -160,12 +160,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
 
 function isExplicitChoiceAnswer(userText, allowedValues = []) {
   const text = String(userText || '').trim().toLowerCase()
-    .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\\s+/g, ' ');
+    .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
   const patterns = {
     yes: /^(yes|y|yeah|yep|yup|i do|i have|i can|i can work weekends?(?: and public holidays)?|i am willing(?: to work weekends?(?: and public holidays)?)?|i'm willing(?: to work weekends?(?: and public holidays)?)?|weekends? (?:are )?(?:fine|okay|ok))$/,
     no: /^(no|n|nope|i don't|i do not|i have not|i cannot|i can't|i am not willing(?: to work weekends?(?: and public holidays)?)?|i'm not willing(?: to work weekends?(?: and public holidays)?)?|i cannot work weekends?(?: or public holidays)?|i can't work weekends?(?: or public holidays)?|weekends? (?:are )?not possible)$/,
     depends: /^(depends|maybe|it depends|not sure|sometimes|only sometimes)$/,
-    skip: /^(skip|none|not applicable|n\\/?a|prefer not to say|prefer not to disclose)$/
+    skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/
   };
   return allowedValues.some(value => patterns[String(value).toLowerCase()]?.test(text));
 }
