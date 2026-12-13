@@ -245,6 +245,16 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         const value = clean(history[field]);
         if (value) lines.push(label + ': ' + value);
       }
+      // Preserve profession-specific answers from current and future interview banks.
+      // The work-history object contains candidate-supplied interview answers only;
+      // omit internal timestamps and fields already rendered above.
+      for (const [field, rawValue] of Object.entries(history)) {
+        if (Object.prototype.hasOwnProperty.call(detailLabels, field) || field === 'updatedAt') continue;
+        const value = clean(rawValue);
+        if (!value) continue;
+        const label = field.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase());
+        lines.push(label + ': ' + value);
+      }
       if (scale) lines.push('Operational scale: ' + scale);
       if (controls) lines.push('Financial and operational controls: ' + controls);
       if (achievements) lines.push('Achievements: ' + achievements);
