@@ -9,13 +9,13 @@ const QUESTIONS = {
   AWAITING_CV_CONFIRMATION: 'I have received your document. Does it contain your CV? Reply CV to confirm, or OTHER if it is another document.',
   DRIVER_LICENSE_CODE: 'What driving licence code do you hold? For example Code 8, Code 10 or Code 14. If you do not have one, say skip.',
   DRIVER_PDP: 'Do you currently have a valid Professional Driving Permit (PDP)? Please answer yes or no.',
-  GRAD_QUALIFICATION: 'What qualification do you have, where did you study, and when did you complete it?',
+  GRAD_QUALIFICATION: 'What exact qualification did you earn, where did you study, and when did you complete it? For example: BCom degree, University of Johannesburg, completed 2019. If you did not complete it, say so. Options: completed qualification / still studying / attended but did not complete / no qualification / skip. You can also answer in your own words.',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
   TARGET_ROLE: 'Which specific job titles or roles should mrAI target for you? You can list more than one.',
   CONSTRAINT_WEEKENDS: 'Are you willing and able to work weekends or public holidays when a job requires it? Please answer yes, no or depends.',
   EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
-  EDUCATION: 'What is your highest school or college qualification? Include the institution and year if you remember them.',
+  EDUCATION: 'What is your highest completed school or college qualification? Include the exact name, institution and year if known. Options: National Senior Certificate (matric) / diploma / degree / trade certificate / still studying / did not complete / skip. You can also answer in your own words.',
   LANGUAGES: 'Which languages can you use comfortably at work? For example isiZulu, isiXhosa, Sesotho, Afrikaans or English.',
   EMAIL: 'What email address can employers use to contact you? Reply SKIP if you do not have one.',
   CONSTRAINT_LOCATION: 'Which town or suburb do you live in, and how would you travel to work? Do not send your full home address.',
@@ -1106,7 +1106,7 @@ export class JobSeekerOnboardingEngine {
       setAnswer('qualification');
       // Only mark a credential as candidate-confirmed when an exact award title is supplied.
       state.data.cvVerification ||= {};
-      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honours|honors|master'?s|doctorate)\b/i.test(answer);
+      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+)\b/i.test(answer);
       return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
