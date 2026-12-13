@@ -83,8 +83,7 @@ export function buildMessages(userText, context = null) {
     'Example output: {"language":"zu","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"wants KFC food","evidence":"Ngifuna ukudla kwe-KFC","entities":{"store":"KFC"},"missing":[],"confidence":0.9},{"intent":"GIFT_OR_DELIVERY_TO_OTHER","summary":"flowers sent to a hospital","evidence":"nezimbali ezithunyelwa esibhedlela","entities":{"item":"flowers","place":"hospital"},"missing":["which hospital and ward","recipient name"],"confidence":0.8}],"clarifying_question":null}',
     'Example input: "what did you understand"',
     'Example output: {"language":"en","tasks":[{"intent":"OTHER","summary":"question about the bot, not a request","evidence":"what did you understand","entities":{},"missing":[],"confidence":0.9}],"clarifying_question":null}'
-  ].join('
-');
+  ].join('\\n');
   const contextText = context && typeof context === 'object'
     ? JSON.stringify(context).slice(0, 1200)
     : '';
