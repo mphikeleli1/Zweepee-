@@ -195,6 +195,10 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     lines.push('DRIVING DETAILS', ...driving, '');
   }
   if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', polishPhrase(clean(jp.interests)), '');
+  const professionalReferences = academicValue(jp.professionalReferences || jp.references);
+  if (professionalReferences) lines.push('PROFESSIONAL REFERENCES', professionalReferences, '');
+  else if (!academic) lines.push('PROFESSIONAL REFERENCES', 'Available on request', '');
+  else if (!academicValue(academicCv.references || academicCv.referencesAndCredentials)) lines.push('ACADEMIC REFERENCES', 'Available on request', '');
   return lines.join('\n').trim();
 }
 
@@ -211,4 +215,67 @@ export function isCvRejectionCommand(value) {
 /** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
 export function getCvStorage(env) {
   return env?.RESUMES_KV || env?.USERS_KV || null;
+}
+
+
+/**
+ * Deterministic pre-release CV audit. Findings distinguish blocking omissions
+ * from candidate-confirmation items; it never fabricates dates, metrics,
+ * qualifications, NQF levels or referee consent.
+ */
+export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' } = {}) {
+  const text = String(cvText || '').trim();
+  const profile = jobProfile && typeof jobProfile === 'object' ? jobProfile : {};
+  const issues = [];
+  const add = (code, severity, message) => issues.push({ code, severity, message });
+  if (!clean(name)) add('MISSING_NAME', 'blocker', 'Candidate name is missing.');
+  if (!clean(phone) && !clean(profile.email)) add('MISSING_CONTACT', 'blocker', 'At least one contact method is required.');
+  if (!isFact(profile.targetRole)) add('MISSING_TARGET_ROLE', 'blocker', 'A clear target role is required.');
+  if (!isFact(profile.experienceAndSkills)) add('MISSING_EXPERIENCE_OR_SKILLS', 'blocker', 'Candidate-supplied experience or relevant skills are required.');
+  if (!text) add('EMPTY_CV', 'blocker', 'CV content is empty.');
+  const education = text.match(/^EDUCATION\n([\s\S]*?)(?=\n[A-Z][A-Z &/(),-]{3,}\n|$)/m)?.[1] || '';
+  if (!education) add('MISSING_EDUCATION', 'warning', 'Education details are missing or have not been supplied.');
+  else {
+    if (!/\b(?:university|college|technikon|school|institute|institution)\b/i.test(education)) {
+      add('EDUCATION_INSTITUTION_UNVERIFIED', 'warning', 'Education institution is not identifiable; ask the candidate to confirm it.');
+    }
+    if (!/\b(?:19|20)\d{2}\b/.test(education)) {
+      add('EDUCATION_YEAR_MISSING', 'warning', 'Education completion year is missing; ask the candidate to confirm it.');
+    }
+    if (!/\bNQF\s*(?:level\s*)?[1-10]\b/i.test(education)) {
+      add('NQF_LEVEL_UNVERIFIED', 'info', 'No verified NQF level is recorded. Do not infer one from the qualification title.');
+    }
+  }
+  const years = [...text.matchAll(/\b(?:19|20)\d{2}\b/g)].map(match => Number(match[0]));
+  if (years.some(year => year > new Date().getFullYear())) {
+    add('FUTURE_DATE', 'warning', 'A future year appears in the CV; confirm dates and status.');
+  }
+  if (/\b(20\d{2}|19\d{2})\s*(?:-|to|–)\s*(20\d{2}|19\d{2})\b/i.test(text)) {
+    const ranges = [...text.matchAll(/\b((?:19|20)\d{2})\s*(?:-|to|–)\s*((?:19|20)\d{2})\b/gi)];
+    if (ranges.some(match => Number(match[2]) < Number(match[1]))) {
+      add('REVERSED_DATE_RANGE', 'blocker', 'At least one date range ends before it starts.');
+    }
+  }
+  if (/\b(?:R|ZAR)\s?\d[\d,]*(?:\.\d{2})?\b|salary expectation/i.test(text)) {
+    add('SALARY_IN_CV', 'blocker', 'Salary information must be stored separately and excluded from the CV.');
+  }
+  if (/\b(?:references|referees)\b/i.test(text) &&
+      !/available on request|permission (?:given|granted|confirmed)|agreed to be contacted/i.test(text)) {
+    add('REFEREE_PERMISSION_UNCONFIRMED', 'warning', 'Confirm that each named referee has agreed to be contacted.');
+  }
+  if (!/\b(?:achieved|delivered|improved|increased|reduced|managed|led|developed|implemented|coordinated|maintained|supported|created|analysed|analyzed|resolved|trained)\b/i.test(text)) {
+    add('ACHIEVEMENT_EVIDENCE_REVIEW', 'info', 'Review experience for candidate-supplied action-led achievements; add measurable results only when supplied.');
+  }
+  if (/\b(?:phone|email|contact details)\b/i.test(text) && /\b(?:id number|identity number|passport number|date of birth|marital status|religion|race)\b/i.test(text)) {
+    add('SENSITIVE_PERSONAL_DATA', 'warning', 'Remove unnecessary sensitive personal information.');
+  }
+  return {
+    passed: !issues.some(issue => issue.severity === 'blocker'),
+    issues,
+    counts: {
+      blocker: issues.filter(issue => issue.severity === 'blocker').length,
+      warning: issues.filter(issue => issue.severity === 'warning').length,
+      info: issues.filter(issue => issue.severity === 'info').length
+    }
+  };
 }
