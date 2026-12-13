@@ -94,10 +94,57 @@ export class JobSeekerOnboardingEngine {
 
     const answer = SKIP.test(input) ? '' : input;
     const setAnswer = (field) => { state.data[field] = answer; };
-    const ask = async (nextStep, message = QUESTIONS[nextStep]) => {
-      state.step = nextStep;
+    const nextStep = {
+      DRIVER_LICENSE_CODE: 'DRIVER_PDP',
+      DRIVER_PDP: 'TARGET_ROLE',
+      GRAD_QUALIFICATION: 'TARGET_ROLE',
+      FIRST_TIME_EDUCATION: 'FIRST_TIME_INTERESTS',
+      FIRST_TIME_INTERESTS: 'TARGET_ROLE',
+      TARGET_ROLE: 'EXPERIENCE_SKILLS',
+      CONSTRAINT_WEEKENDS: 'TARGET_ROLE',
+      EXPERIENCE_SKILLS: state.seekerType === 'GRADUATE' || state.seekerType === 'FIRST_TIME' ? 'LANGUAGES' : 'EDUCATION',
+      EDUCATION: 'LANGUAGES',
+      LANGUAGES: 'EMAIL',
+      EMAIL: 'CONSTRAINT_LOCATION',
+      CONSTRAINT_LOCATION: 'WORK_TYPE',
+      WORK_TYPE: 'AVAILABILITY',
+      AVAILABILITY: 'SALARY_EXPECTATION',
+      SALARY_EXPECTATION: 'EMPLOYMENT_MANDATE',
+      EMPLOYMENT_MANDATE: 'COMPLETED'
+    };
+    const stepField = {
+      DRIVER_LICENSE_CODE: 'licenseCode', DRIVER_PDP: 'hasPdp',
+      GRAD_QUALIFICATION: 'qualification', FIRST_TIME_EDUCATION: 'highestEducation',
+      FIRST_TIME_INTERESTS: 'interests', TARGET_ROLE: 'targetRole',
+      CONSTRAINT_WEEKENDS: 'workWeekends', EXPERIENCE_SKILLS: 'experienceAndSkills',
+      EDUCATION: 'highestEducation', LANGUAGES: 'languages', EMAIL: 'email',
+      CONSTRAINT_LOCATION: 'locationAndTransport', WORK_TYPE: 'workType',
+      AVAILABILITY: 'availability', SALARY_EXPECTATION: 'salaryExpectation',
+      EMPLOYMENT_MANDATE: 'applicationMandate'
+    };
+    const ask = async (requestedStep, message = QUESTIONS[requestedStep]) => {
+      let candidateStep = requestedStep;
+      const visited = new Set();
+      while (candidateStep && candidateStep !== 'COMPLETED' && !visited.has(candidateStep)) {
+        visited.add(candidateStep);
+        const field = stepField[candidateStep];
+        if (!field || !Object.prototype.hasOwnProperty.call(state.data, field)) break;
+        candidateStep = nextStep[candidateStep] || 'COMPLETED';
+      }
+      if (candidateStep === 'COMPLETED') {
+        state.step = 'COMPLETED';
+        state.completedAt ||= Date.now();
+        await this.saveOnboardingState(waId, state);
+        return {
+          completed: true,
+          seekerType: state.seekerType || 'GENERAL',
+          candidateProfile: { ...state.data },
+          text: 'Your saved job-seeker profile is up to date.'
+        };
+      }
+      state.step = candidateStep;
       await this.saveOnboardingState(waId, state);
-      return { text: message };
+      return { text: candidateStep === requestedStep ? message : QUESTIONS[candidateStep] };
     };
 
     if (state.step === 'AWAITING_INTENT') {
