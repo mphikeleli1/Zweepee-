@@ -844,7 +844,8 @@ export class JobSeekerOnboardingEngine {
         const yesNoOrUncertain = /^(yes|no|y|n|yeah|yep|nope|sometimes|partly|not sure)$/i.test(input);
         interview.communicationStyle = yesNoOrUncertain || (answerWords <= 2 && !factualFields.has(question.field)) ? 'GUIDED' : 'OPEN';
       }
-      const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;\n      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED'
+      const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;
+      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED'
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
         : getAdaptiveFollowUp(question, input, state.data));
       interview.index += 1;
