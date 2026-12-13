@@ -571,6 +571,29 @@ const GUIDED_INTERVIEW_PROMPTS = {
   customerSegments: 'Did you mainly serve business customers, walk-in customers, or both?',
   workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
 };
+function isRetailTarget(profile = {}) {
+  const role = String(profile.targetRole || '').toLowerCase();
+  return /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i.test(role);
+}
+
+const HR_SPECIALIST_FIELDS = new Set([
+  'hrWorkforceScope', 'hrLifecycle', 'hrEmployeeRelations', 'hrRecruitment',
+  'hrPoliciesCompliance', 'hrSystemsAnalytics', 'hrLearningPerformance',
+  'hrBusinessPartnering', 'hrOutcomes', 'hrAuthority'
+]);
+
+function removeOutOfScopeQuestions(interview, profile = {}) {
+  if (!isRetailTarget(profile) || !Array.isArray(interview.questions)) return false;
+  const oldIndex = Math.max(0, Number(interview.index) || 0);
+  const removedBefore = interview.questions.slice(0, oldIndex).filter(q => HR_SPECIALIST_FIELDS.has(q?.field)).length;
+  const activeWasRemoved = HR_SPECIALIST_FIELDS.has(interview.questions[oldIndex]?.field);
+  const filtered = interview.questions.filter(q => !HR_SPECIALIST_FIELDS.has(q?.field));
+  if (filtered.length === interview.questions.length) return false;
+  interview.questions = filtered;
+  interview.index = Math.max(0, oldIndex - removedBefore);
+  return activeWasRemoved;
+}
+
 function getGuidedFollowUp(question) {
   if (/(?:Guided)$/.test(String(question?.field || ''))) return null;
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
@@ -578,10 +601,15 @@ function getGuidedFollowUp(question) {
   return prompt ? { field: field + 'Guided', prompt } : null;
 }
 
-function getResponsibilityAreaProbes(question, answer) {
+function getResponsibilityAreaProbes(question, answer, existingAnswers = {}) {
   const field = String(question?.field || '');
   if (/^responsibilityArea_/.test(field)) return [];
   const value = String(answer || '').toLowerCase();
+  const covered = (pattern, keys) => keys.some(key =>
+    Object.entries(existingAnswers).some(([answeredField, answeredValue]) =>
+      key.test(answeredField) || (pattern.test(String(answeredValue || '')) && String(answeredValue || '').trim())
+    )
+  );
   const probes = [];
   if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
     probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
@@ -838,6 +866,15 @@ export class JobSeekerOnboardingEngine {
       const interview = state.data.workHistoryInterview || { index: 0, answers: {}, questions: getWorkHistoryQuestions(state) };
       interview.answers ||= {};
       interview.questions ||= getWorkHistoryQuestions(state);
+      // Older sessions may contain specialist HR questions appended when a
+      // Store Manager mentioned routine staff duties. Remove those stale items
+      // without losing completed answers or consuming the candidate's message.
+      const activeQuestionWasOutOfScope = removeOutOfScopeQuestions(interview, state.data);
+      if (activeQuestionWasOutOfScope) {
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        return { text: getWorkHistoryInterviewQuestion(state) || 'Your Store Manager interview is complete. Reply DONE to save your answers.' };
+      }
       const finish = async () => {
         state.data.employmentHistory = { ...(state.data.employmentHistory || {}), ...interview.answers, updatedAt: Date.now() };
         delete state.data.workHistoryInterview;
@@ -876,7 +913,7 @@ export class JobSeekerOnboardingEngine {
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
       if (!SKIP.test(input) && !interview.pendingAreaProbes?.length) {
-        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input);
+        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input, interview.answers);
       }
       const answerWords = input.split(/\s+/).filter(Boolean).length;
       if (!interview.communicationStyleLocked) {
