@@ -245,10 +245,16 @@ test('role-aware work-history interview saves each answer and returns a durable 
     'Bexzone — Department Manager',
     '2020 to 2022',
     'FMCG wholesale',
-    'Managed 8 people, 4 direct reports',
-    'Sales targets, customer service, stock ordering, merchandising and daily operations',
-    'Approximately R9 million monthly turnover and 1,000 SKUs',
-    'Monitored 13% gross margin; recommended price changes; senior management had final approval',
+    'FMCG products; both business and walk-in retail customers',
+    'Managed 8 people, including 4 direct reports',
+    'Set and monitored sales targets; regularly met them',
+    'Approximately R9 million monthly turnover, 1,000 SKUs and 13% gross margin',
+    'Merchandising, daily operations and customer service',
+    'Stock ordering, receiving, replenishment, expiry monitoring and supplier negotiations',
+    'Cash-ups, banking, reconciliations and supplier invoice checks',
+    'Customer complaints, quotations, wholesale accounts and credit queries',
+    'Staff scheduling, training, recruitment support, performance and store compliance',
+    'Made day-to-day decisions; senior management retained final pricing and budget approval',
     'Company-wide Three-Month Sales Target Consistency Award'
   ];
   let result;
@@ -256,7 +262,11 @@ test('role-aware work-history interview saves each answer and returns a durable 
   assert.equal(result.profileUpdateCompleted, true);
   assert.equal(result.candidateProfile.employmentHistory.employerAndTitle, answers[0]);
   assert.equal(result.candidateProfile.employmentHistory.dates, answers[1]);
-  assert.equal(result.candidateProfile.employmentHistory.commercialScope, answers[5]);
+  assert.equal(result.candidateProfile.employmentHistory.productAndCustomerScope, answers[3]);
+  assert.equal(result.candidateProfile.employmentHistory.salesAndTargets, answers[5]);
+  assert.equal(result.candidateProfile.employmentHistory.commercialScope, answers[6]);
+  assert.equal(result.candidateProfile.employmentHistory.stockAndSupplierManagement, answers[8]);
+  assert.equal(result.candidateProfile.employmentHistory.decisionAuthority, answers[12]);
   assert.equal((await engine.getOnboardingState('27820000055')).step, 'COMPLETED');
 });
 
