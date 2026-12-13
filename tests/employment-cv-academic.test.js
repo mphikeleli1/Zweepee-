@@ -82,12 +82,14 @@ test('doctoral onboarding collects academic evidence in a resumable sequence', a
     data: { qualification: 'PhD in Economics', targetRole: 'Lecturer', experienceAndSkills: 'Research and teaching' }
   });
   let result = await engine.handleJobSeekerMessage('27820000001', 'YES');
-  assert.match(result.text, /Academic CV \\(1\\/8\\)/);
+  assert.match(result.text, /Academic CV \\(1\\/10\\)/);
   const answers = [
     'Thesis: Labour economics; University X; 2024.',
     'Research assistant, University X, 2021-2024; quantitative analysis.',
     'Tutorials in economics, undergraduate level.',
-    'Surname A. (2024). Verified sample paper. Journal X.',
+    'Surname A. (2024). Verified sample paper. Journal X. Published.',
+    'Book title, Publisher, 2022.',
+    'Working paper on labour markets, in preparation.',
     'Doctoral scholarship, University X, 2021.',
     'Oral paper, Economics Conference, 2023.',
     'Department seminar organiser, 2022-2024.',
@@ -99,7 +101,9 @@ test('doctoral onboarding collects academic evidence in a resumable sequence', a
   assert.equal(result.completed, true);
   assert.equal(result.candidateProfile.academicCv.thesis, answers[0]);
   assert.equal(result.candidateProfile.academicCv.peerReviewedPublications, answers[3]);
-  assert.equal(result.candidateProfile.academicCv.referencesAndCredentials, answers[7]);
+  assert.equal(result.candidateProfile.academicCv.booksAndChapters, answers[4]);
+  assert.equal(result.candidateProfile.academicCv.worksInProgress, answers[5]);
+  assert.equal(result.candidateProfile.academicCv.referencesAndCredentials, answers[9]);
   const state = await engine.getOnboardingState('27820000001');
   assert.equal(state.step, 'COMPLETED');
 });
