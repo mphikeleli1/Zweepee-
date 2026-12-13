@@ -365,7 +365,10 @@ test('adaptive interview preserves negative answers, allows DONE, and resumes pe
   await engine.handleJobSeekerMessage('27820000060', 'Example Engineering — Junior Engineer');
   await engine.handleJobSeekerMessage('27820000060', '2021 to 2024');
   const before = await engine.getOnboardingState('27820000060');
-  assert.match(getWorkHistoryInterviewQuestion(before), /discipline|specialisation/i);
+  assert.match(getWorkHistoryInterviewQuestion(before), /How was this work arranged/i);
+  await engine.handleJobSeekerMessage('27820000060', 'SKIP');
+  const specialistQuestion = await engine.getOnboardingState('27820000060');
+  assert.match(getWorkHistoryInterviewQuestion(specialistQuestion), /discipline|specialisation/i);
   await engine.handleJobSeekerMessage('27820000060', 'No');
   const after = await engine.getOnboardingState('27820000060');
   assert.equal(after.data.workHistoryInterview.answers.engineeringDiscipline, 'No');
@@ -516,9 +519,11 @@ test('employment interview covers fitness, property, sport, technology and a bro
 test('open occupational interview supports hybrid roles and formal, informal and self-employed work', async () => {
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const hybrid = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 0, answers: {} } } };
-  assert.match(getWorkHistoryInterviewQuestion(hybrid), /employer|exact job title/i);
-  const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 2, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(hybrid), /sport, code, discipline/i);
+  const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 1, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
+  const technologyModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 12, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(technologyModule), /technology field/i);
   const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
 });
@@ -533,10 +538,10 @@ test('adaptive interview asks for a concrete example when an unfamiliar-role ans
   });
   await engine.handleJobSeekerMessage(id, 'Self-employed drone mapping specialist');
   const state = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(state), /How was this work arranged/i);
-  await engine.handleJobSeekerMessage(id, 'Freelance and contract work');
+  assert.match(getWorkHistoryInterviewQuestion(state), /employment dates|main roles or projects/i);
+  await engine.handleJobSeekerMessage(id, '2022 to 2025');
   const after = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(after), /employment dates|main roles or projects/i);
+  assert.match(getWorkHistoryInterviewQuestion(after), /How was this work arranged/i);
 
   const vagueId = '27820000062';
   await engine.saveOnboardingState(vagueId, {
