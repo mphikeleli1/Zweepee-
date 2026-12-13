@@ -1379,7 +1379,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
-          } else if (onboardingState.step === 'EDUCATION_UPDATE' && (isActiveJourneyAnswer || /^(?:skip|none|not applicable|n\\/a)$/i.test(incoming))) {
+          } else if (onboardingState.step === 'EDUCATION_UPDATE' && (isActiveJourneyAnswer || /^(?:skip|none|not applicable|n[/]a)$/i.test(incoming))) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1402,7 +1402,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && (isActiveJourneyAnswer || /^(?:skip|none|not applicable|n\\/a|pause|resume|continue)$/i.test(incoming))) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && (isActiveJourneyAnswer || /^(?:skip|none|not applicable|n[/]a|pause|resume|continue)$/i.test(incoming))) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
