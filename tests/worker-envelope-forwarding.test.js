@@ -90,6 +90,24 @@ test('operations review includes stale courier-failure customer and owner notice
   assert.match(review, /courier_failure_owner_notice_state='UNCERTAIN'/);
   assert.ok(review.includes("courier_failure_customer_notice_state='PROCESSING' AND o.updated_at<?"));
   assert.ok(review.includes("courier_failure_owner_notice_state='PROCESSING' AND o.updated_at<?"));
+  assert.ok(review.includes("o.customer_cancel_requested_at>0"));
+  assert.ok(!review.includes("o.customer_cancel_requested_at IS NOT NULL"));
+  assert.ok(review.includes("AS cancellation_notification_error"));
+  assert.ok(review.includes("THEN 'RESTAURANT_CONTACT_MISSING'"));
+});
+
+test('operations review includes pending and uncertain restaurant owner delivery-status notices', async () => {
+  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
+  const reviewStart = source.indexOf("const staleBefore = Date.now() - 5 * 60 * 1000;");
+  const reviewEnd = source.indexOf("status: 'read_only_review'", reviewStart);
+  assert.ok(reviewStart >= 0 && reviewEnd > reviewStart);
+  const review = source.slice(reviewStart, reviewEnd);
+  assert.match(review, /owner_notification_state, owner_notification_error/);
+  assert.ok(!review.includes("customer_phone, notification_state"));
+  assert.ok(!review.includes("owner_phone, owner_notification_state"));
+  assert.ok(review.includes("owner_notification_state IN ('PENDING','UNCERTAIN','REJECTED')"));
+  assert.ok(review.includes("owner_notification_state='PROCESSING' AND updated_at<?"));
+  assert.ok(review.includes(".bind(staleBefore, staleBefore).all()"));
 });
 
 test('restaurant preparation notices use independent five-minute claim timestamps', async () => {
@@ -130,7 +148,9 @@ test('customer restaurant cancellation queues an owner notice and never sends in
   assert.match(worker, /claimRestaurantOrderCancellationNotification/);
   assert.match(worker, /finishRestaurantOrderCancellationNotification/);
   assert.match(worker, /restaurantOrderCancellationNotifications: restaurantOrderCancellationNotifications\.results/);
-  const cancelStart = engine.indexOf("if (!buttonPayload && foodAction === 'CANCEL_ORDER')");
+  assert.ok(engine.includes('explicitCancelOrderCommand'));
+  assert.ok(engine.includes('.match(/^CANCEL'));
+  const cancelStart = engine.indexOf("if (!buttonPayload && (foodAction === 'CANCEL_ORDER' || explicitCancelOrderCommand))");
   const cancelEnd = engine.indexOf("if (!buttonPayload && ['PAUSE_RESTAURANT'", cancelStart);
   assert.ok(cancelStart >= 0 && cancelEnd > cancelStart);
   const cancelPath = engine.slice(cancelStart, cancelEnd);

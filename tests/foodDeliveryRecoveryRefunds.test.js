@@ -13,10 +13,12 @@ function makeDb(offerOverrides = {}) {
   };
   let row = null;
   const statements = [];
+  const bindings = [];
   const db = {
     prepare(sql) {
       statements.push(sql);
       return { bind(...args) {
+        bindings.push({ sql, args });
         return {
           first: async () => sql.includes('restaurant_food_delivery_recovery_quotes') ? offer : row,
           run: async () => {
@@ -54,7 +56,7 @@ function makeDb(offerOverrides = {}) {
       }};
     }
   };
-  return { db, getRow: () => row, getStatements: () => statements };
+  return { db, getRow: () => row, getStatements: () => statements, getBindings: () => bindings };
 }
 
 const request = {
@@ -64,13 +66,31 @@ const request = {
 };
 
 test('replacement delivery refund uses its own verified payment and exact delivery amount', async () => {
-  const {db,getRow}=makeDb();
+  const {db,getRow,getBindings}=makeDb();
   const service=new FoodDeliveryRecoveryRefundService(db);
   const result=await service.requestRefund(request);
   assert.equal(result.requested,true);
   assert.equal(getRow().payment_reference,'delivery-payment-456');
   assert.equal(getRow().amount_cents,2400);
   assert.match(getRow().refund_reference,/^MFRD_[a-f0-9]{56}$/);
+  const insert = getBindings().find(item => item.sql.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
+  assert.match(insert.sql,/r\.paid_at>=\? AND r\.paid_at<=\?/);
+  assert.equal((insert.sql.match(/\?/g) || []).length, insert.args.length);
+  assert.equal(insert.args.at(-2) <= Date.now(), true);
+  const claimResult = await service.claimApprovedRefund({ approvalId: request.approvalId, reviewedBy: 'finance-admin-b' });
+  assert.equal(claimResult.claimed, true);
+  const claim = getBindings().find(item => item.sql.includes("SET status='PROCESSING'"));
+  assert.match(claim.sql,/r\.paid_at>=\? AND r\.paid_at<=\?/);
+  assert.equal((claim.sql.match(/\?/g) || []).length, claim.args.length);
+});
+
+test('replacement delivery refund is blocked outside Paystack one-year window', async () => {
+  for (const paid_at of [Date.now() - 366 * 24 * 60 * 60 * 1000, Date.now() + 5 * 60 * 1000]) {
+    const {db}=makeDb({paid_at});
+    const result=await new FoodDeliveryRecoveryRefundService(db).requestRefund(request);
+    assert.equal(result.requested,false);
+    assert.equal(result.reason,'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
+  }
 });
 
 test('replacement delivery refund is rejected while payment is not verified', async () => {
@@ -92,6 +112,46 @@ test('rejected recovery refund is blocked if the original order is no longer saf
     assert.equal(result.requested,false);
     assert.equal(result.reason,'DELIVERY_PAYMENT_NOT_ELIGIBLE_FOR_REFUND');
   }
+});
+
+test('paid recovery charge with a verified quote that expires before booking can enter two-person refund review', async () => {
+  const {db,getStatements}=makeDb({
+    offer_state:'UNCERTAIN', order_status:'PAID',
+    courier_booking_state:'UNCERTAIN',
+    courier_booking_error:'RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+    payment_initialization_error:'RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED',
+    courier_booking_id:null, order_courier_booking_id:null
+  });
+  const service=new FoodDeliveryRecoveryRefundService(db);
+  const requested=await service.requestRefund(request);
+  assert.equal(requested.requested,true);
+  const claimed=await service.claimApprovedRefund({
+    approvalId:request.approvalId, reviewedBy:'finance-admin-b'
+  });
+  assert.equal(claimed.claimed,true);
+  const sql=getStatements();
+  const insert=sql.find(statement=>statement.includes('INSERT OR IGNORE INTO food_delivery_recovery_refunds'));
+  const claim=sql.find(statement=>statement.includes("SET status='PROCESSING'"));
+  assert.match(insert,/RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED/);
+  assert.match(claim,/RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED/);
+  assert.match(claim,/r\.courier_booking_id IS NULL AND o\.courier_booking_id IS NULL/);
+});
+
+test('a verified recovery charge received after quote expiry remains eligible only through the exact no-booking marker', async () => {
+  const {db,getStatements}=makeDb({
+    offer_state:'UNCERTAIN', order_status:'PAID',
+    courier_booking_state:'UNCERTAIN',
+    courier_booking_error:'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY',
+    courier_booking_id:null, order_courier_booking_id:null
+  });
+  const service=new FoodDeliveryRecoveryRefundService(db);
+  assert.equal((await service.requestRefund(request)).requested,true);
+  assert.equal((await service.claimApprovedRefund({
+    approvalId:request.approvalId, reviewedBy:'finance-admin-b'
+  })).claimed,true);
+  const sql=getStatements();
+  assert.match(sql.find(x=>x.includes('INSERT OR IGNORE')),/RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY/);
+  assert.match(sql.find(x=>x.includes("SET status='PROCESSING'")),/RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY/);
 });
 
 test('replacement delivery refund after a booked failed delivery requires explicit delivery failure', async () => {

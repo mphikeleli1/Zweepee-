@@ -163,6 +163,35 @@ test('refund request is allowed only for paid orders with rejected unbooked cour
   }
 });
 
+test('paid UNRESOLVED preparation failure is refundable only after the customer explicitly requests cancellation', async () => {
+  const base = {
+    status: 'PAID', payment_status: 'PAID', payment_split_state: 'VERIFIED',
+    prep_status: 'UNRESOLVED', customer_cancel_requested_at: Date.now(),
+    courier_booking_state: 'NOT_STARTED', courier_booking_id: null, has_recovery_exposure: 0
+  };
+  const { db, getRefund } = makeDb(base);
+  const service = new FoodRefundService(db);
+  const requested = await service.requestRefund(approval);
+  assert.equal(requested.requested, true);
+  assert.equal(getRefund().amount_cents, 12500);
+  const reviewed = await service.claimApprovedRefund({
+    orderId: approval.orderId, reviewedBy: 'finance-admin-b'
+  });
+  assert.equal(reviewed.claimed, true);
+
+  for (const overrides of [
+    { customer_cancel_requested_at: null },
+    { prep_status: 'READY' },
+    { courier_booking_state: 'BOOKED', courier_booking_id: 'picup-booking-123' },
+    { has_recovery_exposure: 1 }
+  ]) {
+    const rejected = await new FoodRefundService(makeDb({ ...base, ...overrides }).db)
+      .requestRefund(approval);
+    assert.equal(rejected.requested, false);
+    assert.equal(rejected.reason, 'ORDER_NOT_ELIGIBLE_FOR_AUTOMATED_REFUND');
+  }
+});
+
 test('verified delivery failure after courier booking can enter the same two-person refund review', async () => {
   const { db, getRefund } = makeDb({
     status: 'DELIVERY_FAILED',
@@ -497,5 +526,11 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.match(insert, /status='PAID'[\s\S]*courier_booking_state='REJECTED'[\s\S]*courier_booking_id IS NULL/);
   assert.match(claim, /o\.status='PAID'[\s\S]*o\.courier_booking_state='REJECTED'[\s\S]*o\.courier_booking_id IS NULL/);
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
+  assert.ok(insert.indexOf("prep_status='UNRESOLVED'") < insert.indexOf('customer_cancel_requested_at > 0'));
+  assert.ok(insert.includes("courier_booking_state='NOT_STARTED'"));
+  assert.ok(claim.indexOf("o.prep_status='UNRESOLVED'") < claim.indexOf('o.customer_cancel_requested_at > 0'));
+  assert.ok(claim.includes("o.courier_booking_state='NOT_STARTED'"));
+  assert.ok(insert.includes('NOT EXISTS') && insert.includes('restaurant_food_delivery_recovery_quotes'));
+  assert.ok(claim.includes('NOT EXISTS') && claim.includes('restaurant_food_delivery_recovery_quotes'));
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });

@@ -12,7 +12,7 @@ test('courier status update and customer notification are committed together', a
         bind(...args) {
           const statement = { sql, args };
           statements.push(statement);
-          if (sql.includes('FROM restaurant_orders WHERE courier_booking_id=?') && sql.includes("courier_booking_state='BOOKED'")) {
+          if (sql.includes('FROM restaurant_orders o LEFT JOIN restaurant_menus') && sql.includes("courier_booking_state='BOOKED'")) {
             statement.first = async () => ({
               order_id: 'food_123', customer_phone: '+27820000000',
               delivery_status: 'PICKED_UP', booking_count: 1
@@ -35,7 +35,53 @@ test('courier status update and customer notification are committed together', a
   assert.equal(result.eventId, 'picup_123:IN_TRANSIT');
   const queuedNotice = statements.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
   assert.ok(queuedNotice);
-  assert.match(queuedNotice.sql, /SELECT \?, order_id, courier_booking_id, \?, customer_phone/);
+  assert.ok(queuedNotice.sql.includes('SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone'));
+});
+
+test('courier status transition snapshots restaurant contact and queues a separate owner notice', async () => {
+  const writes = [];
+  let lookupSql = '';
+  const db = {
+    prepare: sql => ({
+      bind: (...args) => ({
+        first: async () => {
+          lookupSql = sql;
+          return { order_id: 'order-1', customer_phone: '+27820000000',
+            owner_phone: '+27821111111', delivery_status: 'PICKED_UP', booking_count: 1 };
+        },
+        sql, args
+      })
+    }),
+    batch: async statements => { writes.push(...statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const result = await new RestaurantMenuService(db).updateCourierStatus({
+    bookingId: 'booking-owner-1', status: 'IN_TRANSIT'
+  });
+  assert.equal(result.updated, true);
+  assert.match(lookupSql, /LEFT JOIN restaurant_menus/);
+  const insert = writes.find(statement => statement.sql.includes('INSERT OR IGNORE INTO restaurant_delivery_status_notifications'));
+  assert.ok(insert);
+  assert.match(insert.sql, /owner_phone/);
+  assert.match(insert.sql, /owner_notification_state/);
+  assert.match(insert.sql, /owner_notification_error/);
+  assert.match(insert.sql, /RESTAURANT_CONTACT_MISSING/);
+  assert.match(insert.sql, /CASE WHEN m\.owner_phone IS NULL/);
+});
+
+test('restaurant courier status notice has its own single-use durable claim and completion', async () => {
+  const writes = [];
+  const db = { prepare: sql => ({ bind: (...args) => ({
+    run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimDeliveryStatusOwnerNotification('booking-1:DELIVERED'), true);
+  assert.match(writes[0].sql, /owner_notification_state='PROCESSING'/);
+  assert.match(writes[0].sql, /owner_notification_state='PENDING'/);
+  assert.match(writes[0].sql, /owner_phone IS NOT NULL/);
+  assert.match(writes[0].sql, /TRIM\(owner_phone\)<>''/);
+  assert.equal(await service.finishDeliveryStatusOwnerNotification('booking-1:DELIVERED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'), true);
+  assert.match(writes[1].sql, /owner_notification_state='PROCESSING'/);
+  assert.equal(writes[1].args[0], 'UNCERTAIN');
 });
 
 test('courier status notification claims are one-attempt and terminal', async () => {
@@ -852,7 +898,7 @@ test('courier booking claim requires a verified Paystack split', async () => {
   assert.match(write.sql, /courier_booking_attempt_count < 3/);
 });
 
-test('a reported preparation delay moves the active SLA deadline, not just its display field', async () => {
+test('a reported preparation delay grants one extension capped at 30 minutes', async () => {
   let write;
   const db = {
     prepare: sql => ({
@@ -862,12 +908,26 @@ test('a reported preparation delay moves the active SLA deadline, not just its d
     })
   };
   const result = await new RestaurantMenuService(db).reportPreparationDelay(
-    '+27820000000', 'paid-order-1', 45
+    '+27820000000', 'paid-order-1', 30
   );
   assert.equal(result.updated, true);
   assert.match(write.sql, /prep_deadline_at=\?, prep_revised_deadline_at=\?/);
+  assert.match(write.sql, /prep_revised_deadline_at IS NULL/);
   assert.equal(write.args[0], result.revisedEta);
   assert.equal(write.args[1], result.revisedEta);
+});
+
+test('preparation delay requests over 30 minutes are rejected without a database write', async () => {
+  let writes = 0;
+  const db = {
+    prepare: () => ({ bind: () => ({ run: async () => { writes++; return { meta: { changes: 1 } }; } }) })
+  };
+  const result = await new RestaurantMenuService(db).reportPreparationDelay(
+    '+27820000000', 'paid-order-1', 31
+  );
+  assert.equal(result.updated, false);
+  assert.equal(result.reason, 'INVALID_DELAY');
+  assert.equal(writes, 0);
 });
 
 test('only the registered restaurant owner can confirm a verified paid order ready', async () => {
@@ -893,6 +953,7 @@ test('only the registered restaurant owner can confirm a verified paid order rea
   assert.match(writes[0].sql, /payment_split_state='VERIFIED'/);
   assert.ok(writes[0].sql.includes('m.owner_phone=?'));
   assert.match(writes[0].sql, /prep_status='READY'/);
+  assert.match(writes[0].sql, /customer_cancel_requested_at IS NULL/);
   assert.ok(writes[0].sql.includes('prep_ready_at=?'));
   assert.ok(writes[1].sql.includes('prep_ready_at=?'));
   assert.match(writes[1].sql, /payment_status='PAID'/);
@@ -1301,7 +1362,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
     },
     async batch(items) {
       batches.push(items);
-      return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      return items.map((_, index) => ({ meta: { changes: index < 2 ? 0 : 1 } }));
     }
   };
   const service = new RestaurantMenuService(db);
@@ -1326,7 +1387,7 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.equal(result.created, true);
   assert.equal(result.approvalExpiresAt, 500000);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0].length, 3);
+  assert.equal(batches[0].length, 5);
   const insert = statements.find(statement => statement.sql.includes('INSERT INTO restaurant_food_delivery_recovery_quotes'));
   assert.ok(insert);
   assert.match(insert.sql, /status='PAID'/);
@@ -1334,6 +1395,10 @@ test('replacement courier offer persists only for the exact paid, verified, read
   assert.match(insert.sql, /prep_status='READY'/);
   assert.match(insert.sql, /courier_booking_id IS NULL/);
   assert.match(insert.sql, /quote_expires_at<=\?/);
+  assert.match(insert.sql, /courier_booking_attempt_count<3/);
+  assert.match(insert.sql, /COUNT\(\*\).*< 2/s);
+  assert.match(batches[0][3].sql, /INSERT INTO restaurant_food_delivery_recovery_quotes/);
+  assert.match(batches[0][4].sql, /SET recovery_quote_state='OFFERED'/);
   assert.doesNotMatch(insert.sql, /UPDATE restaurant_orders|INSERT INTO payment|COURIER_BOOKINGS_URL/);
   assert.deepEqual(await service.createFoodDeliveryRecoveryOffer({
     ...offer, approvalId: 'recovery-approval-0002', customerTotalCents: 2399
@@ -1373,7 +1438,7 @@ test('replacement courier quote approval consumes only the exact customer-bound 
     },
     async batch(items) {
       batches.push(items);
-      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const result = await new RestaurantMenuService(db).approveFoodDeliveryRecoveryOffer({
@@ -1381,17 +1446,101 @@ test('replacement courier quote approval consumes only the exact customer-bound 
   });
   assert.equal(result.approved, true);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0].length, 2);
+  assert.equal(batches[0].length, 3);
   assert.ok(batches[0][0].args.includes('FOOD_DELIVERY_RECOVERY'));
   assert.ok(batches[0][0].args.includes('APPROVE_REPLACEMENT_COURIER_QUOTE'));
   assert.match(batches[0][0].sql, /payload_hash/);
   const update = statements.find(statement => statement.sql.includes("SET offer_state='APPROVED'"));
   assert.ok(update);
   assert.match(update.sql, /customer_phone=\?/);
-  assert.match(update.sql, /prep_status='READY'/);
-  assert.match(update.sql, /courier_booking_id IS NULL/);
+  assert.match(batches[0][0].sql, /prep_status='READY'/);
+  assert.match(batches[0][0].sql, /courier_booking_id IS NULL/);
+  assert.match(update.sql, /mrai_action_approval_tombstones/);
 });
 
+
+test('replacement courier quote decline releases approval and changes offer atomically', async () => {
+  const batches = [];
+  const statements = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001', order_id: 'food_order_123',
+    customer_phone: '+27820000000', payload_hash: 'a'.repeat(64),
+    offer_state: 'PENDING_APPROVAL'
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statements.push(statement);
+        statement.first = async () => offer;
+        return statement;
+      } };
+    },
+    async batch(items) {
+      batches.push(items);
+      return items.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await new RestaurantMenuService(db).declineFoodDeliveryRecoveryOffer({
+    approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000
+  });
+  assert.deepEqual(result, { declined: true });
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 3);
+  assert.match(batches[0][0].sql, /INSERT INTO mrai_action_approval_tombstones/);
+  assert.match(batches[0][2].sql, /SET offer_state='DECLINED'/);
+  assert.match(batches[0][2].sql, /terminal_state='RELEASED'/);
+});
+
+test('legacy pending recovery offers are reconciled from exact consumed or released approval tombstones', async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) { return { sql, bind(...args) { return { sql, args }; } }; },
+    async batch(items) {
+      batches.push(items);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const changed = await new RestaurantMenuService(db).reconcileFoodDeliveryRecoveryApprovalTombstones(200000);
+  assert.equal(changed, 2);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /mrai_action_approval_tombstones/);
+  assert.match(batches[0][0].sql, /terminal_state IN \('CONSUMED','RELEASED'\)/);
+  assert.match(batches[0][0].sql, /REPLACE\(restaurant_food_delivery_recovery_quotes\.customer_phone/);
+  assert.match(batches[0][1].sql, /SET recovery_quote_state='OFFERED'/);
+});
+
+test('concurrent approve and decline cannot both terminalize the same recovery offer', async () => {
+  let terminalized = false;
+  const offer = {
+    approval_id: 'recovery-approval-0001', order_id: 'food_order_123',
+    customer_phone: '+27820000000', payload_hash: 'a'.repeat(64),
+    offer_state: 'PENDING_APPROVAL', approval_expires_at: 400000,
+    quote_expires_at: 500000
+  };
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = { sql, args };
+        statement.first = async () => offer;
+        return statement;
+      } };
+    },
+    async batch(items) {
+      if (terminalized) return items.map(() => ({ meta: { changes: 0 } }));
+      terminalized = true;
+      return items.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  const [approved, declined] = await Promise.all([
+    service.approveFoodDeliveryRecoveryOffer({ approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000 }),
+    service.declineFoodDeliveryRecoveryOffer({ approvalId: offer.approval_id, customerPhone: offer.customer_phone, now: 200000 })
+  ]);
+  assert.equal(Number(approved.approved) + Number(declined.declined), 1);
+  assert.equal(approved.approved || declined.declined, true);
+});
 
 test('approved recovery payment can be claimed once only for the exact unbooked paid order', async () => {
   const statements = [];
@@ -1432,6 +1581,7 @@ test('approved recovery payment can be claimed once only for the exact unbooked 
   assert.match(statements[0].sql, /o\.payment_split_state='VERIFIED'/);
   assert.match(statements[0].sql, /o\.prep_status='READY'/);
   assert.match(statements[0].sql, /o\.courier_booking_id IS NULL/);
+  assert.match(statements[0].sql, /o\.courier_booking_attempt_count<3/);
   assert.match(statements[0].sql, /o\.quote_expires_at<=\?/);
   assert.equal(await service.claimFoodDeliveryRecoveryPaymentInitialization({
     approvalId: payment.approval_id, customerPhone: '+27820000000',
@@ -1492,9 +1642,9 @@ test('recovery payment evidence is recorded only against the exact pending deliv
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1509,13 +1659,43 @@ test('recovery payment evidence is recorded only against the exact pending deliv
     now: 210000
   });
   assert.deepEqual(result, { updated: true, quoteStillValid: true });
-  const update = statements.find(x => x.sql.includes("SET payment_state='VERIFIED'"));
+  const update = statements.find(x => x.sql.includes("payment_state='VERIFIED'"));
   assert.ok(update);
-  assert.match(update.sql, /payment_initialization_state='READY'/);
+  assert.match(update.sql, /payment_initialization_state IN/);
   assert.match(update.sql, /payment_state='PENDING'/);
   assert.match(update.sql, /offer_state='PAYMENT_PENDING'/);
   assert.match(update.sql, /expected_courier_share_cents/);
   assert.match(update.sql, /expected_platform_share_cents/);
+});
+
+test('valid Paystack charge evidence recovers an uncertain replacement checkout initialization', async () => {
+  const statements = [];
+  const offer = {
+    approval_id: 'recovery-approval-0001', order_id: 'food_order_123',
+    payment_reference: 'mrai-food-recovery-00000001',
+    payment_initialization_state: 'UNCERTAIN', payment_state: 'PENDING',
+    offer_state: 'PAYMENT_PENDING', expected_courier_share_cents: 5000,
+    expected_platform_share_cents: 1000, quote_expires_at: 500000
+  };
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
+      statement.first = async () => offer;
+      return statement;
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
+    paymentReference: offer.payment_reference, transactionId: '987654324',
+    eventId: 'CHARGE_987654324', amountCents: 6000, paidAt: 200000,
+    currency: 'ZAR', splitVerified: true, actualCourierShareCents: 5000,
+    actualIntegrationShareCents: 700, actualPaystackShareCents: 300, now: 210000
+  });
+  assert.deepEqual(result, { updated: true, quoteStillValid: true });
+  const update = statements.find(statement => statement.sql.includes("payment_state='VERIFIED'"));
+  assert.ok(update);
+  assert.match(update.sql, /payment_initialization_state IN/);
 });
 
 test('recovery payment evidence rejects a future provider paid-at timestamp', async () => {
@@ -1535,9 +1715,9 @@ test('recovery payment evidence rejects a future provider paid-at timestamp', as
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1550,7 +1730,9 @@ test('recovery payment evidence rejects a future provider paid-at timestamp', as
     actualPaystackShareCents: 300,
     now: 210000
   });
-  assert.deepEqual(result, { updated: false, reason: 'INVALID_RECOVERY_PAYMENT_EVIDENCE' });
+  assert.equal(result.updated, false);
+  assert.equal(result.quarantined, true);
+  assert.equal(result.reason, 'RECOVERY_PAYMENT_REFERENCE_AMOUNT_OR_STATE_MISMATCH');
 });
 
 test('recovery payment received after quote expiry is recorded but quarantined', async () => {
@@ -1571,9 +1753,9 @@ test('recovery payment received after quote expiry is recorded but quarantined',
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
       statement.first = async () => offer;
-      statement.run = async () => ({ meta: { changes: 1 } });
       return statement;
-    }
+    },
+    async batch(items) { return items.map(() => ({ meta: { changes: 1 } })); }
   };
   const result = await new RestaurantMenuService(db).markFoodDeliveryRecoveryPaymentVerified({
     paymentReference: offer.payment_reference,
@@ -1587,7 +1769,7 @@ test('recovery payment received after quote expiry is recorded but quarantined',
     now: 160000
   });
   assert.deepEqual(result, { updated: true, quoteStillValid: false });
-  assert.ok(statements.some(x => x.sql.includes("SET payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
+  assert.ok(statements.some(x => x.sql.includes("payment_state='VERIFIED'") && x.sql.includes("offer_state=?")));
 });
 
 
@@ -1605,6 +1787,8 @@ test('stale read-only replacement quote claims are safely reclaimed after the le
   assert.equal(await service.recoverStaleFoodDeliveryRecoveryQuoteClaims(600000), 2);
   assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
   assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /courier_booking_attempt_count<3/);
+  assert.match(statement.sql, /COUNT\(\*\).*< 2/s);
   assert.match(statement.sql, /recovery_quote_attempted_at<=\?/);
   assert.match(statement.sql, /payment_split_state='VERIFIED'/);
   assert.match(statement.sql, /prep_status='READY'/);
@@ -1631,7 +1815,9 @@ test('replacement courier quote claim is one-shot and restricted to paid READY r
   assert.match(statement.sql, /payment_split_state='VERIFIED'/);
   assert.match(statement.sql, /prep_status='READY'/);
   assert.match(statement.sql, /courier_booking_state='REJECTED'/);
-  assert.match(statement.sql, /recovery_quote_state='NOT_STARTED'/);
+  assert.match(statement.sql, /recovery_quote_state IN \('NOT_STARTED','OFFERED'\)/);
+  assert.match(statement.sql, /courier_booking_attempt_count<3/);
+  assert.match(statement.sql, /COUNT\(\*\).*< 2/s);
   assert.match(statement.sql, /NOT EXISTS/);
   assert.equal(await service.finishFoodDeliveryRecoveryQuote('food_order_123', 'OFFERED'), true);
   assert.match(statement.sql, /recovery_quote_state='PROCESSING'/);
@@ -1752,23 +1938,28 @@ test('replacement courier booking persistence writes exact provider booking to o
 });
 
 
-test('expired replacement quotes are terminalized and remain eligible for one customer notice', async () => {
+test('expired replacement quotes expire while paid verified expired payments are quarantined for review', async () => {
   const statements = [];
   const db = {
     prepare(sql) {
       const statement = { sql, args: [] };
       statement.bind = (...args) => { statement.args = args; statements.push(statement); return statement; };
-      statement.run = async () => ({ meta: { changes: 2 } });
       statement.all = async () => ({ results: [] });
       return statement;
+    },
+    async batch(items) {
+      return [{ meta: { changes: 2 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
   const service = new RestaurantMenuService(db);
-  assert.equal(await service.expireFoodDeliveryRecoveryOffers(200000), 2);
+  assert.equal(await service.expireFoodDeliveryRecoveryOffers(200000), 4);
   assert.match(statements[0].sql, /offer_state='EXPIRED'/);
   assert.match(statements[0].sql, /approval_expires_at<=\?/);
+  assert.match(statements[1].sql, /offer_state='PAYMENT_VERIFIED'/);
+  assert.match(statements[1].sql, /RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED/);
+  assert.match(statements[2].sql, /courier_booking_error='RECOVERY_PAYMENT_VERIFIED_QUOTE_EXPIRED'/);
   assert.deepEqual(await service.listPendingFoodDeliveryRecoveryNotices(10), []);
-  assert.match(statements[1].sql, /offer_state IN \('PENDING_APPROVAL','EXPIRED'\)/);
+  assert.match(statements[3].sql, /PENDING_APPROVAL','EXPIRED/);
 });
 
 
@@ -1890,7 +2081,7 @@ test('a terminal courier delivery failure cannot later be changed to delivered',
   assert.ok(orderUpdate.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
   assert.ok(durableNotice);
   assert.deepEqual(durableNotice.args.slice(0, 2), ['picup-booking-456:FAILED', 'FAILED']);
-  assert.ok(durableNotice.sql.includes("WHERE courier_booking_id=? AND courier_booking_state='BOOKED' AND delivery_status=?"));
+  assert.ok(durableNotice.sql.includes("WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' AND o.delivery_status=?"));
 
   const lateDelivered = await service.updateCourierStatus({
     bookingId: 'picup-booking-456', status: 'DELIVERED'
@@ -1926,4 +2117,100 @@ test('stale replacement-delivery customer and owner notices are quarantined for 
     assert.deepEqual(statement.args, [600000, 300000]);
   }
   assert.equal(await service.quarantineStaleFoodDeliveryRecoveryNotices(600000, 1000), 0);
+});
+
+
+test('paid UNRESOLVED food cancellation is customer-owned, one-shot and does not auto-refund', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      const statement = { sql, args: [] };
+      statement.bind = (...args) => { statement.args = args; return statement; };
+      statement.first = async () => null;
+      return statement;
+    },
+    batch: async statements => {
+      writes.push(...statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db)
+    .requestUnresolvedPaidOrderCancellation('+27821111111', 'food-unresolved-1');
+  assert.equal(result.updated, true);
+  assert.equal(result.notificationQueued, true);
+  assert.equal(writes.length, 2);
+  assert.match(writes[0].sql, /customer_cancel_requested_at=\?/);
+  assert.match(writes[0].sql, /customer_phone=\?/);
+  assert.match(writes[0].sql, /prep_status='UNRESOLVED'/);
+  assert.match(writes[0].sql, /courier_booking_state='NOT_STARTED'/);
+  assert.match(writes[0].sql, /courier_booking_id IS NULL/);
+  assert.match(writes[0].sql, /NOT EXISTS[\s\S]*restaurant_food_delivery_recovery_quotes/);
+  assert.match(writes[1].sql, /restaurant_order_cancellation_notifications/);
+  assert.match(writes[1].args[1], /no refund has been submitted yet/i);
+  assert.match(writes[1].args[1], /agreed preparation target and escalation window/i);
+  assert.doesNotMatch(writes[1].args[1], /45-minute preparation escalation/i);
+});
+
+test('courier status callback rejects malformed or oversized booking identifiers before database access', async () => {
+  let calls = 0;
+  const service = new RestaurantMenuService({
+    prepare() { calls++; throw new Error('database must not be queried'); },
+    batch() { calls++; throw new Error('database must not be written'); }
+  });
+  for (const bookingId of ['bad/id', 'contains spaces', 'x'.repeat(161), '']) {
+    const result = await service.updateCourierStatus({ bookingId, status: 'IN_TRANSIT' });
+    assert.deepEqual(result, { updated: false, reason: 'INVALID_STATUS' });
+  }
+  assert.equal(calls, 0);
+});
+
+test('unresolved paid-order cancellation is not reported as queued when restaurant contact is unavailable', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return { sql, bind(...args) { return { sql, args }; } };
+    },
+    async batch(statements) {
+      writes.push(...statements);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
+    }
+  };
+  const result = await new RestaurantMenuService(db)
+    .requestUnresolvedPaidOrderCancellation('+27821111111', 'food-unresolved-no-owner');
+  assert.equal(result.updated, true);
+  assert.equal(result.notificationQueued, false);
+  assert.match(writes[0].sql, /r\.payment_state IN \('PENDING','VERIFIED','UNCERTAIN'\)/);
+  assert.match(writes[0].sql, /r\.offer_state IN \('APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED',\s*'BOOKING_PROCESSING','BOOKED','UNCERTAIN'\)/);
+  assert.doesNotMatch(writes[0].sql, /r\.offer_state[^)]*'REJECTED'/);
+  assert.match(writes[1].sql, /m\.owner_phone IS NOT NULL/);
+  assert.match(writes[1].sql, /TRIM\(m\.owner_phone\)<>''/);
+});
+
+test('restaurant cancellation notification is a one-attempt outbox with terminal uncertain state', async () => {
+  const statements = [];
+  let writeCount = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        sql,
+        bind(...args) {
+          const statement = { sql, args, run: async () => ({ meta: { changes: ++writeCount < 3 ? 1 : 0 } }) };
+          statements.push(statement);
+          return statement;
+        }
+      };
+    }
+  };
+  const service = new RestaurantMenuService(db);
+  assert.equal(await service.claimRestaurantOrderCancellationNotification('food-1:CUSTOMER_CANCELLED'), true);
+  assert.match(statements[0].sql, /notification_state='PENDING'/);
+  assert.match(statements[0].sql, /SET notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-1:CUSTOMER_CANCELLED', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN'
+  ), true);
+  assert.match(statements[1].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
+  assert.equal(await service.finishRestaurantOrderCancellationNotification(
+    'food-1:CUSTOMER_CANCELLED', 'SENT'
+  ), false);
+  assert.match(statements[2].sql, /WHERE event_id=\? AND notification_state='PROCESSING'/);
 });

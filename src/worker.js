@@ -2269,33 +2269,12 @@ export default {
           amount: amountCents, split: payload.data.split, fees: payload.data.fees,
           metadata: payload.data.metadata
         });
-        const recoveryExpectedAmount = Number(recoveryOffer.expected_courier_share_cents) +
-          Number(recoveryOffer.expected_platform_share_cents);
         const paidAt = typeof payload.data.paid_at === 'string' && payload.data.paid_at.trim()
           ? Date.parse(payload.data.paid_at) : NaN;
-        if (String(payload.data.currency).toUpperCase() !== 'ZAR' ||
-            amountCents !== recoveryExpectedAmount || !recoveryEvidence.splitVerified ||
-            !Number.isFinite(paidAt) || paidAt <= 0 || paidAt > Date.now()) {
-          await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents,
-              String(payload.data.currency).toUpperCase(), Date.now(),
-              'Verified recovery charge did not match the exact delivery-only amount or one-courier split.')
-            .run();
-          await idempotency.complete(`paystack_${eventId}`, {
-            processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
-            reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
-          });
-          return new Response(JSON.stringify({
-            status: 'accepted', paymentRecorded: false, courierBooked: false,
-            reconciliationRequired: true, reason: 'RECOVERY_PAYMENT_AMOUNT_OR_SPLIT_MISMATCH'
-          }), { status: 202, headers: { 'Content-Type': 'application/json' } });
-        }
         const recorded = await restaurantOrders.markFoodDeliveryRecoveryPaymentVerified({
           paymentReference: txId, transactionId: providerTransactionId, eventId: String(eventId),
-          amountCents, paidAt,
+          amountCents, paidAt, currency: payload.data.currency,
+          splitVerified: recoveryEvidence.splitVerified,
           actualCourierShareCents: recoveryEvidence.actualCourierShareCents,
           actualIntegrationShareCents: recoveryEvidence.actualIntegrationShareCents,
           actualPaystackShareCents: recoveryEvidence.actualPaystackShareCents,
@@ -2303,11 +2282,23 @@ export default {
         });
         if (!recorded.updated && !recorded.duplicate) {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
-            .bind(String(eventId), String(txId), amountCents, Date.now(),
-              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`)
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status,
+             received_at, resolution_note, recovery_approval_id, provider_transaction_id,
+             exception_type, resolution_evidence_json)
+            VALUES ('PAYSTACK', ?, ?, ?, ?, 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO UPDATE SET
+              status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note,
+              recovery_approval_id=excluded.recovery_approval_id,
+              provider_transaction_id=excluded.provider_transaction_id,
+              exception_type=excluded.exception_type,
+              resolution_evidence_json=excluded.resolution_evidence_json`)
+            .bind(String(eventId), String(txId), amountCents, String(payload.data.currency || '').toUpperCase(), Date.now(),
+              `Recovery payment evidence could not be committed: ${String(recorded.reason || 'unknown').slice(0,240)}`,
+              String(recoveryOffer.approval_id), String(providerTransactionId),
+              recorded.quarantined ? 'RECOVERY_PAYMENT_EVIDENCE_MISMATCH' : 'RECOVERY_PAYMENT_STATE_CONFLICT',
+              JSON.stringify({ source: 'PAYSTACK_SIGNED_WEBHOOK', splitVerified: recoveryEvidence.splitVerified,
+                currency: String(payload.data.currency || '').toUpperCase(), paidAt: Number.isFinite(paidAt) ? paidAt : null,
+                amountCents }))
             .run();
           await idempotency.complete(`paystack_${eventId}`, {
             processed: false, recoveryPaymentRecorded: false, reconciliationRequired: true,
@@ -2320,11 +2311,22 @@ export default {
         }
         if (recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN') {
           await env.DB.prepare(`INSERT INTO payment_reconciliation_events
-            (provider, provider_event_id, payment_reference, amount_cents, currency, status, received_at, resolution_note)
-            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?)
-            ON CONFLICT(provider, provider_event_id) DO NOTHING`)
+            (provider, provider_event_id, payment_reference, amount_cents, currency, status,
+             received_at, resolution_note, recovery_approval_id, provider_transaction_id,
+             exception_type, resolution_evidence_json)
+            VALUES ('PAYSTACK', ?, ?, ?, 'ZAR', 'NEEDS_RECONCILIATION', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider, provider_event_id) DO UPDATE SET
+              status='NEEDS_RECONCILIATION', resolution_note=excluded.resolution_note,
+              recovery_approval_id=excluded.recovery_approval_id,
+              provider_transaction_id=excluded.provider_transaction_id,
+              exception_type=excluded.exception_type,
+              resolution_evidence_json=excluded.resolution_evidence_json`)
             .bind(String(eventId), String(txId), amountCents, Date.now(),
-              'Delivery-only recovery payment was verified after the Picup quote expired; no courier booking was attempted.')
+              'Delivery-only recovery payment was verified but the approved Picup quote was no longer live; no courier booking was attempted.',
+              String(recoveryOffer.approval_id), String(providerTransactionId),
+              'RECOVERY_PAYMENT_QUOTE_EXPIRED',
+              JSON.stringify({ source: 'PAYSTACK_SIGNED_WEBHOOK', splitVerified: true,
+                currency: String(payload.data.currency || '').toUpperCase(), paidAt, amountCents }))
             .run();
         }
         await idempotency.complete(`paystack_${eventId}`, {
@@ -2459,6 +2461,136 @@ export default {
         paymentRecorded: false,
         message: 'PayFast order notifications are not enabled for restaurant checkout.'
       }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (path === '/api/v25/food/recovery-payments/reconcile' && method === 'POST') {
+      const supplied = request.headers.get('x-mrai-food-operations-token') || '';
+      if (!await constantTimeSecretMatch(env?.FOOD_OPERATIONS_REVIEW_TOKEN, supplied)) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!env?.DB?.prepare || !env?.PAYSTACK_SECRET_KEY) return new Response(JSON.stringify({
+        error: 'Recovery payment reconciliation unavailable'
+      }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const rate = await consumeApiRateLimit(env.DB, request, 'food-recovery-payment-reconcile', {
+        limit: 6, windowMs: 60 * 1000, identity: supplied
+      });
+      if (!rate.allowed) return new Response(JSON.stringify({
+        error: 'Reconciliation rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds || 60
+      }), {
+        status: rate.reason === 'DATABASE_UNAVAILABLE' ? 503 : 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const parsed = await readJsonBodyLimited(request, 8 * 1024);
+      if (!parsed.ok) return new Response(JSON.stringify({ error: parsed.code }), {
+        status: parsed.code === 'BODY_TOO_LARGE' ? 413 : 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      const approvalId = String(parsed.value?.approvalId || '').trim();
+      const reviewer = String(parsed.value?.reviewer || '').trim();
+      const configuredReviewer = String(env.FOOD_OPERATIONS_REVIEWER_ID || '').trim();
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(approvalId) || reviewer.length < 2 || reviewer.length > 120) {
+        return new Response(JSON.stringify({ error: 'Valid approvalId and reviewer are required' }), {
+          status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (!configuredReviewer || reviewer !== configuredReviewer) {
+        return new Response(JSON.stringify({ error: 'Configured operations reviewer identity is required' }), {
+          status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const offer = await env.DB.prepare(`SELECT r.*, o.paystack_courier_subaccount_code
+        FROM restaurant_food_delivery_recovery_quotes r
+        JOIN restaurant_orders o ON o.order_id=r.order_id
+        WHERE r.approval_id=? LIMIT 1`).bind(approvalId).first();
+      if (!offer?.payment_reference ||
+          !['PENDING','UNCERTAIN'].includes(offer.payment_state) ||
+          !['PAYMENT_PENDING','UNCERTAIN'].includes(offer.offer_state) ||
+          !['READY','UNCERTAIN'].includes(offer.payment_initialization_state)) {
+        return new Response(JSON.stringify({ status: 'not_reconcilable', reason: 'RECOVERY_PAYMENT_NOT_AWAITING_EVIDENCE' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      const expectedAmountCents = Number(offer.expected_courier_share_cents) + Number(offer.expected_platform_share_cents);
+      if (!Number.isSafeInteger(expectedAmountCents) || expectedAmountCents <= 0) {
+        return new Response(JSON.stringify({ status: 'quarantined', reason: 'INVALID_DURABLE_EXPECTED_AMOUNT' }), {
+          status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      let providerEvidence;
+      try {
+        providerEvidence = await new PaystackPaymentGateway(env.PAYSTACK_SECRET_KEY)
+          .verifyFoodPayment({ reference: offer.payment_reference, expectedAmountCents });
+      } catch (error) {
+        console.error('[food-recovery-payment-reconcile] Paystack lookup failed:', error?.message || 'unknown');
+        return new Response(JSON.stringify({ status: 'provider_lookup_unavailable', retryAllowed: true }), {
+          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+        });
+      }
+      if (String(providerEvidence?.reference || '') !== String(offer.payment_reference) ||
+          String(providerEvidence?.status || '').toLowerCase() !== 'success' ||
+          !providerEvidence?.transactionId) {
+        return new Response(JSON.stringify({
+          status: 'provider_has_no_matching_successful_charge',
+          paymentState: providerEvidence?.status || 'UNKNOWN',
+          automaticRetry: false
+        }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      const split = getFoodDeliveryRecoveryPaymentEvidence(offer, {
+        amount: providerEvidence.amountCents,
+        metadata: providerEvidence.metadata,
+        split: providerEvidence.split,
+        fees: providerEvidence.feeCents
+      });
+      const paidAt = typeof providerEvidence.paidAt === 'string'
+        ? Date.parse(providerEvidence.paidAt) : Number(providerEvidence.paidAt);
+      const service = new RestaurantMenuService(env.DB);
+      const recorded = await service.markFoodDeliveryRecoveryPaymentVerified({
+        paymentReference: offer.payment_reference,
+        transactionId: String(providerEvidence.transactionId),
+        eventId: 'CHARGE_' + String(providerEvidence.transactionId),
+        amountCents: providerEvidence.amountCents,
+        paidAt,
+        currency: providerEvidence.currency,
+        splitVerified: split.splitVerified,
+        actualCourierShareCents: split.actualCourierShareCents,
+        actualIntegrationShareCents: split.actualIntegrationShareCents,
+        actualPaystackShareCents: split.actualPaystackShareCents,
+        paystackFeeCents: split.paystackFeeCents
+      });
+      if (recorded.updated || recorded.duplicate) {
+        await env.DB.prepare(`UPDATE payment_reconciliation_events
+          SET status='RECONCILED', resolved_at=?, resolution_note=?,
+              resolution_evidence_json=?, reviewed_by=?, provider_transaction_id=?,
+              recovery_approval_id=?
+          WHERE (payment_reference=? OR recovery_approval_id=?)
+            AND status='NEEDS_RECONCILIATION'`)
+          .bind(Date.now(), 'Paystack transaction verification completed by reviewer ' + reviewer +
+            '; exact reference, amount, currency, metadata and split were checked. No refund or booking was initiated by this endpoint.',
+            JSON.stringify({ source: 'PAYSTACK_VERIFY_API', reference: offer.payment_reference,
+              transactionId: String(providerEvidence.transactionId), amountCents: providerEvidence.amountCents,
+              currency: String(providerEvidence.currency || '').toUpperCase(),
+              status: providerEvidence.status, paidAt, splitVerified: split.splitVerified, reviewer }),
+            reviewer, String(providerEvidence.transactionId), approvalId,
+            offer.payment_reference, approvalId).run();
+        return new Response(JSON.stringify({
+          status: recorded.quoteStillValid === false || recorded.offer?.offer_state === 'UNCERTAIN'
+            ? 'payment_verified_quote_expired_refund_review_required'
+            : 'payment_verified_booking_eligible',
+          evidenceVerified: true,
+          bookingSubmitted: false,
+          refundSubmitted: false,
+          reviewer
+        }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      }
+      return new Response(JSON.stringify({
+        status: recorded.quarantined ? 'payment_evidence_mismatch_quarantined' : 'payment_not_reconciled',
+        reason: recorded.reason || 'RECOVERY_PAYMENT_RECONCILIATION_FAILED',
+        evidenceVerified: false,
+        bookingSubmitted: false,
+        refundSubmitted: false
+      }), { status: 409, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     }
 
     if (path === '/api/v25/food/recovery-refunds/request' && method === 'POST') {
@@ -3167,9 +3299,10 @@ export default {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
       const staleBefore = Date.now() - 5 * 60 * 1000;
-      const [orders, inbound, actions, recoveryRefunds, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
+      const [orders, inbound, actions, recoveryRefunds, recoveryPaymentReview, deliveryStatusNotifications, recoveryOfferNotifications, foodRefunds, restaurantOrderCustomerNotifications, restaurantOrderCancellationNotifications] = await Promise.all([
         env.DB.prepare(`SELECT o.order_id, o.status AS order_status, o.delivery_status,
-          o.payment_status, o.payment_split_state, o.paid_at, o.payment_reference,
+          o.payment_status, o.payment_split_state, o.payment_initialization_state,
+          o.payment_initialization_error, o.paid_at, o.payment_reference,
           o.restaurant_id, o.restaurant_name,
           o.courier_provider, o.courier_quote_id, o.courier_amount_cents,
           o.customer_total_cents, o.quote_expires_at,
@@ -3177,6 +3310,10 @@ export default {
           o.courier_booking_attempt_count, o.courier_booking_attempted_at,
           o.recovery_quote_state, o.recovery_quote_attempted_at, o.recovery_quote_error,
           o.prep_status, o.prep_started_at, o.prep_deadline_at, o.prep_revised_deadline_at,
+          o.customer_cancel_requested_at,
+          CASE WHEN o.customer_cancel_requested_at>0
+            AND (m.owner_phone IS NULL OR TRIM(m.owner_phone)='')
+            THEN 'RESTAURANT_CONTACT_MISSING' ELSE NULL END AS cancellation_notification_error,
           rq.approval_id AS recovery_approval_id,
           rq.provider_id AS recovery_provider_id,
           rq.provider_name AS recovery_provider_name,
@@ -3204,6 +3341,7 @@ export default {
           o.prep_owner_40_notice_state, o.prep_customer_45_notice_state,
           o.prep_owner_45_notice_state, o.updated_at
           FROM restaurant_orders o
+          LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
           LEFT JOIN restaurant_food_delivery_recovery_quotes rq
             ON rq.approval_id=(
               SELECT latest.approval_id
@@ -3212,7 +3350,10 @@ export default {
                 AND latest.offer_state IN ('UNCERTAIN','BOOKED','REJECTED')
               ORDER BY latest.created_at DESC LIMIT 1
             )
-          WHERE (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
+          WHERE (o.status='PAID' AND o.prep_status='UNRESOLVED'
+              AND o.customer_cancel_requested_at>0
+              AND o.courier_booking_state='NOT_STARTED' AND o.courier_booking_id IS NULL)
+            OR (o.status='PAID' AND o.payment_status='PAID' AND o.courier_booking_id IS NULL
               AND o.courier_booking_state='REJECTED')
             OR (o.status='DELIVERY_FAILED' AND o.delivery_status='FAILED'
               AND o.payment_status='PAID' AND o.payment_split_state='VERIFIED'
@@ -3229,6 +3370,7 @@ export default {
                 )
               ))
             OR o.restaurant_notification_state='UNCERTAIN'
+            OR o.payment_initialization_state='UNCERTAIN'
             OR o.courier_booking_state='UNCERTAIN'
             OR o.courier_booking_customer_notice_state='UNCERTAIN'
             OR o.courier_booking_owner_notice_state='UNCERTAIN'
@@ -3280,12 +3422,33 @@ export default {
           JOIN restaurant_food_delivery_recovery_quotes r ON r.approval_id=f.approval_id
           WHERE f.status IN ('AWAITING_REVIEW','PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED')
           ORDER BY f.updated_at ASC LIMIT 100`).all(),
+        env.DB.prepare(`SELECT r.approval_id, r.order_id, r.offer_state, r.payment_state,
+          r.payment_initialization_state, r.payment_initialization_error, r.payment_reference,
+          r.expected_courier_share_cents, r.expected_platform_share_cents, r.customer_total_cents,
+          r.paid_at, r.updated_at, o.courier_booking_state, o.courier_booking_error,
+          e.provider_event_id, e.provider_transaction_id, e.exception_type,
+          e.resolution_evidence_json, e.reviewed_by,
+          e.amount_cents AS event_amount_cents, e.currency AS event_currency,
+          e.status AS event_status, e.received_at AS event_received_at,
+          e.resolution_note AS event_resolution_note
+          FROM restaurant_food_delivery_recovery_quotes r
+          JOIN restaurant_orders o ON o.order_id=r.order_id
+          LEFT JOIN payment_reconciliation_events e
+            ON (e.payment_reference=r.payment_reference OR e.recovery_approval_id=r.approval_id)
+            AND e.status='NEEDS_RECONCILIATION'
+          WHERE r.payment_initialization_state='UNCERTAIN'
+            OR r.payment_state='UNCERTAIN' OR r.offer_state='UNCERTAIN'
+            OR e.provider_event_id IS NOT NULL
+          ORDER BY COALESCE(e.received_at,r.updated_at) ASC LIMIT 100`).all(),
         env.DB.prepare(`SELECT event_id, order_id, booking_id, delivery_status,
-          notification_state, notification_error, created_at, updated_at
+          notification_state, notification_error,
+          owner_notification_state, owner_notification_error, created_at, updated_at
           FROM restaurant_delivery_status_notifications
           WHERE notification_state IN ('PENDING','UNCERTAIN','REJECTED')
             OR (notification_state='PROCESSING' AND updated_at<?)
-          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore).all(),
+            OR owner_notification_state IN ('PENDING','UNCERTAIN','REJECTED')
+            OR (owner_notification_state='PROCESSING' AND updated_at<?)
+          ORDER BY created_at ASC LIMIT 100`).bind(staleBefore, staleBefore).all(),
         env.DB.prepare(`SELECT approval_id, order_id, customer_phone, offer_state,
           customer_notice_state, customer_notice_error,
           owner_notice_state, owner_notice_error, created_at, updated_at
@@ -3322,6 +3485,7 @@ export default {
         orders: orders.results || [],
         inboundEvents: inbound.results || [],
         recoveryDeliveryRefunds: recoveryRefunds.results || [],
+        recoveryPaymentReview: recoveryPaymentReview.results || [],
         deliveryStatusNotifications: deliveryStatusNotifications.results || [],
         recoveryOfferNotifications: recoveryOfferNotifications.results || [],
         foodRefunds: foodRefunds.results || [],
@@ -3342,6 +3506,12 @@ export default {
           automaticRefunds: false,
           requiresDistinctApproverAndReviewer: true,
           uncertainSubmissionMayNotBeResubmitted: true
+        },
+        recoveryPaymentReconciliation: {
+          endpoint: '/api/v25/food/recovery-payments/reconcile',
+          requiresProviderVerifiedReferenceAmountCurrencyMetadataAndSplit: true,
+          automaticBookingOnlyAfterExistingCustomerApprovalAndLiveQuote: true,
+          automaticRefunds: false
         },
         courierReconciliation: {
           endpoint: '/api/v25/food/courier-bookings/reconcile',
@@ -3600,6 +3770,29 @@ export default {
         SET notification_state='UNCERTAIN', notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
         WHERE notification_state='PROCESSING' AND updated_at<?`)
         .bind(now, now - 5 * 60 * 1000).run();
+      await env.DB.prepare(`UPDATE restaurant_delivery_status_notifications
+        SET owner_notification_state='UNCERTAIN', owner_notification_error='STALE_NOTIFICATION_CLAIM', updated_at=?
+        WHERE owner_notification_state='PROCESSING' AND updated_at<?`)
+        .bind(now, now - 5 * 60 * 1000).run();
+      const pendingDeliveryStatusOwnerNotices = await env.DB.prepare(`SELECT event_id, order_id,
+        owner_phone, delivery_status FROM restaurant_delivery_status_notifications
+        WHERE owner_notification_state='PENDING' AND owner_phone IS NOT NULL AND TRIM(owner_phone)<>'' ORDER BY created_at ASC LIMIT 30`).all();
+      for (const notice of pendingDeliveryStatusOwnerNotices.results || []) {
+        if (!await menuService.claimDeliveryStatusOwnerNotification(notice.event_id)) continue;
+        try {
+          const message = notice.delivery_status === 'DELIVERED'
+            ? `✅ *Courier marked delivered*\\n\\nOrder: *${notice.order_id}*\\nPicup has reported this delivery as delivered. This is a courier status report, not independently verified proof of delivery.`
+            : notice.delivery_status === 'FAILED'
+              ? `⚠️ *Courier delivery failed*\\n\\nOrder: *${notice.order_id}*\\nPicup reported a delivery failure. Please hold any further handover and await support/recovery instructions.`
+              : `🚚 *Courier update*\\n\\nOrder: *${notice.order_id}*\\nDelivery status: *${notice.delivery_status}*.`;
+          await whatsapp.sendMessage(notice.owner_phone, { text: message });
+          await menuService.finishDeliveryStatusOwnerNotification(notice.event_id, 'SENT');
+        } catch (error) {
+          await menuService.finishDeliveryStatusOwnerNotification(notice.event_id, 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+          console.error('[courier-status-owner-notification] outcome uncertain:', error?.message || 'unknown');
+        }
+      }
+
       const pendingDeliveryStatusNotices = await env.DB.prepare(`SELECT event_id, order_id,
         customer_phone, delivery_status FROM restaurant_delivery_status_notifications
         WHERE notification_state='PENDING' ORDER BY created_at ASC LIMIT 30`).all();
@@ -3822,8 +4015,8 @@ export default {
         ['prep_customer_30_notice_state','customer','Your restaurant order is taking longer than the 30-minute target. We have asked the restaurant for an update.'],
         ['prep_owner_30_notice_state','owner','The 30-minute preparation target has passed. Please update the customer with a realistic ETA.'],
         ['prep_owner_40_notice_state','owner','The order is 40 minutes old and has been escalated for human support intervention.'],
-        ['prep_customer_45_notice_state','customer','Your order remains unresolved after 45 minutes. Support intervention is required. No cancellation or refund has been issued automatically.'],
-        ['prep_owner_45_notice_state','owner','The order is unresolved after 45 minutes. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
+        ['prep_customer_45_notice_state','customer','Your agreed preparation window has passed and the delay has been escalated. You can keep waiting, or reply CANCEL ORDER followed by this order number to request cancellation. If you cancel, the full original-payment refund enters independent two-person review; it is not automatic or instant.'],
+        ['prep_owner_45_notice_state','owner','The agreed preparation target and escalation window have passed. Human support must assess next steps. Do not dispatch a courier until food is confirmed ready.']
       ];
       const prepText = {
         prep_customer_20_notice_state: 'A quick update: your restaurant is preparing your order. We will keep you informed.',
@@ -3985,6 +4178,31 @@ export default {
             AND o.courier_booking_state='PROCESSING'
             AND o.courier_booking_attempted_at<?
         )`).bind(now, now - 5 * 60 * 1000).run();
+      // Repair the legacy crash window before quarantining stale claims:
+      // a live pending customer offer is authoritative and must not be paired
+      // with a contradictory "no quote obtained" failure notice.
+      await env.DB.prepare(`UPDATE restaurant_orders
+        SET recovery_quote_state='OFFERED', recovery_quote_error=NULL,
+            courier_booking_error=CASE WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+              THEN NULL ELSE courier_booking_error END,
+            courier_failure_customer_notice_state=CASE
+              WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+                AND courier_failure_customer_notice_state='PENDING' THEN 'REJECTED'
+              ELSE courier_failure_customer_notice_state END,
+            courier_failure_owner_notice_state=CASE
+              WHEN courier_booking_error='RECOVERY_QUOTE_UNCERTAIN'
+                AND courier_failure_owner_notice_state='PENDING' THEN 'REJECTED'
+              ELSE courier_failure_owner_notice_state END,
+            updated_at=?
+        WHERE recovery_quote_state='PROCESSING'
+          AND recovery_quote_attempted_at<?
+          AND EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state='PENDING_APPROVAL'
+              AND r.quote_expires_at>? AND r.approval_expires_at>?
+          )`)
+        .bind(now, now - 5 * 60 * 1000, now, now).run();
       await env.DB.prepare(`UPDATE restaurant_orders
         SET recovery_quote_state='UNCERTAIN',
             recovery_quote_error='STALE_RECOVERY_QUOTE_CLAIM',
@@ -3992,8 +4210,14 @@ export default {
             courier_failure_customer_notice_state='PENDING',
             courier_failure_owner_notice_state='PENDING', updated_at=?
         WHERE recovery_quote_state='PROCESSING'
-          AND recovery_quote_attempted_at<?`)
-        .bind(now, now - 5 * 60 * 1000).run();
+          AND recovery_quote_attempted_at<?
+          AND NOT EXISTS (
+            SELECT 1 FROM restaurant_food_delivery_recovery_quotes r
+            WHERE r.order_id=restaurant_orders.order_id
+              AND r.offer_state='PENDING_APPROVAL'
+              AND r.quote_expires_at>? AND r.approval_expires_at>?
+          )`)
+        .bind(now, now - 5 * 60 * 1000, now, now).run();
       await menuService.quarantineStaleCourierBookingClaims(now, 5 * 60 * 1000);
       await env.DB.prepare(`UPDATE restaurant_orders
         SET courier_failure_customer_notice_state='UNCERTAIN', courier_failure_customer_notice_error='STALE_NOTICE_CLAIM', updated_at=?
@@ -4003,14 +4227,28 @@ export default {
         SET courier_failure_owner_notice_state='UNCERTAIN', courier_failure_owner_notice_error='STALE_NOTICE_CLAIM', updated_at=?
         WHERE courier_failure_owner_notice_state='PROCESSING' AND updated_at<?
           AND courier_booking_state IN ('REJECTED','UNCERTAIN')`).bind(now, now - 5 * 60 * 1000).run();
+      // Dispatch work is isolated from failure-notice work. Only READY,
+      // paid, split-verified orders can consume this bounded booking batch.
       const pendingCourierOrders = await env.DB.prepare(`SELECT order_id, customer_phone, restaurant_id,
         item_name, items_json, pickup_address, delivery_address, courier_provider, courier_quote_id, quote_expires_at,
-        paid_at, prep_status, courier_booking_state, courier_booking_error, courier_failure_customer_notice_state, courier_failure_owner_notice_state
+        paid_at, prep_status, courier_booking_state, courier_booking_error
         FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
-          AND courier_booking_id IS NULL AND courier_booking_state IN ('NOT_STARTED','REJECTED','UNCERTAIN')
-          AND (quote_expires_at>? OR (prep_status='READY' AND courier_booking_state='NOT_STARTED')
-            OR courier_failure_customer_notice_state='PENDING' OR courier_failure_owner_notice_state='PENDING')
-        ORDER BY paid_at ASC LIMIT 20`).bind(now).all();
+          AND payment_split_state='VERIFIED' AND prep_status='READY'
+          AND courier_booking_id IS NULL AND courier_booking_state='NOT_STARTED'
+        ORDER BY paid_at ASC LIMIT 20`).all();
+
+      // Failure notices have their own bounded queue, so rejected/uncertain
+      // orders never occupy slots needed by READY orders awaiting dispatch.
+      const pendingCourierFailureNotices = await env.DB.prepare(`SELECT order_id, customer_phone,
+        restaurant_id, courier_booking_state, courier_booking_error, quote_expires_at,
+        paid_at, prep_status, courier_failure_customer_notice_state,
+        courier_failure_owner_notice_state
+        FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID'
+          AND payment_split_state='VERIFIED' AND courier_booking_id IS NULL
+          AND courier_booking_state IN ('REJECTED','UNCERTAIN')
+          AND (courier_failure_customer_notice_state='PENDING'
+            OR courier_failure_owner_notice_state='PENDING')
+        ORDER BY updated_at ASC LIMIT 20`).all();
       
       // Request one fresh Picup quote only after the restaurant has confirmed
       // READY and the paid order's original courier quote has expired. The
@@ -4019,8 +4257,9 @@ export default {
       const expectedCourierProviderId = String(env.COURIER_EXPECTED_PROVIDER_ID || '').trim();
       if (expectedCourierProviderId) {
         // Reclaim abandoned read-only quote lookups after a bounded lease.
+      await menuService.reconcileFoodDeliveryRecoveryApprovalTombstones(now);
       await menuService.recoverStaleFoodDeliveryRecoveryQuoteClaims(now);
-      const recoveryCandidates = await env.DB.prepare("SELECT order_id, customer_phone, restaurant_id, item_name, items_json, item_price_cents, pickup_address, delivery_address, quote_expires_at FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED' AND prep_status='READY' AND courier_booking_id IS NULL AND courier_booking_state='REJECTED' AND quote_expires_at<=? AND recovery_quote_state='NOT_STARTED' AND NOT EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r WHERE r.order_id=restaurant_orders.order_id AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')) ORDER BY quote_expires_at ASC LIMIT 10").bind(now).all();
+      const recoveryCandidates = await env.DB.prepare("SELECT order_id, customer_phone, restaurant_id, item_name, items_json, item_price_cents, pickup_address, delivery_address, quote_expires_at FROM restaurant_orders WHERE status='PAID' AND payment_status='PAID' AND payment_split_state='VERIFIED' AND prep_status='READY' AND courier_booking_id IS NULL AND courier_booking_state='REJECTED' AND quote_expires_at<=? AND recovery_quote_state IN ('NOT_STARTED','OFFERED') AND courier_booking_attempt_count<3 AND (SELECT COUNT(*) FROM restaurant_food_delivery_recovery_quotes attempts WHERE attempts.order_id=restaurant_orders.order_id)<2 AND NOT EXISTS (SELECT 1 FROM restaurant_food_delivery_recovery_quotes r WHERE r.order_id=restaurant_orders.order_id AND r.offer_state IN ('PENDING_APPROVAL','APPROVED','PAYMENT_PENDING','PAYMENT_VERIFIED','BOOKING_PROCESSING','UNCERTAIN')) ORDER BY quote_expires_at ASC LIMIT 10").bind(now).all();
         for (const order of recoveryCandidates.results || []) {
           if (!await menuService.claimFoodDeliveryRecoveryQuote(order.order_id, now)) continue;
           const goodsSubtotalCents = Number(order.item_price_cents);
@@ -4075,7 +4314,6 @@ export default {
               created.reason || 'RECOVERY_OFFER_NOT_CREATED');
             continue;
           }
-          await menuService.finishFoodDeliveryRecoveryQuote(order.order_id, 'OFFERED');
         }
       }
 
@@ -4250,57 +4488,59 @@ export default {
         }
       }
 
+      for (const order of pendingCourierFailureNotices.results || []) {
+        const quoteExpired = String(order.courier_booking_error || '') === 'COURIER_QUOTE_EXPIRED' ||
+          isFoodCourierQuoteExpiredWhenReady(order, now);
+        const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
+          .bind(order.restaurant_id).first();
+        const recoveryBookingFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_BOOKING_') ||
+          String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
+        const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
+        const customerMessage = recoveryBookingFailed
+          ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
+          : recoveryQuoteFailed
+            ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
+            : quoteExpired
+              ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
+              : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
+        if (order.courier_failure_customer_notice_state === 'PENDING' &&
+            await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
+          try {
+            await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
+            await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
+          } catch (error) {
+            await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+            console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
+          }
+        }
+        if (order.courier_failure_owner_notice_state === 'PENDING' &&
+            await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
+          if (!owner?.owner_phone) {
+            await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
+          } else {
+            try {
+              await whatsapp.sendMessage(owner.owner_phone, { text: recoveryBookingFailed
+                ? `⚠️ Paid order *${order.order_id}*: the customer's separate replacement delivery payment was verified, but mrAI could not confirm a successful Picup booking. Do not hand over the food. No automatic retry or further charge will occur; support must reconcile the delivery payment and courier outcome.`
+                : recoveryQuoteFailed
+                  ? `⚠️ Paid order *${order.order_id}*: mrAI could not obtain a valid replacement Picup quote. No additional delivery payment was taken. Do not hand over the food; support must arrange the next step.`
+                  : quoteExpired
+                    ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
+                    : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
+              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
+            } catch (error) {
+              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
+              console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
+            }
+          }
+        }
+      }
+
       for (const order of pendingCourierOrders.results || []) {
         const quoteExpired = isFoodCourierQuoteExpiredWhenReady(order, now);
         if (order.courier_booking_state === 'NOT_STARTED' && quoteExpired) {
           if (!await menuService.claimCourierBooking(order.order_id)) continue;
           await menuService.markCourierBookingRejected(order.order_id, 'COURIER_QUOTE_EXPIRED');
           order.courier_booking_state = 'REJECTED';
-        }
-        if (['REJECTED','UNCERTAIN'].includes(order.courier_booking_state) || quoteExpired) {
-          const owner = await env.DB.prepare('SELECT owner_phone FROM restaurant_menus WHERE restaurant_id=? LIMIT 1')
-            .bind(order.restaurant_id).first();
-          const recoveryBookingFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_BOOKING_') ||
-            String(order.courier_booking_error || '') === 'RECOVERY_PAYMENT_AFTER_QUOTE_EXPIRY';
-          const recoveryQuoteFailed = String(order.courier_booking_error || '').startsWith('RECOVERY_QUOTE_');
-          const customerMessage = recoveryBookingFailed
-            ? `⚠️ *Your replacement delivery needs support*\n\nOrder: *${order.order_id}*\nYour separate delivery payment was verified, but mrAI could not confirm a successful Picup booking. No further payment will be taken and no second booking will be attempted automatically. Support must reconcile the delivery payment and arrange the next step. Please do not pay again.`
-            : recoveryQuoteFailed
-              ? `⚠️ *A replacement delivery quote could not be obtained*\n\nOrder: *${order.order_id}*\nNo additional delivery payment was taken and no courier was booked. Your original food payment remains recorded. Support must arrange the next step; please do not pay again.`
-              : quoteExpired
-              ? `⚠️ *Delivery needs attention — payment received*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but the courier quote expired before a booking could be confirmed. No courier has been booked. A new delivery arrangement is required.`
-              : `⚠️ *Courier booking needs reconciliation*\n\nOrder: *${order.order_id}*\nYour payment is confirmed, but mrAI cannot confirm whether the courier accepted the booking. We have locked this attempt to prevent duplicates. Support must reconcile it before another booking is attempted.`;
-          if (order.courier_failure_customer_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'customer')) {
-            try {
-              await whatsapp.sendMessage(order.customer_phone, { text: customerMessage });
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'SENT');
-            } catch (error) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'customer', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-              console.error('[food-order-courier-alert] customer outcome uncertain:', error?.message || 'unknown');
-            }
-          }
-          if (order.courier_failure_owner_notice_state === 'PENDING' &&
-              await menuService.claimCourierFailureNotice(order.order_id, 'owner')) {
-            if (!owner?.owner_phone) {
-              await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'REJECTED', 'OWNER_CONTACT_MISSING');
-            } else {
-              try {
-                await whatsapp.sendMessage(owner.owner_phone, { text: recoveryBookingFailed
-                  ? `⚠️ Paid order *${order.order_id}*: the customer's separate replacement delivery payment was verified, but mrAI could not confirm a successful Picup booking. Do not hand over the food. No automatic retry or further charge will occur; support must reconcile the delivery payment and courier outcome.`
-                  : recoveryQuoteFailed
-                    ? `⚠️ Paid order *${order.order_id}*: mrAI could not obtain a valid replacement Picup quote. No additional delivery payment was taken. Do not hand over the food; support must arrange the next step.`
-                    : quoteExpired
-                    ? `⚠️ Paid order *${order.order_id}* has no courier booking because its quote expired. Do not prepare or hand over the order until a new delivery arrangement is confirmed.`
-                    : `⚠️ Paid order *${order.order_id}* has an uncertain courier booking outcome. Do not prepare or hand over the order until support reconciles the courier record.` });
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'SENT');
-              } catch (error) {
-                await menuService.finishCourierFailureNotice(order.order_id, 'owner', 'UNCERTAIN', 'WHATSAPP_SEND_OUTCOME_UNKNOWN');
-                console.error('[food-order-courier-alert] restaurant outcome uncertain:', error?.message || 'unknown');
-              }
-            }
-          }
-          continue;
         }
         if (order.courier_booking_state !== 'NOT_STARTED' || !await menuService.claimCourierBooking(order.order_id)) continue;
         // Recheck immediately before dispatch: a quote can expire between the
