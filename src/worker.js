@@ -1691,7 +1691,11 @@ export default {
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               await employment.updateCandidateProfile(sender, {
-                cvApproval: 'APPROVED', cvApprovedAt: onboardingState.data.cvApprovedAt
+                cvObjectKey: onboardingState.data.cvObjectKey || null,
+                cvFileName: onboardingState.data.cvFileName || null,
+                cvGeneratedAt: onboardingState.data.cvGeneratedAt || null,
+                cvApproval: 'APPROVED', cvApprovedAt: onboardingState.data.cvApprovedAt,
+                pendingCvObjectKey: null, pendingCvFileName: null, pendingCvApproval: 'APPROVED'
               });
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
@@ -1707,7 +1711,8 @@ export default {
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               await employment.updateCandidateProfile(sender, {
-                cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null
+                cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null,
+                pendingCvObjectKey: null, pendingCvFileName: null, pendingCvApproval: 'CHANGES_REQUESTED'
               });
             }
             employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
