@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
-import { buildApplicationPack } from './employment/professionalCareer.js';
+import { buildApplicationPack, recordApplicationPackAnswer } from './employment/professionalCareer.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -1320,8 +1320,14 @@ export default {
             const ref = String(application.application_ref || '').toUpperCase();
             const packKey = `employment_application_pack:${phoneKey}:${ref}`;
             const priorRaw = await env?.USERS_KV?.get?.(packKey);
+            let priorRecord = null;
             if (priorRaw) {
-              try { if (JSON.parse(priorRaw)?.deliveredAt) return { delivered: false, alreadyDelivered: true }; } catch {}
+              try {
+                priorRecord = JSON.parse(priorRaw);
+                if (priorRecord?.deliveredAt && priorRecord?.pack?.readyForSubmission === true) {
+                  return { delivered: false, alreadyDelivered: true };
+                }
+              } catch {}
             }
             if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env)?.put) {
               return { delivered: false, reason: 'SECURE_FILE_DELIVERY_UNAVAILABLE' };
@@ -1335,6 +1341,12 @@ export default {
               ...savedProfile, ...(currentProfile || {}),
               fullName: currentProfile?.fullName || currentProfile?.name || application.full_name || savedProfile.fullName || savedProfile.name,
               phone: sender, email: currentProfile?.email || savedProfile.email
+            };
+            candidateProfile.leverAnswers = {
+              ...(candidateProfile.leverAnswers || {}),
+              ...Object.fromEntries((priorRecord?.pack?.screeningAnswers || [])
+                .filter(item => item?.question && item?.answer)
+                .map(item => [item.question, item.answer]))
             };
             const pack = buildApplicationPack(candidateProfile, {
               vacancy_id: application.vacancy_id, title: application.title,
@@ -2154,13 +2166,25 @@ export default {
               if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
                 employmentReply = 'I cannot confirm that a complete application pack was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
               } else {
-                record.reviewedAt = Date.now();
-                await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
-                const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
-                employmentReply = missing.length || record.pack.readyForSubmission !== true
-                  ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
-                  : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
-            } else if (approveMatch) {
+                const unansweredIndex = (record.pack.screeningAnswers || []).findIndex(item => !item.answer);
+                if (unansweredIndex >= 0) {
+                  record.awaitingQuestionIndex = unansweredIndex + 1;
+                  record.reviewedAt = null;
+                  await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                  const activeKey = `employment_application_pack_active:${String(sender || '').replace(/[^0-9]/g, '')}`;
+                  await env.USERS_KV.put(activeKey, ref, { expirationTtl: 7 * 24 * 60 * 60 });
+                  const question = record.pack.screeningAnswers[unansweredIndex];
+                  employmentReply = `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
+                } else {
+                  record.reviewedAt = Date.now();
+                  delete record.awaitingQuestionIndex;
+                  await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                  const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
+                  employmentReply = missing.length || record.pack.readyForSubmission !== true
+                    ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
+                    : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+                }
+              } else if (approveMatch) {
               const ref = approveMatch[2].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
@@ -2190,7 +2214,38 @@ export default {
                 ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
-              const pending = await employment.getPendingLeverQuestions(sender);
+              const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
+              const activePackKey = `employment_application_pack_active:${phoneKey}`;
+              const activePackRef = await env?.USERS_KV?.get?.(activePackKey);
+              const activePackKeyForRef = activePackRef
+                ? `employment_application_pack:${phoneKey}:${String(activePackRef).toUpperCase()}`
+                : null;
+              const activePackRaw = activePackKeyForRef ? await env?.USERS_KV?.get?.(activePackKeyForRef) : null;
+              let activePackRecord = null;
+              try { activePackRecord = activePackRaw ? JSON.parse(activePackRaw) : null; } catch {}
+              if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
+                const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
+                if (!savedAnswer.success) {
+                  employmentReply = 'I could not safely save that answer. Please answer the current employer question in your own words.';
+                } else {
+                  activePackRecord.pack = savedAnswer.pack;
+                  const nextIndex = activePackRecord.pack.screeningAnswers.findIndex(item => !item.answer);
+                  if (nextIndex >= 0) {
+                    activePackRecord.awaitingQuestionIndex = nextIndex + 1;
+                    await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
+                    const nextQuestion = activePackRecord.pack.screeningAnswers[nextIndex];
+                    employmentReply = `Thank you. Next employer question:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nPlease answer in your own words.`;
+                  } else {
+                    delete activePackRecord.awaitingQuestionIndex;
+                    activePackRecord.reviewedAt = null;
+                    await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
+                    await env.USERS_KV.delete(activePackKey);
+                    const missing = activePackRecord.pack.missingCandidateInput || [];
+                    employmentReply = `Thank you. Your answers have been saved exactly as supplied. Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
+                  }
+                }
+              } else {
+                const pending = await employment.getPendingLeverQuestions(sender);
               if (pending.pending) {
                 const question = pending.pending.questions[pending.pending.index];
                 const saved = await employment.saveCandidateApplicationAnswer(sender, {
@@ -2208,6 +2263,7 @@ export default {
                 } else {
                   employmentReply = 'I could not safely save that answer. Please try again.';
                 }
+              }
               }
             }
           }
