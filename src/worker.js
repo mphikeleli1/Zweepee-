@@ -35,7 +35,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, shouldAskForExistingCv } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1286,6 +1286,16 @@ export default {
           const onboardingState = await jobOnboarding.getOnboardingState(sender);
           employmentStage = 'check-saved-job-state';
           const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          // The previous live test may already have persisted the new-user CV
+          // question. If this is actually a returning candidate, restore their
+          // saved profile step before routing the new job-search request.
+          if (isJobSearchRequest && hasSavedJobState &&
+              ['AWAITING_CV', 'AWAITING_CV_UPLOAD'].includes(onboardingState.step) &&
+              !shouldAskForExistingCv({ hasDurableCandidate: hasDurableEmploymentCandidate, state: onboardingState })) {
+            onboardingState.step = getReturningCandidateStep(onboardingState);
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+          }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
