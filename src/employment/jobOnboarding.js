@@ -287,8 +287,6 @@ const WORK_HISTORY_BANKS = {
     ['stakeholders','Who did you work with internally and externally, and what did you personally handle?'],
     ['achievements','What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.']
   ]
-
-  ]
 };
 
 function getWorkHistoryQuestions(state = {}) {
