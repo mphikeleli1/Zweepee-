@@ -231,7 +231,7 @@ const WORK_HISTORY_BANKS = {
     ['logisticsAuthority','What dispatch, routing, procurement or operational decisions could you make, and what needed approval?']
   ],
   sales: [
-    ['salesMarket','What products or services did you sell, to which customers, sectors and territories?'],
+    ['salesMarket','What products or services did you sell, and who were your customers?'],
     ['salesProspecting','How did you identify and approach potential customers?'],
     ['salesQualification','Once you had a potential customer, how did you establish whether they were a genuine sales opportunity?'],
     ['salesPresentations','How did you present or demonstrate the product or service to a prospective customer?'],
@@ -239,13 +239,7 @@ const WORK_HISTORY_BANKS = {
     ['salesNegotiationProcess','How did you handle customer negotiations, pricing or objections?'],
     ['salesClosing','How did you turn an interested prospect into a confirmed sale or order?'],
     ['salesAccountGrowth','After a sale, how did you look after the customer and generate repeat or additional business?'],
-    ['salesTargets','What targets, quota, pipeline or revenue responsibility did you have?'],
-    ['salesResults','What results did you achieve against target, over what period, and how were they measured?'],
-    ['salesCrm','Which CRM, pipeline, prospecting or sales-enablement tools did you use?'],
-    ['salesAccounts','What account portfolio, deal size, customer retention or repeat-business responsibility did you hold?'],
-    ['salesNegotiation','What pricing, discounting, contract or commercial negotiation authority did you have?'],
-    ['salesCollaboration','Which marketing, product, operations or customer-success teams did you work with?'],
-    ['salesOutcomes','Give examples of wins, new accounts, renewals or growth that you can substantiate.']
+    ['salesResults','What sales results can you support, and over what period?']
   ],
   education: [
     ['educationLevel','Which learner age groups, subjects, grades or qualification levels did you teach?'],
@@ -522,13 +516,19 @@ export function getWorkHistoryQuestions(state = {}) {
   const matchedBanks = [...new Set(rules.filter(([, pattern]) => pattern.test(role)).map(([bank]) => bank))];
   const bankNames = matchedBanks.length ? matchedBanks : ['general'];
   const seenFields = new Set();
-  const questions = bankNames.flatMap(bank => WORK_HISTORY_BANKS[bank])
+  const selectedQuestions = bankNames.flatMap(bank => WORK_HISTORY_BANKS[bank])
     .filter(([field]) => {
       if (seenFields.has(field)) return false;
       seenFields.add(field);
       return true;
-    })
-    .map(([field, prompt]) => ({ field, prompt }));
+    });
+  // Keep a professional interview focused. A single bank contributes at most
+  // eight core questions; hybrid roles are also bounded to eight. Retain the
+  // opening context plus the final evidence/authority questions.
+  const focusedQuestions = selectedQuestions.length > 8
+    ? [...selectedQuestions.slice(0, 6), ...selectedQuestions.slice(-2)]
+    : selectedQuestions;
+  const questions = focusedQuestions.map(([field, prompt]) => ({ field, prompt }));
 
   // Work experience includes formal, informal and unpaid routes into work.
   const workArrangementQuestion = {
