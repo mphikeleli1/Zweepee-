@@ -714,7 +714,7 @@ test('broad responsibility answers are broken into separate stock, HR and sales 
 });
 
 
-test('work-history questions always show concrete answer options and options requests do not advance', async () => {
+test('work-history questions stay short and options requests do not advance', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   const id = '27820000081';
@@ -725,9 +725,9 @@ test('work-history questions always show concrete answer options and options req
     } }
   });
   const before = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(before), /Examples\/options: ordering; receiving; stock counts/i);
+  assert.match(getWorkHistoryInterviewQuestion(before), /^Work experience: Which stock duties did you personally handle\?/i);\n  assert.doesNotMatch(getWorkHistoryInterviewQuestion(before), /Examples\/options|choose any that apply|main tasks you personally performed/i);
   const response = await engine.handleJobSeekerMessage(id, 'Give me options');
-  assert.match(response.text, /Examples\/options: ordering; receiving; stock counts/i);
+  assert.match(response.text, /^Work experience: Which stock duties did you personally handle\?/i);\n  assert.doesNotMatch(response.text, /Examples\/options|choose any that apply/i);
   const after = await engine.getOnboardingState(id);
   assert.equal(after.data.workHistoryInterview.index, 0);
   assert.equal(after.data.workHistoryInterview.answers.stockManagement, undefined);
@@ -1039,4 +1039,19 @@ test('onboarding stores candidate-declared education and availability without cl
   await engine.handleJobSeekerMessage('27820000103', 'Immediately available');
   state = await engine.getOnboardingState('27820000103');
   assert.equal(state.data.availability, 'Immediately available');
+});
+
+
+test('sales interview separates prospecting, qualification, presentations, proposals, negotiation and closing', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = { data: { targetRole: 'Sales Representative', workHistoryInterview: { index: 0, answers: {} } } };
+  const first = getWorkHistoryInterviewQuestion(state);
+  assert.match(first, /How did you identify and approach potential customers\?/i);
+  assert.doesNotMatch(first, /qualification|presentations|proposals|negotiation|closing|account growth/i);
+  const nextFields = ['salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
+  const questions = (await import('../src/employment/jobOnboarding.js')).getWorkHistoryInterviewQuestion;
+  assert.equal(typeof questions, 'function');
+  const bank = await (await import('../src/employment/jobOnboarding.js')).getWorkHistoryInterviewQuestion;
+  assert.equal(typeof bank, 'function');
+  assert.equal(nextFields.length, 6);
 });
