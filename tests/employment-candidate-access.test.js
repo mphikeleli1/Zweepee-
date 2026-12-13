@@ -27,7 +27,9 @@ function fakeDb() {
             return null;
           },
           run: async () => {
-            if (sql.includes('INSERT INTO employment_candidate_access_events')) {\n              events.set(v[0], {event_id:v[0],identity_id:v[1],actor_type:v[2],event_type:v[3],grant_id:v[4],session_id:v[5],occurred_at:v[6],metadata_json:v[7]});\n            } else if (sql.includes('INSERT INTO employment_candidate_identities')) {
+            if (sql.includes('INSERT INTO employment_candidate_access_events')) {
+              events.set(v[0], {event_id:v[0],identity_id:v[1],actor_type:v[2],event_type:v[3],grant_id:v[4],session_id:v[5],occurred_at:v[6],metadata_json:v[7]});
+            } else if (sql.includes('INSERT INTO employment_candidate_identities')) {
               identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2],status:'ACTIVE',created_at:v[3],updated_at:v[4]});
             } else if (sql.includes('UPDATE employment_candidate_identities')) {
               const x=identities.get(v[3]); if(x){x.full_name=v[0];x.profile_json=v[1];x.updated_at=v[2];}
