@@ -213,7 +213,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       const industry = cvEvidence(history.industryAndEnvironment);
       const team = cvEvidence(history.teamAndLeadership);
       const responsibilities = cvEvidence(history.responsibilities);
-      const scaleValue = cvEvidence(history.commercialScope);\n      const scale = /(?:\bR\s?\d|\b\d+(?:\.\d+)?\s?%)/i.test(scaleValue) && jp.cvVerification?.commercialTurnover !== true ? '' : scaleValue;
+      const scaleValue = cvEvidence(history.commercialScope);
+      const scale = /(?:\bR\s?\d|\b\d+(?:\.\d+)?\s?%)/i.test(scaleValue) && jp.cvVerification?.commercialTurnover !== true ? '' : scaleValue;
       const controls = cvEvidence(history.financialAndOperationalControl);
       const achievements = cvEvidence(history.achievements);
       lines.push('PROFESSIONAL EXPERIENCE');
