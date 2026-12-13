@@ -2226,7 +2226,8 @@ export default {
               try { activePackRecord = activePackRaw ? JSON.parse(activePackRaw) : null; } catch {}
               const correctionTask = frontDoorTasks.find(task => task.intent === 'APPLICATION_ANSWER_CORRECTION' && task.confidence >= 0.6);
               if (activePackRecord?.awaitingCorrectionIndex && isActiveJourneyAnswer) {
-                const corrected = correctApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingCorrectionIndex, incoming);
+                const correctedQuestionNumber = activePackRecord.awaitingCorrectionIndex;
+                const corrected = correctApplicationPackAnswer(activePackRecord.pack, correctedQuestionNumber, incoming);
                 if (!corrected.success) {
                   employmentReply = 'I could not safely save that replacement answer. Please send the corrected answer in your own words.';
                 } else {
@@ -2234,7 +2235,7 @@ export default {
                   delete activePackRecord.awaitingCorrectionIndex;
                   activePackRecord.reviewedAt = null;
                   await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
-                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${corrected.pack.screeningAnswers.findIndex(item => item.answer === incoming) + 1}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *PACK REVIEWED ${activePackRef}* before approval.`;
+                  employmentReply = `Your replacement answer has been saved exactly as supplied for *Question ${correctedQuestionNumber}*. The previous answer is retained in the private change history. Nothing has been submitted. Please review the updated pack and reply *PACK REVIEWED ${activePackRef}* before approval.`;
                 }
               } else if (correctionTask && activePackRecord?.pack?.screeningAnswers?.length) {
                 const target = correctionTask.entities?.question_number || correctionTask.entities?.question_target || '';

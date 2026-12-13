@@ -224,14 +224,14 @@ export function resolveApplicationPackQuestion(pack = {}, target = '') {
   const questions = Array.isArray(pack.screeningAnswers) ? pack.screeningAnswers : [];
   const value = clean(target).toLowerCase();
   if (!value || !questions.length) return { success: false, reason: 'QUESTION_NOT_FOUND' };
-  const number = value.match(/^(?:question\\s*)?#?([1-9]\\d*)$/i);
+  const number = value.match(/^(?:question\s*)?#?([1-9]\d*)$/i);
   if (number) {
     const index = Number(number[1]) - 1;
     return index < questions.length
       ? { success: true, questionNumber: index + 1, question: questions[index].question }
       : { success: false, reason: 'QUESTION_NOT_FOUND' };
   }
-  const normal = (text) => clean(text).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  const normal = (text) => clean(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const needle = normal(value);
   const matches = questions.map((item, index) => ({ item, index, question: normal(item.question) }))
     .filter(({ question }) => question.includes(needle) || needle.includes(question));
