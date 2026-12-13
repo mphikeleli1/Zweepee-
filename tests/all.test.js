@@ -1764,9 +1764,10 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   await sessionEngine.handleIncomingMessage(waId, 'Sandton');
   await sessionEngine.handleIncomingMessage(waId, 'Kagiso');
 
-  const session = await sessionEngine.getSession(waId);
-  session.pendingPublicRestaurantBrand = 'kfc';
-  await sessionEngine.saveSession(waId, session);
+  const kfcPrompt = await sessionEngine.handleIncomingMessage(waId, 'Kfc');
+  assert.match(kfcPrompt.text, /which suburb and city/i);
+  const pending = await sessionEngine.getSession(waId);
+  assert.equal(pending.pendingPublicRestaurantBrand, 'kfc');
 
   const message = 'I need someone to fix a leaking tap';
   sessionEngine._lastAiInterpretation = {
