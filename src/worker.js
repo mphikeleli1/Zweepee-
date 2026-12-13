@@ -1555,6 +1555,11 @@ export default {
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A resend is retrieval only. Never silently regenerate a replacement
             // CV or reset its review status when the original artifact is missing.
+            // Only an explicitly approved active CV may be resent; pending review
+            // drafts (including legacy raw intake exports) are never delivered here.
+            if (onboardingState.data?.cvApproval !== 'APPROVED') {
+              employmentReply = 'Your current CV is not approved for use yet, so I will not resend it. Send *regenerate my CV* to prepare a clean review draft, then approve it before requesting a copy.';
+            } else {
             const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
             const resumeStore = getCvStorage(env);
             const savedCv = savedCvKey.startsWith('candidate-cv/')
@@ -1579,6 +1584,7 @@ export default {
                 console.error('[employment-cv] saved CV resend failed:', error?.message || 'unknown error');
                 employmentReply = 'I could not resend your saved CV PDF just now. Your saved profile and CV review status have not been changed.';
               }
+            }
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
