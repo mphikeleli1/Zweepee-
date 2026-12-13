@@ -455,6 +455,22 @@ test('AI active journey: mixed requests and partial evidence cannot advance a pe
 });
 
 
+test('AI does not force a new request into an active yes/no/depends question', async () => {
+  let receivedMessages;
+  const env = { AI: { run: async (_model, args) => {
+    receivedMessages = args.messages;
+    return { response: JSON.stringify({ language: 'en', tasks: [
+      { intent: 'TRADES_HIRE', summary: 'find a plumber', evidence: 'Find me a plumber', entities: { trade: 'plumber' }, missing: ['location'], confidence: 0.96 }
+    ], active_journey_response: { is_answer: false, evidence: '', answer_value: '' } }) };
+  } } };
+  const result = await interpretMessage(env, 'Find me a plumber', {
+    activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS', answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.interpretation.tasks[0].intent, 'TRADES_HIRE');
+  assert.doesNotMatch(receivedMessages[0].content, /Current conversation state/);
+});
+
 test('AI independently checks an active answer for hidden new requests', async () => {
   const calls = [];
   const env = { AI: { run: async (model) => {
@@ -465,7 +481,7 @@ test('AI independently checks an active answer for hidden new requests', async (
       { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
     ], active_journey_response: { is_answer: false, evidence: '', answer_value: '' } }) };
   } } };
-  const result = await interpretMessage(env, 'I need work and KFC for supper', { activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS', answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  const result = await interpretMessage(env, 'I need work and KFC for supper', { activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS' } });
   assert.equal(result.ok, true);
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.deepEqual(result.interpretation.tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);

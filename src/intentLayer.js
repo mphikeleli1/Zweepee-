@@ -158,9 +158,25 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
 
+function isExplicitChoiceAnswer(userText, allowedValues = []) {
+  const text = String(userText || '').trim().toLowerCase()
+    .replace(/[’']/g, "'").replace(/[.!?,;]+$/g, '').replace(/\s+/g, ' ');
+  const patterns = {
+    yes: /^(yes|y|yeah|yep|yup|i do|i have|i can|i can work weekends?(?: and public holidays)?|i am willing(?: to work weekends?(?: and public holidays)?)?|i'm willing(?: to work weekends?(?: and public holidays)?)?|weekends? (?:are )?(?:fine|okay|ok))$/,
+    no: /^(no|n|nope|i don't|i do not|i have not|i cannot|i can't|i am not willing(?: to work weekends?(?: and public holidays)?)?|i'm not willing(?: to work weekends?(?: and public holidays)?)?|i cannot work weekends?(?: or public holidays)?|i can't work weekends?(?: or public holidays)?|weekends? (?:are )?not possible)$/,
+    depends: /^(depends|maybe|it depends|not sure|sometimes|only sometimes)$/,
+    skip: /^(skip|none|not applicable|n\/?a|prefer not to say|prefer not to disclose)$/
+  };
+  return allowedValues.some(value => patterns[String(value).toLowerCase()]?.test(text));
+}
+
 export async function interpretMessage(env, userText, context = null) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
+  // Only explicit choices may answer constrained onboarding questions. A different
+  // message is classified as a fresh request without changing saved journey state.
+  const choiceContract = context?.activeJourney?.answerContract;
+  if (choiceContract?.type === 'choice' && !isExplicitChoiceAnswer(userText, choiceContract.values || [])) context = null;
   const started = Date.now();
   const primary = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : AI_MODELS[0];
   // Try every configured model in order. A retired or malformed first response
