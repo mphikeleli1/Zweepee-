@@ -320,7 +320,7 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
         commercialTurnover: 'Approximately R9m monthly turnover',
         productRange: 'Approximately 1,000 SKUs',
         grossMargin: 'Approximately 13% gross-profit margin',
-        stockManagement: 'All of the above',
+        stockManagement: 'All th above',
         customerSegments: 'Both',
         salesTargets: 'Give me options',
         dailySalesMonitoring: "I don't know how to answer",
@@ -340,7 +340,7 @@ test('CV compiler excludes raw interview prompts, helper fields, placeholders an
   assert.match(cv, /Approximately R9m monthly turnover/);
   assert.match(cv, /Approximately 1,000 SKUs/);
   assert.match(cv, /Approximately 13% gross-profit margin/);
-  assert.doesNotMatch(cv, /All of the above|Give me options|don't know how to answer|suggested options|Already answered|Raw intake answer|Guided|Personal Scope|123456789|Customer segments: Both/);
+  assert.doesNotMatch(cv, /All (?:of the|th) above|Give me options|don't know how to answer|suggested options|Already answered|Raw intake answer|Guided|Personal Scope|123456789|Customer segments: Both/);
   assert.equal((cv.match(/Led 9 employees, 4 direct reports/g) || []).length, 1);
 });
 
