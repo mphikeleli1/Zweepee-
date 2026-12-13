@@ -42,7 +42,10 @@ export function renderCvPdf(cvText) {
   const name = nonEmpty[0].slice(0, 100);
   const role = (nonEmpty[1] && !SECTION_HEADINGS.has(nonEmpty[1].toUpperCase()) ? nonEmpty[1] : '').slice(0, 120);
   const secondLine = nonEmpty[1] || nonEmpty[0];
-  const rest = input.slice(input.indexOf(secondLine) + 1);\n  const academicDocument = rest.some(line => /^(RESEARCH EXPERIENCE|PEER-REVIEWED PUBLICATIONS|TEACHING EXPERIENCE|RESEARCH FUNDING & GRANTS)$/i.test(line));\n  const bodyFontSize = academicDocument ? 11 : 10.5;\n  const wrapWidth = academicDocument ? 86 : 94;
+  const rest = input.slice(input.indexOf(secondLine) + 1);
+  const academicDocument = rest.some(line => /^(RESEARCH EXPERIENCE|PEER-REVIEWED PUBLICATIONS|TEACHING EXPERIENCE|RESEARCH FUNDING & GRANTS)$/i.test(line));
+  const bodyFontSize = academicDocument ? 11 : 10.5;
+  const wrapWidth = academicDocument ? 86 : 94;
   const pages = [];
   let page = [];
   let y = 0;
