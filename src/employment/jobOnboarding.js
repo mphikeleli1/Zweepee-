@@ -576,6 +576,24 @@ function getGuidedFollowUp(question) {
   return prompt ? { field: field + 'Guided', prompt } : null;
 }
 
+function getResponsibilityAreaProbes(question, answer) {
+  const field = String(question?.field || '');
+  if (!/(Example|coreResponsibilities|roleSpecificWork|roleSpecificEvidence|achievements)/i.test(field) ||
+      /^responsibilityArea_/.test(field)) return [];
+  const value = String(answer || '').toLowerCase();
+  const probes = [];
+  if (/\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
+    probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
+  }
+  if (/\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
+    probes.push({ field: 'responsibilityArea_hr', prompt: 'For HR and staff, did you handle attendance, disciplinary issues, recruitment, training, or staff performance? Which ones did you personally handle?' });
+  }
+  if (/\b(sales|turnover|targets|revenue)\b/.test(value)) {
+    probes.push({ field: 'responsibilityArea_sales', prompt: 'For sales, did you track daily turnover against targets, report results, or take action when sales were behind? Which did you do?' });
+  }
+  return probes;
+}
+
 function getAdaptiveFollowUp(question, answer, profile = {}) {
   const value = String(answer || '').trim();
   if (!value || SKIP.test(value) || /^(no|n|none|not applicable|n\/a)$/i.test(value)) return null;
@@ -817,15 +835,18 @@ export class JobSeekerOnboardingEngine {
       const question = interview.questions[interview.index];
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
+      if (!SKIP.test(input) && !interview.pendingAreaProbes?.length) {
+        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input);
+      }
       const answerWords = input.split(/\s+/).filter(Boolean).length;
       if (!interview.communicationStyleLocked) {
         const factualFields = new Set(['employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment', 'directReports']);
         const yesNoOrUncertain = /^(yes|no|y|n|yeah|yep|nope|sometimes|partly|not sure)$/i.test(input);
         interview.communicationStyle = yesNoOrUncertain || (answerWords <= 2 && !factualFields.has(question.field)) ? 'GUIDED' : 'OPEN';
       }
-      const followUp = interview.communicationStyle === 'GUIDED'
+      const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;\n      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED'
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
-        : getAdaptiveFollowUp(question, input, state.data);
+        : getAdaptiveFollowUp(question, input, state.data));
       interview.index += 1;
       if (followUp && !Object.prototype.hasOwnProperty.call(interview.answers, followUp.field) &&
           !interview.questions.some(item => item.field === followUp.field)) {
