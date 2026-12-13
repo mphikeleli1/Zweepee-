@@ -124,6 +124,7 @@ function getAdaptiveFollowUp(question, answer) {
   const yesOnly = /^(yes|y|yeah|yep|occasionally|sometimes|assisted|helped)$/i.test(value);
   if (yesOnly) {
     const prompts = {
+      teamAndLeadership: 'How many people were in the team, how many reported directly to you, and what did you personally supervise or coordinate?',
       technicalDesign: 'Which specific designs, calculations or technical documents did you personally produce, and which were reviewed or signed off by someone else?',
       standardsAndCodes: 'Name one standard or code you applied and describe how you used it in your work.',
       siteAndDelivery: 'Which site or delivery activities did you personally carry out, and what was your exact responsibility?',

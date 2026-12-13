@@ -374,6 +374,54 @@ test('CV builder renders structured work history without leaking salary or inven
 });
 
 
+test('CV builder includes role-specific engineering and architecture evidence', () => {
+  const engineering = buildCv({
+    name: 'Candidate Engineer',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Civil Engineer',
+      experienceAndSkills: 'Civil engineering project experience',
+      employmentHistory: {
+        employerAndTitle: 'ABC Consulting — Junior Civil Engineer',
+        dates: '2021 to 2024',
+        engineeringDiscipline: 'Civil, structural infrastructure',
+        projectScope: 'Municipal water project; medium-scale pipeline works',
+        technicalDesign: 'Prepared drainage calculations and technical drawings',
+        toolsAndSoftware: 'AutoCAD and Civil 3D',
+        standardsAndCodes: 'Applied project-specific SANS standards',
+        technicalDecisions: 'Prepared recommendations; registered engineer approved design',
+        registrations: 'ECSA Candidate Engineering Technologist'
+      }
+    }
+  });
+  assert.match(engineering, /Engineering discipline and specialisation: Civil, structural infrastructure/);
+  assert.match(engineering, /Technical design and deliverables: Prepared drainage calculations/);
+  assert.match(engineering, /Technical decision-making and sign-off authority: Prepared recommendations; registered engineer approved design/);
+  assert.match(engineering, /Professional registration and credentials: ECSA Candidate Engineering Technologist/);
+
+  const architecture = buildCv({
+    name: 'Candidate Architect',
+    phone: '27820000001',
+    jobProfile: {
+      targetRole: 'Architectural Technologist',
+      experienceAndSkills: 'Architectural design and documentation',
+      employmentHistory: {
+        employerAndTitle: 'Design Studio — Architectural Technologist',
+        dates: '2020 to 2023',
+        projectTypes: 'Residential and commercial',
+        designStages: 'Concept design and construction documentation',
+        designAndDocumentation: 'Prepared floor plans, elevations and schedules',
+        softwareAndMethods: 'Revit and AutoCAD',
+        codesAndApprovals: 'Prepared municipal submission packs',
+        professionalStatus: 'SACAP Candidate Architectural Technologist'
+      }
+    }
+  });
+  assert.match(architecture, /Architecture project types: Residential and commercial/);
+  assert.match(architecture, /Architectural drawings and documentation: Prepared floor plans/);
+  assert.match(architecture, /Professional registration and status: SACAP Candidate Architectural Technologist/);
+});
+
 test('education update saves institution and completion year as supplied without inferring NQF', async () => {
   const { JobSeekerOnboardingEngine, isEducationUpdateCommand } = await import('../src/employment/jobOnboarding.js');
   assert.equal(isEducationUpdateCommand('update my education'), true);
