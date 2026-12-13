@@ -34,6 +34,8 @@ export function getJobSeekerAnswerContract(step) {
   if (step === 'CONSTRAINT_WEEKENDS') return { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] };
   if (step === 'DRIVER_PDP') return { type: 'choice', values: ['yes', 'no', 'skip'] };
   if (step === 'EMPLOYMENT_MANDATE') return { type: 'choice', values: ['yes', 'no', 'skip'] };
+  if (step === 'AWAITING_CV') return { type: 'choice', values: ['yes', 'no', 'skip'] };
+  if (step === 'AWAITING_CV_CONFIRMATION') return { type: 'choice', values: ['cv', 'other'] };
   return { type: 'free_text' };
 }
 
