@@ -12,11 +12,11 @@ const isFact = value => !!clean(value) && !INVALID_ANSWER.test(clean(value)) &&
 
 // Interview answers are evidence for the CV, not CV copy. Never publish coaching,
 // navigation, placeholder, or unqualified yes/no responses as professional content.
-const INTERVIEW_ARTIFACT = /^(?:all(?: of)? (?:the|th)? ?above|give me (?:options|suggested options)|i don't know(?: how to answer)?|i do not know(?: how to answer)?|i don't see suggested options|already answered (?:this )?question|question as already asked|as already asked|yes|no|skip|done|both|exact|typical and exact|not sure|n\\/?a)$/i;
+const INTERVIEW_ARTIFACT = /^(?:all(?: of)? (?:the|th)? ?above|give me (?:options|suggested options)|i don't know(?: how to answer)?|i do not know(?: how to answer)?|i don't see suggested options|already answered (?:this )?question|question as already asked|as already asked|yes|no|skip|done|both|exact|typical and exact|not sure)$/i;
 const cvEvidence = value => {
   const text = clean(value);
   if (!isFact(text) || INTERVIEW_ARTIFACT.test(text)) return '';
-  if (/^(?:give me|help me|guide me|show me|i need options|i can choose|choose from options)\\b/i.test(text)) return '';
+  if (/^(?:give me|help me|guide me|show me|i need options|i can choose|choose from options)\b/i.test(text)) return '';
   return text;
 };
 
