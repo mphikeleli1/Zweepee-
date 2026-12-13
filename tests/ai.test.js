@@ -174,7 +174,10 @@ test('Universal orchestration: tasks carry explicit bindings to existing executi
   assert.equal(nsfas.handler, 'RULEBOOK_FLOW');
   assert.equal(nsfas.ruleBookId, 'NSFAS');
   const trades = resolveOrchestrationRoute('TRADES_HIRE');
-  assert.equal(trades.ruleBookId, 'TRADES');
+  assert.equal(trades.handler, 'TRADES_PROVIDER_SEARCH');
+  assert.equal(trades.dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
+  assert.equal(trades.availability, 'NOT_CONNECTED');
+  assert.equal(trades.ruleBookId, undefined);
   const jobs = resolveOrchestrationRoute('JOB_SEEKING');
   assert.equal(jobs.handler, 'EMPLOYMENT_JOURNEY');
   assert.equal(jobs.availability, 'CONNECTION_CHECKED_AT_RUNTIME');
@@ -193,7 +196,7 @@ test('Universal orchestration: task records preserve the resolved route binding'
 
 test('Universal orchestration: route bindings select concrete existing dispatch adapters', () => {
   assert.equal(resolveOrchestrationRoute('NSFAS').dispatch, 'NSFAS_FLOW');
-  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_QUOTE_FLOW');
+  assert.equal(resolveOrchestrationRoute('TRADES_HIRE').dispatch, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
   assert.equal(resolveOrchestrationRoute('JOB_SEEKING').dispatch, 'JOB_SEEKER_ONBOARDING');
   assert.equal(resolveOrchestrationRoute('CV_REQUEST').dispatch, 'CV_BUILDER');
   assert.equal(resolveOrchestrationRoute('TRAVEL_BOOKING').dispatch, 'TRAVEL_UNAVAILABLE');
