@@ -1385,7 +1385,9 @@ export default {
             employmentReply = currentQuestion
               ? `No problem. I will keep this question open. ${currentQuestion}`
               : 'No problem. Your progress is saved. Please tell me which part of the current question you would like explained.';
-          } else if (cvReviewQueueActive) {
+          } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
+            employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
+          } else if (cvReviewQueueActive && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
