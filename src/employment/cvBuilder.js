@@ -145,10 +145,14 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.professionalWebsite)) contact.push('Professional website: ' + clean(jp.professionalWebsite));
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
+  const skillsSummary = prepared.skills.length
+    ? 'Knowledge of ' + (prepared.skills.length === 1 ? prepared.skills[0].toLowerCase() :
+      prepared.skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + prepared.skills[prepared.skills.length - 1].toLowerCase())
+    : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) :
-    [prepared.experience, qualification ? 'Qualification: ' + qualification + '.' : '',
-      role ? 'Seeking a ' + role + ' opportunity.' : ''].filter(Boolean).join(' ');
+    [prepared.experience, skillsSummary, qualification ? 'Qualification: ' + qualification + '.' : '',
+      role ? 'Seeking a ' + role + ' opportunity.' : ''].filter(Boolean).join(' ').replace(/\\. Knowledge/i, ' and knowledge');
   if (profile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', profile, '');
 
   if (academic) {
