@@ -151,7 +151,7 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
   assert.match(cv, /- Stock control/);
   assert.match(cv, /- Reconciliation/);
   assert.match(cv, /- Basic human resources/);
-  assert.match(cv, /Holds a BCom degree\./);
+  assert.match(cv, /Qualification: BCom degree/);
   assert.match(cv, /Seeking a Store supervisor opportunity\./);
   assert.match(cv, /Availability: Immediately; I’m flexible/);
   assert.doesNotMatch(cv, /Salary expectation|R50K/);
