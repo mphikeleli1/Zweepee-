@@ -938,37 +938,37 @@ test('CV quality audit gives targeted confirmation checks for claims needing evi
 });
 
 
-test('onboarding records qualification confirmation only when an exact award is stated and records explicit availability', async () => {
+test('onboarding stores candidate-declared education and availability without claiming external verification', async () => {
   const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   await engine.saveOnboardingState('27820000101', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000101', 'University of Johannesburg');
   let state = await engine.getOnboardingState('27820000101');
-  assert.equal(state.data.cvVerification.qualification, false);
+  assert.equal(state.data.qualification, 'University of Johannesburg');
 
   await engine.saveOnboardingState('27820000104', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000104', 'I have a degree');
   state = await engine.getOnboardingState('27820000104');
-  assert.equal(state.data.cvVerification.qualification, false, 'generic degree wording must not verify an exact award');
+  assert.equal(state.data.qualification, 'I have a degree', 'the candidate wording is retained without inventing a specific award');
 
   await engine.saveOnboardingState('27820000105', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000105', 'BCom degree');
   state = await engine.getOnboardingState('27820000105');
-  assert.equal(state.data.cvVerification.qualification, true, 'a candidate naming their BCom is sufficient for CV preparation');
+  assert.equal(state.data.qualification, 'BCom degree', 'a named qualification is retained as candidate-declared information');
 
   await engine.saveOnboardingState('27820000106', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000106', 'I am currently studying towards a BCom at UJ');
   state = await engine.getOnboardingState('27820000106');
-  assert.equal(state.data.cvVerification.qualification, true, 'an in-progress BCom must be accepted as candidate-declared CV information');
+  assert.equal(state.data.qualification, 'I am currently studying towards a BCom at UJ', 'in-progress study is retained as candidate-declared information');
   assert.match(state.data.qualification, /currently studying towards a BCom/i);
 
   await engine.saveOnboardingState('27820000102', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000102', 'BCom degree, University of Johannesburg, completed in 2019');
   state = await engine.getOnboardingState('27820000102');
-  assert.equal(state.data.cvVerification.qualification, true);
+  assert.equal(state.data.qualification, 'BCom degree, University of Johannesburg, completed in 2019');
 
   await engine.saveOnboardingState('27820000103', { step: 'AVAILABILITY', data: {} });
   await engine.handleJobSeekerMessage('27820000103', 'Immediately available');
   state = await engine.getOnboardingState('27820000103');
-  assert.equal(state.data.cvVerification.availability, true);
+  assert.equal(state.data.availability, 'Immediately available');
 });
