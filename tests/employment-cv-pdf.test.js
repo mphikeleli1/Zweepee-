@@ -874,6 +874,15 @@ test('CV compiler includes candidate-declared qualification and availability wit
     }
   });
   assert.doesNotMatch(institutionOnly, /University of Johannesburg/);
+  const genericDegree = buildCv({
+    name: 'Candidate',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail store operations',
+      qualification: 'I have a degree'
+    }
+  });
+  assert.doesNotMatch(genericDegree, /I have a degree|EDUCATION/);
 });
 
 test('CV compiler includes candidate-declared commercial, target and HR claims without external verification', () => {
