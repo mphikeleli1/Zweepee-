@@ -455,6 +455,7 @@ test('CV builder renders structured work history without leaking salary or inven
     jobProfile: {
       targetRole: 'Store Supervisor',
       experienceAndSkills: 'Retail management and FMCG wholesale operations',
+      cvVerification: { grossMargin: true, targetPerformance: true, commercialTurnover: true, salesTargetResponsibility: true },
       employmentHistory: {
         employerAndTitle: 'Bexzone — Department Manager',
         dates: '2020 to 2022',
