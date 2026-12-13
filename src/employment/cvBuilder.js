@@ -68,13 +68,12 @@ export function getCvMissingFields(jobProfile = {}) {
 const ACADEMIC_FIELDS = [
   ['RESEARCH EXPERIENCE', 'researchExperience'],
   ['RESEARCH INTERESTS & METHODS', 'researchInterests'],
-  ['TEACHING EXPERIENCE', 'teachingExperience'],
   ['PEER-REVIEWED PUBLICATIONS', 'peerReviewedPublications'],
   ['BOOKS & BOOK CHAPTERS', 'booksAndChapters'],
   ['WORKS IN PROGRESS', 'worksInProgress'],
+  ['FUNDING, SCHOLARSHIPS & AWARDS', 'grants'],
   ['CONFERENCE PRESENTATIONS & INVITED TALKS', 'presentations'],
-  ['RESEARCH FUNDING & GRANTS', 'grants'],
-  ['HONOURS & AWARDS', 'awards'],
+  ['TEACHING EXPERIENCE', 'teachingExperience'],
   ['ACADEMIC SERVICE & LEADERSHIP', 'academicService'],
   ['EDITORIAL & PEER-REVIEW ACTIVITIES', 'editorialActivities'],
   ['PROFESSIONAL MEMBERSHIPS', 'memberships'],
@@ -125,7 +124,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
   const academicCv = jp.academicCv && typeof jp.academicCv === 'object' ? jp.academicCv : {};
   const academic = variant === 'academic' ||
-    /\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|academic|faculty|principal investigator)\b/i.test(role);
+    /\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|researcher|research director|academic|faculty|principal investigator)\b/i.test(role);
   const doctoral = isAcademicCandidate(jp, role);
   const rawExperience = isFact(extras.experienceAndSkills) ? extras.experienceAndSkills :
     isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
