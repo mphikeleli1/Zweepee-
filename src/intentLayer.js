@@ -48,13 +48,16 @@ export function buildMessages(userText, context = null) {
     `Allowed intents: ${INTENT_WHITELIST.join(', ')}.`,
     'Words ending like "-ni", "esi-", "e-" in Zulu often mean "at/in" a place (esibhedlela = at the hospital): that is a place, not a person.',
     'Reply with JSON only, no other text, in exactly this shape:',
-    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"evidence":"","answer_value":""},"clarifying_question":null}',
-    'When an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
+    '{"language":"en","tasks":[{"intent":"FOOD_GROCERY_ORDER","summary":"short plain description","evidence":"exact words from the message","entities":{"item":"...","store":"...","recipient":"...","place":"..."},"missing":["what you still need to ask the user"],"confidence":0.0}],"active_journey_response":{"is_answer":false,"is_help_request":false,"evidence":"","answer_value":""},"clarifying_question":null}',
+    'When an active journey is supplied in context, recognise natural-language requests for help, explanation, examples, simpler wording, or answer guidance even when the user does not use a fixed phrase. For a help request, set active_journey_response.is_help_request=true, copy the entire message into evidence, set is_answer=false, and return tasks=[] unless the message also contains a separate request. Do not treat the help request as an answer and do not advance the journey. The application will repeat or explain the current question using its deterministic question guidance.\nWhen an active journey is supplied in context, compare the entire latest message with its exact current question. A message can advance that journey only if it is entirely an answer and contains no separate request. Copy the entire message verbatim into evidence, not just a fragment. If the question includes an answer contract of type choice, map the user\'s meaning to exactly one allowed answer_value from that contract; do not guess. If the message contains any separate request, classify it as a task and set is_answer=false. Never force a new request into the active journey.',
     'When the active journey response is_answer=true, tasks MUST be an empty array. Do not also classify a genuine answer as OTHER or SMALL_TALK_GREETING. If the message contains any new request, tasks MUST contain each new request and is_answer MUST be false.',
     `Active journey context: ${context?.activeJourney ? JSON.stringify(context.activeJourney) : 'none'}.`,
     'Use entities only for things the user actually said. Put what is unknown in "missing". confidence is 0 to 1. language is an ISO code like en, zu, xh, af, st, tn.',
     'CV requests are ordinary natural-language requests, not fixed commands. Classify requests to create, send, view, edit, change, update, improve, correct, rewrite, tailor, shorten, expand, or format a CV/resume as CV_REQUEST. Understand phrases such as "change my CV", "fix my CV", "make my CV better", "add my latest job", "remove that qualification", "put my new number on it", "make it professional", "send my CV", and equivalent slang or South African languages. Do not require the user to say "edit my CV".',
     'For CV_REQUEST, preserve the exact requested operation in entities.operation and any explicitly named section or change in entities.section or entities.change. Ask only for information needed to make the requested change. Never invent work history, qualifications, skills, dates, or contact details. Show the revised CV for user review and explicit approval before treating it as final or sharing it.',
+    'Distinguish CV delivery from CV editing and CV rebuilding. "Send my CV again", "resend my CV", "I need another copy" or equivalent means retrieve and send the existing approved CV; it does NOT mean edit or regenerate it. "Change my CV", "fix my CV", "make my CV better", "rewrite my CV" or equivalent means a requested update and must NOT be treated as a delivery request. "Make me a new CV", "rebuild my CV" or "regenerate my CV" means create a fresh review draft from the saved candidate profile. Preserve this operation distinction in entities.operation; never infer that a new draft is approved or may be shared.',
+    'If the user asks to send a CV but there is no approved CV available, explain that and offer to prepare a new review draft; do not silently generate and send one.',
+
     'Example input: "Please change my CV and add my new job at Shoprite"',
     'Example output: {"language":"en","tasks":[{"intent":"CV_REQUEST","summary":"update CV with a new Shoprite job","evidence":"change my CV and add my new job at Shoprite","entities":{"operation":"change and add work history","section":"work experience","change":"new job at Shoprite"},"missing":["job title","dates","main duties"],"confidence":0.98}],"clarifying_question":"What was your job title, when did you work there, and what were your main duties?"}',
     'Example input: "My CV has the wrong phone number, fix it"',
@@ -139,10 +142,11 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   }
   const lang = str(parsed.language, 8).toLowerCase();
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
-    ? { is_answer: parsed.active_journey_response.is_answer === true, evidence: str(parsed.active_journey_response.evidence, 200) }
+    ? { is_answer: parsed.active_journey_response.is_answer === true, is_help_request: parsed.active_journey_response.is_help_request === true, evidence: str(parsed.active_journey_response.evidence, 200) }
     : { is_answer: false, evidence: '' };
   if (userText !== undefined && (!journeyResponse.evidence || compact(userText) !== compact(journeyResponse.evidence))) {
     journeyResponse.is_answer = false;
+    journeyResponse.is_help_request = false;
     journeyResponse.evidence = '';
   }
   // A message classified as a new task must never also advance the active journey.
@@ -154,7 +158,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     else journeyResponse.answer_value = value;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
-  if (!kept.length && !journeyResponse.is_answer) return null;
+  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request) return null;
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
 
@@ -192,8 +196,8 @@ export async function interpretMessage(env, userText, context = null) {
         model: 'deterministic-choice'
       };
     }
-    // A non-choice message is a fresh request, never an onboarding answer.
-    context = null;
+    // Keep journey context so the model can distinguish a help request from
+    // a new task. Only an exact allowed choice can advance deterministically.
   }
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   const started = Date.now();

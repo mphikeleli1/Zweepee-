@@ -78,10 +78,10 @@ test('CV replacement command recognises only explicit replacement requests', asy
 });
 
 test('CV delivery command recognises explicit requests without matching unrelated messages', () => {
-  for (const command of ['send my CV', 'Send my cv', 'send CV', 'generate my CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV']) {
+  for (const command of ['send my CV', 'Send my cv', 'send CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV', 'send my CV again', 'send my CV again please', 'can you send me my CV again', 'I need another copy of my CV']) {
     assert.equal(isCvDeliveryCommand(command), true, command);
   }
-  for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume']) {
+  for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume', 'make me a new CV']) {
     assert.equal(isCvDeliveryCommand(message), false, message);
   }
 });
@@ -181,6 +181,25 @@ test('CV quality audit blocks missing essentials and flags unverified education 
   assert.ok(result.issues.some(issue => issue.code === 'NQF_LEVEL_UNVERIFIED'));
 });
 
+test('CV quality audit hard-blocks raw interview transcripts and internal intake dumps', () => {
+  const raw = auditCvQuality({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: { targetRole: 'Store Manager', experienceAndSkills: 'Retail operations' },
+    cvText: 'Candidate\\nStore Manager\\nWork experience (54/66): Which HRIS, payroll, ATS or workforce analytics systems did you use?\\nGive me options\\nworkHistoryInterview'
+  });
+  assert.equal(raw.passed, false);
+  assert.ok(raw.issues.some(issue => issue.code === 'RAW_INTERVIEW_INTAKE_CONTENT' && issue.severity === 'blocker'));
+
+  const professional = auditCvQuality({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: { targetRole: 'Store Manager', experienceAndSkills: 'Retail operations' },
+    cvText: 'Candidate\\nStore Manager\\nPROFESSIONAL SUMMARY\\nRetail operations professional.\\nPROFESSIONAL EXPERIENCE\\nStore Manager\\nEDUCATION\\nBCom'
+  });
+  assert.ok(!professional.issues.some(issue => issue.code === 'RAW_INTERVIEW_INTAKE_CONTENT'));
+});
+
 test('CV quality audit catches salary leakage, reversed dates and missing contact essentials', () => {
   const result = auditCvQuality({
     name: 'Test Candidate',
@@ -228,6 +247,10 @@ test('CV regeneration command is explicit and does not confuse retrieval with re
   assert.equal(isCvRegenerationCommand('regenerate my CV'), true);
   assert.equal(isCvRegenerationCommand('rebuild cv'), true);
   assert.equal(isCvRegenerationCommand('update my cv draft'), true);
+  for (const command of ['change my CV', 'fix my CV', 'make my CV better', 'make me a new CV', 'rewrite my CV', 'refresh my CV', 'generate my CV']) {
+    assert.equal(isCvRegenerationCommand(command), true, command);
+  }
+  assert.equal(isCvRegenerationCommand('send my cv again'), false);
   assert.equal(isCvRegenerationCommand('send my cv'), false);
   assert.equal(isCvRegenerationCommand('CV APPROVED'), false);
 });
