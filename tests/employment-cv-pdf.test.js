@@ -591,3 +591,28 @@ test('work-history interview lets candidates switch between guided prompts and t
   assert.equal(automaticState.data.workHistoryInterview.answers.stockManagement, 'Yes');
   assert.equal(automaticState.data.workHistoryInterview.questions[1].field, 'stockManagementGuided');
 });
+
+
+test('broad responsibility answers are broken into separate stock, HR and sales questions', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000073';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'coreResponsibilitiesExample', prompt: 'Give an example of your responsibilities.' }]
+    } }
+  });
+
+  await engine.handleJobSeekerMessage(id, 'I supervised stock, checked HR issues, and tracked daily sales.');
+  let state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For stock, which duties did you personally handle/i);
+
+  await engine.handleJobSeekerMessage(id, 'Ordering, receiving and stock counts');
+  state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For HR and staff, did you handle attendance/i);
+
+  await engine.handleJobSeekerMessage(id, 'Attendance and disciplinary issues');
+  state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For sales, did you track daily turnover/i);
+});
