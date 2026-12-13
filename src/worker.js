@@ -1731,28 +1731,36 @@ export default {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
             } else {
               onboardingState.data ||= {};
-              if (onboardingState.data.pendingCvObjectKey) {
-                onboardingState.data.previousCvObjectKey = onboardingState.data.cvObjectKey || null;
-                onboardingState.data.previousCvFileName = onboardingState.data.cvFileName || null;
-                onboardingState.data.cvObjectKey = onboardingState.data.pendingCvObjectKey;
-                onboardingState.data.cvFileName = onboardingState.data.pendingCvFileName || 'mrAI-CV.pdf';
-                onboardingState.data.cvGeneratedAt = onboardingState.data.pendingCvGeneratedAt || Date.now();
-                onboardingState.data.pendingCvObjectKey = null;
-                onboardingState.data.pendingCvFileName = null;
-                onboardingState.data.pendingCvApproval = 'APPROVED';
-                onboardingState.data.pendingCvApprovedAt = Date.now();
+              const hasPendingReplacement = !!onboardingState.data.pendingCvObjectKey &&
+                onboardingState.data.pendingCvApproval === 'PENDING_REVIEW';
+              const hasInitialReviewDraft = !!onboardingState.data.cvObjectKey &&
+                onboardingState.data.cvApproval === 'PENDING_REVIEW';
+              if (!hasPendingReplacement && !hasInitialReviewDraft) {
+                employmentReply = 'There is no CV draft awaiting your approval. Your saved CV status has not changed. Send *regenerate my CV* if you want a new review draft.';
+              } else {
+                if (hasPendingReplacement) {
+                  onboardingState.data.previousCvObjectKey = onboardingState.data.cvObjectKey || null;
+                  onboardingState.data.previousCvFileName = onboardingState.data.cvFileName || null;
+                  onboardingState.data.cvObjectKey = onboardingState.data.pendingCvObjectKey;
+                  onboardingState.data.cvFileName = onboardingState.data.pendingCvFileName || 'mrAI-CV.pdf';
+                  onboardingState.data.cvGeneratedAt = onboardingState.data.pendingCvGeneratedAt || Date.now();
+                  onboardingState.data.pendingCvObjectKey = null;
+                  onboardingState.data.pendingCvFileName = null;
+                  onboardingState.data.pendingCvApproval = 'APPROVED';
+                  onboardingState.data.pendingCvApprovedAt = Date.now();
+                }
+                onboardingState.data.cvApproval = 'APPROVED';
+                onboardingState.data.cvApprovedAt = Date.now();
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await employment.updateCandidateProfile(sender, {
+                  cvObjectKey: onboardingState.data.cvObjectKey || null,
+                  cvFileName: onboardingState.data.cvFileName || null,
+                  cvGeneratedAt: onboardingState.data.cvGeneratedAt || null,
+                  cvApproval: 'APPROVED', cvApprovedAt: onboardingState.data.cvApprovedAt,
+                  pendingCvObjectKey: null, pendingCvFileName: null, pendingCvApproval: 'APPROVED'
+                });
+                employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
               }
-              onboardingState.data.cvApproval = 'APPROVED';
-              onboardingState.data.cvApprovedAt = Date.now();
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              await employment.updateCandidateProfile(sender, {
-                cvObjectKey: onboardingState.data.cvObjectKey || null,
-                cvFileName: onboardingState.data.cvFileName || null,
-                cvGeneratedAt: onboardingState.data.cvGeneratedAt || null,
-                cvApproval: 'APPROVED', cvApprovedAt: onboardingState.data.cvApprovedAt,
-                pendingCvObjectKey: null, pendingCvFileName: null, pendingCvApproval: 'APPROVED'
-              });
-              employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
           } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
             if (hasSavedJobState) {
