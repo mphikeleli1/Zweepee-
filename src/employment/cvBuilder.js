@@ -267,7 +267,10 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         siteAndContractAdminDetail: 'Site and contract-administration authority',
         clientAndStakeholders: 'Client and stakeholder engagement',
         architectureOutcomes: 'Architecture and project outcomes',
-        professionalStatus: 'Professional registration and status'
+        professionalStatus: 'Professional registration and status',
+        hrWorkforceScope: 'HR workforce scope',
+        hrEmployeeRelations: 'Employee relations',
+        hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
       for (const [field, label] of Object.entries(detailLabels)) {
         const value = cvEvidence(history[field]);
