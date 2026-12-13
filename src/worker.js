@@ -2184,6 +2184,7 @@ export default {
                     ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
                     : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
+                              }
               } else if (approveMatch) {
               const ref = approveMatch[2].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
