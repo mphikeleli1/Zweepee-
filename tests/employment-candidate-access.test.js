@@ -17,7 +17,8 @@ function fakeDb() {
             if (sql.includes('FROM employment_candidate_identities')) { const x=identities.get(v[0]); return x ? {...x} : v[0] === 'identity_test' ? {identity_id:v[0],full_name:'Test Candidate',profile_json:'{}',status:'ACTIVE'} : null; }
             if (sql.includes('FROM employment_assisted_sessions')) return sessions.get(v[0]) || null;
             if (sql.includes('FROM employment_assisted_access_grants')) return grants.get(v[0]) || null;
-            if (sql.includes('FROM employment_candidate_cv_documents')) { const x=documents.get(v[1]); return x && x.identity_id===v[0] && (!sql.includes("status='APPROVED'") || x.status==='APPROVED') ? {...x} : null; }\n            if (sql.includes('FROM employment_candidate_recovery_credentials')) {
+            if (sql.includes('FROM employment_candidate_cv_documents')) { const x=documents.get(v[1]); return x && x.identity_id===v[0] && (!sql.includes("status='APPROVED'") || x.status==='APPROVED') ? {...x} : null; }
+            if (sql.includes('FROM employment_candidate_recovery_credentials')) {
               return [...credentials.values()].find(x => x.identity_id === v[0] && x.secret_hash === v[1] && !x.revoked_at) || null;
             }
             if (sql.includes('FROM employment_cv_print_grants')) {
@@ -43,7 +44,15 @@ function fakeDb() {
               }
             } else if (sql.includes('INSERT INTO employment_assisted_access_grants')) {
               grants.set(v[0], { grant_id:v[0], identity_id:v[1], helper_contact_hash:v[2], scopes_json:v[3], consent_text:v[4], granted_at:v[5], expires_at:v[6], status:'ACTIVE' });
-            } else if (sql.includes('INSERT INTO employment_candidate_cv_documents')) {\n              documents.set(v[0], {document_id:v[0],identity_id:v[1],document_object_key:v[2],document_version:v[3],status:v[4],created_at:v[5]});\n            } else if (sql.includes('UPDATE employment_candidate_cv_documents') && sql.includes('CASE WHEN document_id=?')) {\n              const target=documents.get(v[0]); if(!target || target.identity_id!==v[3] || target.status!=='PENDING_REVIEW') return {meta:{changes:0}};\n              let changes=0; for(const x of documents.values()) if(x.identity_id===v[3] && x.status==='APPROVED'){x.status='SUPERSEDED';changes++;}\n              target.status='APPROVED';target.approved_at=v[2];changes++;return {meta:{changes}};\n            } else if (sql.includes("SET status='REJECTED'")) {\n              const x=documents.get(v[2]); if(x&&x.identity_id===v[1]&&x.status==='PENDING_REVIEW'){x.status='REJECTED';x.rejected_at=v[0];return {meta:{changes:1}};} return {meta:{changes:0}};\n            } else if (sql.includes('INSERT INTO employment_candidate_recovery_credentials')) {
+            } else if (sql.includes('INSERT INTO employment_candidate_cv_documents')) {
+              documents.set(v[0], {document_id:v[0],identity_id:v[1],document_object_key:v[2],document_version:v[3],status:v[4],created_at:v[5]});
+            } else if (sql.includes('UPDATE employment_candidate_cv_documents') && sql.includes('CASE WHEN document_id=?')) {
+              const target=documents.get(v[0]); if(!target || target.identity_id!==v[3] || target.status!=='PENDING_REVIEW') return {meta:{changes:0}};
+              let changes=0; for(const x of documents.values()) if(x.identity_id===v[3] && x.status==='APPROVED'){x.status='SUPERSEDED';changes++;}
+              target.status='APPROVED';target.approved_at=v[2];changes++;return {meta:{changes}};
+            } else if (sql.includes("SET status='REJECTED'")) {
+              const x=documents.get(v[2]); if(x&&x.identity_id===v[1]&&x.status==='PENDING_REVIEW'){x.status='REJECTED';x.rejected_at=v[0];return {meta:{changes:1}};} return {meta:{changes:0}};
+            } else if (sql.includes('INSERT INTO employment_candidate_recovery_credentials')) {
               credentials.set(v[0], { credential_id:v[0], identity_id:v[1], secret_hash:v[2], issued_at:v[3], revoked_at:null });
             } else if (sql.includes('INSERT INTO employment_cv_print_grants')) {
               const credential=[...credentials.values()].find(x=>x.identity_id===v[1]&&!x.revoked_at);
