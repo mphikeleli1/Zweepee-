@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { saveJobResume, extractDocxText, extractLegacyDocText } from '../src/employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from '../src/employment/cvProfileExtraction.js';
+import { buildCv } from '../src/employment/cvBuilder.js';
 
 function makeStoredZip(name, value) {
   const encoder = new TextEncoder();
@@ -145,4 +146,22 @@ test('CV-only confirmation attaches the original without importing extracted con
   assert.equal(profile.email, undefined);
   assert.equal(profile.experienceAndSkills, undefined);
   assert.equal(profile.resumeObjectKey, 'job-resumes/private/original.pdf');
+});
+
+
+test('confirmed extracted skills appear under the CV skills heading, not as work history', () => {
+  const cv = buildCv({
+    name: 'Candidate Example',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'Retail supervisor with stock-control experience.',
+      skills: 'Excel, payroll, inventory management'
+    }
+  });
+  assert.match(cv, /KEY SKILLS/);
+  assert.match(cv, /- Excel/);
+  assert.match(cv, /- payroll/);
+  assert.match(cv, /RELEVANT EXPERIENCE/);
+  assert.doesNotMatch(cv, /RELEVANT EXPERIENCE\\nSkills:/);
 });
