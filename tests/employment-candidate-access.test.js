@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowedAssistedScopes, createCandidateIdentity, createAssistedAccessSession, verifyAssistedAccessSession, endAssistedAccessSession, createAssistedAccessGrant, verifyAssistedAccessGrant,
+  allowedAssistedScopes, getCandidateIdentityProfile, updateCandidateIdentityProfile, createCandidateIdentity, createAssistedAccessSession, verifyAssistedAccessSession, endAssistedAccessSession, createAssistedAccessGrant, verifyAssistedAccessGrant,
   revokeAssistedAccessGrant, issueCandidateRecoveryCredential,
   createCvPrintGrant, consumeCvPrintGrant
 } from '../src/employment/candidateAccess.js';
@@ -14,7 +14,7 @@ function fakeDb() {
       return { bind(...v) {
         return {
           first: async () => {
-            if (sql.includes('FROM employment_candidate_identities')) return v[0] === 'identity_test' || identities.has(v[0]) ? { identity_id: v[0] } : null;
+            if (sql.includes('FROM employment_candidate_identities')) { const x=identities.get(v[0]); return x ? {...x} : v[0] === 'identity_test' ? {identity_id:v[0],full_name:'Test Candidate',profile_json:'{}',status:'ACTIVE'} : null; }
             if (sql.includes('FROM employment_assisted_sessions')) return sessions.get(v[0]) || null;
             if (sql.includes('FROM employment_assisted_access_grants')) return grants.get(v[0]) || null;
             if (sql.includes('FROM employment_candidate_recovery_credentials')) {
@@ -28,7 +28,9 @@ function fakeDb() {
           },
           run: async () => {
             if (sql.includes('INSERT INTO employment_candidate_identities')) {
-              identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2]});
+              identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2],status:'ACTIVE',created_at:v[3],updated_at:v[4]});
+            } else if (sql.includes('UPDATE employment_candidate_identities')) {
+              const x=identities.get(v[3]); if(x){x.full_name=v[0];x.profile_json=v[1];x.updated_at=v[2];}
             } else if (sql.includes('INSERT INTO employment_assisted_sessions')) {
               sessions.set(v[0], {session_id:v[0],grant_id:v[1],identity_id:v[2],helper_contact_hash:v[3],started_at:v[4],expires_at:v[5],status:'ACTIVE'});
             } else if (sql.includes("SET status='ENDED'")) {
@@ -117,4 +119,30 @@ test('assisted sessions are bound to helper and candidate and expire or end', as
   assert.equal((await endAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000'})).status,'CANDIDATE_CONFIRMATION_REQUIRED');
   assert.equal((await endAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000',candidateConfirmed:true})).success,true);
   assert.equal((await verifyAssistedAccessSession({db,sessionId:session.sessionId,helperPhone:'27820000000'})).status,'SESSION_NOT_ACTIVE');
+});
+
+test('candidate profile can be saved and retrieved without any phone contact', async () => {
+  const db=fakeDb();
+  const created=await createCandidateIdentity({db,fullName:'Nomsa Candidate'});
+  const saved=await updateCandidateIdentityProfile({db,identityId:created.identityId,profilePatch:{
+    targetRole:'Community Health Worker',locationAndTransport:'Soweto',experienceAndSkills:'Community outreach and record keeping'
+  }});
+  assert.equal(saved.success,true);
+  const loaded=await getCandidateIdentityProfile({db,identityId:created.identityId});
+  assert.equal(loaded.profile.targetRole,'Community Health Worker');
+  assert.equal(loaded.profile.locationAndTransport,'Soweto');
+  assert.equal(loaded.fullName,'Nomsa Candidate');
+});
+
+test('candidate profile updates cannot change consent, CV approval or recovery secrets', async () => {
+  const db=fakeDb();
+  const created=await createCandidateIdentity({db,fullName:'Protected Candidate'});
+  const saved=await updateCandidateIdentityProfile({db,identityId:created.identityId,profilePatch:{
+    targetRole:'Driver',applicationMandate:true,cvApproval:'APPROVED',recoverySecret:'do-not-save',experienceAndSkills:'Code 10 driving'
+  }});
+  assert.equal(saved.success,true);
+  assert.equal(saved.profile.applicationMandate,undefined);
+  assert.equal(saved.profile.cvApproval,undefined);
+  assert.equal(saved.profile.recoverySecret,undefined);
+  assert.equal(saved.profile.targetRole,'Driver');
 });
