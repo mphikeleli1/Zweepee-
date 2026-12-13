@@ -966,6 +966,7 @@ export default {
           let inboundEventClaim = null;
           let inboundPhase = 'SAFE_PREPARATION';
           let inboundProvider = providerType;
+          const inboundStartedAt = Date.now();
           let inboundMessageIdForOutcome = null;
           const inboundResponse = async (...args) => {
             if (inboundEventClaim?.token && inboundProvider && inboundMessageIdForOutcome) {
@@ -1154,6 +1155,7 @@ export default {
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent) {
+          const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
@@ -1169,6 +1171,7 @@ export default {
           } else {
             frontDoorAiFailure = 'AI binding not configured';
           }
+          console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
@@ -1603,7 +1606,9 @@ export default {
         if (frontDoorInterpretation?.ok) {
           sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
         }
+        const sessionStartedAt = Date.now();
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
+        console.log(`[whatsapp-timing] stage=session provider=${providerType} duration_ms=${Date.now() - sessionStartedAt}`);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
           console.error(`[greenapi-webhook] empty reply for message; sending fallback`);
@@ -1646,7 +1651,9 @@ export default {
             imageUrl: new URL('/assets/mrai-logo.jpg', request.url).href
           };
         }
+        const outboundStartedAt = Date.now();
         const outboundDispatch = await transportAdapter.sendMessage(sender, screenResponse);
+        console.log(`[whatsapp-timing] stage=send provider=${providerType} duration_ms=${Date.now() - outboundStartedAt} total_ms=${Date.now() - inboundStartedAt}`);
         // Messages released by the Sentinel gate (only ever after the owner typed YES)
         if (Array.isArray(screenResponse.outbound)) {
           for (const o of screenResponse.outbound.slice(0, 1)) {
