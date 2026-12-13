@@ -45,8 +45,19 @@ import { saveJobResume } from './employment/resumeStorage.js';
 import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
+import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
+
+async function findEmploymentCandidateIdentityId(db, phone) {
+  const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+  if (!db?.prepare || !phoneNumber) return null;
+  const row = await db.prepare(`SELECT i.identity_id
+    FROM employment_candidate_identities i
+    JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
+    WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
+  return row?.identity_id || null;
+}
 
 async function constantTimeSecretMatch(expected, supplied) {
   if (typeof expected !== 'string' || expected.length < 24 || typeof supplied !== 'string') return false;
@@ -1435,6 +1446,13 @@ export default {
                 const newCvKey = `candidate-cv/${token}`;
                 const savedAt = Date.now();
                 await resumeStore.put(newCvKey, uploadedCv);
+                const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+                const registered = identityId ? await registerCandidateCvDraft({
+                  db: env.DB, identityId, documentObjectKey: newCvKey, documentVersion: String(savedAt)
+                }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
+                if (!registered.success) {
+                  employmentReply = 'I received the replacement PDF, but could not register its review record safely. Your current CV remains unchanged. Please try again later.';
+                } else {
                 const dbUpdate = await employment.updateCandidateProfile(sender, {
                   cvObjectKey: newCvKey, cvFileName: String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120),
                   cvGeneratedAt: savedAt, cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
@@ -1451,7 +1469,9 @@ export default {
                   delete onboardingState.data.pendingCvDocument;
                   onboardingState.step = 'COMPLETED';
                   await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  onboardingState.data.cvDocumentId = registered.documentId;
                   employmentReply = '✅ Your improved CV has replaced the saved draft. Please review the PDF before using it. Its status is *NOT APPROVED* until you explicitly approve it. Nothing has been shared with an employer.';
+                }
                 }
               }
             }
@@ -1490,7 +1510,12 @@ export default {
                 await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
                 await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                 const pendingAt = Date.now();
-                await jobOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
+                const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+                const registered = identityId ? await registerCandidateCvDraft({
+                  db: env.DB, identityId, documentObjectKey: pendingKey, documentVersion: String(pendingAt)
+                }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
+                if (!registered.success) throw new Error('CV draft could not be registered for candidate approval');
+                await jobOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvDocumentId: registered.documentId, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
                 await employment.updateCandidateProfile(sender, { pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' });
                 const pdfUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                 await transportAdapter.sendGreenApiFile(sender, pdfUrl, 'mrAI-CV.pdf', 'This is a NEW CV review draft made from your saved profile. Your previous CV has not been replaced. Check every detail, then reply *CV APPROVED* to make this the active CV, or *CV NOT APPROVED* to reject it. Nothing is shared with an employer.');
@@ -1677,6 +1702,11 @@ export default {
                       const cvBytesBase64 = btoa(binary);
                       const durableCvKey = `candidate-cv/${token}`;
                       await resumeStore.put(durableCvKey, cvBytesBase64);
+                      const identityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+                      const registered = identityId ? await registerCandidateCvDraft({
+                        db: env.DB, identityId, documentObjectKey: durableCvKey, documentVersion: String(Date.now())
+                      }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
+                      if (!registered.success) throw new Error('CV draft could not be registered for candidate approval');
                       await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
                       await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                       stepResult.candidateProfile.cvObjectKey = durableCvKey;
@@ -1684,6 +1714,7 @@ export default {
                       stepResult.candidateProfile.cvGeneratedAt = Date.now();
                       stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.cvApprovedAt = null;
+                      stepResult.candidateProfile.cvDocumentId = registered.documentId;
                       await jobOnboarding.saveOnboardingState(sender, {
                         ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
                       });
@@ -1731,12 +1762,32 @@ export default {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
             } else {
               onboardingState.data ||= {};
+              const candidateIdentityId = await findEmploymentCandidateIdentityId(env.DB, sender);
+              let reviewDocumentId = onboardingState.data.pendingCvDocumentId || onboardingState.data.cvDocumentId || null;
+              const reviewObjectKey = onboardingState.data.pendingCvObjectKey || onboardingState.data.cvObjectKey || null;
+              const reviewVersion = onboardingState.data.pendingCvGeneratedAt || onboardingState.data.cvGeneratedAt || null;
+              if (!reviewDocumentId && candidateIdentityId && reviewObjectKey && reviewVersion) {
+                const registered = await registerCandidateCvDraft({
+                  db: env.DB, identityId: candidateIdentityId,
+                  documentObjectKey: reviewObjectKey, documentVersion: String(reviewVersion)
+                });
+                if (registered.success) {
+                  reviewDocumentId = registered.documentId;
+                  if (onboardingState.data.pendingCvObjectKey) onboardingState.data.pendingCvDocumentId = reviewDocumentId;
+                  else onboardingState.data.cvDocumentId = reviewDocumentId;
+                }
+              }
+              const registryApproval = candidateIdentityId && reviewDocumentId
+                ? await approveCandidateCvDraft({ db: env.DB, identityId: candidateIdentityId, documentId: reviewDocumentId, candidateConfirmed: true })
+                : { success: false, status: 'CV_DRAFT_NOT_REGISTERED' };
               const hasPendingReplacement = !!onboardingState.data.pendingCvObjectKey &&
                 onboardingState.data.pendingCvApproval === 'PENDING_REVIEW';
               const hasInitialReviewDraft = !!onboardingState.data.cvObjectKey &&
                 onboardingState.data.cvApproval === 'PENDING_REVIEW';
               if (!hasPendingReplacement && !hasInitialReviewDraft) {
                 employmentReply = 'There is no CV draft awaiting your approval. Your saved CV status has not changed. Send *regenerate my CV* if you want a new review draft.';
+              } else if (!registryApproval.success) {
+                employmentReply = 'I could not verify this exact CV draft in the candidate approval registry. Nothing has been approved or replaced. Please ask me to regenerate the CV draft.';
               } else {
                 if (hasPendingReplacement) {
                   onboardingState.data.previousCvObjectKey = onboardingState.data.cvObjectKey || null;
@@ -1745,6 +1796,7 @@ export default {
                   onboardingState.data.cvFileName = onboardingState.data.pendingCvFileName || 'mrAI-CV.pdf';
                   onboardingState.data.cvGeneratedAt = onboardingState.data.pendingCvGeneratedAt || Date.now();
                   onboardingState.data.pendingCvObjectKey = null;
+                  onboardingState.data.pendingCvDocumentId = null;
                   onboardingState.data.pendingCvFileName = null;
                   onboardingState.data.pendingCvApproval = 'APPROVED';
                   onboardingState.data.pendingCvApprovedAt = Date.now();
