@@ -1775,7 +1775,7 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
       ok: true,
       interpretation: {
         tasks: [{
-          intent: 'TRADES_PROVIDER_SEARCH',
+          intent: 'TRADES_HIRE',
           summary: 'Hire a plumber to fix a leaking tap',
           evidence: message,
           confidence: 0.96
