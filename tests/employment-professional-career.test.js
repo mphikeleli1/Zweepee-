@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer, buildRequiredDocumentChecklist } from '../src/employment/professionalCareer.js';
+import { buildProfessionalProfile, analyseVacancyFit, generateProfessionalCv, generateCoverLetter, buildInterviewPrep, buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer, buildRequiredDocumentChecklist } from '../src/employment/professionalCareer.js';
 
 const profile = {
   fullName: 'Amina Dlamini',
@@ -192,4 +192,26 @@ test('application pack blocks review readiness when a required supporting docume
   assert.equal(pack.documentChecklist[1].status, 'MISSING_CANDIDATE_DOCUMENT');
   assert.ok(pack.missingCandidateInput.includes('document: Certified qualification'));
   assert.equal(pack.submissionStatus, 'NOT_SUBMITTED');
+});
+
+test('candidate can identify and correct one employer answer without changing another or approving the application', () => {
+  const pack = buildApplicationPack({
+    fullName: 'Amina Dlamini', phone: '+27 82 000 0000', email: 'amina@example.com',
+    targetRole: 'Operations Manager', skills: ['logistics']
+  }, {
+    vacancy_id: 'vac-correction', title: 'Operations Manager', company_name: 'Acme',
+    applicationQuestions: ['Describe your warehouse operations experience', 'Do you hold a forklift licence?', 'Do you hold a driver licence?']
+  });
+  const first = recordApplicationPackAnswer(pack, 1, 'I worked in dispatch for two years.');
+  const second = recordApplicationPackAnswer(first.pack, 2, 'No, I do not hold one.');
+  assert.equal(resolveApplicationPackQuestion(second.pack, '2').questionNumber, 2);
+  assert.equal(resolveApplicationPackQuestion(second.pack, 'forklift').questionNumber, 2);
+  assert.equal(resolveApplicationPackQuestion(second.pack, 'licence').reason, 'AMBIGUOUS_QUESTION');
+  const corrected = correctApplicationPackAnswer(second.pack, 2, 'Yes, I obtained the licence in 2024.');
+  assert.equal(corrected.success, true);
+  assert.equal(corrected.pack.screeningAnswers[0].answer, 'I worked in dispatch for two years.');
+  assert.equal(corrected.pack.screeningAnswers[1].answer, 'Yes, I obtained the licence in 2024.');
+  assert.equal(corrected.pack.screeningAnswers[1].answerHistory[0].answer, 'No, I do not hold one.');
+  assert.equal(corrected.pack.readyForSubmission, false);
+  assert.equal(corrected.pack.submissionStatus, 'NOT_SUBMITTED');
 });
