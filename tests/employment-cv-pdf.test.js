@@ -290,3 +290,20 @@ test('CV builder renders structured work history without leaking salary or inven
   assert.match(cv, /Three-Month Sales Target Consistency Award/);
   assert.doesNotMatch(cv, /R50,000/);
 });
+
+
+test('education update saves institution and completion year as supplied without inferring NQF', async () => {
+  const { JobSeekerOnboardingEngine, isEducationUpdateCommand } = await import('../src/employment/jobOnboarding.js');
+  assert.equal(isEducationUpdateCommand('update my education'), true);
+  assert.equal(isEducationUpdateCommand('regenerate my CV'), false);
+  const engine = new JobSeekerOnboardingEngine(null);
+  await engine.saveOnboardingState('27820000056', {
+    step: 'EDUCATION_UPDATE',
+    data: { targetRole: 'Store Supervisor', experienceAndSkills: 'Retail management' }
+  });
+  const result = await engine.handleJobSeekerMessage('27820000056', 'BCom, University of Johannesburg, 2019');
+  assert.equal(result.educationUpdateCompleted, true);
+  assert.equal(result.candidateProfile.qualification, 'BCom, University of Johannesburg, 2019');
+  assert.equal(result.candidateProfile.highestEducation, 'BCom, University of Johannesburg, 2019');
+  assert.equal(result.candidateProfile.nqfLevel, undefined);
+});
