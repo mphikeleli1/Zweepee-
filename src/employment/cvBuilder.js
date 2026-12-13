@@ -169,6 +169,28 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     if (doctoralEducation) lines.push('DOCTORAL EDUCATION', doctoralEducation, '');
     appendAcademicSections(lines, academicCv, role);
   } else {
+
+    const history = jp.employmentHistory && typeof jp.employmentHistory === 'object' ? jp.employmentHistory : null;
+    if (history && Object.values(history).some(value => typeof value === 'string' && value.trim())) {
+      const heading = clean(history.employerAndTitle);
+      const dates = clean(history.dates);
+      const industry = clean(history.industryAndEnvironment);
+      const team = clean(history.teamAndLeadership);
+      const responsibilities = clean(history.responsibilities);
+      const scale = clean(history.commercialScope);
+      const controls = clean(history.financialAndOperationalControl);
+      const achievements = clean(history.achievements);
+      lines.push('PROFESSIONAL EXPERIENCE');
+      if (heading) lines.push(heading);
+      if (dates) lines.push(dates);
+      if (industry) lines.push('Industry / environment: ' + industry);
+      if (team) lines.push('Leadership: ' + team);
+      if (responsibilities) lines.push('Key responsibilities: ' + responsibilities);
+      if (scale) lines.push('Operational scale: ' + scale);
+      if (controls) lines.push('Financial and operational controls: ' + controls);
+      if (achievements) lines.push('Achievements: ' + achievements);
+      lines.push('');
+    }
     if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
     if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
     if (doctoral) {
