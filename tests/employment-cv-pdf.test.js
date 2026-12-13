@@ -948,6 +948,11 @@ test('onboarding records qualification confirmation only when an exact award is 
   state = await engine.getOnboardingState('27820000104');
   assert.equal(state.data.cvVerification.qualification, false, 'generic degree wording must not verify an exact award');
 
+  await engine.saveOnboardingState('27820000105', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000105', 'BCom degree');
+  state = await engine.getOnboardingState('27820000105');
+  assert.equal(state.data.cvVerification.qualification, false, 'an award title without completion confirmation must remain unverified');
+
   await engine.saveOnboardingState('27820000102', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000102', 'BCom degree, University of Johannesburg, completed in 2019');
   state = await engine.getOnboardingState('27820000102');
