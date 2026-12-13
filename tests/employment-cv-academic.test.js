@@ -29,7 +29,7 @@ test('academic CV builder preserves doctoral evidence and separates scholarly se
   assert.match(cv, /RESEARCH EXPERIENCE/);
   assert.match(cv, /TEACHING EXPERIENCE/);
   assert.match(cv, /PEER-REVIEWED PUBLICATIONS/);
-  assert.match(cv, /RESEARCH FUNDING & GRANTS/);
+  assert.match(cv, /FUNDING, SCHOLARSHIPS & AWARDS/);
   assert.match(cv, /CONFERENCE PRESENTATIONS & INVITED TALKS/);
   assert.match(cv, /ACADEMIC SERVICE & LEADERSHIP/);
   assert.match(cv, /ACADEMIC REFEREES & CREDENTIALS/);
@@ -59,9 +59,9 @@ test('doctoral candidate applying outside academia receives a focused profession
 
 test('academic PDF renderer supports academic headings, 11-point body text and pagination', () => {
   const text = new TextDecoder().decode(renderCvPdf(
-    'Dr Candidate\\nPostdoctoral Research Fellow\\nEDUCATION\\nPhD, University X\\nRESEARCH EXPERIENCE\\n' +
-    Array.from({ length: 100 }, (_, i) => 'Research project evidence item ' + (i + 1)).join('\\n') +
-    '\\nPEER-REVIEWED PUBLICATIONS\\nVerified citation'
+    'Dr Candidate\nPostdoctoral Research Fellow\nEDUCATION\nPhD, University X\nRESEARCH EXPERIENCE\n' +
+    Array.from({ length: 100 }, (_, i) => 'Research project evidence item ' + (i + 1)).join('\n') +
+    '\nPEER-REVIEWED PUBLICATIONS\nVerified citation'
   ));
   assert.match(text, /11 Tf/);
   assert.match(text, /PEER-REVIEWED PUBLICATIONS/);
