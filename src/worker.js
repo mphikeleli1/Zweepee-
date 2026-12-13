@@ -1598,6 +1598,11 @@ export default {
         }
         inboundPhase = 'SIDE_EFFECT';
         sessionEngine.lastInputWasVoice = !!voiceHeard;
+        // Carry the already-computed front-door classification into the session engine.
+        // Active onboarding must not hide a new, independently classified request.
+        if (frontDoorInterpretation?.ok) {
+          sessionEngine._lastAiInterpretation = { text: incomingForIntent, result: frontDoorInterpretation };
+        }
         let screenResponse = await sessionEngine.handleIncomingMessage(sender, messageText, buttonPayload, locationObj);
         // Safety net: never go silent. An empty reply cannot be sent on WhatsApp.
         if (!screenResponse || typeof screenResponse.text !== 'string' || !screenResponse.text.trim()) {
