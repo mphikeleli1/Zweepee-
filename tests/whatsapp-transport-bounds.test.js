@@ -65,3 +65,25 @@ test('WhatsApp availability check fails closed on oversized provider responses',
   );
   assert.equal(await adapter.checkWhatsapp('27820000000'), null);
 });
+
+
+test('Green-API typing indicator uses sendTyping and clamps duration to provider limits', async () => {
+  let captured;
+  const adapter = new WhatsAppTransportAdapter('GREEN_API', env, async (url, options) => {
+    captured = { url, options };
+    return new Response(null, { status: 200 });
+  });
+  const result = await adapter.sendTyping('27820000000', 45000);
+  assert.equal(result.success, true);
+  assert.equal(result.typingTime, 20000);
+  assert.equal(captured.url, 'https://api.green-api.com/waInstanceinstance/sendTyping/secret-token');
+  assert.deepEqual(JSON.parse(captured.options.body), { chatId: '27820000000@c.us', typingTime: 20000 });
+});
+
+test('typing indicator is a no-op for providers without a supported typing endpoint', async () => {
+  let called = false;
+  const adapter = new WhatsAppTransportAdapter('META_WEBHOOK', env, async () => { called = true; });
+  const result = await adapter.sendTyping('27820000000', 5000);
+  assert.equal(result.unsupported, true);
+  assert.equal(called, false);
+});
