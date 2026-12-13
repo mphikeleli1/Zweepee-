@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCv, buildMasterCv, validateCvQuality } from '../src/employment/cvBuilder.js';
+import { buildCv, buildMasterCv, validateCvQuality, isMasterCvDeliveryCommand } from '../src/employment/cvBuilder.js';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
 
 
@@ -165,4 +165,14 @@ test('CV quality gate reports unverifiable education and achievement evidence wi
   assert.ok(result.warnings.includes('nqfLevelUnverified'));
   assert.ok(result.warnings.includes('achievementEvidenceNeedsReview'));
   assert.ok(result.warnings.includes('referencesAvailableOnRequest'));
+});
+
+
+test('master CV retrieval command is explicit and distinct from application CV retrieval', () => {
+  for (const command of ['send my master CV', 'resend master cv', 'my master cv']) {
+    assert.equal(isMasterCvDeliveryCommand(command), true, command);
+  }
+  for (const command of ['send my CV', 'send my application CV', 'update my CV', 'find jobs']) {
+    assert.equal(isMasterCvDeliveryCommand(command), false, command);
+  }
 });
