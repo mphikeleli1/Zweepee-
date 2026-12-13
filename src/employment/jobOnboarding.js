@@ -1106,7 +1106,9 @@ export class JobSeekerOnboardingEngine {
       setAnswer('qualification');
       // Only mark a credential as candidate-confirmed when an exact award title is supplied.
       state.data.cvVerification ||= {};
-      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+)\b/i.test(answer);
+      const exactAward = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+)\b/i.test(answer);
+      const completionConfirmed = /\b(?:completed|graduated|obtained|earned|awarded|finished|passed)\b/i.test(answer);
+      state.data.cvVerification.qualification = exactAward && completionConfirmed;
       return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
