@@ -1218,7 +1218,6 @@ export default {
         const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
           savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
           savedEmploymentState?.isPaused !== true;
-        const isWorkHistoryFlowMessage = deterministicWorkHistoryUpdateIntent || activeWorkHistoryInterview;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
