@@ -1574,7 +1574,8 @@ export default {
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
             const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
-            onboardingState.data ||= {};\n            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
+            onboardingState.data ||= {};
+            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
               ? [] : getCvClarificationQueue(audit);
             if (audit.passed && clarificationItems.length) {
               onboardingState.data.cvReviewQueue = {
