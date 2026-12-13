@@ -932,3 +932,23 @@ test('CV quality audit gives targeted confirmation checks for claims needing evi
   assert.ok(codes.includes('BUSINESS_DEVELOPMENT_EVIDENCE_REQUIRED'));
   assert.ok(codes.includes('HR_SCOPE_CONFIRMATION_REQUIRED'));
 });
+
+
+test('onboarding records qualification confirmation only when an exact award is stated and records explicit availability', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  await engine.saveOnboardingState('27820000101', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000101', 'University of Johannesburg');
+  let state = await engine.getOnboardingState('27820000101');
+  assert.equal(state.data.cvVerification.qualification, false);
+
+  await engine.saveOnboardingState('27820000102', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000102', 'BCom degree, University of Johannesburg, completed in 2019');
+  state = await engine.getOnboardingState('27820000102');
+  assert.equal(state.data.cvVerification.qualification, true);
+
+  await engine.saveOnboardingState('27820000103', { step: 'AVAILABILITY', data: {} });
+  await engine.handleJobSeekerMessage('27820000103', 'Immediately available');
+  state = await engine.getOnboardingState('27820000103');
+  assert.equal(state.data.cvVerification.availability, true);
+});
