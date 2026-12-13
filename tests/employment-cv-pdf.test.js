@@ -1055,3 +1055,28 @@ test('sales interview separates prospecting, qualification, presentations, propo
   assert.equal(typeof bank, 'function');
   assert.equal(nextFields.length, 6);
 });
+
+
+test('sales interview asks each stage separately instead of bundling the sales cycle', async () => {
+  const { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = { data: { targetRole: 'Sales Representative' } };
+  const questions = getWorkHistoryQuestions(state);
+  const fields = questions.map(item => item.field);
+  const stages = ['salesProspecting', 'salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
+  for (const field of stages) assert.ok(fields.includes(field), `missing separate sales stage: ${field}`);
+  assert.equal(fields.includes('salesCycle'), false);
+  const first = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Sales Representative',
+    workHistoryInterview: { index: fields.indexOf('salesProspecting'), questions, answers: {} }
+  } });
+  assert.match(first, /identify and approach potential customers/i);
+  assert.doesNotMatch(first, /qualification|presentations|proposals|negotiation|closing|account growth/i);
+  assert.doesNotMatch(first, /Examples\/options|choose any that apply/i);
+});
+
+test('natural-language job search recognises punctuation and extracts the requested role', async () => {
+  const { isDeterministicJobSearchRequest, getJobSearchTargetRole } = await import('../src/employment/jobOnboarding.js');
+  const message = 'Find me a job as a drone. specialist pilot';
+  assert.equal(isDeterministicJobSearchRequest(message), true);
+  assert.equal(getJobSearchTargetRole(message), 'drone specialist pilot');
+});
