@@ -1446,7 +1446,18 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             if (startJobSearch && !hasSavedJobState) {
-              await jobOnboarding.saveOnboardingState(sender, { step: 'AWAITING_INTENT', data: {} });
+              await jobOnboarding.saveOnboardingState(sender, {
+                step: 'AWAITING_CV', seekerType: 'GENERAL',
+                data: { intent: incoming }
+              });
+            } else if (startJobSearch && hasSavedJobState &&
+                onboardingState.step !== 'COMPLETED' &&
+                !Object.prototype.hasOwnProperty.call(onboardingState.data || {}, 'hasExistingCv')) {
+              // Upgrade an in-progress legacy onboarding journey without discarding
+              // existing answers. Ask about the user's CV before collecting more facts.
+              onboardingState.step = 'AWAITING_CV';
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
           const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
