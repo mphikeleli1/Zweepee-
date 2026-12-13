@@ -30,3 +30,12 @@ test('CV intent output retains grounded operation and missing information for de
   assert.equal(result.tasks[0].entities.change, 'new job at Shoprite');
   assert.deepEqual(result.tasks[0].missing, ['job title', 'dates', 'main duties']);
 });
+
+
+test('CV intent guidance distinguishes sending an existing CV from editing or rebuilding it', () => {
+  const system = buildMessages('Send my CV again')[0].content;
+  assert.match(system, /Send my CV again/);
+  assert.match(system, /Distinguish CV delivery from CV editing and CV rebuilding/);
+  assert.match(system, /does NOT mean edit or regenerate it/);
+  assert.match(system, /must NOT be treated as a delivery request/);
+});
