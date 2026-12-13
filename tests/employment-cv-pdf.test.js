@@ -964,7 +964,7 @@ test('CV clarification queue is bounded, focused, and supports keep, edit, remov
     'SALES_TARGET_SCOPE_CLARIFICATION',
     'TARGET_PERFORMANCE_CONTEXT'
   ]);
-  assert.match(getCvClarificationQuestion('HR_SCOPE_CLARIFICATION'), /performance reviews[\\s\\S]*assisted another manager/i);
+  assert.match(getCvClarificationQuestion('HR_SCOPE_CLARIFICATION'), /performance reviews[\s\S]*assisted another manager/i);
   const original = { qualification: 'BCom degree', employmentHistory: { grossMargin: '13%' } };
   const keep = applyCvClarification(original, 'GROSS_MARGIN_SCOPE_CLARIFICATION', 'KEEP AS STATED');
   assert.equal(keep.action, 'KEEP');
