@@ -718,7 +718,7 @@ test('store manager broad answers do not reopen already-covered stock, staff and
   await engine.handleJobSeekerMessage(id, 'Stock control, sales monitoring, staff supervision');
   const state = await engine.getOnboardingState(id);
   assert.equal(state.data.workHistoryInterview.questions.some(q => /^responsibilityArea_/.test(q.field)), false);
-  assert.match(getWorkHistoryInterviewQuestion(state), /Which best describes your work|What were your employment dates|How was this work arranged/i);
+  assert.match(getWorkHistoryInterviewQuestion(state), /What results can you evidence/i);
 });
 
 
