@@ -166,7 +166,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   // Keep the candidate's own status wording, including currently studying or incomplete study.
   const declaredQualification = isFact(jp.qualification) ? clean(jp.qualification) : '';
   const highestEducation = isFact(jp.highestEducation) ? clean(jp.highestEducation) : '';
-  const hasNamedQualification = value => /\\b(?:BCom|B\\.Com|BSc|B\\.Sc|BA|BEng|B\\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\\b/i.test(value);
+  const hasNamedQualification = value => /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\b/i.test(value);
   const qualification = declaredQualification
     ? polishPhrase(declaredQualification)
     : (hasNamedQualification(highestEducation) ? polishPhrase(highestEducation) : '');
@@ -378,10 +378,9 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
       add('NQF_LEVEL_UNVERIFIED', 'info', 'No NQF level was supplied. Do not infer one from the qualification title.');
     }
   }
-  const verification = profile.cvVerification && typeof profile.cvVerification === 'object' ? profile.cvVerification : {};
   const sourceHistory = profile.employmentHistory && typeof profile.employmentHistory === 'object' ? profile.employmentHistory : {};
   const educationDeclared = clean(profile.qualification || profile.highestEducation);
-  if (educationDeclared && !/\\b(?:BCom|B\\.Com|BSc|B\\.Sc|BA|BEng|B\\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\\b/i.test(educationDeclared)) {
+  if (educationDeclared && !/\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\b/i.test(educationDeclared)) {
     add('EDUCATION_TITLE_CLARIFICATION', 'info', 'The education entry does not identify a qualification title. Ask the candidate what course or qualification, if any, they want listed; do not infer one from an institution name.');
   }
   if (isFact(sourceHistory.grossMargin)) add('GROSS_MARGIN_SCOPE_CLARIFICATION', 'info', 'If the candidate wants this figure included, clarify whether it is a business result, target, monitored figure or personally achieved result.');
