@@ -302,7 +302,7 @@ function getWorkHistoryQuestions(state = {}) {
     ['marketing', /\b(marketer|marketing|brand manager|digital marketing|communications|public relations|content strategist)\b/i],
     ['financialAnalysis', /\b(financial analyst|finance analyst|fp&a|investment analyst|credit analyst|treasury analyst|risk analyst|financial planning)\b/i],
     ['accounting', /\b(accountant|accounting|bookkeeper|auditor|tax practitioner|payroll officer|financial controller)\b/i],
-    ['it', /\b(software developer|software engineer|developer|programmer|it specialist|systems analyst|data analyst|data engineer|cybersecurity|network engineer|cloud engineer|devops|qa engineer|it support)\b/i],
+    ['it', /\b(software developer|software engineer|application developer|web developer|programmer|it specialist|systems analyst|data analyst|data engineer|cybersecurity|network engineer|cloud engineer|devops|qa engineer|it support)\b/i],
     ['healthcare', /\b(nurse|doctor|medical officer|clinician|physiotherapist|occupational therapist|pharmacist|radiographer|clinical|healthcare|paramedic)\b/i],
     ['legal', /\b(attorney|lawyer|advocate|paralegal|legal adviser|legal counsel|conveyancer)\b/i],
     ['projectManagement', /\b(project manager|programme manager|program manager|project coordinator|scrum master|pmo)\b/i],
