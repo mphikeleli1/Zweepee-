@@ -1188,7 +1188,7 @@ export default {
         // deterministically just like other supported control commands so an
         // unavailable AI classifier cannot block retrieval of a saved CV.
         const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
-          isCvDeliveryCommand(incomingForIntent);
+          (isCvDeliveryCommand(incomingForIntent) || isMasterCvDeliveryCommand(incomingForIntent));
         const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
           /^(?:replace|update) my cv$/i.test(incomingForIntent);
 
