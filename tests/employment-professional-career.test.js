@@ -99,6 +99,7 @@ test('application pack binds outputs to the exact vacancy and leaves unsupported
   assert.deepEqual(pack.requiredDocuments, ['CV', 'Certified qualification']);
   assert.equal(pack.approvalRequired, true);
   assert.equal(pack.submissionStatus, 'NOT_SUBMITTED');
+  assert.equal(pack.readyForSubmission, false);
 });
 
 test('application pack records only explicit candidate screening answers and keeps them unverified', () => {
@@ -117,12 +118,15 @@ test('application pack records only explicit candidate screening answers and kee
   assert.equal(first.pack.screeningAnswers[1].answer, null);
   assert.equal(first.remainingQuestions, 1);
   assert.equal(first.readyForCandidateReview, false);
+  assert.equal(first.readyForSubmission, false);
 
   const second = recordApplicationPackAnswer(first.pack, 2, 'No, I do not currently hold that licence.');
   assert.equal(second.success, true);
   assert.equal(second.remainingQuestions, 0);
   assert.equal(second.readyForCandidateReview, true);
   assert.equal(second.pack.submissionStatus, 'NOT_SUBMITTED');
+  assert.equal(second.readyForSubmission, true);
+  assert.equal(second.pack.readyForSubmission, true);
   assert.equal(recordApplicationPackAnswer(pack, 0, 'x').reason, 'QUESTION_NOT_FOUND');
   assert.equal(recordApplicationPackAnswer(pack, 1, ' ').reason, 'EMPTY_ANSWER');
   assert.equal(recordApplicationPackAnswer(pack, 1, 'x'.repeat(2001)).reason, 'ANSWER_TOO_LONG');
@@ -145,6 +149,7 @@ test('application pack reuses only an exact previously supplied Lever question a
   assert.equal(exact.missingCandidateInput.some((item) => item.startsWith('answer: ')), false);
   assert.equal(exact.approvalRequired, true);
   assert.equal(exact.submissionStatus, 'NOT_SUBMITTED');
+  assert.equal(exact.readyForSubmission, true);
 
   const changed = buildApplicationPack(profile, {
     vacancy_id: 'vac-changed', title: 'Operations Manager', company_name: 'Acme',
