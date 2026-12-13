@@ -181,6 +181,25 @@ test('CV quality audit blocks missing essentials and flags unverified education 
   assert.ok(result.issues.some(issue => issue.code === 'NQF_LEVEL_UNVERIFIED'));
 });
 
+test('CV quality audit hard-blocks raw interview transcripts and internal intake dumps', () => {
+  const raw = auditCvQuality({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: { targetRole: 'Store Manager', experienceAndSkills: 'Retail operations' },
+    cvText: 'Candidate\\nStore Manager\\nWork experience (54/66): Which HRIS, payroll, ATS or workforce analytics systems did you use?\\nGive me options\\nworkHistoryInterview'
+  });
+  assert.equal(raw.passed, false);
+  assert.ok(raw.issues.some(issue => issue.code === 'RAW_INTERVIEW_INTAKE_CONTENT' && issue.severity === 'blocker'));
+
+  const professional = auditCvQuality({
+    name: 'Candidate',
+    phone: '27820000000',
+    jobProfile: { targetRole: 'Store Manager', experienceAndSkills: 'Retail operations' },
+    cvText: 'Candidate\\nStore Manager\\nPROFESSIONAL SUMMARY\\nRetail operations professional.\\nPROFESSIONAL EXPERIENCE\\nStore Manager\\nEDUCATION\\nBCom'
+  });
+  assert.ok(!professional.issues.some(issue => issue.code === 'RAW_INTERVIEW_INTAKE_CONTENT'));
+});
+
 test('CV quality audit catches salary leakage, reversed dates and missing contact essentials', () => {
   const result = auditCvQuality({
     name: 'Test Candidate',
