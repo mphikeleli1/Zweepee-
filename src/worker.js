@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, buildMasterCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
@@ -1572,25 +1572,51 @@ export default {
                       for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
                         binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                       }
+                      const masterCvText = buildMasterCv({
+                        name: baseProfile.name,
+                        phone: sender,
+                        address: baseProfile.address,
+                        jobProfile: stepResult.candidateProfile || {},
+                        seekerType: stepResult.candidateProfile?.seekerType
+                      });
+                      const masterPdfBytes = renderCvPdf(masterCvText);
+                      let masterBinary = '';
+                      for (let offset = 0; offset < masterPdfBytes.length; offset += 0x8000) {
+                        masterBinary += String.fromCharCode(...masterPdfBytes.subarray(offset, offset + 0x8000));
+                      }
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
+                        .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                      const masterToken = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
                       const resumeStore = getCvStorage(env);
                       const cvBytesBase64 = btoa(binary);
+                      const masterCvBytesBase64 = btoa(masterBinary);
                       const durableCvKey = `candidate-cv/${token}`;
+                      const durableMasterCvKey = `candidate-master-cv/${masterToken}`;
                       await resumeStore.put(durableCvKey, cvBytesBase64);
+                      await resumeStore.put(durableMasterCvKey, masterCvBytesBase64);
                       await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
                       stepResult.candidateProfile.cvObjectKey = durableCvKey;
-                      stepResult.candidateProfile.cvFileName = 'mrAI-CV.pdf';
+                      stepResult.candidateProfile.cvFileName = 'mrAI-Application-CV.pdf';
                       stepResult.candidateProfile.cvGeneratedAt = Date.now();
                       stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.cvApprovedAt = null;
+                      stepResult.candidateProfile.masterCvObjectKey = durableMasterCvKey;
+                      stepResult.candidateProfile.masterCvFileName = 'mrAI-Master-CV.pdf';
+                      stepResult.candidateProfile.masterCvGeneratedAt = Date.now();
+                      stepResult.candidateProfile.masterCvApproval = 'PENDING_REVIEW';
+                      stepResult.candidateProfile.masterCvApprovedAt = null;
                       await jobOnboarding.saveOnboardingState(sender, {
                         ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
                       });
                       await employment.updateCandidateProfile(sender, {
-                        cvObjectKey: durableCvKey, cvFileName: 'mrAI-CV.pdf',
+                        cvObjectKey: durableCvKey, cvFileName: 'mrAI-Application-CV.pdf',
                         cvGeneratedAt: stepResult.candidateProfile.cvGeneratedAt,
-                        cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
+                        cvApproval: 'PENDING_REVIEW', cvApprovedAt: null,
+                        masterCvObjectKey: durableMasterCvKey,
+                        masterCvFileName: 'mrAI-Master-CV.pdf',
+                        masterCvGeneratedAt: stepResult.candidateProfile.masterCvGeneratedAt,
+                        masterCvApproval: 'PENDING_REVIEW', masterCvApprovedAt: null
                       });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
