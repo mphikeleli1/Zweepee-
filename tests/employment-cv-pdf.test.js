@@ -1049,6 +1049,7 @@ test('sales interview asks each stage separately instead of bundling the sales c
   const state = { data: { targetRole: 'Sales Representative' } };
   const questions = getWorkHistoryQuestions(state);
   const fields = questions.map(item => item.field);
+  assert.ok(questions.length <= 10, 'sales interview stays within nine core questions plus work arrangement');
   const stages = ['salesProspecting', 'salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
   for (const field of stages) assert.ok(fields.includes(field), `missing separate sales stage: ${field}`);
   assert.equal(fields.includes('salesCycle'), false);
