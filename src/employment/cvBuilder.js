@@ -135,8 +135,8 @@ function appendAcademicSections(lines, academicCv, role) {
   if (thesis) lines.push('THESIS / DISSERTATION', thesis, '');
   const doctoralEducation = academicValue(academicCv?.doctoralEducation);
   if (doctoralEducation) lines.push('DOCTORAL EDUCATION', doctoralEducation, '');
-  const academicRefs = academicValue(academicCv?.references);
-  if (academicRefs) lines.push('ACADEMIC REFEREES', academicRefs, '');
+  const academicRefs = academicValue(academicCv?.references || academicCv?.referencesAndCredentials);
+  if (academicRefs) lines.push('ACADEMIC REFEREES & CREDENTIALS', academicRefs, '');
 }
 
 export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {}, variant = 'application' }) {
