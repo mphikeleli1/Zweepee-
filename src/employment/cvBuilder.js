@@ -357,6 +357,82 @@ export function getCvStorage(env) {
  * from candidate-confirmation items; it never fabricates dates, metrics,
  * qualifications, NQF levels or referee consent.
  */
+export const CV_CLARIFICATION_MAX_QUESTIONS = 4;
+
+const CV_CLARIFICATION_FIELDS = {
+  GROSS_MARGIN_SCOPE_CLARIFICATION: { field: 'grossMargin' },
+  TURNOVER_SCOPE_CLARIFICATION: { field: 'commercialTurnover' },
+  SALES_TARGET_SCOPE_CLARIFICATION: { field: 'salesTargets' },
+  TARGET_PERFORMANCE_CONTEXT: { field: 'targetPerformance' },
+  HR_SCOPE_CLARIFICATION: { field: 'hrWorkforceScope' },
+  BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION: { field: 'businessDevelopmentActivities' },
+  EDUCATION_TITLE_CLARIFICATION: { field: 'qualification' }
+};
+
+export function getCvClarificationQueue(audit, { resolvedCodes = [], maxQuestions = CV_CLARIFICATION_MAX_QUESTIONS } = {}) {
+  const resolved = new Set(Array.isArray(resolvedCodes) ? resolvedCodes : []);
+  const issues = Array.isArray(audit?.issues) ? audit.issues : [];
+  return issues
+    .filter(issue => CV_CLARIFICATION_FIELDS[issue.code] && !resolved.has(issue.code))
+    .map(issue => issue.code)
+    .filter((code, index, all) => all.indexOf(code) === index)
+    .slice(0, Math.max(0, Math.min(CV_CLARIFICATION_MAX_QUESTIONS, Number(maxQuestions) || CV_CLARIFICATION_MAX_QUESTIONS)));
+}
+
+export function getCvClarificationQuestion(code) {
+  const questions = {
+    GROSS_MARGIN_SCOPE_CLARIFICATION: 'You mentioned a gross margin figure. What does it represent?\n1. The store or business result\n2. A target I was given\n3. A figure I monitored or reported\n4. A result I personally achieved',
+    TURNOVER_SCOPE_CLARIFICATION: 'You mentioned turnover. Which best describes the figure?\n1. Typical turnover\n2. A peak period\n3. A target\n4. A figure I monitored or reported\n5. A figure I personally managed',
+    SALES_TARGET_SCOPE_CLARIFICATION: 'What was your role with sales targets?\n1. I set the targets\n2. I allocated targets to staff\n3. I monitored progress\n4. I reported results\n5. I contributed to achieving them',
+    TARGET_PERFORMANCE_CONTEXT: 'You mentioned meeting or exceeding targets. What period and result can we accurately state? For example: monthly targets, quarterly targets, or a specific number of times.',
+    HR_SCOPE_CLARIFICATION: 'Which HR duties did you personally handle?\n1. Performance reviews\n2. Attendance or leave coordination\n3. Recruitment or interviews\n4. Disciplinary processes\n5. HR administration or records\n6. I assisted another manager with these duties',
+    BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION: 'What do you mean by business development?\n1. Supporting existing wholesale accounts\n2. Finding or approaching new customers\n3. Winning new accounts\n4. Preparing quotations or sales proposals\n5. Supporting sales activities',
+    EDUCATION_TITLE_CLARIFICATION: 'What exact qualification or course, if any, should appear on your CV? Please give its name and whether it is completed, currently being studied, or was not completed.'
+  };
+  const question = questions[code];
+  if (!question) return null;
+  return question + '\n\nReply with an option number or your own words. You can also say *KEEP AS STATED*, *EDIT*, *REMOVE* or *SKIP*.';
+}
+
+export function applyCvClarification(jobProfile = {}, code, answer) {
+  const profile = jobProfile && typeof jobProfile === 'object' ? JSON.parse(JSON.stringify(jobProfile)) : {};
+  const history = profile.employmentHistory && typeof profile.employmentHistory === 'object'
+    ? { ...profile.employmentHistory } : {};
+  const raw = String(answer || '').trim();
+  const action = /^(keep|keep as stated|leave it|leave as is)$/i.test(raw) ? 'KEEP'
+    : /^(remove|delete|take it out|omit)$/i.test(raw) ? 'REMOVE'
+    : /^(skip|pass|not sure|rather skip)$/i.test(raw) ? 'SKIP'
+    : /^(edit|change|correct)$/i.test(raw) ? 'EDIT'
+    : 'SET';
+  const config = CV_CLARIFICATION_FIELDS[code];
+  if (!config) return { jobProfile: profile, action: 'INVALID', resolved: false };
+  if (action === 'REMOVE') {
+    if (code === 'EDUCATION_TITLE_CLARIFICATION') {
+      delete profile.qualification;
+    } else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') {
+      profile.experienceAndSkills = String(profile.experienceAndSkills || '').replace(/\bbusiness development\b[,; ]*/ig, '').replace(/\s{2,}/g, ' ').trim();
+      delete history.businessDevelopmentActivities;
+    } else {
+      delete history[config.field];
+    }
+  } else if (action === 'SET') {
+    const optionMaps = {
+      GROSS_MARGIN_SCOPE_CLARIFICATION: { '1': 'Store or business gross margin result', '2': 'Gross margin target', '3': 'Monitored or reported gross margin', '4': 'Personally achieved gross margin result' },
+      TURNOVER_SCOPE_CLARIFICATION: { '1': 'Typical turnover', '2': 'Peak-period turnover', '3': 'Turnover target', '4': 'Monitored or reported turnover', '5': 'Personally managed turnover' },
+      SALES_TARGET_SCOPE_CLARIFICATION: { '1': 'Set sales targets', '2': 'Allocated sales targets to staff', '3': 'Monitored sales-target progress', '4': 'Reported sales-target results', '5': 'Contributed to achieving sales targets' },
+      HR_SCOPE_CLARIFICATION: { '1': 'Conducted performance reviews', '2': 'Coordinated attendance or leave', '3': 'Assisted with recruitment or interviews', '4': 'Assisted with disciplinary processes', '5': 'Handled HR administration or records', '6': 'Assisted another manager with HR duties' },
+      BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION: { '1': 'Supported existing wholesale accounts', '2': 'Prospected or approached new customers', '3': 'Won new customer accounts', '4': 'Prepared quotations or sales proposals', '5': 'Supported sales activities' }
+    };
+    const value = optionMaps[code]?.[raw] || raw;
+    if (code === 'EDUCATION_TITLE_CLARIFICATION') profile.qualification = value;
+    else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') history.businessDevelopmentActivities = value;
+    else history[config.field] = value;
+  }
+  if (Object.keys(history).length) profile.employmentHistory = history;
+  else if (profile.employmentHistory) delete profile.employmentHistory;
+  return { jobProfile: profile, action, resolved: action !== 'EDIT' };
+}
+
 export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' } = {}) {
   const text = String(cvText || '').trim();
   const profile = jobProfile && typeof jobProfile === 'object' ? jobProfile : {};
