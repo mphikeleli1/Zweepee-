@@ -159,7 +159,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
   const hasAccountSupportEvidence = cvEvidence(jp.employmentHistory?.accountManagement) || cvEvidence(jp.employmentHistory?.accountManagementDetail);
   const experienceForCv = /business development/i.test(rawExperience)
-    ? (hasAccountSupportEvidence ? rawExperience.replace(/\\bbusiness development\\b/ig, 'wholesale account support') : rawExperience.replace(/\\b(?:business development|business-development)\\b[,;]?\\s*/ig, '').replace(/\\s{2,}/g, ' ').trim())
+    ? (hasAccountSupportEvidence ? rawExperience.replace(/\bbusiness development\b/ig, 'wholesale account support') : rawExperience.replace(/\b(?:business development|business-development)\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim())
     : rawExperience;
   const prepared = prepareExperience(experienceForCv);
   const qualificationVerified = jp.cvVerification?.qualification === true || jp.qualificationConfirmed === true;
@@ -194,7 +194,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
-  const safeProfile = qualificationVerified ? profile : profile.replace(/\\b(?:BCom|B\\.Com|Bachelor of Commerce)(?: degree)?\\b[,;]?\\s*/ig, '').replace(/\\s{2,}/g, ' ').trim();
+  const safeProfile = qualificationVerified ? profile : profile.replace(/\b(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim();
   if (safeProfile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', safeProfile, '');
 
   if (academic) {
