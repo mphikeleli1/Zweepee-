@@ -33,3 +33,9 @@ export function parsePublicRestaurantRequest(text, { pendingBrandId = null, save
   }
   return null;
 }
+
+
+/** True only when the complete message names a supported public restaurant request. */
+export function isRecognizedPublicRestaurantRequest(text) {
+  return parsePublicRestaurantRequest(text) !== null;
+}
