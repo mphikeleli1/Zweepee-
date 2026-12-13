@@ -1755,3 +1755,44 @@ test('A verified flag alone cannot activate a provider without traceable source 
   assert.equal(manager.getIntegrationStatus('dha').active, false);
   assert.equal(manager.getIntegrationStatus('dha').status, 'CONFIGURED_UNVERIFIED');
 });
+
+
+test('Pending KFC area prompt cannot consume a separately classified trades request', async () => {
+  const sessionEngine = new WhatsAppSessionEngine();
+  const waId = '27840000091';
+  await sessionEngine.handleIncomingMessage(waId, 'hi');
+  await sessionEngine.handleIncomingMessage(waId, 'Sandton');
+  await sessionEngine.handleIncomingMessage(waId, 'Kagiso');
+  const userSession = await sessionEngine.getSession(waId);
+  delete userSession.activeAddress;
+  await sessionEngine.saveSession(waId, userSession);
+
+  const kfcPrompt = await sessionEngine.handleIncomingMessage(waId, 'Kfc');
+  assert.match(kfcPrompt.text, /which suburb and city/i);
+  const pending = await sessionEngine.getSession(waId);
+  assert.equal(pending.pendingPublicRestaurantBrand, 'kfc');
+
+  const message = 'I need someone to fix a leaking tap';
+  sessionEngine._lastAiInterpretation = {
+    text: message,
+    result: {
+      ok: true,
+      interpretation: {
+        tasks: [{
+          intent: 'TRADES_HIRE',
+          summary: 'Hire a plumber to fix a leaking tap',
+          evidence: message,
+          confidence: 0.96
+        }]
+      }
+    }
+  };
+
+  sessionEngine.aiInterpreter = async () => sessionEngine._lastAiInterpretation.result;
+  const reply = await sessionEngine.handleIncomingMessage(waId, message);
+  assert.equal(reply.type, 'TRADES_PROVIDER_SEARCH_UNAVAILABLE');
+  assert.match(reply.text, /verified tradesperson directory/i);
+  assert.doesNotMatch(reply.text, /KFC|restaurant|menu|ordering site/i);
+  const after = await sessionEngine.getSession(waId);
+  assert.equal(after.pendingPublicRestaurantBrand, undefined);
+});
