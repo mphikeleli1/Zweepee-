@@ -40,6 +40,16 @@ test('CV renderer rejects empty content', () => {
   assert.throws(() => renderCvPdf('  '), /CV text is required/);
 });
 
+test('CV replacement command recognises only explicit replacement requests', async () => {
+  const { isCvReplacementCommand } = await import('../src/employment/jobOnboarding.js');
+  for (const command of ['replace my CV', 'Replace my cv.', 'update my CV']) {
+    assert.equal(isCvReplacementCommand(command), true, command);
+  }
+  for (const message of ['send my CV', 'CV approved', 'change my CV', 'find jobs']) {
+    assert.equal(isCvReplacementCommand(message), false, message);
+  }
+});
+
 test('CV delivery command recognises explicit requests without matching unrelated messages', () => {
   for (const command of ['send my CV', 'Send my cv', 'send CV', 'generate my CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV']) {
     assert.equal(isCvDeliveryCommand(command), true, command);
