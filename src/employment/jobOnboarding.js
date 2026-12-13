@@ -394,8 +394,8 @@ export class JobSeekerOnboardingEngine {
       state.data.applicationMandate = authorised;
       state.data.consentAt = authorised ? Date.now() : null;
       state.data.consentVersion = 'employment-search-and-prepare-v2';
-      const needsAcademicCv = /\\b(phd|doctorate|doctoral|dphil)\\b/i.test([state.data.qualification, state.data.highestEducation, state.data.intent].filter(Boolean).join(' ')) ||
-        /\\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\\b/i.test(String(state.data.targetRole || ''));
+      const needsAcademicCv = /\b(phd|doctorate|doctoral|dphil)\b/i.test([state.data.qualification, state.data.highestEducation, state.data.intent].filter(Boolean).join(' ')) ||
+        /\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\b/i.test(String(state.data.targetRole || ''));
       if (needsAcademicCv) {
         state.step = 'ACADEMIC_RESEARCH_PROFILE';
         await this.saveOnboardingState(waId, state);
