@@ -287,17 +287,7 @@ const WORK_HISTORY_BANKS = {
     ['stakeholders','Who did you work with internally and externally, and what did you personally handle?'],
     ['achievements','What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.']
   ]
-    ['employerAndTitle','Which employer did you work for, and what was your exact job title and department?'],
-    ['dates','What were your employment dates and the main roles or projects you handled?'],
-    ['workEnvironment','What industry, workplace and type of operation was it?'],
-    ['coreResponsibilities','Walk me through your most important day-to-day responsibilities. Which tasks did you personally perform?'],
-    ['toolsAndSystems','What specialist tools, equipment, software, systems or methods did you use? What could you do independently?'],
-    ['teamAndLeadership','Did you lead, supervise, train or coordinate others? How many, how many reported directly to you, and what did you oversee?'],
-    ['scopeAndScale','What was the scale of your work: customers, cases, projects, budgets, assets, volumes or service levels? Give figures only if known.'],
-    ['qualityAndCompliance','What quality, safety, regulatory or operational standards did you personally apply or monitor?'],
-    ['decisionAuthority','What decisions could you make independently, what did you recommend, and what required approval?'],
-    ['stakeholders','Who did you work with internally and externally, and what did you personally handle?'],
-    ['achievements','What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.']
+
   ]
 };
 
