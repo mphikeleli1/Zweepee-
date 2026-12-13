@@ -27,6 +27,32 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')") && sql.includes("approval_status='REVOKED'")));
 });
 
+test('CV review metadata is durably patched without replacing the candidate profile', async () => {
+  let stored = { targetRole: 'Store supervisor', locationAndTransport: 'Sandton', documents: [{ objectKey: 'existing-document' }] };
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => ({ candidate_id: 'candidate_27820000016', profile_json: JSON.stringify(stored) }),
+          run: async () => { stored = JSON.parse(args[0]); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.updateCandidateProfile('27820000016', {
+    cvObjectKey: 'candidate-cv/draft-1', cvFileName: 'mrAI-CV.pdf',
+    cvGeneratedAt: 123, cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
+  });
+  assert.equal(result.success, true);
+  assert.equal(stored.targetRole, 'Store supervisor');
+  assert.equal(stored.documents[0].objectKey, 'existing-document');
+  assert.equal(stored.cvObjectKey, 'candidate-cv/draft-1');
+  assert.equal(stored.cvApproval, 'PENDING_REVIEW');
+});
+
 test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
   let deleted = null;
   const kv = {
