@@ -528,7 +528,7 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
   assert.ok(insert.indexOf("prep_status='UNRESOLVED'") < insert.indexOf('customer_cancel_requested_at > 0'));
   assert.ok(insert.includes("courier_booking_state='NOT_STARTED'"));
-  assert.ok(claim.indexOf("o.prep_status='UNRESOLVED'") < claim.indexOf('o.customer_cancel_requested_at IS NOT NULL'));
+  assert.ok(claim.indexOf("o.prep_status='UNRESOLVED'") < claim.indexOf('o.customer_cancel_requested_at > 0'));
   assert.ok(claim.includes("o.courier_booking_state='NOT_STARTED'"));
   assert.ok(insert.includes('NOT EXISTS') && insert.includes('restaurant_food_delivery_recovery_quotes'));
   assert.ok(claim.includes('NOT EXISTS') && claim.includes('restaurant_food_delivery_recovery_quotes'));
