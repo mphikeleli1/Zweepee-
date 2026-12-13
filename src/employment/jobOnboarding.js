@@ -765,8 +765,17 @@ export function isCvReplacementCommand(text) {
 }
 
 export function isDeterministicJobSearchRequest(text) {
-  const input = String(text || '').replace(/[.!?]+$/, '').trim();
-  return /^(?:i(?:['’]?m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(input);
+  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  return /^(?:i(?:['’]?m| am) looking for (?:a )?jobs?|looking for (?:a )?jobs?|i need (?:a )?jobs?|find me (?:a )?jobs?|help me find (?:a )?jobs?|i want to find (?:a )?jobs?|job search)$/i.test(input) ||
+    /\\b(?:find|get|look for|search for|help me find)\\b.*\\b(?:job|jobs|work|employment|vacanc(?:y|ies))\\b/i.test(input);
+}
+
+export function getJobSearchTargetRole(text) {
+  const input = String(text || '').replace(/[.!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const match = input.match(/\\b(?:job|work|employment|vacanc(?:y|ies))\\b\\s+(?:as|for)\\s+(?:an?\\s+)?(.+)$/i) ||
+    input.match(/\\b(?:as|for)\\s+(?:an?\\s+)?(.+)$/i);
+  const role = String(match?.[1] || '').replace(/[.!?]+$/g, '').trim();
+  return role && role.length <= 100 ? role : null;
 }
 
 export function getJobSeekerCurrentQuestion(step) {
