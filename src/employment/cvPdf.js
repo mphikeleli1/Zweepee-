@@ -18,7 +18,7 @@ const escapePdf = value => ascii(value)
 const SECTION_HEADINGS = new Set([
   'CONTACT DETAILS', 'PROFESSIONAL PROFILE', 'PROFESSIONAL SUMMARY', 'RELEVANT EXPERIENCE', 'KEY SKILLS', 'WORK EXPERIENCE & SKILLS',
   'EDUCATION', 'LANGUAGES', 'WORK PREFERENCES & AVAILABILITY',
-  'DRIVING DETAILS', 'INTERESTS & ACTIVITIES'
+  'DRIVING DETAILS', 'INTERESTS & ACTIVITIES', 'PROFILE', 'RESEARCH EXPERIENCE', 'RESEARCH INTERESTS & METHODS', 'TEACHING EXPERIENCE', 'PEER-REVIEWED PUBLICATIONS', 'BOOKS & BOOK CHAPTERS', 'WORKS IN PROGRESS', 'CONFERENCE PRESENTATIONS & INVITED TALKS', 'RESEARCH FUNDING & GRANTS', 'FUNDING, SCHOLARSHIPS & AWARDS', 'HONOURS & AWARDS', 'ACADEMIC SERVICE & LEADERSHIP', 'EDITORIAL & PEER-REVIEW ACTIVITIES', 'PROFESSIONAL MEMBERSHIPS', 'PATENTS & INTELLECTUAL PROPERTY', 'ACADEMIC / TECHNICAL SKILLS', 'SUPERVISION & MENTORING', 'PROFESSIONAL TRAINING', 'THESIS / DISSERTATION', 'DOCTORAL EDUCATION', 'ACADEMIC REFEREES', 'ACADEMIC REFEREES & CREDENTIALS', 'CERTIFICATIONS & PROFESSIONAL REGISTRATION'
 ]);
 
 function wrapText(value, maxChars = 92) {
@@ -43,6 +43,9 @@ export function renderCvPdf(cvText) {
   const role = (nonEmpty[1] && !SECTION_HEADINGS.has(nonEmpty[1].toUpperCase()) ? nonEmpty[1] : '').slice(0, 120);
   const secondLine = nonEmpty[1] || nonEmpty[0];
   const rest = input.slice(input.indexOf(secondLine) + 1);
+  const academicDocument = rest.some(line => /^(RESEARCH EXPERIENCE|PEER-REVIEWED PUBLICATIONS|TEACHING EXPERIENCE|RESEARCH FUNDING & GRANTS|FUNDING, SCHOLARSHIPS & AWARDS)$/i.test(line));
+  const bodyFontSize = academicDocument ? 11 : 10.5;
+  const wrapWidth = academicDocument ? 86 : 94;
   const pages = [];
   let page = [];
   let y = 0;
@@ -51,13 +54,25 @@ export function renderCvPdf(cvText) {
     page = [];
     pages.push(page);
     if (first) {
-      page.push('0.08 0.16 0.28 rg 0 716 595 126 re f');
-      page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
-      page.push('1 1 1 rg');
-      page.push('BT /F2 27 Tf 50 790 Td (' + escapePdf(name) + ') Tj ET');
-      if (role) page.push('BT /F1 13 Tf 52 765 Td (' + escapePdf(role) + ') Tj ET');
-      page.push('0.78 0.85 0.88 RG 0.8 w 52 748 m 543 748 l S');
-      y = 696;
+      if (academicDocument) {
+        page.push('0.08 0.16 0.28 rg');
+        page.push('BT /F2 23 Tf 50 800 Td (' + escapePdf(name) + ') Tj ET');
+        if (role) page.push('0.25 0.36 0.48 rg BT /F1 11 Tf 52 778 Td (' + escapePdf(role) + ') Tj ET');
+        page.push('0.72 0.78 0.84 RG 0.8 w 52 760 m 543 760 l S');
+        y = 740;
+      } else {
+        page.push('0.08 0.16 0.28 rg 0 716 595 126 re f');
+        page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
+        page.push('1 1 1 rg');
+        page.push('BT /F2 27 Tf 50 790 Td (' + escapePdf(name) + ') Tj ET');
+        if (role) page.push('BT /F1 13 Tf 52 765 Td (' + escapePdf(role) + ') Tj ET');
+        page.push('0.78 0.85 0.88 RG 0.8 w 52 748 m 543 748 l S');
+        y = 696;
+      }
+    } else if (academicDocument) {
+      page.push('0.08 0.16 0.28 rg BT /F2 11 Tf 50 816 Td (' + escapePdf(name) + ') Tj ET');
+      page.push('0.72 0.78 0.84 RG 0.6 w 50 802 m 545 802 l S');
+      y = 780;
     } else {
       page.push('0.08 0.16 0.28 rg 0 806 595 36 re f');
       page.push('0.12 0.62 0.58 rg 0 836 595 6 re f');
@@ -81,11 +96,11 @@ export function renderCvPdf(cvText) {
       y -= 23;
       continue;
     }
-    for (const line of wrapText(raw, 94)) {
+    for (const line of wrapText(raw, wrapWidth)) {
       ensure(15);
       const isBullet = /^[-*]\s/.test(line);
       const bodyLine = isBullet ? line.replace(/^[-*]\s*/, '') : line;
-      page.push('0.16 0.19 0.23 rg BT /F1 10.5 Tf ' + (isBullet ? '62' : '54') + ' ' + y + ' Td (' + escapePdf(isBullet ? '- ' + bodyLine : line) + ') Tj ET');
+      page.push('0.16 0.19 0.23 rg BT /F1 ' + bodyFontSize + ' Tf ' + (isBullet ? '62' : '54') + ' ' + y + ' Td (' + escapePdf(isBullet ? '- ' + bodyLine : line) + ') Tj ET');
       y -= 15;
     }
   }

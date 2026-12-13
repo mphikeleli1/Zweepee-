@@ -1,6 +1,7 @@
 /**
  * Deterministic, ATS-readable CV content builder.
- * Candidate language is professionally edited without inventing facts.
+ * Candidate facts are professionally edited without inventing credentials,
+ * employment, publication status, achievements, metrics or referees.
  */
 import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
 
@@ -20,30 +21,20 @@ function correctCommonTypos(value) {
 }
 
 function polishAvailability(value) {
-  return clean(value)
-    .replace(/[.!?]{2,}/g, '.')
+  return clean(value).replace(/[.!?]{2,}/g, '.')
     .replace(/\.(?=[A-ZI])/g, '; ')
     .replace(/\s*([,;])\s*/g, '$1 ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/\s+/g, ' ').trim();
 }
 
 function splitSkillItems(value) {
-  return value
-    .replace(/\s+and\s+/i, ', ')
-    .split(',')
-    .map(item => polishPhrase(item.trim()))
-    .filter(Boolean);
+  return value.replace(/\s+and\s+/i, ', ').split(',')
+    .map(item => polishPhrase(item.trim())).filter(Boolean);
 }
 
-/**
- * Converts informal first-person CV answers into a factual experience statement
- * and, where the candidate explicitly says "I know", a separate skills list.
- */
 function prepareExperience(value) {
   const source = correctCommonTypos(value);
   if (!source) return { experience: '', skills: [] };
-
   const retailWork = source.match(/^i have worked in retail doing (.+?)(?:,\s*i know\s+(.+))?$/i);
   if (retailWork) {
     const work = retailWork[1].replace(/[,.]+$/, '').trim();
@@ -52,13 +43,13 @@ function prepareExperience(value) {
       skills: retailWork[2] ? splitSkillItems(retailWork[2]) : []
     };
   }
-
   const explicitKnowledge = source.match(/^(.*?)(?:,?\s*i know\s+)(.+)$/i);
   if (explicitKnowledge) {
-    const experience = polishSentence(explicitKnowledge[1].replace(/[,;\s]+$/, ''));
-    return { experience, skills: splitSkillItems(explicitKnowledge[2]) };
+    return {
+      experience: polishSentence(explicitKnowledge[1].replace(/[,;\s]+$/, '')),
+      skills: splitSkillItems(explicitKnowledge[2])
+    };
   }
-
   return { experience: polishSentence(source), skills: [] };
 }
 
@@ -66,7 +57,6 @@ export function hasJobProfile(userProfile) {
   return !!(userProfile && userProfile.jobProfile && Object.keys(userProfile.jobProfile).length);
 }
 
-/** CVs are withheld until these two essential fields contain real candidate answers. */
 export function getCvMissingFields(jobProfile = {}) {
   const jp = jobProfile || {};
   const missing = [];
@@ -75,49 +65,128 @@ export function getCvMissingFields(jobProfile = {}) {
   return missing;
 }
 
-export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {} }) {
+const ACADEMIC_FIELDS = [
+  ['RESEARCH EXPERIENCE', 'researchExperience'],
+  ['RESEARCH INTERESTS & METHODS', 'researchInterests'],
+  ['PEER-REVIEWED PUBLICATIONS', 'peerReviewedPublications'],
+  ['BOOKS & BOOK CHAPTERS', 'booksAndChapters'],
+  ['WORKS IN PROGRESS', 'worksInProgress'],
+  ['FUNDING, SCHOLARSHIPS & AWARDS', 'grants'],
+  ['CONFERENCE PRESENTATIONS & INVITED TALKS', 'presentations'],
+  ['TEACHING EXPERIENCE', 'teachingExperience'],
+  ['ACADEMIC SERVICE & LEADERSHIP', 'academicService'],
+  ['EDITORIAL & PEER-REVIEW ACTIVITIES', 'editorialActivities'],
+  ['PROFESSIONAL MEMBERSHIPS', 'memberships'],
+  ['PATENTS & INTELLECTUAL PROPERTY', 'patents'],
+  ['ACADEMIC / TECHNICAL SKILLS', 'academicSkills'],
+  ['SUPERVISION & MENTORING', 'supervision'],
+  ['PROFESSIONAL TRAINING', 'professionalTraining']
+];
+
+const academicValue = value => {
+  if (typeof value === 'string') return value.trim();
+  if (!Array.isArray(value)) return '';
+  return value.map(item => {
+    if (typeof item === 'string') return item.trim();
+    if (!item || typeof item !== 'object') return '';
+    return Object.entries(item)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim())
+      .map(([key, v]) => key.replace(/([A-Z])/g, ' $1').replace(/^./, x => x.toUpperCase()) + ': ' + String(v).trim())
+      .join(' | ');
+  }).filter(Boolean).join('\n');
+};
+
+const isAcademicCandidate = (jp, role) =>
+  /\b(phd|doctorate|doctoral|dphil)\b/i.test([jp.qualification, jp.highestEducation, jp.intent].filter(Boolean).join(' ')) ||
+  /\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\b/i.test(role);
+
+function appendAcademicSections(lines, academicCv, role) {
+  const teachingFirst = /\b(lecturer|teaching|education|curriculum|academic development)\b/i.test(role);
+  const fields = [...ACADEMIC_FIELDS];
+  if (teachingFirst) {
+    const teaching = fields.findIndex(item => item[1] === 'teachingExperience');
+    if (teaching > 0) fields.unshift(fields.splice(teaching, 1)[0]);
+  }
+  for (const [heading, key] of fields) {
+    const value = academicValue(academicCv?.[key]);
+    if (!value) continue;
+    lines.push(heading, ...value.split(/\r?\n/).map(line => {
+      const item = line.trim();
+      return item && !/^[-*•]\s/.test(item) ? '- ' + item : item;
+    }).filter(Boolean), '');
+  }
+  const refs = academicValue(academicCv?.references || academicCv?.referencesAndCredentials);
+  if (refs) lines.push('ACADEMIC REFEREES & CREDENTIALS', refs, '');
+}
+
+export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {}, variant = 'application' }) {
   const jp = jobProfile || {};
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
-  const rawExperience = isFact(extras.experienceAndSkills)
-    ? extras.experienceAndSkills
-    : isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
+  const academicCv = jp.academicCv && typeof jp.academicCv === 'object' ? jp.academicCv : {};
+  const academic = variant === 'academic' ||
+    /\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|researcher|research director|academic|faculty|principal investigator)\b/i.test(role);
+  const doctoral = isAcademicCandidate(jp, role);
+  const rawExperience = isFact(extras.experienceAndSkills) ? extras.experienceAndSkills :
+    isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
   const prepared = prepareExperience(rawExperience);
-  const qualification = isFact(jp.qualification) ? tidyQualification(clean(jp.qualification))
-    : isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
-  const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport))
-    : isFact(address) ? polishPhrase(clean(address)) : '';
-  const lines = [clean(name) || 'Candidate', role || 'Professional Profile', ''];
+  const qualification = isFact(jp.qualification) ? tidyQualification(clean(jp.qualification)) :
+    isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
+  const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport)) :
+    isFact(address) ? polishPhrase(clean(address)) : '';
+  const lines = [clean(name) || 'Candidate', role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile'), ''];
 
   const contact = [];
   if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\D/g, ''));
   if (isFact(jp.email)) contact.push('Email: ' + clean(jp.email));
   if (location) contact.push('Location: ' + location);
+  if (isFact(jp.orcid)) contact.push('ORCID: ' + clean(jp.orcid));
+  if (isFact(jp.linkedin)) contact.push('LinkedIn: ' + clean(jp.linkedin));
+  if (isFact(jp.professionalWebsite)) contact.push('Professional website: ' + clean(jp.professionalWebsite));
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
-  const profileParts = [];
-  if (prepared.experience) profileParts.push(prepared.experience.replace(/\.$/, ''));
-  if (prepared.skills.length) {
-    const skills = prepared.skills;
-    const skillText = skills.length === 1
-      ? 'knowledge of ' + skills[0].toLowerCase()
-      : 'knowledge of ' + skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + skills[skills.length - 1].toLowerCase();
-    profileParts.push(skillText);
+  const skillsSummary = prepared.skills.length
+    ? 'knowledge of ' + (prepared.skills.length === 1 ? prepared.skills[0].toLowerCase() :
+      prepared.skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + prepared.skills[prepared.skills.length - 1].toLowerCase())
+    : '';
+  const generatedProfileParts = [];
+  if (prepared.experience) generatedProfileParts.push(prepared.experience.replace(/\.$/, ''));
+  if (skillsSummary) {
+    if (generatedProfileParts.length) generatedProfileParts[0] += ' and ' + skillsSummary;
+    else generatedProfileParts.push(skillsSummary.charAt(0).toUpperCase() + skillsSummary.slice(1));
   }
-  let profile = profileParts.join(' and ');
-  if (qualification) profile += (profile ? '. ' : '') + 'Holds a ' + qualification + '.';
-  if (role) profile += (profile ? ' ' : '') + 'Seeking a ' + role + ' opportunity.';
-  if (profile) lines.push('PROFESSIONAL SUMMARY', profile, '');
+  if (qualification) generatedProfileParts.push('Qualification: ' + qualification);
+  if (role) generatedProfileParts.push('Seeking a ' + role + ' opportunity');
+  const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
+  const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
+    isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
+  if (profile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', profile, '');
 
-  if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
-  if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
+  if (academic) {
+    if (qualification) lines.push('EDUCATION', qualification, '');
+    const thesis = academicValue(academicCv.thesis);
+    if (thesis) lines.push('THESIS / DISSERTATION', thesis, '');
+    const doctoralEducation = academicValue(academicCv.doctoralEducation);
+    if (doctoralEducation) lines.push('DOCTORAL EDUCATION', doctoralEducation, '');
+    appendAcademicSections(lines, academicCv, role);
+  } else {
+    if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
+    if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
+    if (doctoral) {
+      const researchEvidence = academicValue(academicCv.researchExperience || academicCv.thesis);
+      if (researchEvidence) lines.push('SELECTED RESEARCH & PROJECT EXPERIENCE', researchEvidence, '');
+      const researchSkills = academicValue(academicCv.academicSkills);
+      if (researchSkills) lines.push('RESEARCH & TECHNICAL SKILLS', researchSkills, '');
+    }
+    if (qualification) lines.push('EDUCATION', qualification, '');
+  }
 
-  if (qualification) lines.push('EDUCATION', qualification, '');
   if (isFact(jp.languages)) lines.push('LANGUAGES', clean(jp.languages), '');
+  if (isFact(jp.certifications)) lines.push('CERTIFICATIONS & PROFESSIONAL REGISTRATION', academicValue(jp.certifications), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
   if (isFact(jp.availability)) preferences.push('Availability: ' + polishAvailability(jp.availability));
   if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
-  if (preferences.length) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
+  if (preferences.length && !academic) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
 
   if ((seekerType === 'DRIVER' || isFact(jp.licenseCode)) && (isFact(jp.licenseCode) || typeof jp.hasPdp === 'boolean')) {
     const driving = [];
