@@ -183,9 +183,11 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.professionalWebsite)) contact.push('Professional website: ' + clean(jp.professionalWebsite));
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
-  const skillsSummary = prepared.skills.length
-    ? 'knowledge of ' + (prepared.skills.length === 1 ? prepared.skills[0].toLowerCase() :
-      prepared.skills.slice(0, -1).join(', ').toLowerCase() + ' and ' + prepared.skills[prepared.skills.length - 1].toLowerCase())
+  const declaredSkills = Array.isArray(jp.skills) ? jp.skills : String(jp.skills || '').split(/[,;\\n]+/);
+  const cvSkills = [...new Set([...prepared.skills, ...declaredSkills.map(clean).filter(Boolean)])];
+  const skillsSummary = cvSkills.length
+    ? 'knowledge of ' + (cvSkills.length === 1 ? cvSkills[0].toLowerCase() :
+      cvSkills.slice(0, -1).join(', ').toLowerCase() + ' and ' + cvSkills[cvSkills.length - 1].toLowerCase())
     : '';
   const generatedProfileParts = [];
   if (prepared.experience) generatedProfileParts.push(prepared.experience.replace(/\.$/, ''));
@@ -297,7 +299,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       lines.push('');
     }
     if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
-    if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
+    if (cvSkills.length) lines.push('KEY SKILLS', ...cvSkills.map(skill => '- ' + skill), '');
     if (doctoral) {
       const researchEvidence = academicValue(academicCv.researchExperience || academicCv.thesis);
       if (researchEvidence) lines.push('SELECTED RESEARCH & PROJECT EXPERIENCE', researchEvidence, '');
