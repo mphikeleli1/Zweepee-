@@ -1381,7 +1381,10 @@ export default {
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
-              const savedProfile = await employment.updateCandidateProfile(sender, stepResult.candidateProfile || {});
+              const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+              const savedProfile = await employment.upsertCandidate({
+                phone: sender, name: baseProfile.name, profile: stepResult.candidateProfile || {}
+              });
               if (savedProfile.success) {
                 employmentReply = '✅ Your work-history answers have been saved to your mrAI job profile. Your existing CV has not been replaced. Send *regenerate my CV* when you are ready for a new review draft.';
               } else {
