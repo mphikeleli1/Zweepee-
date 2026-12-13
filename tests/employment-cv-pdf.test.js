@@ -230,57 +230,102 @@ test('CV regeneration command is explicit and does not confuse retrieval with re
 });
 
 
-test('role-aware work-history interview saves each answer and returns a durable candidate profile', async () => {
+test('adaptive role-specific work-history interviews ask relevant questions and save evidence', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion, isWorkHistoryInterviewCommand } = await import('../src/employment/jobOnboarding.js');
   assert.equal(isWorkHistoryInterviewCommand('update my work experience'), true);
   assert.equal(isWorkHistoryInterviewCommand('regenerate my CV'), false);
   const engine = new JobSeekerOnboardingEngine(null);
-  await engine.saveOnboardingState('27820000055', {
+
+  const profiles = [
+    { id: '27820000055', role: 'Store Supervisor', intent: 'Retail FMCG wholesale',
+      expected: /Which company did you work for/i },
+    { id: '27820000057', role: 'Civil Engineer', intent: 'Engineering projects',
+      expected: /engineering title|engineering discipline/i },
+    { id: '27820000058', role: 'Professional Architect', intent: 'Architecture practice',
+      expected: /practice or employer|architectural technologist/i }
+  ];
+  for (const profile of profiles) {
+    await engine.saveOnboardingState(profile.id, {
+      step: 'WORK_HISTORY_INTERVIEW',
+      data: { targetRole: profile.role, intent: profile.intent, workHistoryInterview: { index: 0, answers: {} } }
+    });
+    const state = await engine.getOnboardingState(profile.id);
+    assert.match(getWorkHistoryInterviewQuestion(state), profile.expected);
+  }
+
+  const id = '27820000059';
+  await engine.saveOnboardingState(id, {
     step: 'WORK_HISTORY_INTERVIEW',
     data: { targetRole: 'Store Supervisor', intent: 'Retail FMCG wholesale', workHistoryInterview: { index: 0, answers: {} } }
   });
-  const state = await engine.getOnboardingState('27820000055');
-  assert.match(getWorkHistoryInterviewQuestion(state), /Which company did you work for/i);
-  const answers = [
-    'Bexzone — Department Manager',
-    '2020 to 2022',
-    'FMCG wholesale',
-    'FMCG department',
-    'Both business and walk-in retail customers',
-    'Managed 8 people, including 4 direct reports',
-    'Set departmental and individual sales targets',
-    'Regularly met sales targets',
-    'Monitored daily turnover against targets',
-    'Approximately R9 million per month',
-    'Approximately 1,000 SKUs',
-    'Approximately 13% gross margin',
-    'Ordering, receiving, replenishment and expiry-date monitoring',
-    'Negotiated supplier prices and terms; checked invoices and followed up orders',
-    'Cash-ups, banking and financial reconciliations',
-    'Resolved customer complaints and escalations',
-    'Prepared quotations, bulk orders and assisted with credit and invoicing queries',
-    'Trained staff, scheduled shifts, monitored performance and occasionally assisted with recruitment',
-    'Oversaw opening and closing, daily operations, company standards and health and safety',
-    'Prepared regular sales and operational reports for senior management',
-    'Made day-to-day decisions; senior management had final pricing and budget approval',
-    'Company-wide Three-Month Sales Target Consistency Award'
-  ];
+  const answers = {
+    employerAndTitle: 'Bexzone — Department Manager',
+    dates: '2020 to 2022',
+    industryAndEnvironment: 'FMCG wholesale',
+    departmentAndProducts: 'FMCG department, about 1,000 SKUs',
+    customerSegments: 'Both business and walk-in customers',
+    teamAndLeadership: 'Led 8 people',
+    directReports: '4 direct reports',
+    salesTargets: 'Assisted senior management with target setting',
+    targetPerformance: 'Regularly met targets',
+    dailySalesMonitoring: 'Monitored daily turnover',
+    commercialTurnover: 'Approximately R9 million per month',
+    commercialTurnoverEvidence: 'Approximate and typical monthly turnover',
+    productRange: 'Approximately 1,000 SKUs',
+    grossMargin: 'Approximately 13% gross margin',
+    grossMarginEvidence: 'Approximate margin',
+    stockManagement: 'Supervised stock processes',
+    supplierManagement: 'Negotiated supplier prices; senior management approved final terms',
+    financialControls: 'No',
+    customerService: 'Resolved escalated customer complaints',
+    accountManagement: 'Prepared quotations and bulk orders',
+    peopleManagement: 'Occasionally assisted with recruitment',
+    peopleManagementFrequency: 'Only occasionally; not a regular duty',
+    storeOperations: 'Oversaw daily operations',
+    reporting: 'Prepared regular reports for senior management',
+    decisionAuthority: 'I assisted senior with insights; senior retained final pricing and budget approval',
+    decisionAuthorityBoundary: 'I made day-to-day operational decisions; senior management approved pricing and budgets',
+    achievements: 'Company-wide Three-Month Sales Target Consistency Award'
+  };
   let result;
-  for (const answer of answers) result = await engine.handleJobSeekerMessage('27820000055', answer);
+  for (let turn = 0; turn < 60; turn++) {
+    const state = await engine.getOnboardingState(id);
+    const interview = state.data.workHistoryInterview;
+    if (!interview) break;
+    const question = interview.questions?.[interview.index];
+    const field = question?.field;
+    const answer = Object.prototype.hasOwnProperty.call(answers, field) ? answers[field] : 'SKIP';
+    result = await engine.handleJobSeekerMessage(id, answer);
+  }
   assert.equal(result.profileUpdateCompleted, true);
-  assert.equal(result.candidateProfile.employmentHistory.employerAndTitle, answers[0]);
-  assert.equal(result.candidateProfile.employmentHistory.dates, answers[1]);
-  assert.equal(result.candidateProfile.employmentHistory.departmentAndProducts, answers[3]);
-  assert.equal(result.candidateProfile.employmentHistory.customerSegments, answers[4]);
-  assert.equal(result.candidateProfile.employmentHistory.salesTargets, answers[6]);
-  assert.equal(result.candidateProfile.employmentHistory.commercialTurnover, answers[9]);
-  assert.equal(result.candidateProfile.employmentHistory.productRange, answers[10]);
-  assert.equal(result.candidateProfile.employmentHistory.grossMargin, answers[11]);
-  assert.equal(result.candidateProfile.employmentHistory.stockManagement, answers[12]);
-  assert.equal(result.candidateProfile.employmentHistory.decisionAuthority, answers[20]);
-  assert.equal((await engine.getOnboardingState('27820000055')).step, 'COMPLETED');
+  const history = result.candidateProfile.employmentHistory;
+  assert.equal(history.employerAndTitle, answers.employerAndTitle);
+  assert.equal(history.teamAndLeadership, answers.teamAndLeadership);
+  assert.equal(history.directReports, answers.directReports);
+  assert.match(history.decisionAuthority, /senior retained final pricing/i);
+  assert.equal(history.peopleManagementFrequency, answers.peopleManagementFrequency);
+  assert.equal((await engine.getOnboardingState(id)).step, 'COMPLETED');
 });
 
+test('adaptive interview preserves negative answers, allows DONE, and resumes persisted questions', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  await engine.saveOnboardingState('27820000060', {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Mechanical Engineer', workHistoryInterview: { index: 0, answers: {} } }
+  });
+  await engine.handleJobSeekerMessage('27820000060', 'Example Engineering — Junior Engineer');
+  await engine.handleJobSeekerMessage('27820000060', '2021 to 2024');
+  const before = await engine.getOnboardingState('27820000060');
+  assert.match(getWorkHistoryInterviewQuestion(before), /discipline|specialisation/i);
+  await engine.handleJobSeekerMessage('27820000060', 'No');
+  const after = await engine.getOnboardingState('27820000060');
+  assert.equal(after.data.workHistoryInterview.answers.engineeringDiscipline, 'No');
+  const finished = await engine.handleJobSeekerMessage('27820000060', 'DONE');
+  assert.equal(finished.profileUpdateCompleted, true);
+  assert.equal(finished.candidateProfile.employmentHistory.engineeringDiscipline, 'No');
+});
+ 
 test('CV builder renders structured work history without leaking salary or inventing authority', () => {
   const cv = buildCv({
     name: 'B Candidate',
