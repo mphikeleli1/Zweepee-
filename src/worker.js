@@ -1345,6 +1345,27 @@ export default {
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            // Prefer the exact saved PDF. Do not silently rebuild or reset its review status.
+            const savedCvKey = String(onboardingState.data?.cvObjectKey || '');
+            const resumeStore = getCvStorage(env);
+            const savedCv = savedCvKey.startsWith('candidate-cv/')
+              ? await resumeStore?.get?.(savedCvKey)
+              : null;
+            if (savedCv && providerType === 'GREEN_API' && resumeStore?.put) {
+              try {
+                const token = [...crypto.getRandomValues(new Uint8Array(32))]
+                  .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                await resumeStore.put(`generated-cv/${token}`, savedCv, { expirationTtl: 600 });
+                const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
+                await transportAdapter.sendGreenApiFile(sender, downloadUrl,
+                  String(onboardingState.data?.cvFileName || 'mrAI-CV.pdf'),
+                  'Here is your previously saved CV draft. Its existing review status has not been changed. Nothing has been shared with an employer.');
+                employmentReply = 'Your saved CV PDF has been sent. Its existing approval status is unchanged.';
+              } catch (error) {
+                console.error('[employment-cv] saved CV resend failed:', error?.message || 'unknown error');
+                employmentReply = 'I could not resend your saved CV PDF just now. Your saved profile and CV review status have not been changed.';
+              }
+            } else {
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             if (!baseProfile.name) {
               employmentReply = 'Your saved job profile is missing your name. Complete your basic mrAI profile, then send *send my CV* again.';
@@ -1405,6 +1426,7 @@ export default {
                 console.error('[employment-cv] resend failed:', error?.message || 'unknown error');
                 employmentReply = 'I could not send your CV PDF just now. Your saved job profile has not been changed. Please try again shortly.';
               }
+            }
             }
           } else if (sendCvCommand) {
             employmentReply = 'First complete your job-seeker profile by sending *find jobs*. Once it is complete, send *send my CV* to receive your PDF.';
