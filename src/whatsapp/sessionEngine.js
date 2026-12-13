@@ -3558,6 +3558,25 @@ export class WhatsAppSessionEngine {
     const menuService = new RestaurantMenuService(this.db);
     const menuText = String(text || '').trim();
 
+    // A pending restaurant-area question may only consume a reply when the
+    // current message has not independently classified as another service request.
+    // Reuse the worker's single front-door interpretation; do not run a second model.
+    if (!buttonPayload && session.pendingPublicRestaurantBrand) {
+      const currentAi = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const currentTasks = currentAi?.ok
+        ? buildOrchestrationTasks(currentAi.interpretation)
+        : [];
+      const unrelatedTask = currentTasks.some(task =>
+        !['FOOD_GROCERY_ORDER', 'FOOD_RESTAURANT_ORDER', 'RESTAURANT_ORDER'].includes(task.intent)
+      );
+      if (unrelatedTask) {
+        delete session.pendingPublicRestaurantBrand;
+        await this.saveSession(waId, session);
+      }
+    }
+
     // Public restaurant click-and-collect discovery. Natural customer language is
     // parsed deterministically; an unanswered area is retained for the next message.
     if (!buttonPayload) {
