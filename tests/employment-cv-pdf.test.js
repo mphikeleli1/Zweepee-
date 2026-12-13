@@ -104,6 +104,7 @@ test('CV builder uses the specific target role and excludes greetings and comman
       targetRole: 'Store Supervisor',
       experienceAndSkills: 'Resume job search',
       qualification: 'BCom degree',
+      cvVerification: { qualification: true },
       languages: 'English',
       locationAndTransport: 'Sandton',
       workType: 'Permanent'
@@ -142,10 +143,12 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
       locationAndTransport: 'Sandton',
       workType: 'Permanent',
       availability: 'Immediately..I’m flexible',
+      cvVerification: { qualification: true, availability: true },
+      employmentHistory: { accountManagementDetail: 'Reviewed wholesale account sales and escalated approvals to my senior' },
       salaryExpectation: 'R50K but negotiable'
     }
   });
-  assert.match(cv, /Retail experience in business development and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
+  assert.match(cv, /Retail experience in wholesale account support and knowledge of merchandising, stock control, reconciliation and basic human resources\./);
   assert.match(cv, /RELEVANT EXPERIENCE/);
   assert.match(cv, /KEY SKILLS/);
   assert.match(cv, /- Merchandising/);
