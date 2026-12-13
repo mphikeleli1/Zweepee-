@@ -186,8 +186,20 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       if (industry) lines.push('Industry / environment: ' + industry);
       if (team) lines.push('Leadership: ' + team);
       if (responsibilities) lines.push('Key responsibilities: ' + responsibilities);
+      const productScope = clean(history.productAndCustomerScope);
+      const sales = clean(history.salesAndTargets);
+      const stock = clean(history.stockAndSupplierManagement);
+      const customerService = clean(history.customerService);
+      const peopleOperations = clean(history.peopleAndOperations);
+      const decisionAuthority = clean(history.decisionAuthority);
+      if (productScope) lines.push('Products and customer scope: ' + productScope);
+      if (sales) lines.push('Sales and target performance: ' + sales);
       if (scale) lines.push('Operational scale: ' + scale);
+      if (stock) lines.push('Stock and supplier management: ' + stock);
       if (controls) lines.push('Financial and operational controls: ' + controls);
+      if (customerService) lines.push('Customer and account management: ' + customerService);
+      if (peopleOperations) lines.push('People and store operations: ' + peopleOperations);
+      if (decisionAuthority) lines.push('Decision-making authority: ' + decisionAuthority);
       if (achievements) lines.push('Achievements: ' + achievements);
       lines.push('');
     }
