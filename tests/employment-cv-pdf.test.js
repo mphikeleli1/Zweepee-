@@ -519,11 +519,11 @@ test('employment interview covers fitness, property, sport, technology and a bro
 test('open occupational interview supports hybrid roles and formal, informal and self-employed work', async () => {
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const hybrid = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 0, answers: {} } } };
-  assert.match(getWorkHistoryInterviewQuestion(hybrid), /sport, code, discipline/i);
+  assert.match(getWorkHistoryInterviewQuestion(hybrid), /IT specialism/i);
   const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 1, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
-  const technologyModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 12, answers: {} } } };
-  assert.match(getWorkHistoryInterviewQuestion(technologyModule), /technology field/i);
+  const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 12, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(secondProfessionModule), /sport, code, discipline/i);
   const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
 });
