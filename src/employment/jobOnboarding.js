@@ -547,6 +547,52 @@ function getWorkHistoryQuestions(state = {}) {
   return questions;
 }
 
+const GUIDED_INTERVIEW_PROMPTS = {
+  departmentAndProducts: 'Which department or product areas did you look after?',
+  teamAndLeadership: 'Did you supervise other employees? Reply YES or NO. If yes, I will ask how many.',
+  salesTargets: 'Were you responsible for sales targets? Reply YES, NO, or PARTLY.',
+  targetPerformance: 'Did your area usually meet its sales targets? Reply YES, NO, or SOMETIMES.',
+  dailySalesMonitoring: 'Did you check sales figures every day? Reply YES or NO.',
+  commercialTurnover: 'Did you know the approximate monthly turnover for your area? Reply YES, NO, or NOT SURE.',
+  productRange: 'Did you manage a specific product range or stock list? Reply YES or NO.',
+  grossMargin: 'Were you involved in monitoring selling prices or gross profit? Reply YES, NO, or PARTLY.',
+  stockManagement: 'Which stock activities did you personally handle: ordering, receiving, stock counts, replenishment, or checking losses?',
+  supplierManagement: 'Did you deal directly with suppliers? Reply YES or NO.',
+  financialControls: 'Did you handle cash-ups, reconciliations or expense controls? Reply YES, NO, or PARTLY.',
+  customerService: 'Did you personally resolve customer complaints? Reply YES or NO.',
+  peopleManagement: 'Did you handle staff attendance, performance or disciplinary issues? Reply YES, NO, or PARTLY.',
+  storeOperations: 'Were you responsible for daily opening, closing or general store operations? Reply YES or NO.',
+  reporting: 'Did you prepare or present reports to management? Reply YES or NO.',
+  decisionAuthority: 'Could you make some decisions yourself, or did most decisions need a manager’s approval? Reply SELF, APPROVAL, or BOTH.',
+  coreResponsibilities: 'Which best describes your work: doing the task yourself, helping someone else, supervising others, or being accountable for the result?',
+  industryAndEnvironment: 'Which type of operation was it: FMCG wholesaler, supermarket, convenience retailer, factory, office or something else?',
+  customerSegments: 'Did you mainly serve business customers, walk-in customers, or both?',
+  workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
+};
+function getGuidedFollowUp(question) {
+  if (/(?:Guided)$/.test(String(question?.field || ''))) return null;
+  const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
+  const prompt = GUIDED_INTERVIEW_PROMPTS[field];
+  return prompt ? { field: field + 'Guided', prompt } : null;
+}
+
+function getResponsibilityAreaProbes(question, answer) {
+  const field = String(question?.field || '');
+  if (/^responsibilityArea_/.test(field)) return [];
+  const value = String(answer || '').toLowerCase();
+  const probes = [];
+  if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
+    probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
+  }
+  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) && /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
+    probes.push({ field: 'responsibilityArea_hr', prompt: 'For HR and staff, did you handle attendance, disciplinary issues, recruitment, training, or staff performance? Which ones did you personally handle?' });
+  }
+  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) && /\b(sales|turnover|targets|revenue)\b/.test(value)) {
+    probes.push({ field: 'responsibilityArea_sales', prompt: 'For sales, did you track daily turnover against targets, report results, or take action when sales were behind? Which did you do?' });
+  }
+  return probes;
+}
+
 function getAdaptiveFollowUp(question, answer, profile = {}) {
   const value = String(answer || '').trim();
   if (!value || SKIP.test(value) || /^(no|n|none|not applicable|n\/a)$/i.test(value)) return null;
@@ -588,9 +634,13 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   }
   // Short or generic descriptions deserve a concrete, supportive probe.
   if (value.split(/\s+/).filter(Boolean).length <= 2) {
+    const nonProbeFields = new Set(['employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment', 'directReports']);
+    if (nonProbeFields.has(question.field) || /Guided$/.test(String(question.field || ''))) return null;
+    const guided = getGuidedFollowUp(question);
+    if (guided) return guided;
     return {
       field: question.field + 'Example',
-      prompt: 'For ' + roleName + ', could you give one real example of that work? What was the task or situation, what did you personally do, and what happened?'
+      prompt: 'Let me make that easier. What is one specific task you personally handled in ' + roleName + '? You can answer in a few words.'
     };
   }
   if (/\b(managed|handled|responsible for|in charge of|oversaw|worked on)\b/i.test(value) &&
@@ -613,7 +663,7 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
   const item = questions[interview.index];
   if (!item) return null;
-  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
+  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} You can answer with the suggested options where they fit, or explain in your own words. Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
 }
 
 
@@ -764,10 +814,39 @@ export class JobSeekerOnboardingEngine {
         return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
       };
       if (/^done$/i.test(input)) return finish();
+      if (/^(guide me|guided|help me)$/i.test(input)) {
+        interview.communicationStyle = 'GUIDED';
+        interview.communicationStyleLocked = true;
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        const current = interview.questions[interview.index];
+        const guided = getGuidedFollowUp(current);
+        return { text: (guided ? guided.prompt : 'No problem. I will break the next questions into simpler steps. ' + (current?.prompt || '')) + ' You can also explain in your own words.' };
+      }
+      if (/^(own words|open interview|let me explain)$/i.test(input)) {
+        interview.communicationStyle = 'OPEN';
+        interview.communicationStyleLocked = true;
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        const current = interview.questions[interview.index];
+        return { text: current ? current.prompt + ' You can explain in your own words.' : 'Please continue in your own words.' };
+      }
       const question = interview.questions[interview.index];
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
-      const followUp = getAdaptiveFollowUp(question, input, state.data);
+      if (!SKIP.test(input) && !interview.pendingAreaProbes?.length) {
+        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input);
+      }
+      const answerWords = input.split(/\s+/).filter(Boolean).length;
+      if (!interview.communicationStyleLocked) {
+        const factualFields = new Set(['employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment', 'directReports']);
+        const yesNoOrUncertain = /^(yes|no|y|n|yeah|yep|nope|sometimes|partly|not sure)$/i.test(input);
+        interview.communicationStyle = yesNoOrUncertain || (answerWords <= 2 && !factualFields.has(question.field)) ? 'GUIDED' : 'OPEN';
+      }
+      const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;
+      const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED'
+        ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
+        : getAdaptiveFollowUp(question, input, state.data));
       interview.index += 1;
       if (followUp && !Object.prototype.hasOwnProperty.call(interview.answers, followUp.field) &&
           !interview.questions.some(item => item.field === followUp.field)) {

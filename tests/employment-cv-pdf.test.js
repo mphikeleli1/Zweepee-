@@ -528,7 +528,7 @@ test('open occupational interview supports hybrid roles and formal, informal and
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
 });
 
-test('adaptive interview asks for a concrete example when an unfamiliar-role answer is too vague', async () => {
+test('adaptive interview guides vague unfamiliar-role answers with a simpler question', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   const id = '27820000061';
@@ -550,5 +550,70 @@ test('adaptive interview asks for a concrete example when an unfamiliar-role ans
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
-  assert.match(getWorkHistoryInterviewQuestion(vagueState), /give one real example of that work/i);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /shop, supermarket, FMCG wholesaler/i);
+});
+
+
+test('work-history interview lets candidates switch between guided prompts and their own words', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+
+  const guidedId = '27820000071';
+  await engine.saveOnboardingState(guidedId, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Describe your stock-management responsibilities.' }]
+    } }
+  });
+  const guided = await engine.handleJobSeekerMessage(guidedId, 'GUIDE ME');
+  assert.match(guided.text, /ordering, receiving, stock counts, replenishment/i);
+  assert.match(guided.text, /explain in your own words/i);
+  let guidedState = await engine.getOnboardingState(guidedId);
+  assert.equal(guidedState.data.workHistoryInterview.index, 0);
+  assert.equal(guidedState.data.workHistoryInterview.communicationStyle, 'GUIDED');
+
+  const open = await engine.handleJobSeekerMessage(guidedId, 'OWN WORDS');
+  assert.match(open.text, /Describe your stock-management responsibilities/i);
+  guidedState = await engine.getOnboardingState(guidedId);
+  assert.equal(guidedState.data.workHistoryInterview.index, 0);
+  assert.equal(guidedState.data.workHistoryInterview.communicationStyle, 'OPEN');
+
+  const automaticId = '27820000072';
+  await engine.saveOnboardingState(automaticId, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Describe your stock-management responsibilities.' }]
+    } }
+  });
+  const next = await engine.handleJobSeekerMessage(automaticId, 'Yes');
+  assert.match(next.text, /ordering, receiving, stock counts, replenishment/i);
+  const automaticState = await engine.getOnboardingState(automaticId);
+  assert.equal(automaticState.data.workHistoryInterview.communicationStyle, 'GUIDED');
+  assert.equal(automaticState.data.workHistoryInterview.answers.stockManagement, 'Yes');
+  assert.equal(automaticState.data.workHistoryInterview.questions[1].field, 'stockManagementGuided');
+});
+
+
+test('broad responsibility answers are broken into separate stock, HR and sales questions', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000073';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'coreResponsibilitiesExample', prompt: 'Give an example of your responsibilities.' }]
+    } }
+  });
+
+  await engine.handleJobSeekerMessage(id, 'I supervised stock, checked HR issues, and tracked daily sales.');
+  let state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For stock, which duties did you personally handle/i);
+
+  await engine.handleJobSeekerMessage(id, 'Ordering, receiving and stock counts');
+  state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For HR and staff, did you handle attendance/i);
+
+  await engine.handleJobSeekerMessage(id, 'Attendance and disciplinary issues');
+  state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /For sales, did you track daily turnover/i);
 });
