@@ -28,8 +28,8 @@ function fakeDb() {
           },
           run: async () => {
             if (sql.includes('INSERT INTO employment_candidate_identities')) {
-              identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2]});
-            } else if (sql.includes('INSERT INTO employment_assisted_sessions')) {
+              identities.set(v[0], {identity_id:v[0],full_name:v[1],profile_json:v[2],status:'ACTIVE',created_at:v[3],updated_at:v[4]});
+            } else if (sql.includes('UPDATE employment_candidate_identities')) {\n              const x=identities.get(v[3]); if(x){x.full_name=v[0];x.profile_json=v[1];x.updated_at=v[2];}\n            } else if (sql.includes('INSERT INTO employment_assisted_sessions')) {
               sessions.set(v[0], {session_id:v[0],grant_id:v[1],identity_id:v[2],helper_contact_hash:v[3],started_at:v[4],expires_at:v[5],status:'ACTIVE'});
             } else if (sql.includes("SET status='ENDED'")) {
               if (sql.includes('WHERE helper_contact_hash=?')) {
