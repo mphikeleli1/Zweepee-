@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCv } from '../src/employment/cvBuilder.js';
+import { buildCv, buildMasterCv, validateCvQuality } from '../src/employment/cvBuilder.js';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
 
 
@@ -21,6 +21,7 @@ test('academic CV builder preserves doctoral evidence and separates scholarly se
         grants: 'NRF Postdoctoral Fellowship, 2024; recipient.',
         presentations: 'Oral paper, African Plant Science Congress, 2024.',
         academicService: 'Peer reviewer, Example Journal, 2025.',
+        referencesPermission: true,
         referencesAndCredentials: 'Prof Example, UCT, supervisor, example@uct.ac.za; ORCID 0000-0000-0000-0000.'
       }
     }
@@ -119,4 +120,49 @@ test('academic CV update command is explicit and does not match unrelated CV req
   for (const message of ['send my CV', 'replace my CV', 'update my CV', 'find jobs']) {
     assert.equal(isAcademicCvUpdateCommand(message), false, message);
   }
+});
+
+
+test('master CV is a separate non-vacancy-targeted rendering of the same verified facts', () => {
+  const profile = {
+    targetRole: 'Store Supervisor',
+    experienceAndSkills: 'Managed merchandising, stock control and reconciliation.',
+    qualification: 'BCom, University of Johannesburg, 2018',
+    salaryExpectation: 'R50,000'
+  };
+  const master = buildMasterCv({ name: 'Candidate', phone: '27820000000', jobProfile: profile });
+  const application = buildCv({ name: 'Candidate', phone: '27820000000', jobProfile: profile });
+  assert.match(master, /Master Curriculum Vitae/);
+  assert.doesNotMatch(master, /Seeking a Store Supervisor opportunity/);
+  assert.match(application, /Seeking a Store Supervisor opportunity/);
+  assert.match(master, /PROFESSIONAL REFERENCES\\nAvailable on request/);
+  assert.doesNotMatch(master, /R50,000|Salary expectation/i);
+});
+
+test('professional referees are not disclosed without explicit permission', () => {
+  const cv = buildCv({
+    name: 'Candidate',
+    jobProfile: {
+      targetRole: 'Analyst',
+      experienceAndSkills: 'Analysed sales reports.',
+      professionalReferees: 'Prof Confidential, confidential@example.org',
+      referencesPermission: false
+    }
+  });
+  assert.match(cv, /PROFESSIONAL REFERENCES\\nAvailable on request/);
+  assert.doesNotMatch(cv, /Prof Confidential|confidential@example.org/);
+});
+
+test('CV quality gate reports unverifiable education and achievement evidence without inventing details', () => {
+  const result = validateCvQuality({
+    targetRole: 'Store Supervisor',
+    experienceAndSkills: 'Worked in retail.',
+    qualification: 'BCom'
+  }, 'Candidate\\nStore Supervisor\\nEDUCATION\\nBCom');
+  assert.equal(result.ready, true);
+  assert.ok(result.warnings.includes('educationInstitutionUnverified'));
+  assert.ok(result.warnings.includes('educationCompletionYearMissing'));
+  assert.ok(result.warnings.includes('nqfLevelUnverified'));
+  assert.ok(result.warnings.includes('achievementEvidenceNeedsReview'));
+  assert.ok(result.warnings.includes('referencesAvailableOnRequest'));
 });
