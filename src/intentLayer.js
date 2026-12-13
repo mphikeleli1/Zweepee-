@@ -172,7 +172,8 @@ function isExplicitChoiceAnswer(userText, allowedValues = []) {
 
 export async function interpretMessage(env, userText, context = null) {
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
-  if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };\n  // A constrained journey answer must be explicit. If the latest message is not\n  // recognisably one of the allowed choices, classify it as a fresh request with\n  // no stale journey context; never let the model force it into yes/no/depends.\n  const choiceContract = context?.activeJourney?.answerContract;\n  if (choiceContract?.type === 'choice' && !isExplicitChoiceAnswer(userText, choiceContract.values || [])) context = null;
+  if (!String(userText || '').trim()) return { ok: false, reason: 'empty text' };
+  // A constrained journey answer must be explicit. If the latest message is not\n  // recognisably one of the allowed choices, classify it as a fresh request with\n  // no stale journey context; never let the model force it into yes/no/depends.\n  const choiceContract = context?.activeJourney?.answerContract;\n  if (choiceContract?.type === 'choice' && !isExplicitChoiceAnswer(userText, choiceContract.values || [])) context = null;
   const started = Date.now();
   const primary = typeof env.AI_MODEL === 'string' && env.AI_MODEL.trim() ? env.AI_MODEL.trim() : AI_MODELS[0];
   // Try every configured model in order. A retired or malformed first response
