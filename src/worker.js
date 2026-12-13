@@ -35,7 +35,7 @@ import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1312,6 +1312,7 @@ export default {
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = isCvDeliveryCommand(incoming);
           const replaceCvCommand = deterministicCvReplacementIntent;
+          const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
@@ -1351,6 +1352,15 @@ export default {
             employmentReply = 'I will replace your saved CV only after you upload the new PDF and confirm it. Your current CV remains available, and its approval status will not change unless the replacement is confirmed. Please upload the improved CV as a PDF now.';
           } else if (replaceCvCommand) {
             employmentReply = 'I could not find a completed saved CV to replace. Nothing has been changed. Send *find jobs* to continue your job profile.';
+          } else if (updateAcademicCvCommand) {
+            if (!hasSavedJobState || onboardingState.step !== 'COMPLETED') {
+              employmentReply = 'Please complete your current job-seeker profile first. Once it is saved, send *update my academic CV* to add your research, teaching and scholarly record.';
+            } else {
+              onboardingState.step = 'ACADEMIC_RESEARCH_PROFILE';
+              onboardingState.isPaused = false;
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = getJobSeekerCurrentQuestion('ACADEMIC_RESEARCH_PROFILE');
+            }
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');
