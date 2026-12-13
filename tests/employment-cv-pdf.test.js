@@ -567,6 +567,7 @@ test('work-history interview lets candidates switch between guided prompts and t
   });
   const guided = await engine.handleJobSeekerMessage(guidedId, 'GUIDE ME');
   assert.match(guided.text, /ordering, receiving, stock counts, replenishment/i);
+  assert.match(guided.text, /explain in your own words/i);
   let guidedState = await engine.getOnboardingState(guidedId);
   assert.equal(guidedState.data.workHistoryInterview.index, 0);
   assert.equal(guidedState.data.workHistoryInterview.communicationStyle, 'GUIDED');
