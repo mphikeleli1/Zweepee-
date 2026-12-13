@@ -951,7 +951,13 @@ test('onboarding records qualification confirmation only when an exact award is 
   await engine.saveOnboardingState('27820000105', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000105', 'BCom degree');
   state = await engine.getOnboardingState('27820000105');
-  assert.equal(state.data.cvVerification.qualification, false, 'an award title without completion confirmation must remain unverified');
+  assert.equal(state.data.cvVerification.qualification, true, 'a candidate naming their BCom is sufficient for CV preparation');
+
+  await engine.saveOnboardingState('27820000106', { step: 'GRAD_QUALIFICATION', data: {} });
+  await engine.handleJobSeekerMessage('27820000106', 'I am currently studying towards a BCom at UJ');
+  state = await engine.getOnboardingState('27820000106');
+  assert.equal(state.data.cvVerification.qualification, true, 'an in-progress BCom must be accepted as candidate-declared CV information');
+  assert.match(state.data.qualification, /currently studying towards a BCom/i);
 
   await engine.saveOnboardingState('27820000102', { step: 'GRAD_QUALIFICATION', data: {} });
   await engine.handleJobSeekerMessage('27820000102', 'BCom degree, University of Johannesburg, completed in 2019');
