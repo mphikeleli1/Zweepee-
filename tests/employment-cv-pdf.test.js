@@ -667,3 +667,113 @@ test('a detailed team answer is not followed by a duplicate guided yes/no questi
   assert.equal(state.data.workHistoryInterview.answers.teamAndLeadership, 'I led 9 employees, with 4 reporting directly to me.');
   assert.equal(state.data.workHistoryInterview.questions.some(q => q.field === 'teamAndLeadershipGuided'), false);
 });
+
+
+test('legacy Store Manager interview sessions drop specialist HR questions without losing earlier answers', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000091';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 2, answers: { employerAndTitle: 'Bexzone, Store Manager', dates: '2019 to 2022' },
+      questions: [
+        { field: 'employerAndTitle', prompt: 'Employer?' },
+        { field: 'dates', prompt: 'Dates?' },
+        { field: 'hrSystemsAnalytics', prompt: 'Which HRIS, payroll, ATS or workforce analytics systems did you use?' },
+        { field: 'hrLearningPerformance', prompt: 'Did you manage succession planning?' },
+        { field: 'hrBusinessPartnering', prompt: 'Which executives did you advise?' },
+        { field: 'stockManagement', prompt: 'Which stock duties did you handle?' }
+      ]
+    } }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.doesNotMatch(response.text, /HRIS|ATS|succession planning|executives did you advise/i);
+  assert.match(response.text, /stock duties/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.answers.employerAndTitle, 'Bexzone, Store Manager');
+  assert.equal(state.data.workHistoryInterview.questions.some(q => /^hr/i.test(q.field)), false);
+  assert.equal(state.data.workHistoryInterview.index, 2);
+});
+
+test('store manager broad answers do not reopen already-covered stock, staff and sales topics', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000092';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 0,
+      answers: {
+        stockManagement: 'Ordering, receiving and stock counts',
+        peopleManagement: 'Attendance and disciplinary issues',
+        dailySalesMonitoring: 'Tracked daily turnover against targets'
+      },
+      questions: [
+        { field: 'coreResponsibilitiesExample', prompt: 'Give an example of your responsibilities.' },
+        { field: 'achievements', prompt: 'What results can you evidence?' }
+      ]
+    } }
+  });
+  await engine.handleJobSeekerMessage(id, 'Stock control, sales monitoring, staff supervision');
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.questions.some(q => /^responsibilityArea_/.test(q.field)), false);
+  assert.match(getWorkHistoryInterviewQuestion(state), /What results can you evidence/i);
+});
+
+
+test('Store Manager interview options stay practical and role-specific', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const department = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Store Manager',
+    workHistoryInterview: { index: 0, answers: {}, questions: [
+      { field: 'departmentAndProducts', prompt: 'Which department or product areas did you look after?' }
+    ] }
+  } });
+  assert.match(department, /grocery; fresh produce; liquor; general merchandise/i);
+  const accounts = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Store Manager',
+    workHistoryInterview: { index: 0, answers: {}, questions: [
+      { field: 'accountManagement', prompt: 'Which wholesale account duties did you handle?' }
+    ] }
+  } });
+  assert.match(accounts, /quotations; bulk orders; customer discounts; credit accounts/i);
+  assert.doesNotMatch(department + accounts, /HRIS|ATS|succession planning|executives did you advise/i);
+});
+
+test('Store Manager role selection ignores incidental HR wording in intent and experience', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const outputs = [];
+  for (let index = 0; index < 30; index += 1) {
+    outputs.push(getWorkHistoryInterviewQuestion({ data: {
+      targetRole: 'Store Manager',
+      intent: 'I have HR experience and want a job managing staff',
+      experienceAndSkills: 'I supervised stock, checked HR issues and tracked daily sales.',
+      workHistoryInterview: { index, answers: {} }
+    } }));
+  }
+  assert.doesNotMatch(outputs.filter(Boolean).join(' '), /HRIS|ATS|succession planning|executives did you advise/i);
+});
+
+test('a legacy Store Manager session discards a stale HR specialist question before recording the next answer', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000093';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Manager', workHistoryInterview: {
+      index: 1, answers: { employerAndTitle: 'Bexzone, Store Manager' },
+      questions: [
+        { field: 'employerAndTitle', prompt: 'Employer?' },
+        { field: 'hrLearningPerformance', prompt: 'Did you manage succession planning?' },
+        { field: 'stockManagement', prompt: 'Which stock duties did you handle?' }
+      ]
+    } }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Performance reviews');
+  assert.match(response.text, /stock duties/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.answers.hrLearningPerformance, undefined);
+  assert.equal(state.data.workHistoryInterview.answers.stockManagement, undefined);
+  assert.equal(state.data.workHistoryInterview.index, 1);
+});

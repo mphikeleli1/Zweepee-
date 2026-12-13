@@ -474,7 +474,7 @@ function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
   // Specialist question banks are selected from the intended occupation only.
   // Candidate answers describe duties, not a change of profession.
-  const role = [profile.targetRole, profile.intent].filter(Boolean).join(' ');
+  const role = String(profile.targetRole || '');
   const rules = [
     ['architecture', /\b(architect|architecture|architectural technologist|sacap)\b/i],
     ['engineering', /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\b/i],
@@ -551,6 +551,8 @@ function getWorkHistoryQuestions(state = {}) {
 
 const GUIDED_INTERVIEW_PROMPTS = {
   departmentAndProducts: 'Which department or product areas did you look after?',
+  accountManagement: 'Which wholesale or business-account duties did you personally handle: quotations, bulk orders, discounts, credit queries or invoicing?',
+  achievements: 'What result can you support with an example or figure: sales, stock losses, margin, service, efficiency or staff performance?',
   teamAndLeadership: 'Did you supervise other employees? Reply YES or NO. If yes, I will ask how many.',
   salesTargets: 'Were you responsible for sales targets? Reply YES, NO, or PARTLY.',
   targetPerformance: 'Did your area usually meet its sales targets? Reply YES, NO, or SOMETIMES.',
@@ -571,6 +573,29 @@ const GUIDED_INTERVIEW_PROMPTS = {
   customerSegments: 'Did you mainly serve business customers, walk-in customers, or both?',
   workEnvironment: 'Was this a shop, supermarket, FMCG wholesaler, factory, office, site or another workplace?'
 };
+function isRetailTarget(profile = {}) {
+  const role = String(profile.targetRole || '').toLowerCase();
+  return /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i.test(role);
+}
+
+const HR_SPECIALIST_FIELDS = new Set([
+  'hrWorkforceScope', 'hrLifecycle', 'hrEmployeeRelations', 'hrRecruitment',
+  'hrPoliciesCompliance', 'hrSystemsAnalytics', 'hrLearningPerformance',
+  'hrBusinessPartnering', 'hrOutcomes', 'hrAuthority'
+]);
+
+function removeOutOfScopeQuestions(interview, profile = {}) {
+  if (!isRetailTarget(profile) || !Array.isArray(interview.questions)) return false;
+  const oldIndex = Math.max(0, Number(interview.index) || 0);
+  const removedBefore = interview.questions.slice(0, oldIndex).filter(q => HR_SPECIALIST_FIELDS.has(q?.field)).length;
+  const activeWasRemoved = HR_SPECIALIST_FIELDS.has(interview.questions[oldIndex]?.field);
+  const filtered = interview.questions.filter(q => !HR_SPECIALIST_FIELDS.has(q?.field));
+  if (filtered.length === interview.questions.length) return false;
+  interview.questions = filtered;
+  interview.index = Math.max(0, oldIndex - removedBefore);
+  return activeWasRemoved;
+}
+
 function getGuidedFollowUp(question) {
   if (/(?:Guided)$/.test(String(question?.field || ''))) return null;
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
@@ -578,18 +603,28 @@ function getGuidedFollowUp(question) {
   return prompt ? { field: field + 'Guided', prompt } : null;
 }
 
-function getResponsibilityAreaProbes(question, answer) {
+function getResponsibilityAreaProbes(question, answer, existingAnswers = {}) {
   const field = String(question?.field || '');
   if (/^responsibilityArea_/.test(field)) return [];
   const value = String(answer || '').toLowerCase();
+  const alreadyCovered = (fieldPattern, valuePattern) =>
+    Object.entries(existingAnswers).some(([answeredField, answeredValue]) =>
+      answeredField !== field && (fieldPattern.test(answeredField) || valuePattern.test(String(answeredValue || '')))
+    );
   const probes = [];
-  if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
+  if (!/stockManagement/i.test(field) &&
+      /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value) &&
+      !alreadyCovered(/stockManagement|responsibilityArea_stock/i, /\b(stock|inventory|stocktaking|replenish|ordering)\b/i)) {
     probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
   }
-  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) && /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
+  if (!/(peopleManagement|teamAndLeadership|hr)/i.test(field) &&
+      /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)\b/.test(value) &&
+      !alreadyCovered(/peopleManagement|teamAndLeadership|responsibilityArea_hr/i, /\b(hr|human resources|staff|employees|disciplin|attendance|recruit)\b/i)) {
     probes.push({ field: 'responsibilityArea_hr', prompt: 'For HR and staff, did you handle attendance, disciplinary issues, recruitment, training, or staff performance? Which ones did you personally handle?' });
   }
-  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) && /\b(sales|turnover|targets|revenue)\b/.test(value)) {
+  if (!/(salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover)/i.test(field) &&
+      /\b(sales|turnover|targets|revenue)\b/.test(value) &&
+      !alreadyCovered(/salesTargets|targetPerformance|dailySalesMonitoring|commercialTurnover|responsibilityArea_sales/i, /\b(sales|turnover|targets|revenue)\b/i)) {
     probes.push({ field: 'responsibilityArea_sales', prompt: 'For sales, did you track daily turnover against targets, report results, or take action when sales were behind? Which did you do?' });
   }
   return probes;
@@ -680,9 +715,13 @@ const INTERVIEW_ANSWER_OPTIONS = {
   coreResponsibilities: 'performed tasks personally; assisted; supervised others; managed the process; accountable for the outcome',
   industryAndEnvironment: 'FMCG wholesaler; supermarket; convenience retailer; specialist store; factory; office; site; another setting',
   workArrangement: 'permanent; temporary; contract; self-employed; freelance/gig; seasonal; informal; apprenticeship; internship; volunteering',
+  employerAndTitle: 'company or business name; exact job title; department or branch; acting or relief title if applicable',
+  dates: 'start month and year; end month and year; approximate dates if exact months are not remembered',
+  departmentAndProducts: 'grocery; fresh produce; liquor; general merchandise; building materials; wholesale/cash-and-carry; multiple departments; entire store',
+  accountManagement: 'wholesale accounts; business customers; quotations; bulk orders; customer discounts; credit accounts; invoicing; key accounts',
   engineeringDiscipline: 'civil; mechanical; electrical; structural; chemical; mining; software; another discipline',
   toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
-  achievements: 'cost; time; quality; sales; service; safety; efficiency; delivery; recognition, with evidence where available'
+  achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available'
 };
 function getInterviewAnswerOptions(question) {
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
@@ -838,6 +877,15 @@ export class JobSeekerOnboardingEngine {
       const interview = state.data.workHistoryInterview || { index: 0, answers: {}, questions: getWorkHistoryQuestions(state) };
       interview.answers ||= {};
       interview.questions ||= getWorkHistoryQuestions(state);
+      // Older sessions may contain specialist HR questions appended when a
+      // Store Manager mentioned routine staff duties. Remove those stale items
+      // without losing completed answers or consuming the candidate's message.
+      const activeQuestionWasOutOfScope = removeOutOfScopeQuestions(interview, state.data);
+      if (activeQuestionWasOutOfScope) {
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        return { text: getWorkHistoryInterviewQuestion(state) || 'Your Store Manager interview is complete. Reply DONE to save your answers.' };
+      }
       const finish = async () => {
         state.data.employmentHistory = { ...(state.data.employmentHistory || {}), ...interview.answers, updatedAt: Date.now() };
         delete state.data.workHistoryInterview;
@@ -876,7 +924,7 @@ export class JobSeekerOnboardingEngine {
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
       if (!SKIP.test(input) && !interview.pendingAreaProbes?.length) {
-        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input);
+        interview.pendingAreaProbes = getResponsibilityAreaProbes(question, input, interview.answers);
       }
       const answerWords = input.split(/\s+/).filter(Boolean).length;
       if (!interview.communicationStyleLocked) {
