@@ -1433,15 +1433,20 @@ export default {
                     (draft.warnings?.length ? '\n\n' + draft.warnings.join(' ') : '') +
                     '\n\nWould you like me to add these extracted details to your private job profile? Reply *yes* to add them, or *no* to attach the original CV only. Nothing is shared with an employer.';
                 } else {
-                  const jobProfile = mergeConfirmedCvFields(onboardingState.data || {}, {}, {
+                  const jobProfile = mergeConfirmedCvFields({
+                    ...(baseProfile.jobProfile || {}), ...(onboardingState.data || {})
+                  }, {}, {
                     objectKey: document.objectKey, fileName: document.fileName,
                     contentType: document.contentType, receivedAt: document.receivedAt
                   });
+                  delete jobProfile.pendingCvDocument;
+                  delete jobProfile.pendingCvProfileDraft;
                   onboardingState.data = jobProfile;
                   const remainingDocuments = pendingDocuments.filter(item => item.objectKey !== document.objectKey);
                   await sessionEngine.onboardingEngine.saveUserProfile(sender, {
                     jobProfile, pendingDocuments: remainingDocuments
                   });
+                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
                   const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
                   employmentReply = 'I could not reliably extract structured details, so I have not guessed or added any. Your original CV is attached privately. ' + stepResult.text;
                 }
@@ -1460,20 +1465,18 @@ export default {
               if (!draft.objectKey || !document.objectKey) {
                 employmentReply = 'I could not retrieve the CV review details safely. Nothing has been imported or shared. Please upload the CV again.';
               } else {
-                const jobProfile = mergeConfirmedCvFields(
-                  onboardingState.data || {},
-                  isCvDetailsApproval ? draft.fields || {} : {},
-                  document
-                );
+                const jobProfile = mergeConfirmedCvFields({
+                  ...(baseProfile.jobProfile || {}), ...(onboardingState.data || {})
+                }, isCvDetailsApproval ? draft.fields || {} : {}, document);
                 delete jobProfile.pendingCvProfileDraft;
+                delete jobProfile.pendingCvDocument;
                 onboardingState.data = { ...jobProfile, hasExistingCv: true, cvDocumentConfirmed: true };
-                delete onboardingState.data.pendingCvProfileDraft;
-                delete onboardingState.data.pendingCvDocument;
+                onboardingState.step = 'AWAITING_CV_CONFIRMATION';
                 const remainingDocuments = pendingDocuments.filter(item => item.objectKey !== document.objectKey);
                 await sessionEngine.onboardingEngine.saveUserProfile(sender, {
-                  jobProfile, pendingDocuments: remainingDocuments
+                  jobProfile: onboardingState.data, pendingDocuments: remainingDocuments
                 });
-                onboardingState.step = 'AWAITING_CV_CONFIRMATION';
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
                 const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
                 employmentReply = (isCvDetailsApproval
                   ? '✅ I have added the details you confirmed to your private job profile and attached the original CV. '
