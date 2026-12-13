@@ -1379,14 +1379,27 @@ export default {
                 const token = [...crypto.getRandomValues(new Uint8Array(32))]
                   .map(byte => byte.toString(16).padStart(2, '0')).join('');
                 const resumeStore = getCvStorage(env);
-                await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                const cvBytesBase64 = btoa(binary);
+                const durableCvKey = `candidate-cv/${token}`;
+                // Keep the actual CV privately for future retrieval; only the
+                // one-time WhatsApp download token expires after ten minutes.
+                await resumeStore.put(durableCvKey, cvBytesBase64);
+                await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
                 const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                 await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
                   'Your updated CV draft is attached. Review it carefully. Reply *CV APPROVED* only if accurate, or *CV NOT APPROVED* if anything is wrong.');
                 onboardingState.data ||= {};
+                onboardingState.data.cvObjectKey = durableCvKey;
+                onboardingState.data.cvFileName = 'mrAI-CV.pdf';
+                onboardingState.data.cvGeneratedAt = Date.now();
                 onboardingState.data.cvApproval = 'PENDING_REVIEW';
                 onboardingState.data.cvApprovedAt = null;
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await employment.updateCandidateProfile(sender, {
+                  cvObjectKey: durableCvKey, cvFileName: 'mrAI-CV.pdf',
+                  cvGeneratedAt: onboardingState.data.cvGeneratedAt,
+                  cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
+                });
                 employmentReply = 'Your CV PDF has been sent. Please review it and reply *CV APPROVED* or *CV NOT APPROVED*. This does not submit or share a job application.';
               } catch (error) {
                 console.error('[employment-cv] resend failed:', error?.message || 'unknown error');
@@ -1529,7 +1542,23 @@ export default {
                       const token = [...crypto.getRandomValues(new Uint8Array(32))]
                         .map(byte => byte.toString(16).padStart(2, '0')).join('');
                       const resumeStore = getCvStorage(env);
-                      await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                      const cvBytesBase64 = btoa(binary);
+                      const durableCvKey = `candidate-cv/${token}`;
+                      await resumeStore.put(durableCvKey, cvBytesBase64);
+                      await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
+                      stepResult.candidateProfile.cvObjectKey = durableCvKey;
+                      stepResult.candidateProfile.cvFileName = 'mrAI-CV.pdf';
+                      stepResult.candidateProfile.cvGeneratedAt = Date.now();
+                      stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
+                      stepResult.candidateProfile.cvApprovedAt = null;
+                      await jobOnboarding.saveOnboardingState(sender, {
+                        ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
+                      });
+                      await employment.updateCandidateProfile(sender, {
+                        cvObjectKey: durableCvKey, cvFileName: 'mrAI-CV.pdf',
+                        cvGeneratedAt: stepResult.candidateProfile.cvGeneratedAt,
+                        cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
+                      });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
                         'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
@@ -1569,6 +1598,9 @@ export default {
               onboardingState.data.cvApproval = 'APPROVED';
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await employment.updateCandidateProfile(sender, {
+                cvApproval: 'APPROVED', cvApprovedAt: onboardingState.data.cvApprovedAt
+              });
               employmentReply = 'Your CV approval is recorded. This does not submit or share your CV. I will still ask for your separate approval for each application.';
             }
           } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
@@ -1577,6 +1609,9 @@ export default {
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await employment.updateCandidateProfile(sender, {
+                cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null
+              });
             }
             employmentReply = 'Your CV is marked not approved and will not be shared. Your job profile remains saved. CV editing and replacement-PDF generation are not available yet.';
           } else if (/^(stop|revoke|disable) job applications$/i.test(incoming)) {
