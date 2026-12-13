@@ -1666,6 +1666,27 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
+          } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
+            // The new request is not an answer to the old interview. Preserve its
+            // full state, update only an explicitly stated target role, and search.
+            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
+            onboardingState.step = 'COMPLETED';
+            const requestedRole = getJobSearchTargetRole(incoming);
+            if (requestedRole) onboardingState.data.targetRole = requestedRole;
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const saved = await employment.upsertCandidate({
+              phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
+            });
+            if (!saved.success) {
+              employmentReply = `I saved your new job-search request and preserved your previous interview progress, but could not refresh your job profile yet (${saved.status}). Please try again shortly.`;
+            } else {
+              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+              employmentReply = matches.vacancies.length
+                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
+            }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
@@ -1897,17 +1918,6 @@ export default {
                 : 'I could not find a current verified vacancy matching your role and area. Try again later.';
             }
           } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
-            if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
-              // A fresh request takes priority over an answer to the old interview.
-              // Keep the interview and its answers for later; do not consume this
-              // message as interview evidence or discard the candidate's progress.
-              onboardingState.data.workHistoryInterviewPausedAt = Date.now();
-              onboardingState.step = 'COMPLETED';
-              const requestedRole = getJobSearchTargetRole(incoming);
-              if (requestedRole) onboardingState.data.targetRole = requestedRole;
-              onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-            }
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
