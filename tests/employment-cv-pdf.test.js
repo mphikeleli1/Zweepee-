@@ -725,9 +725,11 @@ test('work-history questions stay short and options requests do not advance', as
     } }
   });
   const before = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(before), /^Work experience: Which stock duties did you personally handle\?/i);\n  assert.doesNotMatch(getWorkHistoryInterviewQuestion(before), /Examples\/options|choose any that apply|main tasks you personally performed/i);
+  assert.match(getWorkHistoryInterviewQuestion(before), /^Work experience: Which stock duties did you personally handle\?/i);
+  assert.doesNotMatch(getWorkHistoryInterviewQuestion(before), /Examples\/options|choose any that apply|main tasks you personally performed/i);
   const response = await engine.handleJobSeekerMessage(id, 'Give me options');
-  assert.match(response.text, /^Work experience: Which stock duties did you personally handle\?/i);\n  assert.doesNotMatch(response.text, /Examples\/options|choose any that apply/i);
+  assert.match(response.text, /^Work experience: Which stock duties did you personally handle\?/i);
+  assert.doesNotMatch(response.text, /Examples\/options|choose any that apply/i);
   const after = await engine.getOnboardingState(id);
   assert.equal(after.data.workHistoryInterview.index, 0);
   assert.equal(after.data.workHistoryInterview.answers.stockManagement, undefined);
