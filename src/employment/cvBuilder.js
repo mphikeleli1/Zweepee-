@@ -425,8 +425,9 @@ export function applyCvClarification(jobProfile = {}, code, answer) {
     };
     const value = optionMaps[code]?.[raw] || raw;
     if (code === 'EDUCATION_TITLE_CLARIFICATION') profile.qualification = value;
-    else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') {\n      profile.experienceAndSkills = String(profile.experienceAndSkills || '').replace(/\\bbusiness development\\b/ig, value);\n      history.businessDevelopmentActivities = value;\n    }
-    else history[config.field] = value;
+    else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') {\n      profile.experienceAndSkills = String(profile.experienceAndSkills || '').replace(/\bbusiness development\b/ig, value);
+      history.businessDevelopmentActivities = value;
+    } else history[config.field] = value;
   }
   if (Object.keys(history).length) profile.employmentHistory = history;
   else if (profile.employmentHistory) delete profile.employmentHistory;
