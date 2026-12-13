@@ -232,7 +232,13 @@ const WORK_HISTORY_BANKS = {
   ],
   sales: [
     ['salesMarket','What products or services did you sell, to which customers, sectors and territories?'],
-    ['salesCycle','Describe your sales cycle: prospecting, qualification, presentations, proposals, negotiation, closing and account growth.'],
+    ['salesProspecting','How did you identify and approach potential customers?'],
+    ['salesQualification','Once you had a potential customer, how did you establish whether they were a genuine sales opportunity?'],
+    ['salesPresentations','How did you present or demonstrate the product or service to a prospective customer?'],
+    ['salesProposals','Did you prepare quotations or proposals? What information did you include?'],
+    ['salesNegotiationProcess','How did you handle customer negotiations, pricing or objections?'],
+    ['salesClosing','How did you turn an interested prospect into a confirmed sale or order?'],
+    ['salesAccountGrowth','After a sale, how did you look after the customer and generate repeat or additional business?'],
     ['salesTargets','What targets, quota, pipeline or revenue responsibility did you have?'],
     ['salesResults','What results did you achieve against target, over what period, and how were they measured?'],
     ['salesCrm','Which CRM, pipeline, prospecting or sales-enablement tools did you use?'],
@@ -735,8 +741,9 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
   const item = questions[interview.index];
   if (!item) return null;
-  const options = getInterviewAnswerOptions(item);
-  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt}\n\nExamples/options: ${options}.\n\nYou can choose any that apply, add your own answer, or explain in your own words. Reply SKIP if you do not know or do not want to include this. Reply DONE to save what we have.`;
+  // WhatsApp interviews are conversational: send one focused question, never
+  // append a bank of examples, answer options or instructions to every prompt.
+  return `Work experience: ${item.prompt}\n\nReply SKIP to leave this detail out, or DONE to save what we have.`;
 }
 
 
