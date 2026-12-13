@@ -474,7 +474,7 @@ function getWorkHistoryQuestions(state = {}) {
   const profile = state.data || {};
   // Specialist question banks are selected from the intended occupation only.
   // Candidate answers describe duties, not a change of profession.
-  const role = [profile.targetRole, profile.intent].filter(Boolean).join(' ');
+  const role = String(profile.targetRole || '');
   const rules = [
     ['architecture', /\b(architect|architecture|architectural technologist|sacap)\b/i],
     ['engineering', /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer)\b/i],
@@ -551,6 +551,8 @@ function getWorkHistoryQuestions(state = {}) {
 
 const GUIDED_INTERVIEW_PROMPTS = {
   departmentAndProducts: 'Which department or product areas did you look after?',
+  accountManagement: 'Which wholesale or business-account duties did you personally handle: quotations, bulk orders, discounts, credit queries or invoicing?',
+  achievements: 'What result can you support with an example or figure: sales, stock losses, margin, service, efficiency or staff performance?',
   teamAndLeadership: 'Did you supervise other employees? Reply YES or NO. If yes, I will ask how many.',
   salesTargets: 'Were you responsible for sales targets? Reply YES, NO, or PARTLY.',
   targetPerformance: 'Did your area usually meet its sales targets? Reply YES, NO, or SOMETIMES.',
@@ -713,9 +715,13 @@ const INTERVIEW_ANSWER_OPTIONS = {
   coreResponsibilities: 'performed tasks personally; assisted; supervised others; managed the process; accountable for the outcome',
   industryAndEnvironment: 'FMCG wholesaler; supermarket; convenience retailer; specialist store; factory; office; site; another setting',
   workArrangement: 'permanent; temporary; contract; self-employed; freelance/gig; seasonal; informal; apprenticeship; internship; volunteering',
+  employerAndTitle: 'company or business name; exact job title; department or branch; acting or relief title if applicable',
+  dates: 'start month and year; end month and year; approximate dates if exact months are not remembered',
+  departmentAndProducts: 'grocery; fresh produce; liquor; general merchandise; building materials; wholesale/cash-and-carry; multiple departments; entire store',
+  accountManagement: 'wholesale accounts; business customers; quotations; bulk orders; customer discounts; credit accounts; invoicing; key accounts',
   engineeringDiscipline: 'civil; mechanical; electrical; structural; chemical; mining; software; another discipline',
   toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
-  achievements: 'cost; time; quality; sales; service; safety; efficiency; delivery; recognition, with evidence where available'
+  achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available'
 };
 function getInterviewAnswerOptions(question) {
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
