@@ -36,6 +36,68 @@ const QUESTIONS = {
   ACADEMIC_CREDENTIALS: 'Academic CV (11/11): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website and relevant professional registrations. Reply SKIP for anything you do not want included.'
 };
 
+
+const WORK_HISTORY_QUESTIONS = [
+  {
+    field: 'employerAndTitle',
+    retail: 'Which company did you work for, and what was your exact job title there?',
+    general: 'Which employer did you work for, and what was your exact job title?'
+  },
+  {
+    field: 'dates',
+    retail: 'What were your employment dates there? Give the start and end month/year if you remember them.',
+    general: 'What were your employment dates? Give the start and end month/year if you remember them.'
+  },
+  {
+    field: 'industryAndEnvironment',
+    retail: 'What type of retail operation was it — for example FMCG wholesale, supermarket, convenience retail or another environment?',
+    general: 'What industry and type of working environment was it?'
+  },
+  {
+    field: 'teamAndLeadership',
+    retail: 'How many people did you lead, and how many reported directly to you?',
+    general: 'Did you supervise or lead a team? If so, how many people and what were your leadership responsibilities?'
+  },
+  {
+    field: 'responsibilities',
+    retail: 'Which areas did you personally manage? Consider sales targets, daily turnover, customer service, stock ordering, replenishment, merchandising, suppliers, cash-ups, reconciliations, staff scheduling, training and store operations. Include only what you actually did.',
+    general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.'
+  },
+  {
+    field: 'commercialScope',
+    retail: 'What was the scale of your department or operation? You can include monthly turnover, number of product lines/SKUs, gross margin or customer volume. Give approximate figures only if you genuinely know them.',
+    general: 'What was the scale of your work? Include team size, budgets, customers, projects, volumes or other figures only if you know them.'
+  },
+  {
+    field: 'financialAndOperationalControl',
+    retail: 'What financial or operational controls were you personally responsible for — for example gross-profit monitoring, pricing recommendations, supplier terms, cash-ups, reconciliations, expense control or stock-loss reduction? Clarify where a manager had final approval.',
+    general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify anything that required a manager’s final approval.'
+  },
+  {
+    field: 'achievements',
+    retail: 'What results or recognition did you achieve? Examples include consistently meeting targets, improving availability, reducing wastage, customer-service results or awards. Add numbers only when you can support them.',
+    general: 'What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.'
+  }
+];
+
+function isRetailManagementProfile(profile = {}) {
+  return /\\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\\b/i
+    .test([profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' '));
+}
+
+export function isWorkHistoryInterviewCommand(value) {
+  return /^(?:update|add|complete) my work experience$|^update my employment history$/i
+    .test(String(value || '').trim().replace(/[.!?]+$/, ''));
+}
+
+export function getWorkHistoryInterviewQuestion(state = {}) {
+  const index = Number(state?.data?.workHistoryInterview?.index || 0);
+  const item = WORK_HISTORY_QUESTIONS[index];
+  if (!item) return null;
+  const retail = isRetailManagementProfile(state.data || {});
+  return `Work experience (${index + 1}/${WORK_HISTORY_QUESTIONS.length}): ${retail ? item.retail : item.general} Reply SKIP if you do not know or do not want to include this.`;
+}
+
 export function isAcademicCvUpdateCommand(text) {
   return /^(?:update|add|complete) my academic (?:cv|profile|details)$/i.test(
     String(text || '').trim().replace(/[.!?]+$/, '')
@@ -143,6 +205,41 @@ export class JobSeekerOnboardingEngine {
       return { text: `Hi! 👋 Your job profile progress is saved. ${QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT}` };
     }
     if (!input) return { text: QUESTIONS[state.step] || QUESTIONS.AWAITING_INTENT };
+
+
+    if (state.step === 'WORK_HISTORY_INTERVIEW') {
+      const interview = state.data.workHistoryInterview || { index: 0, answers: {} };
+      const question = WORK_HISTORY_QUESTIONS[interview.index];
+      if (!question) {
+        state.step = 'COMPLETED';
+        delete state.data.workHistoryInterview;
+        await this.saveOnboardingState(waId, state);
+        return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved.' };
+      }
+      interview.answers ||= {};
+      interview.answers[question.field] = SKIP.test(input) ? '' : input;
+      interview.index += 1;
+      if (interview.index < WORK_HISTORY_QUESTIONS.length) {
+        state.data.workHistoryInterview = interview;
+        await this.saveOnboardingState(waId, state);
+        return { text: getWorkHistoryInterviewQuestion(state) };
+      }
+      state.data.employmentHistory = {
+        ...(state.data.employmentHistory || {}),
+        ...interview.answers,
+        updatedAt: Date.now()
+      };
+      delete state.data.workHistoryInterview;
+      state.step = 'COMPLETED';
+      state.completedAt = Date.now();
+      await this.saveOnboardingState(waId, state);
+      return {
+        completed: true,
+        profileUpdateCompleted: true,
+        candidateProfile: { ...state.data },
+        text: 'Your work-history details have been saved to your job profile.'
+      };
+    }
 
     const answer = SKIP.test(input) ? '' : input;
     const setAnswer = (field) => { state.data[field] = answer; };
