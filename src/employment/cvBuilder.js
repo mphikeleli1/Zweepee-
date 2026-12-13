@@ -207,6 +207,12 @@ export function isCvDeliveryCommand(value) {
   return /^(?:send|generate|resend|show|download)(?: me)? (?:my )?cv$|^(?:my cv|cv)$/i.test(String(value || '').trim());
 }
 
+
+/** Explicitly request a fresh review draft from the saved job-seeker profile. */
+export function isCvRegenerationCommand(value) {
+  return /^(?:regenerate|rebuild|create a new) (?:my )?cv$|^update my cv draft$/i.test(String(value || '').trim());
+}
+
 /** Recognise candidate rejection, including a short reply to the review prompt. */
 export function isCvRejectionCommand(value) {
   return /^(?:cv\s+)?(?:not\s+approved|not\s+approve|do not approve|don't approve)$/i.test(String(value || '').trim());
