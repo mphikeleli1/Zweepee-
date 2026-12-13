@@ -54,28 +54,58 @@ const WORK_HISTORY_QUESTIONS = [
     general: 'What industry and type of working environment was it?'
   },
   {
-    field: 'teamAndLeadership',
-    retail: 'How many people did you lead, and how many reported directly to you?',
-    general: 'Did you supervise or lead a team? If so, how many people and what were your leadership responsibilities?'
+    field: 'productAndCustomerScope',
+    retail: 'What products or department did you manage, and did you serve business customers, walk-in customers or both?',
+    general: 'What products, services, customer groups or projects did your role cover?'
   },
   {
-    field: 'responsibilities',
-    retail: 'Which areas did you personally manage? Consider sales targets, daily turnover, customer service, stock ordering, replenishment, merchandising, suppliers, cash-ups, reconciliations, staff scheduling, training and store operations. Include only what you actually did.',
-    general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.'
+    field: 'teamAndLeadership',
+    retail: 'How many people did you lead, how many reported directly to you, and what were your main people-management duties?',
+    general: 'Did you supervise or lead a team? If so, how many people reported to you and what did you oversee?'
+  },
+  {
+    field: 'salesAndTargets',
+    retail: 'What sales targets were you responsible for, and how did your department perform against them? Include only results you can support.',
+    general: 'What performance targets or service standards were you responsible for, and what results did you achieve?'
   },
   {
     field: 'commercialScope',
-    retail: 'What was the scale of your department or operation? You can include monthly turnover, number of product lines/SKUs, gross margin or customer volume. Give approximate figures only if you genuinely know them.',
-    general: 'What was the scale of your work? Include team size, budgets, customers, projects, volumes or other figures only if you know them.'
+    retail: 'What was the scale of your department? Include approximate monthly turnover, number of product lines/SKUs, gross margin or customer volume if known.',
+    general: 'What was the scale of your work? Include team size, budgets, customers, projects or volumes only if you know them.'
+  },
+  {
+    field: 'responsibilities',
+    retail: 'What were your main day-to-day responsibilities? Consider sales, customer service, merchandising, ordering, replenishment and daily operations. Include only work you personally did.',
+    general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.'
+  },
+  {
+    field: 'stockAndSupplierManagement',
+    retail: 'What stock and supplier duties did you personally handle — ordering, receiving, replenishment, expiry dates, supplier negotiations, invoices or delivery follow-ups?',
+    general: 'Did you manage suppliers, purchasing, inventory, equipment or external service providers? Describe your direct responsibilities.'
   },
   {
     field: 'financialAndOperationalControl',
-    retail: 'What financial or operational controls were you personally responsible for — for example gross-profit monitoring, pricing recommendations, supplier terms, cash-ups, reconciliations, expense control or stock-loss reduction? Clarify where a manager had final approval.',
-    general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify anything that required a manager’s final approval.'
+    retail: 'Which financial controls did you personally handle — cash-ups, banking, reconciliations, invoices, gross-profit monitoring, pricing recommendations or expense control? Clarify who had final approval.',
+    general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify anything requiring a manager’s final approval.'
+  },
+  {
+    field: 'customerService',
+    retail: 'What customer-facing responsibilities did you handle — complaints, escalations, quotations, wholesale accounts, credit queries, pricing or customer relationships?',
+    general: 'Did you handle customer or stakeholder relationships, complaints, escalations or service recovery? Give examples of your direct role.'
+  },
+  {
+    field: 'peopleAndOperations',
+    retail: 'What people and store-operation duties did you handle — staff scheduling, training, recruitment, performance, opening/closing, compliance or health and safety?',
+    general: 'What team coordination, training, scheduling, compliance or operational duties did you handle?'
+  },
+  {
+    field: 'decisionAuthority',
+    retail: 'Which decisions could you make independently, and which needed senior-management approval? Be specific about pricing, budgets, credit or staffing authority.',
+    general: 'What decisions could you make independently, and which required approval from a manager or another authority?'
   },
   {
     field: 'achievements',
-    retail: 'What results or recognition did you achieve? Examples include consistently meeting targets, improving availability, reducing wastage, customer-service results or awards. Add numbers only when you can support them.',
+    retail: 'What results or recognition did you achieve? Include awards, consistent target performance, improvements or measurable results only when you can support them.',
     general: 'What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.'
   }
 ];
