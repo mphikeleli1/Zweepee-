@@ -228,3 +228,65 @@ test('CV regeneration command is explicit and does not confuse retrieval with re
   assert.equal(isCvRegenerationCommand('send my cv'), false);
   assert.equal(isCvRegenerationCommand('CV APPROVED'), false);
 });
+
+
+test('role-aware work-history interview saves each answer and returns a durable candidate profile', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion, isWorkHistoryInterviewCommand } = await import('../src/employment/jobOnboarding.js');
+  assert.equal(isWorkHistoryInterviewCommand('update my work experience'), true);
+  assert.equal(isWorkHistoryInterviewCommand('regenerate my CV'), false);
+  const engine = new JobSeekerOnboardingEngine(null);
+  await engine.saveOnboardingState('27820000055', {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Store Supervisor', intent: 'Retail FMCG wholesale', workHistoryInterview: { index: 0, answers: {} } }
+  });
+  const state = await engine.getOnboardingState('27820000055');
+  assert.match(getWorkHistoryInterviewQuestion(state), /retail operation/i);
+  const answers = [
+    'Bexzone — Department Manager',
+    '2020 to 2022',
+    'FMCG wholesale',
+    'Managed 8 people, 4 direct reports',
+    'Sales targets, customer service, stock ordering, merchandising and daily operations',
+    'Approximately R9 million monthly turnover and 1,000 SKUs',
+    'Monitored 13% gross margin; recommended price changes; senior management had final approval',
+    'Company-wide Three-Month Sales Target Consistency Award'
+  ];
+  let result;
+  for (const answer of answers) result = await engine.handleJobSeekerMessage('27820000055', answer);
+  assert.equal(result.profileUpdateCompleted, true);
+  assert.equal(result.candidateProfile.employmentHistory.employerAndTitle, answers[0]);
+  assert.equal(result.candidateProfile.employmentHistory.dates, answers[1]);
+  assert.equal(result.candidateProfile.employmentHistory.commercialScope, answers[5]);
+  assert.equal((await engine.getOnboardingState('27820000055')).step, 'COMPLETED');
+});
+
+test('CV builder renders structured work history without leaking salary or inventing authority', () => {
+  const cv = buildCv({
+    name: 'B Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Store Supervisor',
+      experienceAndSkills: 'Retail management and FMCG wholesale operations',
+      employmentHistory: {
+        employerAndTitle: 'Bexzone — Department Manager',
+        dates: '2020 to 2022',
+        industryAndEnvironment: 'FMCG wholesale',
+        teamAndLeadership: 'Managed 8 people, including 4 direct reports',
+        responsibilities: 'Sales targets, customer service, stock ordering, merchandising and daily operations',
+        commercialScope: 'Approximately R9 million monthly turnover and 1,000 SKUs',
+        financialAndOperationalControl: 'Monitored 13% gross margin and recommended price changes; senior management had final approval',
+        achievements: 'Company-wide Three-Month Sales Target Consistency Award'
+      },
+      salaryExpectation: 'R50,000 negotiable'
+    }
+  });
+  assert.match(cv, /PROFESSIONAL EXPERIENCE/);
+  assert.match(cv, /Bexzone — Department Manager/);
+  assert.match(cv, /2020 to 2022/);
+  assert.match(cv, /R9 million monthly turnover/);
+  assert.match(cv, /1,000 SKUs/);
+  assert.match(cv, /13% gross margin/);
+  assert.match(cv, /senior management had final approval/);
+  assert.match(cv, /Three-Month Sales Target Consistency Award/);
+  assert.doesNotMatch(cv, /R50,000/);
+});
