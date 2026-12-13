@@ -895,6 +895,20 @@ export class JobSeekerOnboardingEngine {
       const interview = state.data.workHistoryInterview || { index: 0, answers: {}, questions: getWorkHistoryQuestions(state) };
       interview.answers ||= {};
       interview.questions ||= getWorkHistoryQuestions(state);
+      // Repair legacy interviews that stored an oversized multi-profession bank
+      // (including the old bundled salesCycle prompt). Rebuild only the pending
+      // role-specific questions; candidate answers remain untouched.
+      const canonicalQuestions = getWorkHistoryQuestions(state);
+      const canonicalFields = new Set(canonicalQuestions.map(item => item.field));
+      const hasLegacyQuestionDump = interview.questions.length > 12 ||
+        interview.questions.some(item => item?.field === 'salesCycle');
+      if (hasLegacyQuestionDump) {
+        interview.questions = canonicalQuestions.filter(item =>
+          !Object.prototype.hasOwnProperty.call(interview.answers, item.field)
+        );
+        interview.index = 0;
+        delete interview.pendingAreaProbes;
+      }
       // Older sessions may contain specialist HR questions appended when a
       // Store Manager mentioned routine staff duties. Remove those stale items
       // without losing completed answers or consuming the candidate's message.
