@@ -162,10 +162,14 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     ? (hasAccountSupportEvidence ? rawExperience.replace(/\bbusiness development\b/ig, 'wholesale account support') : rawExperience.replace(/\b(?:business development|business-development)\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim())
     : rawExperience;
   const prepared = prepareExperience(experienceForCv);
-  const qualificationVerified = jp.cvVerification?.qualification === true || jp.qualificationConfirmed === true;
-  const qualification = qualificationVerified
-    ? (isFact(jp.qualification) ? tidyQualification(clean(jp.qualification)) : isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '')
-    : '';
+  // Candidate-declared education is suitable for CV preparation; this is not external verification.
+  // Keep the candidate's own status wording, including currently studying or incomplete study.
+  const declaredQualification = isFact(jp.qualification) ? clean(jp.qualification) : '';
+  const highestEducation = isFact(jp.highestEducation) ? clean(jp.highestEducation) : '';
+  const hasNamedQualification = value => /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+|Diploma in [A-Za-z ]+|Certificate in [A-Za-z ]+|trade test|artisan)\b/i.test(value);
+  const qualification = hasNamedQualification(declaredQualification)
+    ? tidyQualification(declaredQualification)
+    : (hasNamedQualification(highestEducation) ? polishPhrase(highestEducation) : '');
   const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport)) :
     isFact(address) ? polishPhrase(clean(address)) : '';
   const lines = [clean(name) || 'Candidate', role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile'), ''];
@@ -194,7 +198,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
-  const safeProfile = qualificationVerified ? profile : profile.replace(/\bqualification:\s*(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\b(?:BCom|B\.Com|Bachelor of Commerce)(?: degree)?\b[,;]?\s*/ig, '').replace(/\s{2,}/g, ' ').trim();
+  const safeProfile = profile;
   if (safeProfile) lines.push(academic ? 'PROFILE' : 'PROFESSIONAL SUMMARY', safeProfile, '');
 
   if (academic) {
@@ -214,7 +218,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
       const team = cvEvidence(history.teamAndLeadership);
       const responsibilities = cvEvidence(history.responsibilities);
       const scaleValue = cvEvidence(history.commercialScope);
-      const scale = /(?:\bR\s?\d|\b\d+(?:\.\d+)?\s?%)/i.test(scaleValue) && jp.cvVerification?.commercialTurnover !== true ? '' : scaleValue;
+      const scale = scaleValue;
       const controls = cvEvidence(history.financialAndOperationalControl);
       const achievements = cvEvidence(history.achievements);
       lines.push('PROFESSIONAL EXPERIENCE');
@@ -281,11 +285,6 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
       for (const [field, label] of Object.entries(detailLabels)) {
-        if (field === 'grossMargin' && jp.cvVerification?.grossMargin !== true) continue;
-        if (field === 'targetPerformance' && jp.cvVerification?.targetPerformance !== true) continue;
-        if (field === 'commercialTurnover' && jp.cvVerification?.commercialTurnover !== true) continue;
-        if (field === 'salesTargets' && jp.cvVerification?.salesTargetResponsibility !== true) continue;
-        if (/^hr/i.test(field) && jp.cvVerification?.hrScope !== true) continue;
         const value = cvEvidence(history[field]);
         if (value) lines.push(label + ': ' + value);
       }
@@ -311,7 +310,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (isFact(jp.certifications)) lines.push('CERTIFICATIONS & PROFESSIONAL REGISTRATION', academicValue(jp.certifications), '');
   const preferences = [];
   if (isFact(jp.workType)) preferences.push('Employment preference: ' + polishPhrase(clean(jp.workType)));
-  if (isFact(jp.availability) && (jp.cvVerification?.availability === true || jp.availabilityConfirmed === true)) preferences.push('Availability: ' + polishAvailability(jp.availability));
+  if (isFact(jp.availability)) preferences.push('Availability: ' + polishAvailability(jp.availability));
   if (typeof jp.workWeekends === 'boolean') preferences.push('Weekends and public holidays: ' + (jp.workWeekends ? 'Available' : 'Not available'));
   if (preferences.length && !academic) lines.push('WORK PREFERENCES & AVAILABILITY', ...preferences, '');
 
@@ -370,23 +369,26 @@ export function auditCvQuality({ cvText, jobProfile = {}, name = '', phone = '' 
   if (!education) add('MISSING_EDUCATION', 'warning', 'Education details are missing or have not been supplied.');
   else {
     if (!/\b(?:university|college|technikon|school|institute|institution)\b/i.test(education)) {
-      add('EDUCATION_INSTITUTION_UNVERIFIED', 'warning', 'Education institution is not identifiable; ask the candidate to confirm it.');
+      add('EDUCATION_INSTITUTION_UNVERIFIED', 'warning', 'Education institution was not supplied; ask the candidate if they want to add it.');
     }
     if (!/\b(?:19|20)\d{2}\b/.test(education)) {
-      add('EDUCATION_YEAR_MISSING', 'warning', 'Education completion year is missing; ask the candidate to confirm it.');
+      add('EDUCATION_YEAR_MISSING', 'warning', 'Education year was not supplied; ask the candidate if they want to add it.');
     }
     if (!/\bNQF\s*(?:level\s*)?[1-10]\b/i.test(education)) {
-      add('NQF_LEVEL_UNVERIFIED', 'info', 'No verified NQF level is recorded. Do not infer one from the qualification title.');
+      add('NQF_LEVEL_UNVERIFIED', 'info', 'No NQF level was supplied. Do not infer one from the qualification title.');
     }
   }
-  const verification = profile.cvVerification && typeof profile.cvVerification === 'object' ? profile.cvVerification : {};
-  if (isFact(profile.qualification || profile.highestEducation) && verification.qualification !== true && profile.qualificationConfirmed !== true) add('QUALIFICATION_CONFIRMATION_REQUIRED', 'warning', 'Confirm the exact qualification title and whether it was completed. A university name alone is not a qualification.');
-  if (isFact(profile.availability) && verification.availability !== true && profile.availabilityConfirmed !== true) add('AVAILABILITY_CONFIRMATION_REQUIRED', 'warning', 'Confirm current availability before including it.');
   const sourceHistory = profile.employmentHistory && typeof profile.employmentHistory === 'object' ? profile.employmentHistory : {};
-  if (isFact(sourceHistory.grossMargin) && verification.grossMargin !== true) add('GROSS_MARGIN_CONFIRMATION_REQUIRED', 'warning', 'Confirm whether the margin is the business result, a target, or a result personally achieved, and the candidate’s responsibility for it.');
-  if (isFact(sourceHistory.targetPerformance) && verification.targetPerformance !== true) add('TARGET_PERFORMANCE_CONFIRMATION_REQUIRED', 'warning', 'Clarify the period, frequency and evidence for target performance.');
-  if (/business development/i.test(String(profile.experienceAndSkills || '')) && verification.businessDevelopment !== true) add('BUSINESS_DEVELOPMENT_EVIDENCE_REQUIRED', 'warning', 'Confirm specific business-development duties before using that claim.');
-  if (Object.keys(sourceHistory).some(key => /^hr/i.test(key) && isFact(sourceHistory[key])) && verification.hrScope !== true) add('HR_SCOPE_CONFIRMATION_REQUIRED', 'warning', 'Confirm exact HR duties personally performed, assisted with or supervised.');
+  const educationDeclared = clean(profile.qualification || profile.highestEducation);
+  if (educationDeclared && !/\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+|Diploma in [A-Za-z ]+|Certificate in [A-Za-z ]+|trade test|artisan)\b/i.test(educationDeclared)) {
+    add('EDUCATION_TITLE_CLARIFICATION', 'info', 'The education entry does not identify a qualification title. Ask the candidate what course or qualification, if any, they want listed; do not infer one from an institution name.');
+  }
+  if (isFact(sourceHistory.grossMargin)) add('GROSS_MARGIN_SCOPE_CLARIFICATION', 'info', 'If the candidate wants this figure included, clarify whether it is a business result, target, monitored figure or personally achieved result.');
+  if (isFact(sourceHistory.commercialTurnover)) add('TURNOVER_SCOPE_CLARIFICATION', 'info', 'If the candidate wants this figure included, clarify whether it is typical turnover, a peak, a target or a figure they personally managed.');
+  if (isFact(sourceHistory.salesTargets)) add('SALES_TARGET_SCOPE_CLARIFICATION', 'info', 'Clarify whether the candidate set, allocated, monitored, reported on or contributed to sales targets.');
+  if (isFact(sourceHistory.targetPerformance)) add('TARGET_PERFORMANCE_CONTEXT', 'info', 'If the candidate wants this claim included, clarify the period and what “met” or “exceeded” means in their role.');
+  if (/business development/i.test(String(profile.experienceAndSkills || ''))) add('BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION', 'info', 'Ask what activities the candidate means by business development; do not upgrade account support or sales assistance into broader responsibility.');
+  if (Object.keys(sourceHistory).some(key => /^hr/i.test(key) && isFact(sourceHistory[key]))) add('HR_SCOPE_CLARIFICATION', 'info', 'Clarify which HR duties the candidate personally performed, assisted with or supervised; do not imply full HR ownership.');
   const years = [...text.matchAll(/\b(?:19|20)\d{2}\b/g)].map(match => Number(match[0]));
   if (years.some(year => year > new Date().getFullYear())) {
     add('FUTURE_DATE', 'warning', 'A future year appears in the CV; confirm dates and status.');
