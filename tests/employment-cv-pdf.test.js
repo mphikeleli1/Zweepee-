@@ -511,3 +511,30 @@ test('employment interview covers fitness, property, sport, technology and a bro
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
 });
+
+
+test('open occupational interview supports hybrid roles and formal, informal and self-employed work', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const hybrid = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 0, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(hybrid), /employer|exact job title/i);
+  const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 2, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
+  const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
+  assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
+});
+
+test('adaptive interview asks for a concrete example when an unfamiliar-role answer is too vague', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000061';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 0, answers: {} } }
+  });
+  await engine.handleJobSeekerMessage(id, 'Self-employed drone mapping specialist');
+  const state = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(state), /How was this work arranged/i);
+  await engine.handleJobSeekerMessage(id, 'Freelance and contract work');
+  const after = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(after), /employment dates|main roles or projects/i);
+});
