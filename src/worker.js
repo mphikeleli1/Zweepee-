@@ -44,6 +44,7 @@ import { saveJobResume } from './employment/resumeStorage.js';
 
 import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
+import { renderCvDocx } from './employment/cvDocx.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
@@ -467,18 +468,19 @@ export default {
     const method = request.method;
 
     // Short-lived bearer URL for a generated candidate CV; PDF bytes remain in private KV.
-    const cvDownloadMatch = path.match(/^\/employment\/cv-download\/([a-f0-9]{64})$/);
+    const cvDownloadMatch = path.match(/^\/employment\/cv-download(?:-(docx))?\/([a-f0-9]{64})$/);
     if (cvDownloadMatch && method === 'GET') {
       const resumeStore = getCvStorage(env);
-      const encoded = await resumeStore?.get?.(`generated-cv/${cvDownloadMatch[1]}`);
+      const isDocx = cvDownloadMatch[1] === 'docx';
+      const encoded = await resumeStore?.get?.(`${isDocx ? 'generated-cv-docx' : 'generated-cv'}/${cvDownloadMatch[2]}`);
       if (!encoded) return new Response('This CV link has expired.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       try {
         const raw = atob(encoded);
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         return new Response(bytes, { headers: {
-          'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="mrAI-CV.pdf"',
+          'Content-Type': isDocx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
+          'Content-Disposition': `attachment; filename="mrAI-CV.${isDocx ? 'docx' : 'pdf'}"`,
           'Cache-Control': 'private, no-store, max-age=0',
           'X-Content-Type-Options': 'nosniff'
         }});
@@ -1568,7 +1570,12 @@ export default {
                   if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
                     try {
                       const pdfBytes = renderCvPdf(cvText);
+                      const docxBytes = renderCvDocx(cvText);
                       let binary = '';
+                      let docxBinary = '';
+                      for (let offset = 0; offset < docxBytes.length; offset += 0x8000) {
+                        docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
+                      }
                       for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) {
                         binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
                       }
@@ -1579,6 +1586,7 @@ export default {
                       const durableCvKey = `candidate-cv/${token}`;
                       await resumeStore.put(durableCvKey, cvBytesBase64);
                       await resumeStore.put(`generated-cv/${token}`, cvBytesBase64, { expirationTtl: 600 });
+                      await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
                       stepResult.candidateProfile.cvObjectKey = durableCvKey;
                       stepResult.candidateProfile.cvFileName = 'mrAI-CV.pdf';
                       stepResult.candidateProfile.cvGeneratedAt = Date.now();
@@ -1594,7 +1602,10 @@ export default {
                       });
                       const downloadUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                       await transportAdapter.sendGreenApiFile(sender, downloadUrl, 'mrAI-CV.pdf',
-                        'Your CV draft is attached. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
+                        'Your CV PDF draft is attached. An editable Word copy follows. Check every detail. Reply *CV APPROVED* only if it is accurate, or *CV NOT APPROVED* if it is not. Nothing is shared with an employer without your separate approval.');
+                      const docxDownloadUrl = new URL(`/employment/cv-download-docx/${token}`, request.url).toString();
+                      await transportAdapter.sendGreenApiFile(sender, docxDownloadUrl, 'mrAI-CV.docx',
+                        'Editable Word version of your CV. It contains the same draft information as the PDF.');
                       cvDelivered = true;
                     } catch (error) {
                       console.error('[employment-cv] delivery failed:', error?.message || 'unknown error');
