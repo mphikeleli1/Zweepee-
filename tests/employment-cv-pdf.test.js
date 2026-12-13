@@ -709,7 +709,10 @@ test('store manager broad answers do not reopen already-covered stock, staff and
         peopleManagement: 'Attendance and disciplinary issues',
         dailySalesMonitoring: 'Tracked daily turnover against targets'
       },
-      questions: [{ field: 'coreResponsibilitiesExample', prompt: 'Give an example of your responsibilities.' }]
+      questions: [
+        { field: 'coreResponsibilitiesExample', prompt: 'Give an example of your responsibilities.' },
+        { field: 'achievements', prompt: 'What results can you evidence?' }
+      ]
     } }
   });
   await engine.handleJobSeekerMessage(id, 'Stock control, sales monitoring, staff supervision');
