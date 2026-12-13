@@ -249,7 +249,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Renewable Energy Project Developer', /energy or environmental field/i]
   ];
   for (const [targetRole, expected] of profiles) {
-    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager'].includes(targetRole) ? 0 : 3;
+    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager','Renewable Energy Project Developer'].includes(targetRole) ? 0 : 3;
     const state = { data: { targetRole, workHistoryInterview: { index, answers: {} } } };
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
