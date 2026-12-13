@@ -42,6 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
+import { buildApplicationPack } from './employment/professionalCareer.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -1314,6 +1315,63 @@ export default {
           let employmentStage = 'create-employment-engine';
           try {
           const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const deliverApplicationPack = async (application, currentProfile = {}) => {
+            const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
+            const ref = String(application.application_ref || '').toUpperCase();
+            const packKey = \`employment_application_pack:\${phoneKey}:\${ref}\`;
+            const priorRaw = await env?.USERS_KV?.get?.(packKey);
+            if (priorRaw) {
+              try { if (JSON.parse(priorRaw)?.deliveredAt) return { delivered: false, alreadyDelivered: true }; } catch {}
+            }
+            if (providerType !== 'GREEN_API' || !env?.USERS_KV?.put || !getCvStorage(env)?.put) {
+              return { delivered: false, reason: 'SECURE_FILE_DELIVERY_UNAVAILABLE' };
+            }
+            let savedProfile = {};
+            try {
+              savedProfile = JSON.parse(application.profile_json || '{}');
+              if (!savedProfile || typeof savedProfile !== 'object' || Array.isArray(savedProfile)) savedProfile = {};
+            } catch {}
+            const candidateProfile = {
+              ...savedProfile, ...(currentProfile || {}),
+              fullName: currentProfile?.fullName || currentProfile?.name || application.full_name || savedProfile.fullName || savedProfile.name,
+              phone: sender, email: currentProfile?.email || savedProfile.email
+            };
+            const pack = buildApplicationPack(candidateProfile, {
+              vacancy_id: application.vacancy_id, title: application.title,
+              company_name: application.company_name, location: application.location,
+              source_name: application.source_name, source_reference: application.source_reference,
+              application_url: application.application_url, description: application.description,
+              raw_json: application.raw_json
+            }, { candidateId: application.candidate_id || '', vacancyId: application.vacancy_id || '', version: ref });
+            if (!pack.readyForCandidateReview) return { delivered: false, reason: 'PROFILE_DETAILS_INCOMPLETE', missing: pack.missingCandidateInput };
+            const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\n([^\n]+)\n?/, '$1\n');
+            const pdfBytes = renderCvPdf(cvText), docxBytes = renderCvDocx(cvText);
+            let pdfBinary = '', docxBinary = '';
+            for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) pdfBinary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
+            for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
+            const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+            const resumeStore = getCvStorage(env);
+            await resumeStore.put(\`generated-cv/\${token}\`, btoa(pdfBinary), { expirationTtl: 600 });
+            await resumeStore.put(\`generated-cv-docx/\${token}\`, btoa(docxBinary), { expirationTtl: 600 });
+            await transportAdapter.sendGreenApiFile(sender, new URL(\`/employment/cv-download/\${token}\`, request.url).toString(),
+              \`mrAI-\${ref}-CV.pdf\`, \`Private tailored CV for \${application.title} at \${application.company_name}. Review draft only; not shared or submitted.\`);
+            await transportAdapter.sendGreenApiFile(sender, new URL(\`/employment/cv-download-docx/\${token}\`, request.url).toString(),
+              \`mrAI-\${ref}-CV.docx\`, 'Editable Word copy of the same tailored application CV.');
+            const questions = pack.screeningAnswers.length
+              ? pack.screeningAnswers.map((item, index) => \`\${index + 1}. \${item.question} — \${item.answer ? 'existing answer needs your review' : 'YOUR ANSWER REQUIRED'}\`).join('\n')
+              : 'No employer screening questions were supplied with this vacancy.';
+            const documents = pack.documentChecklist.length
+              ? pack.documentChecklist.map(item => \`\${item.requirement}: \${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}\`).join('\n')
+              : 'No supporting documents were specified by the vacancy.';
+            await transportAdapter.sendMessage(sender, { text:
+              \`*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *\${application.title}* at *\${application.company_name}* (\${ref})\n\n*Vacancy-specific cover letter*\n\${pack.coverLetter}\n\n*Employer questions*\n\${questions}\n\n*Required documents*\n\${documents}\n\n*Fit check:* \${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached CV and this cover letter. Nothing has been shared or submitted. When you have reviewed the pack, reply *PACK REVIEWED \${ref}*. You must then separately reply *APPROVE \${ref}* to authorise this individual application, or *DECLINE \${ref}*.\`
+            });
+            await env.USERS_KV.put(packKey, JSON.stringify({
+              applicationRef: ref, vacancyId: application.vacancy_id,
+              deliveredAt: Date.now(), reviewedAt: null, pack
+            }), { expirationTtl: 7 * 24 * 60 * 60 });
+            return { delivered: true, applicationRef: ref };
+          };
           const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
@@ -1778,6 +1836,7 @@ export default {
               } else if (saved.authorised === true) {
                 const queued = await employment.queueMatchingApplications(saved.candidateId, onboardingState.data || {});
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
+                for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
                   ? 'Your job-search permission is already saved. These applications still need your separate approval:\\n' +
                     pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
@@ -2083,8 +2142,37 @@ export default {
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            if (approveMatch) {
-              const result = await employment.approveApplication(sender, approveMatch[2]);
+            if (/^pack reviewed\\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^pack reviewed\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+              const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
+              const raw = await env?.USERS_KV?.get?.(key);
+              let record = null;
+              try { record = raw ? JSON.parse(raw) : null; } catch {}
+              if (!record?.deliveredAt || !record?.pack?.readyForCandidateReview) {
+                employmentReply = 'I cannot confirm that a complete application pack was delivered for that reference. Nothing has been approved. Send *find jobs* to refresh your matches.';
+              } else {
+                record.reviewedAt = Date.now();
+                await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                employmentReply = `Your application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+              }
+            } else if (approveMatch) {
+              const ref = approveMatch[2].toUpperCase();
+              const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
+              const raw = await env?.USERS_KV?.get?.(key);
+              let record = null;
+              try { record = raw ? JSON.parse(raw) : null; } catch {}
+              if (!record?.deliveredAt || !record?.reviewedAt) {
+                employmentReply = `I have not recorded your review of the tailored CV and cover letter for *${ref}*. Nothing has been approved or submitted. First inspect the pack and reply *PACK REVIEWED ${ref}*.`;
+              } else {
+                const result = await employment.approveApplication(sender, ref);
+                employmentReply = result.success
+                  ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
+                  : result.status === 'VACANCY_STALE'
+                    ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
+                    : result.status === 'APPLICATION_NOT_FOUND'
+                      ? 'I could not find that application reference on your account. Please check the reference and try again.'
+                      : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+              }
               employmentReply = result.success
                 ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                 : result.status === 'VACANCY_STALE'
