@@ -146,6 +146,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     : { is_answer: false, evidence: '' };
   if (userText !== undefined && (!journeyResponse.evidence || compact(userText) !== compact(journeyResponse.evidence))) {
     journeyResponse.is_answer = false;
+    journeyResponse.is_help_request = false;
     journeyResponse.evidence = '';
   }
   // A message classified as a new task must never also advance the active journey.
@@ -157,7 +158,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     else journeyResponse.answer_value = value;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
-  if (!kept.length && !journeyResponse.is_answer) return null;
+  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request) return null;
   return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
 }
 
@@ -195,8 +196,8 @@ export async function interpretMessage(env, userText, context = null) {
         model: 'deterministic-choice'
       };
     }
-    // A non-choice message is a fresh request, never an onboarding answer.
-    context = null;
+    // Keep journey context so the model can distinguish a help request from
+    // a new task. Only an exact allowed choice can advance deterministically.
   }
   if (!env?.AI || typeof env.AI.run !== 'function') return { ok: false, reason: 'AI binding not configured' };
   const started = Date.now();
