@@ -37,51 +37,125 @@ const QUESTIONS = {
 };
 
 
-const RETAIL_WORK_HISTORY_QUESTIONS = [
-  { field: 'employerAndTitle', retail: 'Which company did you work for, and what was your exact job title there?' },
-  { field: 'dates', retail: 'What were your employment dates there? Give the start and end month/year if you remember them.' },
-  { field: 'industryAndEnvironment', retail: 'Was it a supermarket, FMCG wholesaler, convenience retailer or another type of operation?' },
-  { field: 'departmentAndProducts', retail: 'Which department did you manage, and what types of products did it cover?' },
-  { field: 'customerSegments', retail: 'Did you serve business customers, walk-in retail customers, or both?' },
-  { field: 'teamAndLeadership', retail: 'How many employees did you lead, and how many reported directly to you?' },
-  { field: 'salesTargets', retail: 'Were you responsible for setting or allocating departmental and individual sales targets?' },
-  { field: 'targetPerformance', retail: 'Did your department regularly meet or exceed its sales targets? Tell me what you can substantiate.' },
-  { field: 'dailySalesMonitoring', retail: 'Did you monitor daily turnover and sales performance against targets?' },
-  { field: 'commercialTurnover', retail: 'What was the approximate monthly turnover under your department’s responsibility? An estimate is fine if you genuinely know it.' },
-  { field: 'productRange', retail: 'Approximately how many product lines or SKUs did your department manage?' },
-  { field: 'grossMargin', retail: 'What gross-profit margin were you responsible for monitoring or maintaining, if known?' },
-  { field: 'stockManagement', retail: 'Which stock duties did you personally handle: ordering, receiving, replenishment, expiry dates, stock rotation or inventory monitoring?' },
-  { field: 'supplierManagement', retail: 'Did you negotiate supplier prices or trading terms, check invoices, and follow up on supplier orders or deliveries?' },
-  { field: 'financialControls', retail: 'Did you personally handle cash-ups, banking, financial reconciliations or departmental expense controls?' },
-  { field: 'customerService', retail: 'Did you resolve customer complaints, service escalations and difficult customer issues?' },
-  { field: 'accountManagement', retail: 'Did you manage wholesale accounts, prepare quotations or bulk orders, negotiate customer discounts, or assist with credit and invoicing queries?' },
-  { field: 'peopleManagement', retail: 'Did you train staff, manage schedules and attendance, monitor performance, or participate in recruitment?' },
-  { field: 'storeOperations', retail: 'Did you oversee opening and closing, daily store operations, company standards, health and safety or compliance?' },
-  { field: 'reporting', retail: 'Did you prepare or present sales, stock or operational reports to senior management? How often, if known?' },
-  { field: 'decisionAuthority', retail: 'Which decisions could you make independently, and which required senior-management approval? Consider pricing, budgets and customer credit.' },
-  { field: 'achievements', retail: 'What awards, recognition or measurable results did you achieve? Include only details you can support.' }
-];
-
-const GENERAL_WORK_HISTORY_QUESTIONS = [
-  { field: 'employerAndTitle', general: 'Which employer did you work for, and what was your exact job title?' },
-  { field: 'dates', general: 'What were your employment dates? Give the start and end month/year if you remember them.' },
-  { field: 'industryAndEnvironment', general: 'What industry and type of working environment was it?' },
-  { field: 'teamAndLeadership', general: 'Did you supervise or lead a team? If so, how many people and what were your leadership responsibilities?' },
-  { field: 'responsibilities', general: 'What were your main day-to-day responsibilities? Include specific tasks, tools, customers or processes you personally handled.' },
-  { field: 'commercialScope', general: 'What was the scale of your work? Include team size, budgets, customers, projects, volumes or other figures only if you know them.' },
-  { field: 'financialAndOperationalControl', general: 'What financial, quality, safety or operational controls were you personally responsible for? Clarify where a manager had final approval.' },
-  { field: 'achievements', general: 'What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.' }
-];
+// Role-specific interview banks. The engine selects one professional path, then
+// inserts evidence-seeking follow-ups only when an answer makes them useful.
+const WORK_HISTORY_BANKS = {
+  engineering: [
+    ['employerAndTitle','Which employer engaged you, what was your exact engineering title, and what engineering discipline did you work in?'],
+    ['dates','What were your employment dates and the projects or sites you worked on during that period?'],
+    ['engineeringDiscipline','Which discipline and specialisation: civil, mechanical, electrical, structural, chemical, mining, software or another? What systems or assets did you work on?'],
+    ['projectScope','Describe the main projects: purpose, approximate value or scale if known, project stage, your role and the size of the team.'],
+    ['technicalDesign','What designs, calculations, specifications, drawings, models or technical solutions did you personally produce or review?'],
+    ['toolsAndSoftware','Which engineering software, instruments, modelling tools, programming languages or technical systems did you use, and at what level?'],
+    ['standardsAndCodes','Which engineering standards, codes, regulations or client specifications did your work have to meet? Give examples you actually applied.'],
+    ['siteAndDelivery','What site work did you personally perform: surveys, inspections, installation, construction supervision, testing, commissioning or handover?'],
+    ['qualityAndSafety','What quality assurance, risk, safety or compliance duties did you personally carry out? What authority did you hold?'],
+    ['technicalDecisions','Which technical decisions could you make and sign off yourself, and which required a senior or professionally registered engineer?'],
+    ['stakeholders','Which clients, contractors, consultants, technicians or authorities did you coordinate with? What did you personally handle?'],
+    ['engineeringOutcomes','Give specific engineering outcomes: reliability, cost, time, performance, defects, efficiency or delivery improvements. What evidence supports each result?'],
+    ['registrations','What professional registrations, candidate status, licences, certifications or engineering memberships do you hold? Give the exact status and registration body.']
+  ],
+  architecture: [
+    ['employerAndTitle','Which practice or employer did you work for, what was your exact title, and were you working as an architect, architectural technologist, candidate or another role?'],
+    ['dates','What were your employment dates, and which projects did you work on during that period?'],
+    ['projectTypes','What building or project types did you work on: residential, commercial, public, industrial, healthcare, education or mixed-use? Give examples.'],
+    ['projectScope','For your strongest projects, what was the approximate size, value or complexity, project stage and your personal responsibility?'],
+    ['designStages','Which project stages did you personally work through: concept, design development, documentation, tender, construction or close-out? Describe your contribution.'],
+    ['designAndDocumentation','What drawings, specifications, schedules, models, details or presentations did you personally prepare or coordinate?'],
+    ['softwareAndMethods','Which CAD, BIM, visualisation, rendering or project-management tools did you use? State your actual proficiency and tasks.'],
+    ['codesAndApprovals','Which building regulations, SANS standards, municipal requirements, zoning rules or planning approvals did you work with? What did you personally submit or coordinate?'],
+    ['consultantCoordination','Which consultants and disciplines did you coordinate, and how did you resolve design clashes or technical issues?'],
+    ['siteAndContractAdmin','Did you attend site, inspect work, respond to RFIs, assess progress, administer contracts or certify work? Clarify exactly what you were authorised to do.'],
+    ['clientAndStakeholders','What direct client, contractor, authority or community interaction did you handle? Give examples.'],
+    ['architectureOutcomes','What design, approval, cost, programme, sustainability or construction outcomes can you demonstrate?'],
+    ['professionalStatus','What SACAP registration category, candidate status, qualifications or other professional memberships do you hold? State exact current status.']
+  ],
+  retail: [
+    ['employerAndTitle','Which company did you work for, and what was your exact job title there?'],
+    ['dates','What were your employment dates there? Give the start and end month/year if you remember them.'],
+    ['industryAndEnvironment','Was it a supermarket, FMCG wholesaler, convenience retailer or another type of operation?'],
+    ['departmentAndProducts','Which department did you manage, and what types of products did it cover?'],
+    ['customerSegments','Did you serve business customers, walk-in retail customers, or both?'],
+    ['teamAndLeadership','How many employees did you lead, how many reported directly to you, and what did you personally supervise?'],
+    ['salesTargets','Were you responsible for setting, allocating, monitoring or only contributing to departmental and individual sales targets?'],
+    ['targetPerformance','Did your department regularly meet or exceed its sales targets? Give the period and evidence you can substantiate.'],
+    ['dailySalesMonitoring','How did you monitor daily turnover and sales performance against targets?'],
+    ['commercialTurnover','What was the approximate monthly turnover under your department’s responsibility? Was that typical, a peak, or a target?'],
+    ['productRange','Approximately how many product lines or SKUs did your department manage?'],
+    ['grossMargin','What gross-profit margin was monitored or maintained, and what was your personal contribution to it?'],
+    ['stockManagement','Which stock duties did you personally handle: ordering, receiving, replenishment, expiry dates, stock rotation or inventory monitoring?'],
+    ['supplierManagement','Did you negotiate supplier prices or trading terms, check invoices, and follow up on supplier orders or deliveries? What could you approve?'],
+    ['financialControls','Did you personally handle cash-ups, banking, financial reconciliations or departmental expense controls?'],
+    ['customerService','What customer complaints or service escalations did you personally resolve?'],
+    ['accountManagement','Did you manage wholesale accounts, prepare quotations or bulk orders, negotiate customer discounts, or assist with credit and invoicing queries?'],
+    ['peopleManagement','Did you train staff, manage schedules and attendance, monitor performance, or participate in recruitment? Which were regular duties?'],
+    ['storeOperations','Did you oversee opening and closing, daily store operations, company standards, health and safety or compliance?'],
+    ['reporting','What sales, stock or operational reports did you prepare or present, and to whom?'],
+    ['decisionAuthority','Which decisions could you make independently, which did you recommend or assist with, and which required senior-management approval?'],
+    ['achievements','What awards, recognition or measurable results did you achieve? Include only details you can support.']
+  ],
+  general: [
+    ['employerAndTitle','Which employer did you work for, and what was your exact job title and department?'],
+    ['dates','What were your employment dates and the main roles or projects you handled?'],
+    ['workEnvironment','What industry, workplace and type of operation was it?'],
+    ['coreResponsibilities','Walk me through your most important day-to-day responsibilities. Which tasks did you personally perform?'],
+    ['toolsAndSystems','What specialist tools, equipment, software, systems or methods did you use? What could you do independently?'],
+    ['teamAndLeadership','Did you lead, supervise, train or coordinate others? How many, how many reported directly to you, and what did you oversee?'],
+    ['scopeAndScale','What was the scale of your work: customers, cases, projects, budgets, assets, volumes or service levels? Give figures only if known.'],
+    ['qualityAndCompliance','What quality, safety, regulatory or operational standards did you personally apply or monitor?'],
+    ['decisionAuthority','What decisions could you make independently, what did you recommend, and what required approval?'],
+    ['stakeholders','Who did you work with internally and externally, and what did you personally handle?'],
+    ['achievements','What results, improvements, recognition or awards did you achieve? Add measurable figures only when you can support them.']
+  ]
+};
 
 function getWorkHistoryQuestions(state = {}) {
-  return isRetailManagementProfile(state.data || {})
-    ? RETAIL_WORK_HISTORY_QUESTIONS
-    : GENERAL_WORK_HISTORY_QUESTIONS;
+  const profile = state.data || {};
+  const role = [profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' ');
+  const bank = /\b(architect|architecture|architectural technologist|sacap)\b/i.test(role) ? 'architecture'
+    : /\b(engineer|engineering|civil|mechanical|electrical|structural|chemical|mining engineer|software engineer)\b/i.test(role) ? 'engineering'
+      : /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i.test(role) ? 'retail' : 'general';
+  return WORK_HISTORY_BANKS[bank].map(([field, prompt]) => ({ field, prompt }));
 }
 
-function isRetailManagementProfile(profile = {}) {
-  return /\b(retail|store|shop|supermarket|wholesale|fmcg|department manager|store manager|branch manager|merchandis)\b/i
-    .test([profile.targetRole, profile.intent, profile.experienceAndSkills].filter(Boolean).join(' '));
+function getAdaptiveFollowUp(question, answer) {
+  const value = String(answer || '').trim();
+  if (!value || SKIP.test(value)) return null;
+  const yesOnly = /^(yes|y|yeah|yep|occasionally|sometimes|assisted|helped)$/i.test(value);
+  if (yesOnly) {
+    const prompts = {
+      technicalDesign: 'Which specific designs, calculations or technical documents did you personally produce, and which were reviewed or signed off by someone else?',
+      standardsAndCodes: 'Name one standard or code you applied and describe how you used it in your work.',
+      siteAndDelivery: 'Which site or delivery activities did you personally carry out, and what was your exact responsibility?',
+      qualityAndSafety: 'Give one practical example of a quality, safety or compliance check you personally completed.',
+      designStages: 'Which stage did you personally contribute to, and what deliverable did you produce at that stage?',
+      designAndDocumentation: 'Which drawing or document types did you personally prepare, and who checked or approved them?',
+      codesAndApprovals: 'Which approval or submission did you personally prepare or coordinate, and who had final authority?',
+      siteAndContractAdmin: 'What did you personally do on site, and were you authorised to inspect, instruct, certify or only report issues?',
+      supplierManagement: 'What did you personally negotiate or recommend, and who had final approval?',
+      peopleManagement: 'Which people-management tasks did you perform regularly, and which did you only assist with occasionally?',
+      customerService: 'Describe one difficult complaint you personally resolved and the outcome.',
+      financialControls: 'Which financial controls did you personally operate, and who approved or reconciled the final figures?'
+    };
+    return prompts[question.field] ? { field: question.field + 'Detail', prompt: prompts[question.field] } : null;
+  }
+  if (/\b(assist(?:ed)?|help(?:ed)?|support(?:ed)?|contribut(?:ed|ing))\b/i.test(value) &&
+      !/\b(final|approval|approved|sign.?off|authority|senior|manager)\b/i.test(value)) {
+    return { field: question.field + 'Boundary', prompt: 'To describe your contribution accurately, what did you personally do, what did the senior person or team do, and who held final responsibility or approval?' };
+  }
+  if (/(?:\bR\s?\d|\b\d[\d,]*\s?(?:million|thousand)|\b\d+(?:\.\d+)?\s?%|\b\d[\d,]*\s?(?:employees|staff|people|skus|projects))/i.test(value)) {
+    return { field: question.field + 'Evidence', prompt: 'Is that figure approximate or exact, and does it describe a typical result, a peak, a target or a one-off? Please clarify only what you know.' };
+  }
+  if (/\b(occasionally|sometimes|once in a while)\b/i.test(value)) {
+    return { field: question.field + 'Frequency', prompt: 'How often did that happen, and was it a supporting duty rather than one of your regular responsibilities?' };
+  }
+  if (question.field === 'teamAndLeadership' && !/direct|reported|reporting/i.test(value)) {
+    return { field: 'directReports', prompt: 'How many people reported directly to you, as distinct from the wider team you coordinated or supervised?' };
+  }
+  if (question.field === 'decisionAuthority' && /\b(assist|help|recommend|insight|senior)\b/i.test(value)) {
+    return { field: 'approvalBoundary', prompt: 'Which decisions did senior management retain final approval over, and what decisions could you make without asking them?' };
+  }
+  return null;
 }
 
 export function isWorkHistoryInterviewCommand(value) {
@@ -90,12 +164,11 @@ export function isWorkHistoryInterviewCommand(value) {
 }
 
 export function getWorkHistoryInterviewQuestion(state = {}) {
-  const index = Number(state?.data?.workHistoryInterview?.index || 0);
-  const questions = getWorkHistoryQuestions(state);
-  const item = questions[index];
+  const interview = state?.data?.workHistoryInterview || { index: 0, questions: [] };
+  const questions = interview.questions?.length ? interview.questions : getWorkHistoryQuestions(state);
+  const item = questions[interview.index];
   if (!item) return null;
-  const prompt = item.retail || item.general;
-  return `Work experience (${index + 1}/${questions.length}): ${prompt} Reply SKIP if you do not know or do not want to include this.`;
+  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt} Reply SKIP if you do not know or do not want to include this. You can reply DONE to save what we have.`;
 }
 
 
@@ -234,38 +307,30 @@ export class JobSeekerOnboardingEngine {
     }
 
     if (state.step === 'WORK_HISTORY_INTERVIEW') {
-      const interview = state.data.workHistoryInterview || { index: 0, answers: {} };
-      const questions = getWorkHistoryQuestions(state);
-      const question = questions[interview.index];
-      if (!question) {
-        state.step = 'COMPLETED';
-        delete state.data.workHistoryInterview;
-        await this.saveOnboardingState(waId, state);
-        return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved.' };
-      }
+      const interview = state.data.workHistoryInterview || { index: 0, answers: {}, questions: getWorkHistoryQuestions(state) };
       interview.answers ||= {};
-      interview.answers[question.field] = SKIP.test(input) ? '' : input;
-      interview.index += 1;
-      if (interview.index < questions.length) {
-        state.data.workHistoryInterview = interview;
+      interview.questions ||= getWorkHistoryQuestions(state);
+      const finish = async () => {
+        state.data.employmentHistory = { ...(state.data.employmentHistory || {}), ...interview.answers, updatedAt: Date.now() };
+        delete state.data.workHistoryInterview;
+        state.step = 'COMPLETED';
+        state.completedAt = Date.now();
         await this.saveOnboardingState(waId, state);
-        return { text: getWorkHistoryInterviewQuestion(state) };
+        return { completed: true, profileUpdateCompleted: true, candidateProfile: { ...state.data }, text: 'Your work-history details have been saved to your job profile. I have kept your responsibilities and approval limits exactly as you described them.' };
+      };
+      if (/^done$/i.test(input)) return finish();
+      const question = interview.questions[interview.index];
+      if (!question) return finish();
+      interview.answers[question.field] = SKIP.test(input) ? '' : input;
+      const followUp = getAdaptiveFollowUp(question, input);
+      interview.index += 1;
+      if (followUp && !Object.prototype.hasOwnProperty.call(interview.answers, followUp.field) &&
+          !interview.questions.some(item => item.field === followUp.field)) {
+        interview.questions.splice(interview.index, 0, followUp);
       }
-      state.data.employmentHistory = {
-        ...(state.data.employmentHistory || {}),
-        ...interview.answers,
-        updatedAt: Date.now()
-      };
-      delete state.data.workHistoryInterview;
-      state.step = 'COMPLETED';
-      state.completedAt = Date.now();
+      state.data.workHistoryInterview = interview;
       await this.saveOnboardingState(waId, state);
-      return {
-        completed: true,
-        profileUpdateCompleted: true,
-        candidateProfile: { ...state.data },
-        text: 'Your work-history details have been saved to your job profile.'
-      };
+      return { text: getWorkHistoryInterviewQuestion(state) || await finish() };
     }
 
     const answer = SKIP.test(input) ? '' : input;
