@@ -299,9 +299,9 @@ test('CV builder preserves explicitly mapped profession-specific evidence fields
       }
     }
   });
-  assert.match(cv, /Hr Workforce Scope: Supported 650 employees across 3 sites/);
-  assert.match(cv, /Hr Employee Relations: Handled grievance processes and investigations/);
-  assert.match(cv, /Hr Systems Analytics: Used Sage HR and produced monthly workforce reports/);
+  assert.match(cv, /HR workforce scope: Supported 650 employees across 3 sites/);
+  assert.match(cv, /Employee relations: Handled grievance processes and investigations/);
+  assert.match(cv, /HR systems and workforce reporting: Used Sage HR and produced monthly workforce reports/);
   assert.doesNotMatch(cv, /123456789/);
 });
 
