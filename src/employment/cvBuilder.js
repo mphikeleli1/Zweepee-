@@ -280,7 +280,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
         clientAndStakeholders: 'Client and stakeholder engagement',
         architectureOutcomes: 'Architecture and project outcomes',
         professionalStatus: 'Professional registration and status',
-        hrWorkforceScope: 'HR workforce scope',
+        businessDevelopmentActivities: 'Business development activities',\n        hrWorkforceScope: 'HR workforce scope',
         hrEmployeeRelations: 'Employee relations',
         hrSystemsAnalytics: 'HR systems and workforce reporting'
       };
@@ -425,7 +425,7 @@ export function applyCvClarification(jobProfile = {}, code, answer) {
     };
     const value = optionMaps[code]?.[raw] || raw;
     if (code === 'EDUCATION_TITLE_CLARIFICATION') profile.qualification = value;
-    else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') history.businessDevelopmentActivities = value;
+    else if (code === 'BUSINESS_DEVELOPMENT_SCOPE_CLARIFICATION') {\n      profile.experienceAndSkills = String(profile.experienceAndSkills || '').replace(/\\bbusiness development\\b/ig, value);\n      history.businessDevelopmentActivities = value;\n    }
     else history[config.field] = value;
   }
   if (Object.keys(history).length) profile.employmentHistory = history;
