@@ -236,7 +236,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['HR Manager', /workforce size|employee groups/i],
     ['Procurement Specialist', /categories, materials, services/i],
     ['University Lecturer', /subject, discipline, modules/i],
-    ['Marketing Manager', /products or services, brands/i],
+    ['Marketing Manager', /Which products, services, brands/i],
     ['Financial Analyst', /financial-analysis area/i],
     ['Accountant', /accounting area/i],
     ['Registered Nurse', /healthcare setting/i],
@@ -286,7 +286,7 @@ test('adaptive role-specific work-history interviews ask relevant questions and 
 
   const profiles = [
     { id: '27820000055', role: 'Store Supervisor', intent: 'Retail FMCG wholesale',
-      expected: /Which employer did you work for/i },
+      expected: /Which company did you work for/i },
     { id: '27820000057', role: 'Civil Engineer', intent: 'Engineering projects',
       expected: /engineering title|engineering discipline/i },
     { id: '27820000058', role: 'Professional Architect', intent: 'Architecture practice',
