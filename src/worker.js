@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRejectionCommand, getCvStorage } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
@@ -1312,6 +1312,7 @@ export default {
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
           const startJobSearch = isJobSearchRequest;
+          const regenerateCvCommand = isCvRegenerationCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
           const replaceCvCommand = deterministicCvReplacementIntent;
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
@@ -1413,6 +1414,42 @@ export default {
             employmentReply = savedTitle
               ? `Your saved job title is: *${String(savedTitle).slice(0, 300)}*.`
               : 'I do not have a job title saved in your profile yet.';
+          } else if (regenerateCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
+            // Build a separate pending review draft. Never overwrite the currently saved/approved CV.
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const jobProfile = onboardingState.data || {};
+            const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
+            const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
+            if (!audit.passed) {
+              employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
+            } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
+              employmentReply = 'Your saved profile is ready, but secure PDF and Word delivery is not configured for this WhatsApp connection. Your existing CV remains unchanged.';
+            } else {
+              try {
+                const pdfBytes = renderCvPdf(cvText);
+                const docxBytes = renderCvDocx(cvText);
+                let binary = '', docxBinary = '';
+                for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
+                for (let offset = 0; offset < pdfBytes.length; offset += 0x8000) binary += String.fromCharCode(...pdfBytes.subarray(offset, offset + 0x8000));
+                const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+                const resumeStore = getCvStorage(env), pendingKey = `candidate-cv-pending/${token}`;
+                await resumeStore.put(pendingKey, btoa(binary));
+                await resumeStore.put(`generated-cv/${token}`, btoa(binary), { expirationTtl: 600 });
+                await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
+                const pendingAt = Date.now();
+                await jobOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
+                await employment.updateCandidateProfile(sender, { pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' });
+                const pdfUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
+                await transportAdapter.sendGreenApiFile(sender, pdfUrl, 'mrAI-CV.pdf', 'This is a NEW CV review draft made from your saved profile. Your previous CV has not been replaced. Check every detail, then reply *CV APPROVED* to make this the active CV, or *CV NOT APPROVED* to reject it. Nothing is shared with an employer.');
+                const docxUrl = new URL(`/employment/cv-download-docx/${token}`, request.url).toString();
+                await transportAdapter.sendGreenApiFile(sender, docxUrl, 'mrAI-CV.docx', 'Editable Word copy of the new review draft.');
+                const warnings = audit.issues.filter(issue => issue.severity !== 'blocker');
+                employmentReply = warnings.length ? 'Please also check these items in the draft: ' + warnings.map(issue => issue.message).join(' ') : '';
+              } catch (error) {
+                console.error('[employment-cv] regeneration failed:', error?.message || 'unknown error');
+                employmentReply = 'I could not generate and deliver the new CV draft. Your existing saved CV has not been changed.';
+              }
+            }
           } else if (sendCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             // A resend is retrieval only. Never silently regenerate a replacement
             // CV or reset its review status when the original artifact is missing.
@@ -1639,6 +1676,17 @@ export default {
               employmentReply = 'I cannot find a completed job profile to attach this CV approval to.';
             } else {
               onboardingState.data ||= {};
+              if (onboardingState.data.pendingCvObjectKey) {
+                onboardingState.data.previousCvObjectKey = onboardingState.data.cvObjectKey || null;
+                onboardingState.data.previousCvFileName = onboardingState.data.cvFileName || null;
+                onboardingState.data.cvObjectKey = onboardingState.data.pendingCvObjectKey;
+                onboardingState.data.cvFileName = onboardingState.data.pendingCvFileName || 'mrAI-CV.pdf';
+                onboardingState.data.cvGeneratedAt = onboardingState.data.pendingCvGeneratedAt || Date.now();
+                onboardingState.data.pendingCvObjectKey = null;
+                onboardingState.data.pendingCvFileName = null;
+                onboardingState.data.pendingCvApproval = 'APPROVED';
+                onboardingState.data.pendingCvApprovedAt = Date.now();
+              }
               onboardingState.data.cvApproval = 'APPROVED';
               onboardingState.data.cvApprovedAt = Date.now();
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
@@ -1650,6 +1698,11 @@ export default {
           } else if (/^(cv changes)$/i.test(incoming) || isCvRejectionCommand(incoming)) {
             if (hasSavedJobState) {
               onboardingState.data ||= {};
+              if (onboardingState.data.pendingCvObjectKey) {
+                onboardingState.data.pendingCvObjectKey = null;
+                onboardingState.data.pendingCvFileName = null;
+                onboardingState.data.pendingCvApproval = 'CHANGES_REQUESTED';
+              }
               onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
               onboardingState.data.cvApprovedAt = null;
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
