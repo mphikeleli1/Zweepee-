@@ -1450,9 +1450,12 @@ export class RestaurantMenuService {
           normalized, now, now, safeBookingId, row.delivery_status, safeBookingId),
       this.db.prepare(`INSERT OR IGNORE INTO restaurant_delivery_status_notifications
         (event_id, order_id, booking_id, delivery_status, customer_phone, owner_phone,
-          notification_state, owner_notification_state, created_at, updated_at)
+          notification_state, owner_notification_state, owner_notification_error, created_at, updated_at)
         SELECT ?, o.order_id, o.courier_booking_id, ?, o.customer_phone, m.owner_phone,
-          'PENDING', CASE WHEN m.owner_phone IS NULL OR TRIM(m.owner_phone)='' THEN 'REJECTED' ELSE 'PENDING' END, ?, ?
+          'PENDING',
+          CASE WHEN m.owner_phone IS NULL OR TRIM(m.owner_phone)='' THEN 'REJECTED' ELSE 'PENDING' END,
+          CASE WHEN m.owner_phone IS NULL OR TRIM(m.owner_phone)='' THEN 'RESTAURANT_CONTACT_MISSING' ELSE NULL END,
+          ?, ?
         FROM restaurant_orders o LEFT JOIN restaurant_menus m ON m.restaurant_id=o.restaurant_id
         WHERE o.courier_booking_id=? AND o.courier_booking_state='BOOKED' AND o.delivery_status=?
           AND (SELECT COUNT(*) FROM restaurant_orders WHERE courier_booking_id=?)=1`)
