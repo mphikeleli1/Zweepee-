@@ -61,6 +61,14 @@ export function shouldAskForExistingCv({ hasDurableCandidate = false, state = {}
   return !hasGeneratedCv;
 }
 
+/** Restore the next missing profile field for a returning candidate. */
+export function getReturningCandidateStep(state = {}) {
+  const data = state?.data && typeof state.data === 'object' ? state.data : {};
+  if (!String(data.targetRole || '').trim()) return 'TARGET_ROLE';
+  if (!String(data.experienceAndSkills || '').trim()) return 'EXPERIENCE_SKILLS';
+  return 'COMPLETED';
+}
+
 export class JobSeekerOnboardingEngine {
   constructor(kvUsers) {
     this.kvUsers = kvUsers;
