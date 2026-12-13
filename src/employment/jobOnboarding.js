@@ -1106,7 +1106,7 @@ export class JobSeekerOnboardingEngine {
       setAnswer('qualification');
       // Only mark a credential as candidate-confirmed when an exact award title is supplied.
       state.data.cvVerification ||= {};
-      state.data.cvVerification.qualification = /\\b(?:BCom|B\\.Com|BSc|B\\.Sc|BA|BEng|B\\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honours|honors|master'?s|doctorate)\\b/i.test(answer);
+      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honours|honors|master'?s|doctorate)\b/i.test(answer);
       return ask('TARGET_ROLE');
     }
     if (state.step === 'FIRST_TIME_EDUCATION') {
@@ -1158,7 +1158,7 @@ export class JobSeekerOnboardingEngine {
     if (state.step === 'EDUCATION') {
       setAnswer('highestEducation');
       state.data.cvVerification ||= {};
-      state.data.cvVerification.qualification = /\\b(?:BCom|B\\.Com|BSc|B\\.Sc|BA|BEng|B\\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|matric|grade 12|national senior certificate|honours|honors|master'?s|doctorate)\\b/i.test(answer);
+      state.data.cvVerification.qualification = /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|matric|grade 12|national senior certificate|honours|honors|master'?s|doctorate)\b/i.test(answer);
       return ask('LANGUAGES');
     }
     if (state.step === 'LANGUAGES') {
