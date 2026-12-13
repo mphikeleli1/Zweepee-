@@ -108,12 +108,12 @@ const academicValue = value => {
 };
 
 const isAcademicCandidate = (jp, role) =>
-  /\\b(phd|doctorate|doctoral|dphil)\\b/i.test([jp.qualification, jp.highestEducation, jp.intent].filter(Boolean).join(' ')) ||
-  /\\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\\b/i.test(role);
+  /\b(phd|doctorate|doctoral|dphil)\b/i.test([jp.qualification, jp.highestEducation, jp.intent].filter(Boolean).join(' ')) ||
+  /\b(lecturer|professor|postdoctoral|postdoc|research fellow|researcher|academic|faculty)\b/i.test(role);
 
 function appendAcademicSections(lines, academicCv, role) {
-  const teachingFirst = /\\b(lecturer|teaching|education|curriculum|academic development)\\b/i.test(role);
-  const researchFirst = /\\b(research|postdoctoral|postdoc|scientist|fellow)\\b/i.test(role);
+  const teachingFirst = /\b(lecturer|teaching|education|curriculum|academic development)\b/i.test(role);
+  const researchFirst = /\b(research|postdoctoral|postdoc|scientist|fellow)\b/i.test(role);
   const fields = [...ACADEMIC_FIELDS];
   if (teachingFirst) {
     const teaching = fields.findIndex(x => x[1] === 'teachingExperience');
@@ -126,9 +126,9 @@ function appendAcademicSections(lines, academicCv, role) {
     const value = academicValue(academicCv?.[key]);
     if (!value) continue;
     if (!isAcademicCandidate({ qualification: 'PhD' }, role) && !researchFirst && !teachingFirst) continue;
-    lines.push(heading, ...value.split(/\\r?\\n/).map(line => {
+    lines.push(heading, ...value.split(/\r?\n/).map(line => {
       const item = line.trim();
-      return item && !/^[-*•]\\s/.test(item) ? '- ' + item : item;
+      return item && !/^[-*•]\s/.test(item) ? '- ' + item : item;
     }).filter(Boolean), '');
   }
   const thesis = academicValue(academicCv?.thesis);
@@ -155,7 +155,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const lines = [clean(name) || 'Candidate', role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile'), ''];
 
   const contact = [];
-  if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\\D/g, ''));
+  if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\D/g, ''));
   if (isFact(jp.email)) contact.push('Email: ' + clean(jp.email));
   if (location) contact.push('Location: ' + location);
   if (isFact(jp.orcid)) contact.push('ORCID: ' + clean(jp.orcid));
@@ -192,7 +192,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     lines.push('DRIVING DETAILS', ...driving, '');
   }
   if (isFact(jp.interests)) lines.push('INTERESTS & ACTIVITIES', polishPhrase(clean(jp.interests)), '');
-  return lines.join('\\n').trim();
+  return lines.join('\n').trim();
 }
 
 /** Recognise explicit candidate requests to receive their generated CV. */
