@@ -143,7 +143,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   const jp = jobProfile || {};
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
   const academicCv = jp.academicCv && typeof jp.academicCv === 'object' ? jp.academicCv : {};
-  const academic = variant === 'academic' || /\\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|academic|faculty|principal investigator)\\b/i.test(role);
+  const academic = variant === 'academic' || /\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|academic|faculty|principal investigator)\b/i.test(role);
   const rawExperience = isFact(extras.experienceAndSkills)
     ? extras.experienceAndSkills
     : isFact(jp.experienceAndSkills) ? jp.experienceAndSkills : '';
