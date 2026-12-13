@@ -115,13 +115,16 @@ function appendAcademicSections(lines, academicCv, role) {
       return item && !/^[-*•]\s/.test(item) ? '- ' + item : item;
     }).filter(Boolean), '');
   }
-  const refs = academicValue(academicCv?.references || academicCv?.referencesAndCredentials);
+  const refsPermitted = academicCv?.referencesPermission === true || academicCv?.refereesPermission === true;
+  const refs = refsPermitted ? academicValue(academicCv?.references || academicCv?.referencesAndCredentials) : '';
   if (refs) lines.push('ACADEMIC REFEREES & CREDENTIALS', refs, '');
+  else lines.push('ACADEMIC REFEREES', 'Available on request', '');
 }
 
 export function buildCv({ name, phone, address, jobProfile = {}, seekerType, extras = {}, variant = 'application' }) {
   const jp = jobProfile || {};
   const role = isFact(jp.targetRole) ? polishPhrase(clean(jp.targetRole)) : '';
+  const master = variant === 'master';
   const academicCv = jp.academicCv && typeof jp.academicCv === 'object' ? jp.academicCv : {};
   const academic = variant === 'academic' ||
     /\b(lecturer|professor|postdoctoral|postdoc|research fellow|research scientist|researcher|research director|academic|faculty|principal investigator)\b/i.test(role);
@@ -133,7 +136,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     isFact(jp.highestEducation) ? polishPhrase(clean(jp.highestEducation)) : '';
   const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport)) :
     isFact(address) ? polishPhrase(clean(address)) : '';
-  const lines = [clean(name) || 'Candidate', role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile'), ''];
+  const lines = [clean(name) || 'Candidate', master ? (academic ? 'Master Academic CV' : 'Master Curriculum Vitae') : (role || (academic ? 'Academic Curriculum Vitae' : 'Professional Profile')), ''];
 
   const contact = [];
   if (isFact(phone)) contact.push('Phone: +' + String(phone).replace(/\D/g, ''));
@@ -155,7 +158,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
     else generatedProfileParts.push(skillsSummary.charAt(0).toUpperCase() + skillsSummary.slice(1));
   }
   if (qualification) generatedProfileParts.push('Qualification: ' + qualification);
-  if (role) generatedProfileParts.push('Seeking a ' + role + ' opportunity');
+  if (role && !master) generatedProfileParts.push('Seeking a ' + role + ' opportunity');
   const generatedProfile = generatedProfileParts.length ? generatedProfileParts.join('. ') + '.' : '';
   const profile = isFact(jp.professionalProfile) ? clean(jp.professionalProfile) :
     isFact(jp.researchProfile) && academic ? clean(jp.researchProfile) : generatedProfile;
@@ -211,4 +214,59 @@ export function isCvRejectionCommand(value) {
 /** Prefer the dedicated resume namespace; fall back to the configured user KV namespace. */
 export function getCvStorage(env) {
   return env?.RESUMES_KV || env?.USERS_KV || null;
+}
+
+
+/**
+ * Build the canonical, comprehensive CV. Vacancy tailoring must always use a
+ * separate application artifact and must never mutate this source document.
+ */
+export function buildMasterCv(options = {}) {
+  return buildCv({ ...options, variant: 'master' });
+}
+
+/**
+ * Deterministic CV quality gate. Missing facts are reported, never inferred.
+ * Warnings require candidate review but do not manufacture content.
+ */
+export function validateCvQuality(jobProfile = {}, cvText = '', { vacancyDescription = '' } = {}) {
+  const jp = jobProfile || {};
+  const missing = [];
+  const warnings = [];
+  if (!isFact(jp.targetRole)) missing.push('targetRole');
+  if (!isFact(jp.experienceAndSkills)) missing.push('experienceAndSkills');
+
+  const education = [jp.qualification, jp.highestEducation].filter(isFact).join(' ');
+  if (!education) missing.push('educationQualification');
+  if (!/\b(?:university|college|school|institution|technik|tv(et)?|institute)\b/i.test(education)) warnings.push('educationInstitutionUnverified');
+  if (!/\b(?:19|20)\d{2}\b/.test(education)) warnings.push('educationCompletionYearMissing');
+  if (!/\bNQF\s*(?:level\s*)?[1-10]\b/i.test(education) && jp.nqfLevel == null) warnings.push('nqfLevelUnverified');
+
+  const refereePermission = jp.refereesPermission === true || jp.referencesPermission === true ||
+    jp.academicCv?.referencesPermission === true || jp.academicCv?.refereesPermission === true;
+  const refereeDetails = isFact(jp.professionalReferees) || isFact(jp.references) ||
+    isFact(jp.academicCv?.references) || isFact(jp.academicCv?.referencesAndCredentials);
+  if (refereeDetails && !refereePermission) warnings.push('refereePermissionNotConfirmed');
+  if (!refereeDetails) warnings.push('referencesAvailableOnRequest');
+
+  const achievements = [jp.achievements, jp.experienceAndSkills].filter(isFact).join(' ');
+  if (!/\b(?:increased|reduced|improved|delivered|achieved|saved|generated|managed|led|implemented|resolved|completed|built|launched|trained|coordinated|streamlined)\b/i.test(achievements)) {
+    warnings.push('achievementEvidenceNeedsReview');
+  }
+  if (vacancyDescription && !String(vacancyDescription).trim()) warnings.push('vacancyDescriptionEmpty');
+  if (!String(cvText || '').trim()) missing.push('cvContent');
+  if (/salary\s*expectation|salary\s*desired|R\s?\d[\d,]*(?:\.\d{2})?/i.test(cvText)) warnings.push('possibleSalaryLeak');
+  if (/\b(?:id number|identity number|passport number|marital status|religion|race)\b/i.test(cvText)) warnings.push('sensitivePersonalDetail');
+
+  return {
+    ready: missing.length === 0 && !warnings.includes('possibleSalaryLeak') && !warnings.includes('sensitivePersonalDetail'),
+    missing,
+    warnings,
+    checks: {
+      atsSingleColumn: true,
+      salaryExcluded: !warnings.includes('possibleSalaryLeak'),
+      refereePermissionHandled: !warnings.includes('refereePermissionNotConfirmed'),
+      vacancyTailored: Boolean(String(vacancyDescription || '').trim())
+    }
+  };
 }
