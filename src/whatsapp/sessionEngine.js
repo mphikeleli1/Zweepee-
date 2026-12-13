@@ -3075,7 +3075,7 @@ export class WhatsAppSessionEngine {
     }
 
     // 1. GPS Location Pin Handler
-    if (locationObj && Number.isFinite(Number(locationObj.latitude)) && Number.isFinite(Number(locationObj.longitude))) {
+    if (locationObj && locationObj.latitude !== null && locationObj.latitude !== undefined && String(locationObj.latitude).trim() !== '' && Number.isFinite(Number(locationObj.latitude)) && locationObj.longitude !== null && locationObj.longitude !== undefined && String(locationObj.longitude).trim() !== '' && Number.isFinite(Number(locationObj.longitude))) {
       if (session.pendingUberRide?.status === 'AWAITING_DESTINATION_PIN') {
         const pendingRide = session.pendingUberRide;
         if (!Number.isFinite(Number(pendingRide.requestedAt)) || Date.now() - Number(pendingRide.requestedAt) > 15 * 60 * 1000) {
@@ -3096,7 +3096,7 @@ export class WhatsAppSessionEngine {
         session.lastUberHandoff = { destinationLabel: handoff.destinationLabel, createdAt: Date.now(), status: 'LINK_READY' };
         await this.saveSession(waId, session);
         return {
-          text: `🚗 *Your Uber request is ready*\\n\\nDestination: *${handoff.destinationLabel}*\\nPickup: your current location in Uber.\\n\\nOpen Uber: ${handoff.url}\\n\\nUber will show the available ride options and fare. Check the pickup, vehicle and price, then confirm inside Uber. *No ride has been booked and mrAI has not charged you.*`
+          text: `🚗 *Your Uber request is ready*\n\nDestination: *${handoff.destinationLabel}*\nPickup: your current location in Uber.\n\nOpen Uber: ${handoff.url}\n\nUber will show the available ride options and fare. Check the pickup, vehicle and price, then confirm inside Uber. *No ride has been booked and mrAI has not charged you.*`
         };
       }
       session.gpsLocation = {
@@ -4195,7 +4195,7 @@ export class WhatsAppSessionEngine {
       };
       await this.saveSession(waId, session);
       return {
-        text: `🚗 I can prepare the Uber handoff.\\n\\n${destinationLabel ? `Destination: *${destinationLabel}*\\n\\n` : ''}Please share the *destination's WhatsApp location pin* (open the paperclip / plus menu, choose Location, then select the destination). I'll prepare an official Uber link with your current location as pickup.\\n\\nUber will show the fare and vehicle options. You will still confirm the ride inside Uber. Reply *CANCEL UBER REQUEST* to stop.`
+        text: `🚗 I can prepare the Uber handoff.\n\n${destinationLabel ? `Destination: *${destinationLabel}*\n\n` : ''}Please share the *destination's WhatsApp location pin* (open the paperclip / plus menu, choose Location, then select the destination). I'll prepare an official Uber link with your current location as pickup.\n\nUber will show the fare and vehicle options. You will still confirm the ride inside Uber. Reply *CANCEL UBER REQUEST* to stop.`
       };
     }
     if (uberRideTask && interpretationEnvelope.tasks.length > 1) {
