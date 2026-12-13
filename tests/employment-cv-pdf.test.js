@@ -240,7 +240,7 @@ test('role-aware work-history interview saves each answer and returns a durable 
     data: { targetRole: 'Store Supervisor', intent: 'Retail FMCG wholesale', workHistoryInterview: { index: 0, answers: {} } }
   });
   const state = await engine.getOnboardingState('27820000055');
-  assert.match(getWorkHistoryInterviewQuestion(state), /retail operation/i);
+  assert.match(getWorkHistoryInterviewQuestion(state), /Which company did you work for/i);
   const answers = [
     'Bexzone — Department Manager',
     '2020 to 2022',
