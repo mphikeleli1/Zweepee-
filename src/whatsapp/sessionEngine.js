@@ -3569,7 +3569,7 @@ export class WhatsAppSessionEngine {
         ? buildOrchestrationTasks(currentAi.interpretation)
         : [];
       const unrelatedTask = currentTasks.some(task =>
-        !['FOOD_GROCERY_ORDER', 'FOOD_RESTAURANT_ORDER', 'RESTAURANT_ORDER'].includes(task.intent)
+        task.intent !== 'FOOD_GROCERY_ORDER'
       );
       if (unrelatedTask) {
         delete session.pendingPublicRestaurantBrand;
