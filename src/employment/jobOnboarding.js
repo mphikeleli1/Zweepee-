@@ -578,11 +578,10 @@ function getGuidedFollowUp(question) {
 
 function getResponsibilityAreaProbes(question, answer) {
   const field = String(question?.field || '');
-  if (!/(Example|coreResponsibilities|roleSpecificWork|roleSpecificEvidence|achievements)/i.test(field) ||
-      /^responsibilityArea_/.test(field)) return [];
+  if (/^responsibilityArea_/.test(field)) return [];
   const value = String(answer || '').toLowerCase();
   const probes = [];
-  if (/\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
+  if (!/stockManagement/i.test(field) && /\b(stock|inventory|stocktaking|replenish|ordering)\b/.test(value)) {
     probes.push({ field: 'responsibilityArea_stock', prompt: 'For stock, which duties did you personally handle: ordering, receiving, stock counts, replenishment, or checking stock losses and discrepancies? You can name more than one.' });
   }
   if (/\b(hr|human resources|staff|employees|disciplin|attendance|recruit)/.test(value)) {
