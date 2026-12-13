@@ -365,7 +365,7 @@ function getAdaptiveFollowUp(question, answer) {
       customerService: 'Describe one difficult complaint you personally resolved and the outcome.',
       financialControls: 'Which financial controls did you personally operate, and who approved or reconciled the final figures?'
     };
-    return prompts[question.field] ? { field: question.field + 'Detail', prompt: prompts[question.field] } : null;
+    return { field: question.field + 'Detail', prompt: prompts[question.field] || 'Please give one specific example, explain exactly what you personally did, how often you did it, and who reviewed or approved the work.' };
   }
   if (question.field === 'teamAndLeadership' && !/direct|reported|reporting/i.test(value)) {
     return { field: 'directReports', prompt: 'How many people reported directly to you, as distinct from the wider team you coordinated or supervised?' };
