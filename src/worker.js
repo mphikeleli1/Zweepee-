@@ -42,7 +42,7 @@ import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, list
 import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmployerApplicants, updateEmployerApplicationStatus, dispatchCandidateEmploymentNotifications } from './employment/employerRecruitment.js';
 import { saveJobResume } from './employment/resumeStorage.js';
 
-import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality } from './employment/cvBuilder.js';
+import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
@@ -1344,6 +1344,10 @@ export default {
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
           const workHistoryUpdateCommand = isWorkHistoryInterviewCommand(incoming);
           const educationUpdateCommand = isEducationUpdateCommand(incoming);
+          const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
+          const cvReviewQueueActive = savedCvReviewQueue?.status === 'ACTIVE' &&
+            Array.isArray(savedCvReviewQueue.items) &&
+            Number(savedCvReviewQueue.index || 0) < savedCvReviewQueue.items.length;
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
@@ -1381,6 +1385,61 @@ export default {
             employmentReply = currentQuestion
               ? `No problem. I will keep this question open. ${currentQuestion}`
               : 'No problem. Your progress is saved. Please tell me which part of the current question you would like explained.';
+          } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
+            employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
+          } else if (cvReviewQueueActive && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
+            const queue = { ...savedCvReviewQueue };
+            const currentCode = queue.items[Number(queue.index || 0)];
+            const currentPrompt = getCvClarificationQuestion(currentCode);
+            const isHelp = activeJourneyHelpRequested || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
+            if (isHelp) {
+              employmentReply = queue.awaitingEdit
+                ? 'No problem. Please type the exact correction you want included, or say *SKIP* to leave this item unchanged.'
+                : currentPrompt;
+            } else {
+              const profileSnapshot = getCvProfileWithInterviewAnswers(onboardingState.data || {});
+              const result = applyCvClarification(profileSnapshot, currentCode, incoming);
+              if (result.action === 'EDIT') {
+                queue.awaitingEdit = true;
+                onboardingState.data.cvReviewQueue = queue;
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                employmentReply = 'Please type the exact wording or correction you want included. I will not guess what you mean. You can say *SKIP* instead.';
+              } else if (!result.resolved) {
+                employmentReply = 'I could not match that response to this CV question. ' + (queue.awaitingEdit
+                  ? 'Please type the exact correction, or say *SKIP*.'
+                  : currentPrompt);
+              } else {
+                const updated = result.jobProfile;
+                onboardingState.data.qualification = updated.qualification;
+                onboardingState.data.experienceAndSkills = updated.experienceAndSkills;
+                onboardingState.data.employmentHistory = updated.employmentHistory || {};
+                const fieldByCode = {
+                  GROSS_MARGIN_SCOPE_CLARIFICATION: 'grossMargin',
+                  TURNOVER_SCOPE_CLARIFICATION: 'commercialTurnover',
+                  SALES_TARGET_SCOPE_CLARIFICATION: 'salesTargets',
+                  TARGET_PERFORMANCE_CONTEXT: 'targetPerformance',
+                  HR_SCOPE_CLARIFICATION: 'hrWorkforceScope'
+                };
+                const interviewField = fieldByCode[currentCode];
+                if (interviewField && onboardingState.data.workHistoryInterview?.answers) {
+                  const nextValue = onboardingState.data.employmentHistory[interviewField];
+                  if (nextValue === undefined) delete onboardingState.data.workHistoryInterview.answers[interviewField];
+                  else onboardingState.data.workHistoryInterview.answers[interviewField] = nextValue;
+                }
+                queue.resolvedCodes = [...new Set([...(queue.resolvedCodes || []), currentCode])];
+                queue.index = Number(queue.index || 0) + 1;
+                queue.awaitingEdit = false;
+                if (queue.index < queue.items.length) {
+                  onboardingState.data.cvReviewQueue = queue;
+                  employmentReply = 'Thanks. ' + getCvClarificationQuestion(queue.items[queue.index]);
+                } else {
+                  onboardingState.data.cvReviewQueue = { ...queue, status: 'COMPLETE', completedAt: Date.now() };
+                  onboardingState.data.cvReviewClarificationsComplete = true;
+                  employmentReply = 'Thanks. I have saved your clarifications. Send *regenerate my CV* and I will prepare a fresh review draft. Your existing CV remains unchanged until you approve the new draft.';
+                }
+                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              }
+            }
           } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
             onboardingState.step = 'AWAITING_CV_UPLOAD';
             onboardingState.isPaused = false;
@@ -1515,7 +1574,17 @@ export default {
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
             const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
-            if (!audit.passed) {
+            onboardingState.data ||= {};
+            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
+              ? [] : getCvClarificationQueue(audit);
+            if (audit.passed && clarificationItems.length) {
+              onboardingState.data.cvReviewQueue = {
+                status: 'ACTIVE', items: clarificationItems, index: 0,
+                resolvedCodes: [], awaitingEdit: false, startedAt: Date.now()
+              };
+              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
+            } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
             } else if (providerType !== 'GREEN_API' || !getCvStorage(env)?.put) {
               employmentReply = 'Your saved profile is ready, but secure PDF and Word delivery is not configured for this WhatsApp connection. Your existing CV remains unchanged.';
