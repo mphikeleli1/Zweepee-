@@ -1192,13 +1192,13 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.ok(cvSkip.text.toLowerCase().includes('licence code'));
   const greeting = await onboarding.handleJobSeekerMessage('27840001111', 'Hi');
   assert.ok(greeting.text.startsWith('Hi!'));
-  assert.ok(greeting.text.toLowerCase().includes('already have a cv'), 'a greeting must repeat the current prompt without changing the saved step');
+  assert.ok(greeting.text.toLowerCase().includes('licence code'), 'a greeting must repeat the current prompt without changing the saved step');
 
   const pauseRes = await onboarding.handleJobSeekerMessage('27840001111', 'PAUSE');
   assert.ok(pauseRes.text.includes('progress is saved'));
 
   const resumeRes = await onboarding.handleJobSeekerMessage('27840001111', 'RESUME');
-  assert.ok(resumeRes.text.toLowerCase().includes('already have a cv'));
+  assert.ok(resumeRes.text.includes('Code 8'));
 
   const answers = [
     'Code 10', 'Yes', 'Code 10 delivery driver', 'I drove delivery trucks for three years',
