@@ -63,3 +63,33 @@ export function extractCandidateProfileDraft(rawText = '') {
     instruction: 'These are extracted suggestions. Confirm their accuracy before adding them to your job profile.'
   };
 }
+
+/**
+ * Apply only candidate-confirmed CV extraction to a job profile.
+ * Existing candidate-entered fields take precedence; the original CV stays private.
+ */
+export function mergeConfirmedCvFields(existingProfile = {}, fields = {}, document = {}) {
+  const profile = existingProfile && typeof existingProfile === 'object' ? { ...existingProfile } : {};
+  const putIfMissing = (key, value) => {
+    const current = profile[key];
+    if ((current === undefined || current === null || String(current).trim() === '') &&
+        typeof value === 'string' && value.trim()) profile[key] = value.trim();
+  };
+  putIfMissing('email', fields.email);
+  putIfMissing('experienceAndSkills', fields.experience);
+  putIfMissing('skills', fields.skills);
+  if (!String(profile.qualification || '').trim() && !String(profile.highestEducation || '').trim()) {
+    putIfMissing('highestEducation', fields.education);
+  }
+  putIfMissing('professionalProfile', fields.summary);
+  putIfMissing('certifications', fields.certifications);
+  putIfMissing('languages', fields.languages);
+  if (document.objectKey) {
+    profile.resumeObjectKey = document.objectKey;
+    profile.resumeFileName = String(document.fileName || 'CV').slice(0, 120);
+    profile.resumeContentType = String(document.contentType || '');
+    profile.resumeUploadedAt = Number(document.receivedAt || Date.now());
+  }
+  profile.cvExtractionConfirmedAt = Date.now();
+  return profile;
+}
