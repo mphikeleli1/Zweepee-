@@ -900,6 +900,15 @@ test('employment onboarding skips fields already present in the saved profile', 
 });
 
 
+test('CV-first onboarding is reserved for new candidates without an existing mrAI CV', async () => {
+  const { shouldAskForExistingCv } = await import('../src/employment/jobOnboarding.js');
+  assert.equal(shouldAskForExistingCv({}), true);
+  assert.equal(shouldAskForExistingCv({ hasDurableCandidate: true, state: { data: {} } }), false);
+  for (const cvApproval of ['PENDING_REVIEW', 'APPROVED', 'CHANGES_REQUESTED']) {
+    assert.equal(shouldAskForExistingCv({ state: { data: { cvApproval } } }), false);
+  }
+});
+
 test('job seeker is asked about an existing CV before experience questions', async () => {
   const onboarding = new JobSeekerOnboardingEngine(null);
   await onboarding.saveOnboardingState('27820000041', { step: 'AWAITING_INTENT', data: {} });
