@@ -899,7 +899,6 @@ export class JobSeekerOnboardingEngine {
       // (including the old bundled salesCycle prompt). Rebuild only the pending
       // role-specific questions; candidate answers remain untouched.
       const canonicalQuestions = getWorkHistoryQuestions(state);
-      const canonicalFields = new Set(canonicalQuestions.map(item => item.field));
       const hasLegacyQuestionDump = interview.questions.length > 12 ||
         interview.questions.some(item => item?.field === 'salesCycle');
       if (hasLegacyQuestionDump) {
