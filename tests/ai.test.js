@@ -481,7 +481,7 @@ test('AI independently checks an active answer for hidden new requests', async (
       { intent: 'FOOD_GROCERY_ORDER', summary: 'KFC for supper', evidence: 'KFC for supper', entities: { store: 'KFC' }, missing: [], confidence: 0.95 }
     ], active_journey_response: { is_answer: false, evidence: '', answer_value: '' } }) };
   } } };
-  const result = await interpretMessage(env, 'I need work and KFC for supper', { activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS', answerContract: { type: 'choice', values: ['yes', 'no', 'depends', 'skip'] } } });
+  const result = await interpretMessage(env, 'I need work and KFC for supper', { activeJourney: { type: 'employment', step: 'CONSTRAINT_WEEKENDS' } });
   assert.equal(result.ok, true);
   assert.equal(result.interpretation.active_journey_response.is_answer, false);
   assert.deepEqual(result.interpretation.tasks.map(task => task.intent), ['JOB_SEEKING', 'FOOD_GROCERY_ORDER']);
