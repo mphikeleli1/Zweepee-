@@ -617,7 +617,7 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   }
   // Short or generic descriptions deserve a concrete, supportive probe.
   if (value.split(/\\s+/).filter(Boolean).length <= 2) {
-    const nonProbeFields = new Set(['employerAndTitle', 'dates', 'workArrangement']);
+    const nonProbeFields = new Set(['employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment', 'directReports']);
     if (nonProbeFields.has(question.field) || /Guided$/.test(String(question.field || ''))) return null;
     const guided = getGuidedFollowUp(question);
     if (guided) return guided;
@@ -818,7 +818,7 @@ export class JobSeekerOnboardingEngine {
       if (!question) return finish();
       interview.answers[question.field] = SKIP.test(input) ? '' : input;
       const answerWords = input.split(/\s+/).filter(Boolean).length;
-      if (!interview.communicationStyleLocked) interview.communicationStyle = answerWords <= 4 ? 'GUIDED' : 'OPEN';
+      if (!interview.communicationStyleLocked) {\n        const factualFields = new Set(['employerAndTitle', 'dates', 'workArrangement', 'industryAndEnvironment', 'directReports']);\n        const yesNoOrUncertain = /^(yes|no|y|n|yeah|yep|nope|sometimes|partly|not sure)$/i.test(input);\n        interview.communicationStyle = yesNoOrUncertain || (answerWords <= 2 && !factualFields.has(question.field)) ? 'GUIDED' : 'OPEN';\n      }
       const followUp = interview.communicationStyle === 'GUIDED'
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
         : getAdaptiveFollowUp(question, input, state.data);
