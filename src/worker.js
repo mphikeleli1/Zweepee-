@@ -1391,7 +1391,7 @@ export default {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
-            const isHelp = /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
+            const isHelp = activeJourneyHelpRequested || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
             if (isHelp) {
               employmentReply = queue.awaitingEdit
                 ? 'No problem. Please type the exact correction you want included, or say *SKIP* to leave this item unchanged.'
@@ -1574,7 +1574,7 @@ export default {
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
             const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
-            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
+            onboardingState.data ||= {};\n            const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
               ? [] : getCvClarificationQueue(audit);
             if (audit.passed && clarificationItems.length) {
               onboardingState.data.cvReviewQueue = {
