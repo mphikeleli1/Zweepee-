@@ -1131,13 +1131,15 @@ export default {
           const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
           const jobCvState = await jobCvEngine.getOnboardingState(sender);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
+          const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
           if (awaitingExistingCv) {
             jobCvState.step = 'AWAITING_CV_CONFIRMATION';
             jobCvState.data ||= {};
             jobCvState.data.pendingCvDocument = {
               objectKey: stored.key, fileName: stored.fileName,
               classificationSuggestion: stored.classification || null,
-              extractedTextAvailable: !!stored.extractedText
+              extractedTextAvailable: !!stored.extractedText,
+              replacement: awaitingCvReplacement
             };
             await jobCvEngine.saveOnboardingState(sender, jobCvState);
           }
@@ -1182,6 +1184,8 @@ export default {
         // unavailable AI classifier cannot block retrieval of a saved CV.
         const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
           isCvDeliveryCommand(incomingForIntent);
+        const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
+          /^(?:replace|update) my cv$/i.test(incomingForIntent);
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1230,7 +1234,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvReplacementIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1253,7 +1257,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvReplacementIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1307,6 +1311,7 @@ export default {
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
           const startJobSearch = isJobSearchRequest;
           const sendCvCommand = isCvDeliveryCommand(incoming);
+          const replaceCvCommand = deterministicCvReplacementIntent;
           // Resume is an idempotent control command. It must never become an answer
           // to the current profile question, even if a previous resume already cleared isPaused.
           const resumeJobSearch = hasSavedJobState && /^(resume|continue) job search$/i.test(incoming);
@@ -1337,7 +1342,54 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
             }
           }
-          if (savedJobTitleQuery && hasSavedJobState) {
+          if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
+            onboardingState.step = 'AWAITING_CV_UPLOAD';
+            onboardingState.isPaused = false;
+            onboardingState.data.cvReplacementPending = true;
+            delete onboardingState.data.pendingCvDocument;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            employmentReply = 'I will replace your saved CV only after you upload the new PDF and confirm it. Your current CV remains available, and its approval status will not change unless the replacement is confirmed. Please upload the improved CV as a PDF now.';
+          } else if (replaceCvCommand) {
+            employmentReply = 'I could not find a completed saved CV to replace. Nothing has been changed. Send *find jobs* to continue your job profile.';
+          } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
+            const pending = onboardingState.data?.pendingCvDocument || {};
+            const pendingKey = String(pending.objectKey || '');
+            const resumeStore = getCvStorage(env);
+            const uploadedCv = pendingKey.startsWith('job-resumes/') ? await resumeStore?.get?.(pendingKey) : null;
+            if (!uploadedCv || !pending.replacement) {
+              employmentReply = 'I could not retrieve the uploaded replacement CV safely. Your existing CV and its approval status are unchanged. Please send *replace my CV* to try again.';
+            } else {
+              const raw = atob(uploadedCv);
+              const signature = raw.slice(0, 5);
+              if (signature !== '%PDF-') {
+                employmentReply = 'The replacement must be a valid PDF. Your existing CV and approval status are unchanged. Please send *replace my CV* and upload the improved PDF.';
+              } else {
+                const token = [...crypto.getRandomValues(new Uint8Array(32))]
+                  .map(byte => byte.toString(16).padStart(2, '0')).join('');
+                const newCvKey = `candidate-cv/${token}`;
+                const savedAt = Date.now();
+                const dbUpdate = await employment.updateCandidateProfile(sender, {
+                  cvObjectKey: newCvKey, cvFileName: String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120),
+                  cvGeneratedAt: savedAt, cvApproval: 'PENDING_REVIEW', cvApprovedAt: null
+                });
+                if (!dbUpdate.success) {
+                  employmentReply = 'I received the replacement PDF, but could not update your saved job profile. Your current CV remains active and its approval status is unchanged. Please try again later.';
+                } else {
+                  await resumeStore.put(newCvKey, uploadedCv);
+                  onboardingState.data.cvObjectKey = newCvKey;
+                  onboardingState.data.cvFileName = String(pending.fileName || 'Busani_Improved_CV.pdf').slice(0, 120);
+                  onboardingState.data.cvGeneratedAt = savedAt;
+                  onboardingState.data.cvApproval = 'PENDING_REVIEW';
+                  onboardingState.data.cvApprovedAt = null;
+                  delete onboardingState.data.cvReplacementPending;
+                  delete onboardingState.data.pendingCvDocument;
+                  onboardingState.step = 'COMPLETED';
+                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  employmentReply = '✅ Your improved CV has replaced the saved draft. Please review the PDF before using it. Its status is *NOT APPROVED* until you explicitly approve it. Nothing has been shared with an employer.';
+                }
+              }
+            }
+          } else if (savedJobTitleQuery && hasSavedJobState) {
             // A profile question previously swallowed as an education answer is not valid profile data.
             const savedEducation = String(onboardingState.data?.highestEducation || '');
             if (/\b(?:what|wat)\b.*\b(job title|profile)\b/i.test(savedEducation)) {
