@@ -1,3 +1,4 @@
+import { renderCvDocx } from '../src/employment/cvDocx.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderCvPdf } from '../src/employment/cvPdf.js';
@@ -200,4 +201,20 @@ test('CV builder provides a references-on-request fallback without inventing ref
   });
   assert.match(cv, /PROFESSIONAL REFERENCES\nAvailable on request/);
   assert.doesNotMatch(cv, /Prof Example|example@/);
+});
+
+ 
+test('DOCX renderer creates a Word package with readable CV text and references fallback', () => {
+  const bytes = renderCvDocx('Alex Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nPhone: 27820000000\\nEDUCATION\\nBCom\\nPROFESSIONAL REFERENCES\\nAvailable on request');
+  assert.equal(bytes[0], 0x50);
+  assert.equal(bytes[1], 0x4b);
+  assert.ok(bytes.length > 500);
+  const binary = new TextDecoder().decode(bytes);
+  assert.ok(binary.includes('[Content_Types].xml'));
+  assert.ok(binary.includes('word/document.xml'));
+  assert.ok(binary.includes('Alex Candidate'));
+  assert.ok(binary.includes('Available on request'));
+});
+test('DOCX renderer rejects empty CV content', () => {
+  assert.throws(() => renderCvDocx('  '), /CV text is required/);
 });
