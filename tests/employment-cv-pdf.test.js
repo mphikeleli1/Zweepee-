@@ -229,6 +229,33 @@ test('CV regeneration command is explicit and does not confuse retrieval with re
   assert.equal(isCvRegenerationCommand('CV APPROVED'), false);
 });
 
+test('CV profile includes captured answers from an unfinished interview without mutating its state', async () => {
+  const { getCvProfileWithInterviewAnswers } = await import('../src/employment/cvBuilder.js');
+  const original = {
+    targetRole: 'Store Manager',
+    employmentHistory: { employerAndTitle: 'Bexzone — Store Manager' },
+    workHistoryInterview: {
+      index: 50,
+      answers: {
+        dates: '2019 to 2022',
+        teamAndLeadership: 'Led 9 staff, 4 direct reports',
+        commercialTurnover: 'R9m monthly turnover'
+      }
+    }
+  };
+  const snapshot = getCvProfileWithInterviewAnswers(original);
+  assert.equal(snapshot.employmentHistory.employerAndTitle, 'Bexzone — Store Manager');
+  assert.equal(snapshot.employmentHistory.dates, '2019 to 2022');
+  assert.equal(snapshot.employmentHistory.teamAndLeadership, 'Led 9 staff, 4 direct reports');
+  assert.equal(snapshot.employmentHistory.commercialTurnover, 'R9m monthly turnover');
+  assert.equal(original.workHistoryInterview.index, 50);
+  assert.deepEqual(original.workHistoryInterview.answers, {
+    dates: '2019 to 2022',
+    teamAndLeadership: 'Led 9 staff, 4 direct reports',
+    commercialTurnover: 'R9m monthly turnover'
+  });
+});
+
 
 test('employment interview selects distinct professional paths across HR, procurement, academia, marketing and finance', async () => {
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');

@@ -65,6 +65,25 @@ export function getCvMissingFields(jobProfile = {}) {
   return missing;
 }
 
+/**
+ * Read-only CV view: include captured answers from an unfinished interview
+ * without completing, deleting, or mutating that interview.
+ */
+export function getCvProfileWithInterviewAnswers(jobProfile = {}) {
+  const profile = jobProfile && typeof jobProfile === 'object' ? jobProfile : {};
+  const interviewAnswers = profile.workHistoryInterview?.answers &&
+    typeof profile.workHistoryInterview.answers === 'object'
+    ? profile.workHistoryInterview.answers : {};
+  if (!Object.keys(interviewAnswers).length) return profile;
+  return {
+    ...profile,
+    employmentHistory: {
+      ...(profile.employmentHistory && typeof profile.employmentHistory === 'object' ? profile.employmentHistory : {}),
+      ...interviewAnswers
+    }
+  };
+}
+
 const ACADEMIC_FIELDS = [
   ['RESEARCH EXPERIENCE', 'researchExperience'],
   ['RESEARCH INTERESTS & METHODS', 'researchInterests'],
