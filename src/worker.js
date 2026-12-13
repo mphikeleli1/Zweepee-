@@ -1838,7 +1838,7 @@ export default {
                 const pending = await employment.getPendingApplications(sender, { limit: 5 });
                 for (const item of pending.applications || []) await deliverApplicationPack(item, onboardingState.data || {});
                 employmentReply = (pending.applications || []).length
-                  ? 'Your job-search permission is already saved. These applications still need your separate approval:\\n' +
+                  ? 'Your job-search permission is already saved. These application packs are ready for your review:\\n' +
                     pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
                   : queued.status === 'NO_MATCHING_VACANCIES'
                     ? 'Your job-search permission is already saved. I could not find a current verified vacancy matching your profile yet. Send *find jobs* later to check again.'
@@ -1870,7 +1870,7 @@ export default {
               employmentStage = 'read-pending-applications';
               const pending = await employment.getPendingApplications(sender, { limit: 5 });
               employmentReply = (pending.applications || []).length
-                ? '*Current verified job matches — your decision is required for each one:*\\n' +
+                ? '*Current verified job matches — review the application pack before deciding:*\\n' +
                   pending.applications.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\nReference: *${item.application_ref}*\\nReply *APPROVE ${item.application_ref}* or *DECLINE ${item.application_ref}*.`).join('\\n\\n')
                 : queued.status === 'NO_MATCHING_VACANCIES'
                   ? 'I could not find a current verified vacancy matching your role and area. I will not invent opportunities. Try again later.'
@@ -2173,14 +2173,7 @@ export default {
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
               }
-              employmentReply = result.success
-                ? `✅ Your approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
-                : result.status === 'VACANCY_STALE'
-                  ? 'That vacancy is no longer current and verified, so I did not approve or submit it. Send *find jobs* for fresh matches.'
-                  : result.status === 'APPLICATION_NOT_FOUND'
-                    ? 'I could not find that application reference on your account. Please check the reference and try again.'
-                    : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
-            } else if (declineMatch) {
+                          } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
             } else if (/^my job applications$/i.test(incoming)) {
