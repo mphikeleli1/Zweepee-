@@ -236,14 +236,68 @@ export async function issueCandidateRecoveryCredential({ db, identityId, candida
   return { success: true, status: 'RECOVERY_CREDENTIAL_ISSUED', credentialId, recoverySecret: secret };
 }
 
+
+export async function registerCandidateCvDraft({ db, identityId, documentObjectKey, documentVersion, now = Date.now() } = {}) {
+  if (!validDb(db) || !identityId || !/^candidate-cv\/[A-Za-z0-9_./-]{1,240}$/.test(String(documentObjectKey || '')) ||
+      !String(documentVersion || '').trim() || String(documentVersion).length > 120) {
+    return { success: false, status: 'INVALID_CV_DRAFT' };
+  }
+  const identity = await db.prepare("SELECT identity_id FROM employment_candidate_identities WHERE identity_id=? AND status='ACTIVE'")
+    .bind(identityId).first();
+  if (!identity) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+  const documentId = randomId('cvdoc');
+  await db.prepare(`INSERT INTO employment_candidate_cv_documents
+    (document_id, identity_id, document_object_key, document_version, status, created_at)
+    VALUES (?, ?, ?, ?, 'PENDING_REVIEW', ?)`)
+    .bind(documentId, identityId, documentObjectKey, String(documentVersion), now).run();
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'SYSTEM', eventType: 'CV_DRAFT_REGISTERED', now });
+  return { success: true, status: 'CV_DRAFT_REGISTERED', documentId };
+}
+
+export async function approveCandidateCvDraft({ db, identityId, documentId, candidateConfirmed = false, now = Date.now() } = {}) {
+  if (!validDb(db) || !identityId || !documentId) return { success: false, status: 'INVALID_REQUEST' };
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const result = await db.prepare(`UPDATE employment_candidate_cv_documents
+    SET status=CASE WHEN document_id=? THEN 'APPROVED' ELSE 'SUPERSEDED' END,
+        approved_at=CASE WHEN document_id=? THEN ? ELSE approved_at END
+    WHERE identity_id=? AND (document_id=? OR status='APPROVED')
+      AND EXISTS (SELECT 1 FROM employment_candidate_cv_documents pending
+        WHERE pending.identity_id=? AND pending.document_id=? AND pending.status='PENDING_REVIEW')`)
+    .bind(documentId, documentId, now, identityId, documentId, identityId, documentId).run();
+  if (Number(result?.meta?.changes || 0) < 1) return { success: false, status: 'CV_DRAFT_NOT_PENDING' };
+  const approved = await db.prepare(`SELECT document_id, document_object_key, document_version
+    FROM employment_candidate_cv_documents WHERE identity_id=? AND document_id=? AND status='APPROVED' LIMIT 1`)
+    .bind(identityId, documentId).first();
+  if (!approved) return { success: false, status: 'CV_APPROVAL_FAILED' };
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'CANDIDATE', eventType: 'CV_APPROVED', now });
+  return { success: true, status: 'CV_APPROVED', documentId: approved.document_id,
+    documentObjectKey: approved.document_object_key, documentVersion: approved.document_version };
+}
+
+export async function rejectCandidateCvDraft({ db, identityId, documentId, candidateConfirmed = false, now = Date.now() } = {}) {
+  if (!validDb(db) || !identityId || !documentId) return { success: false, status: 'INVALID_REQUEST' };
+  if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const result = await db.prepare(`UPDATE employment_candidate_cv_documents SET status='REJECTED', rejected_at=?
+    WHERE identity_id=? AND document_id=? AND status='PENDING_REVIEW'`)
+    .bind(now, identityId, documentId).run();
+  if (Number(result?.meta?.changes || 0) !== 1) return { success: false, status: 'CV_DRAFT_NOT_PENDING' };
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'CANDIDATE', eventType: 'CV_REJECTED', now });
+  return { success: true, status: 'CV_REJECTED' };
+}
+
 export async function createCvPrintGrant({
-  db, identityId, documentObjectKey, documentVersion, recoverySecret,
+  db, identityId, documentId, recoverySecret,
   candidateConfirmed = false, now = Date.now(), ttlMs = 10 * 60 * 1000
 } = {}) {
-  if (!validDb(db) || !identityId || !documentObjectKey || !documentVersion || !recoverySecret) {
+  if (!validDb(db) || !identityId || !documentId || !recoverySecret) {
     return { success: false, status: 'INVALID_PRINT_REQUEST' };
   }
   if (candidateConfirmed !== true) return { success: false, status: 'CANDIDATE_CONFIRMATION_REQUIRED' };
+  const document = await db.prepare(`SELECT document_id, document_object_key, document_version
+    FROM employment_candidate_cv_documents
+    WHERE identity_id=? AND document_id=? AND status='APPROVED' LIMIT 1`)
+    .bind(identityId, documentId).first();
+  if (!document) return { success: false, status: 'CV_NOT_APPROVED' };
   const credentialHash = await digest(recoverySecret);
   const credential = await db.prepare(`SELECT credential_id FROM employment_candidate_recovery_credentials
     WHERE identity_id=? AND secret_hash=? AND revoked_at IS NULL
@@ -256,11 +310,12 @@ export async function createCvPrintGrant({
   const ttl = Math.min(Math.max(Number(ttlMs) || 0, 30_000), MAX_PRINT_TTL_MS);
   const expiresAt = now + ttl;
   await db.prepare(`INSERT INTO employment_cv_print_grants
-    (print_grant_id, identity_id, document_object_key, document_version, token_hash,
+    (print_grant_id, identity_id, document_id, document_object_key, document_version, token_hash,
      recovery_credential_id, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(grantId, identityId, documentObjectKey, String(documentVersion), tokenHash,
-      credential.credential_id, now, expiresAt).run();
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(grantId, identityId, document.document_id, document.document_object_key, document.document_version,
+      tokenHash, credential.credential_id, now, expiresAt).run();
+  await recordCandidateAccessEvent(db, { identityId, actorType: 'CANDIDATE', eventType: 'CV_PRINT_GRANT_CREATED', now });
   return { success: true, status: 'PRINT_GRANT_CREATED', printGrantId: grantId, retrievalToken: token, expiresAt };
 }
 
@@ -273,6 +328,8 @@ export async function consumeCvPrintGrant({ db, retrievalToken, recoverySecret, 
     FROM employment_cv_print_grants g
     JOIN employment_candidate_recovery_credentials c
       ON c.credential_id=g.recovery_credential_id AND c.identity_id=g.identity_id
+    JOIN employment_candidate_cv_documents d
+      ON d.document_id=g.document_id AND d.identity_id=g.identity_id AND d.status='APPROVED'
     WHERE g.token_hash=? AND c.secret_hash=? AND c.revoked_at IS NULL
       AND g.consumed_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>?
       AND (c.expires_at IS NULL OR c.expires_at>?) LIMIT 1`)
@@ -282,6 +339,7 @@ export async function consumeCvPrintGrant({ db, retrievalToken, recoverySecret, 
     WHERE print_grant_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?`)
     .bind(now, row.print_grant_id, now).run();
   if (Number(updated?.meta?.changes || 0) !== 1) return { success: false, status: 'PRINT_GRANT_ALREADY_USED' };
+  await recordCandidateAccessEvent(db, { identityId: row.identity_id, actorType: 'CANDIDATE', eventType: 'CV_PRINT_RETRIEVED', now });
   return { success: true, status: 'PRINT_ACCESS_GRANTED', identityId: row.identity_id,
     documentObjectKey: row.document_object_key, documentVersion: row.document_version };
 }
