@@ -234,6 +234,8 @@ test('glued "3 xr450" is a price; a sentence is not a customer name', () => {
 import { looksLikeNewRequest, reask } from '../src/lib/ruleBookEngine.js';
 test('a question is a new request; an answer is not; a rejected answer counts fails', () => {
   assert.ok(looksLikeNewRequest('what is nsfas?') && looksLikeNewRequest('how much do I owe') && looksLikeNewRequest('Is it ready?'));
+  assert.ok(looksLikeNewRequest('Find a plumber') && looksLikeNewRequest('Find me a plumber') && looksLikeNewRequest('Hire an electrician'));
+  assert.ok(!looksLikeNewRequest('Mrs Zulu') && !looksLikeNewRequest('replace a geyser at 12 Vilakazi Street'));
   assert.ok(!looksLikeNewRequest('Mrs Zulu') && !looksLikeNewRequest('replace a geyser at 12 Vilakazi Street') && !looksLikeNewRequest('14'));
   let r = sf(TRADES, "i'm a plumber quote", 'B'); let st = r.state;
   r = stf(TRADES, st, 'a'); assert.equal(r.state.fails, 1); assert.ok(r.rejected);
