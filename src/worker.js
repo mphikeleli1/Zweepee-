@@ -1177,6 +1177,11 @@ export default {
           isRecognizedPublicRestaurantRequest(incomingForIntent);
         const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
           isDeterministicJobSearchRequest(incomingForIntent);
+        // CV delivery is an explicit, exact candidate command. Route it
+        // deterministically just like other supported control commands so an
+        // unavailable AI classifier cannot block retrieval of a saved CV.
+        const deterministicCvDeliveryIntent = !buttonPayload && !locationObj &&
+          isCvDeliveryCommand(incomingForIntent);
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1248,7 +1253,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });

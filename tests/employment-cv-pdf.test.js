@@ -41,7 +41,7 @@ test('CV renderer rejects empty content', () => {
 });
 
 test('CV delivery command recognises explicit requests without matching unrelated messages', () => {
-  for (const command of ['send my CV', 'send CV', 'generate my CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV']) {
+  for (const command of ['send my CV', 'Send my cv', 'send CV', 'generate my CV', 'resend my CV', 'show my CV', 'download my CV', 'my CV']) {
     assert.equal(isCvDeliveryCommand(command), true, command);
   }
   for (const message of ['find jobs', 'CV approved', 'change my CV', 'send my resume']) {
