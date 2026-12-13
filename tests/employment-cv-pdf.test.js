@@ -1044,21 +1044,6 @@ test('onboarding stores candidate-declared education and availability without cl
 });
 
 
-test('sales interview separates prospecting, qualification, presentations, proposals, negotiation and closing', async () => {
-  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
-  const state = { data: { targetRole: 'Sales Representative', workHistoryInterview: { index: 0, answers: {} } } };
-  const first = getWorkHistoryInterviewQuestion(state);
-  assert.match(first, /How did you identify and approach potential customers\?/i);
-  assert.doesNotMatch(first, /qualification|presentations|proposals|negotiation|closing|account growth/i);
-  const nextFields = ['salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
-  const questions = (await import('../src/employment/jobOnboarding.js')).getWorkHistoryInterviewQuestion;
-  assert.equal(typeof questions, 'function');
-  const bank = await (await import('../src/employment/jobOnboarding.js')).getWorkHistoryInterviewQuestion;
-  assert.equal(typeof bank, 'function');
-  assert.equal(nextFields.length, 6);
-});
-
-
 test('sales interview asks each stage separately instead of bundling the sales cycle', async () => {
   const { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const state = { data: { targetRole: 'Sales Representative' } };
