@@ -122,3 +122,24 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
   assert.doesNotMatch(cv, /hav worked|kno merchandising|Not provided yet/);
   assert.doesNotMatch(cv, /manager|supervised staff|years of experience|increased sales/i);
 });
+
+test('CV builder separates informal multiple work experiences without inventing employers, dates or achievements', () => {
+  const cv = buildCv({
+    name: 'B Candidate',
+    jobProfile: {
+      targetRole: 'Store Manager',
+      experienceAndSkills: 'I worked as a youth soccer coach, helped at local shop, and helped supervise a carwash.',
+      highestEducation: 'BCom degree',
+      languages: 'English',
+      locationAndTransport: 'Sandton'
+    }
+  });
+  assert.match(cv, /PROFESSIONAL SUMMARY/);
+  assert.match(cv, /Seeking a Store Manager opportunity/);
+  assert.match(cv, /RELEVANT EXPERIENCE/);
+  assert.match(cv, /- Worked as a youth soccer coach\\./);
+  assert.match(cv, /- Assisted at local shop\\./);
+  assert.match(cv, /- Assisted with supervision of a carwash\\./);
+  assert.doesNotMatch(cv, /Employer:|20\\d{2}|increased sales|managed a team/i);
+  assert.equal((cv.match(/youth soccer coach/g) || []).length, 1);
+});

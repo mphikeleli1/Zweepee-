@@ -53,13 +53,30 @@ function prepareExperience(value) {
     };
   }
 
-  const explicitKnowledge = source.match(/^(.*?)(?:,?\s*i know\s+)(.+)$/i);
+  const explicitKnowledge = source.match(/^(.*?)(?:,?\\s*i know\\s+)(.+)$/i);
   if (explicitKnowledge) {
-    const experience = polishSentence(explicitKnowledge[1].replace(/[,;\s]+$/, ''));
-    return { experience, skills: splitSkillItems(explicitKnowledge[2]) };
+    const experience = polishSentence(explicitKnowledge[1].replace(/[,;\\s]+$/, ''));
+    return { experience, skills: splitSkillItems(explicitKnowledge[2]), entries: [] };
   }
 
-  return { experience: polishSentence(source), skills: [] };
+  // Split only when a comma is followed by another explicit work-action verb.
+  // This preserves ordinary commas inside a single role or description.
+  const clauses = source.split(/,\\s*(?:and\\s+)?(?=(?:i\\s+)?(?:worked|helped|assisted|volunteered|coached|managed|supervised|served|supported)\\b)/i)
+    .map(item => item.replace(/^and\\s+/i, '').trim())
+    .filter(Boolean);
+  const entries = clauses.map(clause => {
+    let item = clause.replace(/^i\\s+/i, '');
+    const supervision = item.match(/^helped\\s+(?:to\\s+)?supervise\\s+(.+)$/i);
+    if (supervision) item = 'Assisted with supervision of ' + supervision[1];
+    else if (/^helped\\s+at\\s+/i.test(item)) item = item.replace(/^helped\\s+at\\s+/i, 'Assisted at ');
+    else if (/^helped\\s+(?:with\\s+)?/i.test(item)) item = item.replace(/^helped\\s+(?:with\\s+)?/i, 'Assisted with ');
+    return polishSentence(item);
+  });
+  if (entries.length > 1) {
+    return { experience: entries.join(' '), skills: [], entries };
+  }
+
+  return { experience: polishSentence(source), skills: [], entries: [] };
 }
 
 export function hasJobProfile(userProfile) {
@@ -95,7 +112,7 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (contact.length) lines.push('CONTACT DETAILS', ...contact, '');
 
   const profileParts = [];
-  if (prepared.experience) profileParts.push(prepared.experience.replace(/\.$/, ''));
+  if (prepared.experience && prepared.entries.length === 0) profileParts.push(prepared.experience.replace(/\.$/, ''));
   if (prepared.skills.length) {
     const skills = prepared.skills;
     const skillText = skills.length === 1
@@ -108,7 +125,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   if (role) profile += (profile ? ' ' : '') + 'Seeking a ' + role + ' opportunity.';
   if (profile) lines.push('PROFESSIONAL SUMMARY', profile, '');
 
-  if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
+  if (prepared.entries.length) lines.push('RELEVANT EXPERIENCE', ...prepared.entries.map(entry => '- ' + entry), '');
+  else if (prepared.experience) lines.push('RELEVANT EXPERIENCE', prepared.experience, '');
   if (prepared.skills.length) lines.push('KEY SKILLS', ...prepared.skills.map(skill => '- ' + skill), '');
 
   if (qualification) lines.push('EDUCATION', qualification, '');
