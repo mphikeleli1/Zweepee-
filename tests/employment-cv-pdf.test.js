@@ -528,7 +528,7 @@ test('open occupational interview supports hybrid roles and formal, informal and
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
 });
 
-test('adaptive interview asks for a concrete example when an unfamiliar-role answer is too vague', async () => {
+test('adaptive interview guides vague unfamiliar-role answers with a simpler question', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   const id = '27820000061';
@@ -550,7 +550,7 @@ test('adaptive interview asks for a concrete example when an unfamiliar-role ans
   });
   await engine.handleJobSeekerMessage(vagueId, 'Mapping');
   const vagueState = await engine.getOnboardingState(vagueId);
-  assert.match(getWorkHistoryInterviewQuestion(vagueState), /one specific task you personally handled/i);
+  assert.match(getWorkHistoryInterviewQuestion(vagueState), /shop, supermarket, FMCG wholesaler/i);
 });
 
 
