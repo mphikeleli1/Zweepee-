@@ -696,7 +696,7 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   const item = questions[interview.index];
   if (!item) return null;
   const options = getInterviewAnswerOptions(item);
-  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt}\\n\\nExamples/options: ${options}.\\n\\nYou can choose any that apply, add your own answer, or explain in your own words. Reply SKIP if you do not know or do not want to include this. Reply DONE to save what we have.`;
+  return `Work experience (${interview.index + 1}/${questions.length}): ${item.prompt}\n\nExamples/options: ${options}.\n\nYou can choose any that apply, add your own answer, or explain in your own words. Reply SKIP if you do not know or do not want to include this. Reply DONE to save what we have.`;
 }
 
 
@@ -886,7 +886,7 @@ export class JobSeekerOnboardingEngine {
       }
       const queuedAreaProbe = interview.pendingAreaProbes?.shift() || null;
       const shortOrYesAnswer = /^(yes|y|yeah|yep|no|n|nope|sometimes|partly|not sure)$/i.test(input.trim()) ||
-        input.trim().split(/\\s+/).filter(Boolean).length <= 2;
+        input.trim().split(/\s+/).filter(Boolean).length <= 2;
       const followUp = queuedAreaProbe || (interview.communicationStyle === 'GUIDED' && shortOrYesAnswer
         ? (getGuidedFollowUp(question) || getAdaptiveFollowUp(question, input, state.data))
         : getAdaptiveFollowUp(question, input, state.data));
