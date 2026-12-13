@@ -32,7 +32,8 @@ const QUESTIONS = {
   ACADEMIC_FUNDING: 'Academic CV (7/10): List scholarships, fellowships, grants, awards and prizes. Include funder, award name, amount if relevant, year and your role as lead/co-investigator/recipient. Reply SKIP if none.',
   ACADEMIC_PRESENTATIONS: 'Academic CV (8/10): List conference papers, posters, invited talks and keynote presentations. Include title, event, location and date, and identify oral presentation versus poster. Reply SKIP if none.',
   ACADEMIC_SERVICE: 'Academic CV (9/10): List editorial work, peer review, journal or conference committees, professional memberships, academic administration, community engagement and patents. Include dates and roles. Reply SKIP if none.',
-  ACADEMIC_CREDENTIALS: 'Academic CV (10/10): Add academic referees who have agreed to be contacted (name, title, institution, relationship, email and phone), ORCID, professional website, research tools/software, supervision, academic skills and relevant certifications. Reply SKIP for anything you do not want included.'
+  ACADEMIC_SKILLS: 'Academic CV (10/10): Add specialist research and technical skills, software, laboratory or field methods, data analysis tools, supervision, student mentoring and relevant professional training. Include proficiency or level where possible. Reply SKIP if none.',
+  ACADEMIC_CREDENTIALS: 'Academic CV (11/11): Describe specialist research and technical skills, software, laboratory or field methods, data analysis tools, supervision, student mentoring and relevant professional training. Include proficiency or level where possible. Reply SKIP if none.'
 };
 
 export function isCvReplacementCommand(text) {
@@ -164,7 +165,8 @@ export class JobSeekerOnboardingEngine {
       ACADEMIC_WORKS: 'ACADEMIC_FUNDING',
       ACADEMIC_FUNDING: 'ACADEMIC_PRESENTATIONS',
       ACADEMIC_PRESENTATIONS: 'ACADEMIC_SERVICE',
-      ACADEMIC_SERVICE: 'ACADEMIC_CREDENTIALS',
+      ACADEMIC_SERVICE: 'ACADEMIC_SKILLS',
+      ACADEMIC_SKILLS: 'ACADEMIC_CREDENTIALS',
       ACADEMIC_CREDENTIALS: 'COMPLETED',
       AWAITING_CV: 'CONSTRAINT_WEEKENDS'
     };
@@ -186,6 +188,7 @@ export class JobSeekerOnboardingEngine {
       ACADEMIC_FUNDING: 'academicFunding',
       ACADEMIC_PRESENTATIONS: 'academicPresentations',
       ACADEMIC_SERVICE: 'academicService',
+      ACADEMIC_SKILLS: 'academicSkills',
       ACADEMIC_CREDENTIALS: 'academicCredentials'
     };
     const ask = async (requestedStep, message = QUESTIONS[requestedStep]) => {
@@ -386,6 +389,7 @@ export class JobSeekerOnboardingEngine {
         ACADEMIC_FUNDING: 'grants',
         ACADEMIC_PRESENTATIONS: 'presentations',
         ACADEMIC_SERVICE: 'academicService',
+        ACADEMIC_SKILLS: 'academicSkills',
         ACADEMIC_CREDENTIALS: 'referencesAndCredentials'
       }[state.step];
       if (field && academicField) {
