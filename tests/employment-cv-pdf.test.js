@@ -161,8 +161,7 @@ test('CV builder professionally rewrites informal WhatsApp language without inve
 
 
 test('CV quality audit blocks missing essentials and flags unverified education and referee consent', () => {
-  const auditCvQualityLocal = auditCvQuality;
-  const result = auditCvQualityLocal({
+  const result = auditCvQuality({
     name: 'Test Candidate',
     phone: '27820000000',
     jobProfile: {
@@ -170,7 +169,7 @@ test('CV quality audit blocks missing essentials and flags unverified education 
       experienceAndSkills: 'Managed stock control and improved reconciliation accuracy.',
       qualification: 'BCom'
     },
-    cvText: 'Test Candidate\\nStore Supervisor\\nCONTACT DETAILS\\nPhone: 27820000000\\nEDUCATION\\nBCom'
+    cvText: `Test Candidate\nStore Supervisor\nCONTACT DETAILS\nPhone: 27820000000\nEDUCATION\nBCom`
   });
   assert.equal(result.passed, true);
   assert.ok(result.issues.some(issue => issue.code === 'EDUCATION_INSTITUTION_UNVERIFIED'));
@@ -179,11 +178,10 @@ test('CV quality audit blocks missing essentials and flags unverified education 
 });
 
 test('CV quality audit catches salary leakage, reversed dates and missing contact essentials', () => {
-  const { auditCvQuality } = requireCvBuilderAudit();
   const result = auditCvQuality({
     name: 'Test Candidate',
     jobProfile: { targetRole: 'Supervisor', experienceAndSkills: 'Managed retail operations' },
-    cvText: 'Test Candidate\\nSupervisor\\nSalary expectation R50,000\\nExperience 2024-2020'
+    cvText: `Test Candidate\nSupervisor\nSalary expectation R50,000\nExperience 2024-2020`
   });
   assert.equal(result.passed, false);
   assert.ok(result.issues.some(issue => issue.code === 'MISSING_CONTACT'));
@@ -200,6 +198,6 @@ test('CV builder provides a references-on-request fallback without inventing ref
       qualification: 'BCom'
     }
   });
-  assert.match(cv, /PROFESSIONAL REFERENCES\\nAvailable on request/);
+  assert.match(cv, /PROFESSIONAL REFERENCES\nAvailable on request/);
   assert.doesNotMatch(cv, /Prof Example|example@/);
 });
