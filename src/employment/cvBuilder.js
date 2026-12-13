@@ -3,7 +3,7 @@
  * Candidate facts are professionally edited without inventing credentials,
  * employment, publication status, achievements, metrics or referees.
  */
-import { tidyQualification, polishPhrase, polishSentence } from '../lib/textPolish.js';
+import { polishPhrase, polishSentence } from '../lib/textPolish.js';
 
 const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 const INVALID_ANSWER = /^(?:hi|hello|hey|hiya|howzit|good morning|good afternoon|good evening|resume(?: job search)?|continue(?: job search)?|find jobs?|not approved|cv not approved|yes|no|skip|none)$/i;
@@ -166,8 +166,8 @@ export function buildCv({ name, phone, address, jobProfile = {}, seekerType, ext
   // Keep the candidate's own status wording, including currently studying or incomplete study.
   const declaredQualification = isFact(jp.qualification) ? clean(jp.qualification) : '';
   const highestEducation = isFact(jp.highestEducation) ? clean(jp.highestEducation) : '';
-  const hasNamedQualification = value => /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|degree|diploma|certificate|honou?rs?|matric(?:ulation)?|National Senior Certificate|Grade 12|Bachelor|Master|Doctorate|trade test|artisan)\b/i.test(value);
-  const qualification = declaredQualification
+  const hasNamedQualification = value => /\b(?:BCom|B\.Com|BSc|B\.Sc|BA|BEng|B\.Eng|LLB|LLM|MBA|MCom|MSc|PhD|National Senior Certificate|Grade 12|matric(?:ulation)?|Bachelor(?:'s)? of [A-Za-z ]+|Master(?:'s)? of [A-Za-z ]+|Doctor of [A-Za-z ]+|National Diploma in [A-Za-z ]+|Higher Certificate in [A-Za-z ]+|Diploma in [A-Za-z ]+|Certificate in [A-Za-z ]+|trade test|artisan)\b/i.test(value);
+  const qualification = hasNamedQualification(declaredQualification)
     ? polishPhrase(declaredQualification)
     : (hasNamedQualification(highestEducation) ? polishPhrase(highestEducation) : '');
   const location = isFact(jp.locationAndTransport) ? polishPhrase(clean(jp.locationAndTransport)) :
