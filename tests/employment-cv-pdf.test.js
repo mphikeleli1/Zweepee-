@@ -218,3 +218,13 @@ test('DOCX renderer creates a Word package with readable CV text and references 
 test('DOCX renderer rejects empty CV content', () => {
   assert.throws(() => renderCvDocx('  '), /CV text is required/);
 });
+
+
+test('CV regeneration command is explicit and does not confuse retrieval with replacement', async () => {
+  const { isCvRegenerationCommand } = await import('../src/employment/cvBuilder.js');
+  assert.equal(isCvRegenerationCommand('regenerate my CV'), true);
+  assert.equal(isCvRegenerationCommand('rebuild cv'), true);
+  assert.equal(isCvRegenerationCommand('update my cv draft'), true);
+  assert.equal(isCvRegenerationCommand('send my cv'), false);
+  assert.equal(isCvRegenerationCommand('CV APPROVED'), false);
+});
