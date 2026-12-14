@@ -2405,6 +2405,13 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
+    // A prepared authority submission is an explicit approval checkpoint.
+    // Do not let unrelated requests fall through and consume or bypass it.
+    if (earlyDriveSession.pendingAgentExecution &&
+        !/^\\s*(?:submit|cancel|status)\\s*[.!]?\\s*$/i.test(String(incomingText || buttonPayload || '').trim()) &&
+        !/^\\s*(?:i\\s+)?submitted\\s*:\\s*.+$/i.test(String(incomingText || '').trim())) {
+      return { text: 'Your prepared submission is still awaiting your decision. Reply *SUBMIT* to approve the exact pack, *STATUS* to check its state, or *CANCEL* to withdraw the approval. Nothing has been submitted.' };
+    }
     if (earlyDriveSession.pendingUniversalExecution &&
         !/^(YES|APPROVE|SEND IT|NO|CANCEL|STOP)$/i.test(String(incomingText || buttonPayload || '').trim())) {
       const pending = earlyDriveSession.pendingUniversalExecution;
