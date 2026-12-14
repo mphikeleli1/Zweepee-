@@ -638,7 +638,7 @@ function officialDpsaUrl(value, base = DPSA_INDEX_URL) {
 
 function extractDpsaLinks(html, baseUrl) {
   const links = [];
-  for (const match of String(html || '').matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)) {
+  for (const match of String(html || '').matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
     const href = decodeHtmlAttribute(match[1]);
     const label = clean(match[2]).slice(0, 180);
     let url;
@@ -670,7 +670,7 @@ export class OfficialDpsaDocumentFeed {
       if (!response.ok) throw new Error('DPSA index HTTP ' + response.status);
       const html = await readTextLimited(response, 1024 * 1024);
       const circularPages = extractDpsaLinks(html, DPSA_INDEX_URL)
-        .filter((link) => /\\/newsroom\\/psvc\\/circular-\\d+-of-\\d{4}\\/?$/i.test(new URL(link.url).pathname))
+        .filter((link) => /\/newsroom\/psvc\/circular-\d+-of-\d{4}\/?$/i.test(new URL(link.url).pathname))
         .slice(0, Math.max(1, Math.min(5, Number(maxCirculars) || 3)));
 
       for (const page of circularPages) {
@@ -681,9 +681,9 @@ export class OfficialDpsaDocumentFeed {
           });
           if (!pageResponse.ok) throw new Error('Circular page HTTP ' + pageResponse.status);
           const pageHtml = await readTextLimited(pageResponse, 1024 * 1024);
-          const pageTitle = clean(pageHtml.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i)?.[1] || page.label);
-          const circularMatch = page.url.match(/circular-(\\d+)-of-(\\d{4})/i);
-          const postingDate = clean(pageHtml.match(/Posting Date:\\s*([^<\\n]+)/i)?.[1] || '');
+          const pageTitle = clean(pageHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || page.label);
+          const circularMatch = page.url.match(/circular-(\d+)-of-(\d{4})/i);
+          const postingDate = clean(pageHtml.match(/Posting Date:\s*([^<\n]+)/i)?.[1] || '');
           const circularId = circularMatch ? circularMatch[1] + '-' + circularMatch[2] : dpsaStableId(page.url);
           const docs = extractDpsaLinks(pageHtml, page.url)
             .map((link) => ({ ...link, pdfUrl: officialDpsaUrl(link.url, page.url) }))
@@ -691,7 +691,7 @@ export class OfficialDpsaDocumentFeed {
             .slice(0, Math.max(1, maxDocuments - summary.documents));
 
           for (const doc of docs) {
-            const isFullCircular = /full document|circular\\s*\\d+/i.test(doc.label);
+            const isFullCircular = /full document|circular\s*\d+/i.test(doc.label);
             const record = {
               documentId: dpsaStableId(doc.pdfUrl),
               source: 'OFFICIAL_DPSA',
