@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/employment-screening-interruption-guard
   push:
     branches:
       - main
@@ -34,6 +35,10 @@ jobs:
 
       - name: Run automated tests
         run: npm test
+
+      - name: Build Worker without deploying (PR validation)
+        if: github.event_name == 'pull_request'
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.json
 
       - name: Apply D1 migrations
         if: github.event_name != 'pull_request'
