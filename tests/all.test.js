@@ -1202,8 +1202,8 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
 
   const answers = [
     'Code 10', 'Yes', 'Code 10 delivery driver', 'I drove delivery trucks for three years',
-    'Matric 2004', 'English and isiZulu', 'skip',
-    'Soweto, up to 20km', 'Permanent', 'Immediately', 'R15,000'
+    'Currently employed and looking for a better role', 'Matric 2004', 'English and isiZulu', 'skip',
+    'Soweto, up to 20km', 'South African citizen', 'Permanent', 'On-site', 'Immediately', 'R15,000'
   ];
   let result;
   for (const answer of answers) result = await onboarding.handleJobSeekerMessage('27840001111', answer);
@@ -1221,9 +1221,9 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.ok(noCv.text.includes('qualification'));
   const gradAnswers = [
     'BSc Computer Science from Wits, 2024', 'Software Engineer',
-    'Two and a half years building Node.js services', 'English',
-    'me@example.com', 'Rosebank, Gauteng', 'Hybrid',
-    '30 days notice', 'R22,000'
+    'Two and a half years building Node.js services', 'Currently employed and open to a career move',
+    'English', 'me@example.com', 'Rosebank, Gauteng', 'South African citizen',
+    'Permanent', 'Hybrid', '30 days notice', 'R22,000'
   ];
   for (const answer of gradAnswers) result = await graduate.handleJobSeekerMessage('27840002222', answer);
   result = await graduate.handleJobSeekerMessage('27840002222', 'NO');
