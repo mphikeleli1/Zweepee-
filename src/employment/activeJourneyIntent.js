@@ -121,3 +121,12 @@ export function isActiveSessionApprovalControl(text, session) {
 export function shouldParkForClassifiedTask(interpretation) {
   return hasSeparateClassifiedTask(interpretation?.tasks);
 }
+
+
+export const MAX_PARKED_SESSION_JOURNEYS = 5;
+
+/** Never silently discard an older saved journey when the checkpoint queue is full. */
+export function canParkSessionJourney(parkedJourneys) {
+  const count = Array.isArray(parkedJourneys) ? parkedJourneys.length : 0;
+  return count < MAX_PARKED_SESSION_JOURNEYS;
+}
