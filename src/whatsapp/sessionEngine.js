@@ -242,6 +242,9 @@ export class WhatsAppSessionEngine {
     ];
     const hasDurableCheckpoint = durableFields.some((field) => {
       const value = session?.[field];
+      // An explicit null clears the durable application pack; do not leave a
+      // stale copy in D1 that could be restored after a restart.
+      if (field === 'pendingApplicationPack') return Object.prototype.hasOwnProperty.call(session || {}, field);
       if (value === null || value === undefined || value === false) return false;
       if (field === 'cart') return Array.isArray(value) && value.length > 0;
       if (field === 'parkedSessionJourneys') return Array.isArray(value) && value.length > 0;
