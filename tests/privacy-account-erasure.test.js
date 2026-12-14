@@ -72,6 +72,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     'candidate-cv/old-version.pdf': 'old-version',
     'candidate-cv/printed-copy.pdf': 'printed-copy',
     'candidate-application-cv/candidate_27820000000/MR-APP-123.pdf': 'approved',
+    'candidate-application-cv/candidate_27820000000/orphaned-old-copy.pdf': 'orphaned',
     'generated-cv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-pdf',
     'generated-cv-docx/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-docx'
   });
@@ -93,9 +94,14 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.equal(sessions.values.size, 0);
   assert.equal(resumes.values.size, 1);
   assert.equal(resumes.values.has('job-resumes/hash-two/two.pdf'), true, 'another account CV must remain untouched');
+  assert.equal(resumes.values.has('candidate-application-cv/candidate_27820000000/orphaned-old-copy.pdf'), false, 'orphaned application CV versions must also be erased');
   assert.equal(users.values.has('job_onboard:27820000000'), false);
   assert.equal(users.values.has('employment_application_pack:27820000000:MR-APP-123'), false);
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidates')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_applications')), 'deleting the application row must also delete its frozen approval snapshot and hash');
+  const contactDeleteIndex = db.calls.findIndex(x => x.sql.includes('DELETE FROM employment_candidate_contacts'));
+  const identityDeleteIndex = db.calls.findIndex(x => x.sql.includes('DELETE FROM employment_candidate_identities'));
+  assert.ok(contactDeleteIndex >= 0 && identityDeleteIndex > contactDeleteIndex, 'candidate contact records must be removed before the identity row');
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_identities')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_cv_documents')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_cv_print_grants')));
@@ -103,6 +109,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_access_grants')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_sessions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_access_events')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_contacts')), 'candidate phone/email contact records must be erased before the identity');
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));

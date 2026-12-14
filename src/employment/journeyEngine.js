@@ -373,9 +373,13 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
     const candidate = await this.db.prepare(
-      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+      'SELECT candidate_id, profile_json, application_mandate, consent_revoked_at FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const applicationId = String(question.applicationId || '').trim();
+    if (applicationId && (Number(candidate.application_mandate) !== 1 || candidate.consent_revoked_at)) {
+      return { success: false, status: 'APPLICATION_PERMISSION_REVOKED' };
+    }
     const profile = parseJson(candidate.profile_json, {});
     const target = question.kind === 'personal' ? 'leverPersonalInformation'
       : question.kind === 'url' ? 'leverUrls' : 'leverAnswers';
@@ -392,7 +396,6 @@ export class EmploymentJourneyEngine {
 
     // Resume only the exact approved application whose required questions have
     // all been answered. A candidate's answer never creates new approval.
-    const applicationId = String(question.applicationId || '').trim();
     if (!applicationId) return { success: true, status: 'ANSWERS_SAVED' };
     const pendingByApplication = profile.leverPendingApplications &&
       typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
@@ -401,6 +404,55 @@ export class EmploymentJourneyEngine {
     if (!pending || !Array.isArray(pending.questions) || !pending.questions.length) {
       return { success: true, status: 'ANSWERS_SAVED_NO_PENDING_APPLICATION' };
     }
+    const matchesQuestion = (item) => {
+      if (String(item.kind || 'custom') !== String(question.kind || 'custom')) return false;
+      const pendingAliases = [item.fieldId, item.fieldName, item.label, item.text]
+        .map((entry) => String(entry || '').trim()).filter(Boolean);
+      return aliases.some((alias) => pendingAliases.includes(alias));
+    };
+    if (!pending.questions.some(matchesQuestion)) {
+      return { success: true, status: 'ANSWERS_SAVED_NO_MATCHING_PENDING_QUESTION' };
+    }
+    // The extra answer is candidate-supplied, but it still belongs only to this
+    // already-approved application. Patch that application's frozen snapshot
+    // and its digest; never rebuild it from the mutable live profile.
+    const application = await this.db.prepare(`
+      SELECT approved_snapshot_json, approved_snapshot_hash
+      FROM employment_applications
+      WHERE application_id=? AND candidate_id=?
+        AND status='AWAITING_CANDIDATE_ANSWERS' AND approval_status='APPROVED'
+    `).bind(applicationId, candidate.candidate_id).first();
+    if (!application?.approved_snapshot_json || !application?.approved_snapshot_hash) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    let approvedSnapshot;
+    try { approvedSnapshot = JSON.parse(application.approved_snapshot_json); } catch { approvedSnapshot = null; }
+    if (!approvedSnapshot?.candidateProfile) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    const frozenAnswers = approvedSnapshot.candidateProfile[target] &&
+      typeof approvedSnapshot.candidateProfile[target] === 'object' && !Array.isArray(approvedSnapshot.candidateProfile[target])
+      ? { ...approvedSnapshot.candidateProfile[target] } : {};
+    for (const alias of aliases) frozenAnswers[alias] = value;
+    approvedSnapshot.candidateProfile[target] = frozenAnswers;
+    const snapshotJson = JSON.stringify(approvedSnapshot);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
+    const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const snapshotUpdated = await this.db.prepare(`
+      UPDATE employment_applications
+      SET approved_snapshot_json=?, approved_snapshot_hash=?, updated_at=?
+      WHERE application_id=? AND candidate_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
+        AND approval_status='APPROVED' AND approved_snapshot_hash=?
+    `).bind(snapshotJson, snapshotHash, now(), applicationId, candidate.candidate_id, application.approved_snapshot_hash).run();
+    if (Number(snapshotUpdated.meta?.changes || 0) !== 1) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    await this.recordApplicationEvent(
+      applicationId,
+      'CANDIDATE_ANSWER_ADDED',
+      'Candidate supplied an additional employer-form answer. The exact approved application snapshot was updated; this answer did not authorise any other application.',
+      null
+    );
     const answered = (item) => {
       const mapName = item.kind === 'personal' ? 'leverPersonalInformation'
         : item.kind === 'url' ? 'leverUrls' : 'leverAnswers';
@@ -421,7 +473,8 @@ export class EmploymentJourneyEngine {
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
-            AND c.phone_number=? AND c.consent_revoked_at IS NULL
+            AND c.phone_number=? AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -548,7 +601,26 @@ export class EmploymentJourneyEngine {
           WHERE candidate_id=? AND status='CANCELLED'
         )
     `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
-    return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
+    // SUBMITTING means the provider request may already be in flight. Keep
+    // it out of the cancellation sweep; its definitive response or uncertainty
+    // must be recorded rather than falsely claiming it was stopped.
+    const inFlight = await this.db.prepare(`
+      SELECT application_id FROM employment_applications
+      WHERE candidate_id=? AND status='SUBMITTING'
+    `).bind(candidate.candidate_id).all();
+    for (const application of inFlight.results || []) {
+      await this.recordApplicationEvent(
+        application.application_id,
+        'MANDATE_REVOKED_DURING_SUBMISSION',
+        'Candidate revoked job-application permission while the external request was already in flight. No further applications will start. This request cannot reliably be recalled; its provider outcome will be recorded or marked uncertain.',
+        null
+      );
+    }
+    return {
+      success: true, status: 'MANDATE_REVOKED',
+      candidateId: candidate.candidate_id,
+      submissionsAlreadyInFlight: (inFlight.results || []).length
+    };
   }
 
   async captureEmployerReply(phone, message) {
@@ -624,6 +696,40 @@ export class EmploymentJourneyEngine {
       `).bind(candidate.candidate_id).all()
     ]);
     return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
+  }
+
+  async getApplicationDisclosure(phone, applicationRef = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', disclosures: [] };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', disclosures: [] };
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const rows = await this.db.prepare(`
+      SELECT a.application_ref, a.status, a.submitted_at, a.provider_reference,
+             v.title, v.company_name, e.event_detail, e.evidence_reference, e.occurred_at
+      FROM employment_applications a
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      LEFT JOIN employment_application_events e
+        ON e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+      WHERE a.candidate_id = ? AND (? = '' OR a.application_ref = ?)
+      ORDER BY a.created_at DESC, e.occurred_at DESC LIMIT 60
+    `).bind(candidate.candidate_id, ref, ref).all();
+    const seen = new Set();
+    const disclosures = [];
+    for (const row of rows.results || []) {
+      if (seen.has(row.application_ref)) continue;
+      seen.add(row.application_ref);
+      let manifest = null;
+      try { manifest = row.event_detail ? JSON.parse(row.event_detail) : null; } catch {}
+      disclosures.push({
+        applicationRef: row.application_ref, title: row.title, company: row.company_name,
+        status: row.status, submittedAt: row.submitted_at, providerReference: row.provider_reference,
+        evidenceReference: row.evidence_reference, occurredAt: row.occurred_at, manifest
+      });
+    }
+    return { success: true, disclosures };
   }
 
   async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
@@ -835,11 +941,9 @@ export class EmploymentJourneyEngine {
         SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
         FROM employment_candidates
         WHERE candidate_id = ? AND application_mandate = 1
-        ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
-          application_ref=excluded.application_ref,
-          status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
-          updated_at=excluded.updated_at
-        WHERE employment_applications.status IN ('CANCELLED', 'DECLINED')
+        -- A candidate/vacancy attempt is single-use. Never recycle a terminal
+        -- application row: that could revive a revoked or invalidated approval.
+        ON CONFLICT(candidate_id, vacancy_id) DO NOTHING
       `).bind(id('application'), `MR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, vacancy.vacancy_id, now(), now(), candidateId).run();
       queued += Number(result.meta?.changes || 0);
     }
@@ -867,12 +971,12 @@ export class EmploymentJourneyEngine {
     return { success: true, applications: result.results || [] };
   }
 
-  async approveApplication(phone, applicationRef) {
+  async approveApplication(phone, applicationRef, approvedSnapshot = null) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+      SELECT a.application_id, a.status, a.application_ref, c.candidate_id, v.vacancy_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url, v.source_name, v.updated_at
       FROM employment_applications a
@@ -891,10 +995,19 @@ export class EmploymentJourneyEngine {
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
       return { success: false, status: 'VACANCY_STALE' };
     }
+    if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
+    if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') ||
+        String(approvedSnapshot.candidateId || '') !== String(row.candidate_id || '') ||
+        String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey) {
+      return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
+    }
+    const snapshotJson = JSON.stringify(approvedSnapshot);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
+    const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
     const approvedAt = now();
     const updated = await this.db.prepare(`
       UPDATE employment_applications
-      SET status='QUEUED', approval_status='APPROVED', approved_at=?, updated_at=?
+      SET status='QUEUED', approval_status='APPROVED', approved_snapshot_json=?, approved_snapshot_hash=?, approved_at=?, updated_at=?
       WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
@@ -909,7 +1022,7 @@ export class EmploymentJourneyEngine {
             AND (v.expires_at IS NULL OR v.expires_at > ?)
             AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
+    `).bind(snapshotJson, snapshotHash, approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
@@ -1044,7 +1157,7 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(`
       INSERT INTO employment_application_events (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 2000), evidenceReference, timestamp).run();
+    `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 6000), evidenceReference, timestamp).run();
     // Events are audit evidence, not application state transitions. Callers must
     // update the canonical status explicitly before recording an event; otherwise
     // an audit label such as APPROVED_BY_CANDIDATE can overwrite QUEUED and make
@@ -1130,7 +1243,7 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, a.application_ref, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_ref, a.approved_snapshot_json, a.approved_snapshot_hash, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -1148,6 +1261,48 @@ export class EmploymentJourneyEngine {
       ORDER BY a.created_at ASC LIMIT ?
     `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
+      let approvedSnapshot = null;
+      let snapshotInvalidReason = null;
+      if (!row.approved_snapshot_json || !row.approved_snapshot_hash) {
+        snapshotInvalidReason = 'The approved application snapshot or its integrity digest is missing.';
+      } else {
+        try { approvedSnapshot = JSON.parse(row.approved_snapshot_json); } catch { approvedSnapshot = null; }
+        if (!approvedSnapshot) {
+          snapshotInvalidReason = 'The approved application snapshot is not valid JSON.';
+        } else {
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.approved_snapshot_json));
+          const actualHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+          if (actualHash !== row.approved_snapshot_hash) snapshotInvalidReason = 'The approved application snapshot failed its integrity check.';
+          else if (!approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey ||
+              approvedSnapshot.candidateId !== row.candidate_id || approvedSnapshot.applicationRef !== row.application_ref ||
+              approvedSnapshot.vacancySnapshot.id !== row.vacancy_id ||
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.objectKey !== approvedSnapshot.cvObjectKey ||
+              approvedSnapshot.candidateProfile.applicationCvDocuments?.[row.application_ref]?.approved !== true) {
+            snapshotInvalidReason = 'The approved snapshot does not match the candidate, vacancy, application reference or approved CV.';
+          }
+        }
+      }
+      if (snapshotInvalidReason) {
+        // A QUEUED row has not yet been handed to the external provider. Quarantine
+        // malformed approval evidence as terminal, rather than retrying it forever
+        // or ever falling back to the candidate's mutable live profile.
+        const invalidatedAt = now();
+        const invalidated = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='CANCELLED', approval_status='INVALID', updated_at=?
+          WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+        `).bind(invalidatedAt, row.application_id).run();
+        if (Number(invalidated.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'APPROVED_SNAPSHOT_INVALIDATED',
+            `No application was sent. ${snapshotInvalidReason} This approval is closed; the candidate must review and approve a fresh application pack.`,
+            null
+          );
+          result.invalidApprovalsQuarantined = (result.invalidApprovalsQuarantined || 0) + 1;
+        }
+        continue;
+      }
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
       // Atomically claim the approved application before any external request.
@@ -1201,8 +1356,8 @@ export class EmploymentJourneyEngine {
       let thrownError = false;
       try {
         submitted = await this.applicationAdapter.submitApplication({
-          vacancy: row,
-          candidate: { fullName: row.full_name, phone: row.phone_number, profile: parseJson(row.profile_json, {}) }
+          vacancy: { ...row, vacancy_id: approvedSnapshot.vacancySnapshot.id, title: approvedSnapshot.vacancySnapshot.title, company_name: approvedSnapshot.vacancySnapshot.company, location: approvedSnapshot.vacancySnapshot.location, application_url: approvedSnapshot.vacancySnapshot.applicationUrl || null, source_name: approvedSnapshot.vacancySnapshot.source, source_reference: approvedSnapshot.vacancySnapshot.sourceReference, raw_json: approvedSnapshot.vacancyRawJson || row.raw_json },
+          candidate: { fullName: approvedSnapshot.candidateProfile.fullName || approvedSnapshot.candidateProfile.name || row.full_name, phone: row.phone_number, profile: approvedSnapshot.candidateProfile }
         });
       } catch (_) {
         // A thrown network/runtime error may occur after the provider accepted
@@ -1219,17 +1374,30 @@ export class EmploymentJourneyEngine {
           WHERE application_id=? AND status='SUBMITTING'
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
+        if (submitted.disclosure && typeof submitted.disclosure === 'object') {
+          // Record categories and field labels, never field values or document contents.
+          await this.recordApplicationEvent(
+            row.application_id,
+            'CANDIDATE_DATA_SHARED',
+            JSON.stringify(submitted.disclosure).slice(0, 6000),
+            submitted.reference
+          );
+        }
         await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
           const timestamp = now();
           await this.db.prepare(`
             INSERT INTO employment_candidate_notifications
               (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-            VALUES (?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?)
+            SELECT ?, ?, ?, 'APPLICATION_SUBMITTED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
           `).bind(
             id('candidate_notification'), row.application_id, row.candidate_id,
             `✅ Your application for ${row.title} at ${row.company_name} was received by the recruitment system. Reference: ${submitted.reference}. This is not a job offer.`,
-            timestamp, timestamp
+            timestamp, timestamp, row.candidate_id
           ).run();
         }
         result.applicationsSubmitted++;
@@ -1242,6 +1410,7 @@ export class EmploymentJourneyEngine {
           UPDATE employment_applications
           SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', updated_at=?
           WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+            AND EXISTS (SELECT 1 FROM employment_candidates c WHERE c.candidate_id=employment_applications.candidate_id AND c.application_mandate=1 AND c.consent_revoked_at IS NULL)
         `).bind(waitingAt, row.application_id).run();
         if (Number(waiting.meta?.changes || 0) === 1) {
           await this.recordApplicationEvent(
@@ -1288,11 +1457,15 @@ export class EmploymentJourneyEngine {
           await this.db.prepare(`
             INSERT INTO employment_candidate_notifications
               (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-            VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?)
+            SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
           `).bind(
             id('candidate_notification'), row.application_id, row.candidate_id,
             `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. I have marked it for checking and will not retry automatically.`,
-            noticeAt, noticeAt
+            noticeAt, noticeAt, row.candidate_id
           ).run();
         }
         await this.reflectApplicationOutcome(row, 'OUTCOME_UNCERTAIN', { status: submitted?.status || 'SUBMISSION_UNCERTAIN' });
@@ -1304,14 +1477,25 @@ export class EmploymentJourneyEngine {
           // Pause outside the dispatch queue until the candidate supplies the
           // missing answers. Re-queueing here would repeatedly call the ATS
           // every cron cycle without any new candidate input.
-          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
+          const paused = await this.db.prepare(`
+            UPDATE employment_applications
+            SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=?
+            WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+              AND EXISTS (
+                SELECT 1 FROM employment_candidates c
+                WHERE c.candidate_id=employment_applications.candidate_id
+                  AND c.application_mandate=1 AND c.consent_revoked_at IS NULL
+              )
+          `)
             .bind(now(), row.application_id).run();
-          await this.recordApplicationEvent(
-            row.application_id,
-            'AWAITING_CANDIDATE_ANSWERS',
-            'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
-            null
-          );
+          if (Number(paused.meta?.changes || 0) === 1) {
+            await this.recordApplicationEvent(
+              row.application_id,
+              'AWAITING_CANDIDATE_ANSWERS',
+              'Employer form requires additional candidate answers. Existing candidate approval remains recorded; no application was submitted.',
+              null
+            );
+          }
           if (notifyCandidate && Number(paused.meta?.changes || 0) === 1) {
             const firstQuestion = submitted.missingFields[0];
             const label = firstQuestion?.label || firstQuestion?.text || firstQuestion?.fieldName || 'an additional employer question';
@@ -1319,11 +1503,15 @@ export class EmploymentJourneyEngine {
             await this.db.prepare(`
               INSERT INTO employment_candidate_notifications
                 (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-              VALUES (?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?)
+              SELECT ?, ?, ?, 'APPLICATION_ANSWERS_REQUIRED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
               `The employer needs additional answers for your approved application to ${row.title} at ${row.company_name}. No application has been submitted. Please reply in WhatsApp to answer: ${label}`,
-              timestamp, timestamp
+              timestamp, timestamp, row.candidate_id
             ).run();
           }
           if (Number(paused.meta?.changes || 0) === 1) {
@@ -1351,11 +1539,15 @@ export class EmploymentJourneyEngine {
             await this.db.prepare(`
               INSERT INTO employment_candidate_notifications
                 (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-              VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?)
+              SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_candidates
+                WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+              )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
               `Your application for ${row.title} at ${row.company_name} was not submitted. The employer system did not confirm receipt. No automatic retry will be made. You can check the application status in WhatsApp by sending *MY JOB APPLICATIONS*.`,
-              noticeAt, noticeAt
+              noticeAt, noticeAt, row.candidate_id
             ).run();
           }
           await this.reflectApplicationOutcome(row, 'DEFINITE_FAILURE', { status: failureStatus });
