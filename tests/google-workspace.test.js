@@ -701,3 +701,27 @@ test('Gmail inbox selection is parked for a new request and restored on explicit
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
   assert.equal(engine.session.parkedGmailInbox,undefined);
 });
+
+
+test('Google email draft is parked and restored when a different task arrives', async () => {
+  const { engine } = whatsappEmailHarness();
+  const started = await engine.handleIncomingMessage('27820000000','send an email');
+  assert.match(started.text,/recipient|email address/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.universalEmailDraft,undefined);
+  assert.equal(engine.session.parkedGoogleWorkspaceDrafts.universalEmailDraft.step,'to');
+
+  const resumed = await engine.handleIncomingMessage('27820000000','continue email');
+  assert.match(resumed.text,/email draft is restored/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+  assert.equal(engine.session.parkedGoogleWorkspaceDrafts,undefined);
+});
