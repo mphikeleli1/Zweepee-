@@ -168,7 +168,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200)) return null;
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
 function matchExplicitChoiceAnswer(userText, allowedValues = []) {
