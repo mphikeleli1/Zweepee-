@@ -108,7 +108,25 @@ export class EmploymentJourneyEngine {
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
-      'flow'
+      'flow',
+      // Cross-destination WhatsApp journeys must survive KV expiry/restarts too.
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveManagementDraft',
+      'driveBrowseDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveFileResults',
+      'universalEmailDraft',
+      'parkedGoogleWorkspaceDrafts',
+      'workspaceDraft',
+      'parkedGmailInbox',
+      'gmailInboxResults',
+      'selectedGmailMessage',
+      'pendingUniversalExecution'
     ];
     const durable = {};
     for (const key of allowed) {
