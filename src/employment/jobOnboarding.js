@@ -42,7 +42,7 @@ const QUESTIONS = {
 // inserts evidence-seeking follow-ups only when an answer makes them useful.
 const WORK_HISTORY_BANKS = {
   engineering: [
-    ['employerAndTitle','Which employer engaged you, and what was your exact job title?'],
+    ['employerAndTitle','What is your engineering title or discipline, and which employer engaged you?'],
     ['dates','What were your employment dates?'],
     ['engineeringDiscipline','Which engineering discipline did you work in?'],
     ['engineeringSpecialisation','What was your technical specialisation?'],
@@ -227,7 +227,7 @@ const WORK_HISTORY_BANKS = {
     ['marketingSignoff','Who approved final campaigns and material expenditure?'],
   ],
   financialAnalysis: [
-    ['financeDomain','Which financial-analysis area did you work in?'],
+    ['financeDomain','Which financial-analysis area did you work in: financial analysis, FP&A, investment analysis, credit, treasury or risk?'],
     ['financeOutputs','Which financial reports or outputs did you prepare?'],
     ['financialModels','Did you build or maintain financial models?'],
     ['modelMethods','Which modelling methods or assumptions did you use?'],
@@ -464,7 +464,7 @@ const WORK_HISTORY_BANKS = {
     ['fitnessAuthority','Which decisions can you make independently within your professional scope?'],
   ],
   property: [
-    ['propertyPortfolio','What property type and portfolio did you manage?'],
+    ['propertyType','What property type and portfolio did you manage?'],
     ['propertyScale','How many units, buildings or properties were in your portfolio?'],
     ['propertyStakeholderVolume','How many tenants, owners or leases did you support?'],
     ['propertyFloorArea','What approximate floor area did you manage, if relevant?'],
@@ -490,7 +490,7 @@ const WORK_HISTORY_BANKS = {
     ['propertyCredentials','What exact property qualifications or registrations do you hold?'],
   ],
   sports: [
-    ['sportsDiscipline','Which sport or discipline did you work in?'],
+    ['sportsDiscipline','Which sport, code, discipline or sporting activity did you work in?'],
     ['sportsLevel','At what level did you work?'],
     ['sportsRole','What was your exact role?'],
     ['sportsParticipants','Which age groups or athlete groups did you work with?'],
