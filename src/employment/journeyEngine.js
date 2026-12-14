@@ -419,7 +419,8 @@ export class EmploymentJourneyEngine {
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
-            AND c.phone_number=?
+            AND c.phone_number=? AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -1026,6 +1027,11 @@ export class EmploymentJourneyEngine {
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       LEFT JOIN employment_employers e ON e.employer_id = v.employer_id
       WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=a.candidate_id AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
+        )
         AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
         AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
@@ -1045,6 +1051,7 @@ export class EmploymentJourneyEngine {
           AND EXISTS (
             SELECT 1 FROM employment_candidates
             WHERE candidate_id=employment_applications.candidate_id
+              AND application_mandate=1 AND consent_revoked_at IS NULL
           )
           AND EXISTS (
             SELECT 1 FROM employment_vacancies v
