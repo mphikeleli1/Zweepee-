@@ -2418,9 +2418,7 @@ export class WhatsAppSessionEngine {
     const gateText = String(incomingText || buttonPayload || '').trim();
     const gateInterpretation = this._lastAiInterpretation?.text === String(incomingText || '').trim()
       ? this._lastAiInterpretation.result : null;
-    const gateTasks = gateInterpretation?.ok
-      ? (gateInterpretation.interpretation.tasks || []).filter(task => task.confidence >= 0.6)
-      : [];
+    const isGroundedNewTask = shouldParkForClassifiedTask(gateInterpretation?.ok ? gateInterpretation.interpretation : null);
     if (!buttonPayload && /^(?:resume|continue)(?: my)?(?: (?:previous )?(?:task|journey))?[.! ]*$/i.test(gateText) &&
         Array.isArray(gateSession.parkedSessionJourneys) && gateSession.parkedSessionJourneys.length) {
       const parked = gateSession.parkedSessionJourneys.pop();
@@ -2447,9 +2445,7 @@ export class WhatsAppSessionEngine {
     const isReferenceApprovalControl = /^(?:yes|approve|send it|no|skip|decline|apply)\s+(?:MR|INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(gateText);
     const isJourneyControl = /^(?:cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isApprovalControl = isWorkspaceApprovalControl || isReferenceApprovalControl || isJourneyControl;
-    const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
-    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
-        gateInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+    if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession)) {
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
