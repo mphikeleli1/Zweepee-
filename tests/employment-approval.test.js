@@ -750,7 +750,7 @@ test('candidate answers resume only their approved application after every requi
         bind(...args) {
           return {
             first: async () => sql.includes('SELECT candidate_id, profile_json')
-              ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile) }
+              ? { candidate_id: 'candidate_resume', profile_json: JSON.stringify(storedProfile), application_mandate: 1, consent_revoked_at: null }
               : sql.includes('SELECT approved_snapshot_json, approved_snapshot_hash')
                 ? { approved_snapshot_json: JSON.stringify(frozenSnapshot), approved_snapshot_hash: snapshotHash }
                 : sql.includes('SELECT application_id FROM employment_applications')
