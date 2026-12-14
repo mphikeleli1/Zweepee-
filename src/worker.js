@@ -1371,8 +1371,9 @@ export default {
           }
         }
         if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-              !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
+            (activeJourneyContext || deterministicWorkHistoryUpdateIntent ||
+              (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent))) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1447,9 +1448,10 @@ export default {
           ? frontDoorTasks.some(task => task.intent === 'JOB_SEEKING')
           : (deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING'));
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-              !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
-              !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
+            (activeJourneyContext || deterministicWorkHistoryUpdateIntent ||
+              (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
+               !deterministicCvReplacementIntent))) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1621,7 +1623,11 @@ export default {
           const sendCvCommand = isCvDeliveryCommand(incoming);
           const replaceCvCommand = deterministicCvReplacementIntent;
           const updateAcademicCvCommand = isAcademicCvUpdateCommand(incoming);
-          const workHistoryUpdateCommand = isWorkHistoryInterviewCommand(incoming);
+          const workHistoryUpdateCommand = frontDoorTasks.some(task =>
+            task.intent === 'CV_REQUEST' &&
+            /\\b(?:work experience|employment history|work history)\\b/i.test(String(task.entities?.section || '')) &&
+            /\\b(?:update|add|change|correct|edit|include|remove)\\b/i.test(String(task.entities?.operation || ''))
+          );
           const educationUpdateCommand = isEducationUpdateCommand(incoming);
           const savedCvReviewQueue = onboardingState.data?.cvReviewQueue;
           const cvReviewQueueActive = savedCvReviewQueue?.status === 'ACTIVE' &&
