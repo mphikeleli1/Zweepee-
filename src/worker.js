@@ -2365,6 +2365,7 @@ export default {
                     : result.status === 'APPLICATION_NOT_FOUND'
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
+                }
               }
             } else if (outcomeMatch) {
               const result = await employment.recordCandidateReportedOutcome(sender, outcomeMatch[2], outcomeMatch[1]);
