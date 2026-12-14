@@ -46,43 +46,81 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
       `🛡️ *Approval needed before I place a phone call.*`,
       `mrAI will place an AI-assisted call to *${to}*.`,
       `*Purpose:* ${text}`,
-      `Reply *YES* to place this call, or *NO* to cancel. This approval expires in 10 minutes and works once.`
+      `Reply *YES ${ref}* to place this call, or *NO ${ref}* to cancel. This approval expires in 10 minutes and works once.`
     ].join('\n\n');
   }
   return [
     `🛡️ *Approval needed before I send anything.*`,
     `I will send this exact message to *+${to}*:`,
     `──────────\n${text}\n──────────`,
-    `Reply *YES* to send it, or *NO* to cancel. This approval expires in 10 minutes and works once.`
+    `Reply *YES ${ref}* to send it, or *NO ${ref}* to cancel. This approval expires in 10 minutes and works once.`
   ].join('\n\n');
 }
 
-export const isYes = (t) => /^\s*(yes|y|yes send|yes please|confirm|approve|send it)\s*[.!]?\s*$/i.test(t);
-export const isNo = (t) => /^\s*(no|n|nope|cancel|stop|don'?t send|do not send)\s*[.!]?\s*$/i.test(t);
+function parseDecision(text) {
+  const match = String(text || '').trim().match(/^(YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\s+([A-Z0-9][A-Z0-9-]{1,63})[.! ]*$/i);
+  if (!match) return null;
+  return { yes: /^(YES|APPROVE|SEND IT)$/i.test(match[1]), ref: match[2].toUpperCase() };
+}
 
-/** Returns null when there is nothing pending or the message is not a yes/no. */
+export const isYes = (text) => !!parseDecision(text)?.yes;
+export const isNo = (text) => {
+  const parsed = parseDecision(text);
+  return !!parsed && !parsed.yes;
+};
+
+/** Only an action-reference-bound, typed decision can consume an approval. */
 export async function decide(kv, waId, text, { viaVoice = false, now = Date.now(), db = null } = {}) {
-  const yes = isYes(text); const no = isNo(text);
-  if (!yes && !no) return null;
+  const command = parseDecision(text);
+  const generic = String(text || '').trim().match(/^(YES|Y|APPROVE|SEND IT|NO|N|NOPE|DECLINE|CANCEL|STOP)[.! ]*$/i);
+  if (!command && !generic) return null;
+
   let rec = null;
   if (db?.prepare) {
-    if (yes && viaVoice) {
-      const pending = await db.prepare('SELECT payload_json, payload_hash, expires_at FROM sentinel_approvals WHERE user_id = ?').bind(String(waId)).first();
-      if (!pending) return null;
-      return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
-    }
-    // DELETE ... RETURNING is a single atomic consume: only one concurrent YES can win.
-    const consumed = await db.prepare('DELETE FROM sentinel_approvals WHERE user_id = ? RETURNING payload_json, payload_hash, expires_at').bind(String(waId)).first();
-    if (consumed) rec = { payload: JSON.parse(consumed.payload_json), hash: consumed.payload_hash, expires: Number(consumed.expires_at) };
+    const pending = await db.prepare('SELECT payload_json, payload_hash, expires_at FROM sentinel_approvals WHERE user_id = ?')
+      .bind(String(waId)).first();
+    if (pending) rec = { payload: JSON.parse(pending.payload_json), hash: pending.payload_hash, expires: Number(pending.expires_at) };
   } else {
     try { rec = JSON.parse((await get(kv, aKey(waId))) || 'null'); } catch { rec = null; }
-    if (rec && !(yes && viaVoice)) await del(kv, aKey(waId));
   }
   if (!rec) return null;
-  if (yes && viaVoice) return { text: '🛡️ For your safety I cannot accept an approval from a voice note. Please *type* YES to send, or NO to cancel.' };
-  if (no) { await audit(kv, waId, { event: 'declined', ref: rec.payload.ref }); return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' }; }
-  if (now > rec.expires) { await audit(kv, waId, { event: 'expired', ref: rec.payload.ref }); return { text: 'That approval expired, so I did *not* send anything. Ask me to send it again if you still want to.' }; }
-  if ((await hashPayload(rec.payload)) !== rec.hash) { await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref }); return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' }; }
+
+  const expectedRef = String(rec.payload?.ref || '').toUpperCase();
+  if (!command) {
+    return { text: `For safety, this approval needs its reference. Reply *YES ${expectedRef}* to approve or *NO ${expectedRef}* to decline. Nothing has been sent.` };
+  }
+  if (command.ref !== expectedRef) {
+    return { text: `That reference does not match the pending approval. Reply *YES ${expectedRef}* or *NO ${expectedRef}*. Nothing has been sent.` };
+  }
+  if (command.yes && viaVoice) {
+    return { text: `🛡️ I cannot accept an approval from a voice note. Please type *YES ${expectedRef}* or *NO ${expectedRef}*.` };
+  }
+
+  if (db?.prepare) {
+    const consumed = await db.prepare('DELETE FROM sentinel_approvals WHERE user_id = ? AND payload_hash = ? RETURNING payload_json, payload_hash, expires_at')
+      .bind(String(waId), rec.hash).first();
+    if (!consumed) return { text: 'That approval is no longer pending. Nothing was sent.' };
+    rec = { payload: JSON.parse(consumed.payload_json), hash: consumed.payload_hash, expires: Number(consumed.expires_at) };
+  } else {
+    const latest = await get(kv, aKey(waId));
+    let current = null;
+    try { current = JSON.parse(latest || 'null'); } catch { current = null; }
+    if (!current || current.hash !== rec.hash) return { text: 'That approval is no longer pending. Nothing was sent.' };
+    await del(kv, aKey(waId));
+  }
+
+  if (!command.yes) {
+    await audit(kv, waId, { event: 'declined', ref: rec.payload.ref });
+    return { text: 'Okay, I have *not* sent it. Nothing left this chat. 👍' };
+  }
+  if (now > rec.expires) {
+    await audit(kv, waId, { event: 'expired', ref: rec.payload.ref });
+    return { text: 'That approval expired, so I did *not* send anything. Ask me to prepare it again if you still want to.' };
+  }
+  if ((await hashPayload(rec.payload)) !== rec.hash) {
+    await audit(kv, waId, { event: 'tamper', ref: rec.payload.ref });
+    return { text: 'Something changed in that message, so I did *not* send it. Please ask me again.' };
+  }
   await audit(kv, waId, { event: 'approved', ref: rec.payload.ref, to: rec.payload.to });
   return { approved: true, payload: rec.payload, text: `✅ Approved. Sending ${rec.payload.ref} to +${rec.payload.to} now.` };
 }
