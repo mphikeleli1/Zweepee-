@@ -43,7 +43,7 @@ export function resolveGroundedJourneyOwner(userText, requestedType, activeJourn
     const match = activeJourneys.find(journey => {
       const identifiers = [
         journey?.type, journey?.applicationRef, journey?.reference, journey?.taskId,
-        journey?.selector, journey?.title, journey?.vacancy, journey?.destination
+        journey?.selector, journey?.journeyLabel, journey?.label, journey?.title, journey?.vacancy, journey?.destination
       ].filter(value => typeof value === 'string' && compact(value).length >= 3);
       return identifiers.some(identifier => message.includes(compact(identifier)));
     });
