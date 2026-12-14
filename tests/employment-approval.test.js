@@ -181,8 +181,8 @@ test('candidate-reported external application is tracked without claiming provid
         bind(...args) {
           statements.push({ sql, args });
           return {
-            first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
-              ? { application_id: 'app_2', status: 'QUEUED', approval_status: 'APPROVED', title: 'Cashier', company_name: 'Example Retail' }
+            first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+              ? { application_id: 'app_2', status: 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', approval_status: 'APPROVED', title: 'Cashier', company_name: 'Example Retail' }
               : sql.includes('SELECT application_id FROM employment_applications')
                 ? { application_id: 'app_2' } : null,
             run: async () => ({ meta: { changes: 1 } }),
@@ -1049,7 +1049,7 @@ test('candidate-reported external submission transition is atomic and requires A
       return { bind() {
         return {
           first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
-            ? { application_id: 'app_external', status: 'QUEUED', approval_status: 'APPROVED', title: 'Driver', company_name: 'Example Fleet' }
+            ? { application_id: 'app_external', status: 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', approval_status: 'APPROVED', title: 'Driver', company_name: 'Example Fleet' }
             : { application_id: 'app_external' },
           run: async () => {
             if (sql.includes("SET status='CANDIDATE_REPORTED_SUBMITTED'")) {
@@ -1065,5 +1065,6 @@ test('candidate-reported external submission transition is atomic and requires A
   const engine = new EmploymentJourneyEngine(db);
   const result = await engine.recordCandidateReportedApplication('27820000013', 'MR-APPROVED-456');
   assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
-  assert.ok(updateSql.includes("status='QUEUED' AND approval_status='APPROVED'"));
+  assert.ok(updateSql.includes("status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'"));
+  assert.ok(updateSql.includes("approval_status='APPROVED'"));
 });
