@@ -90,6 +90,7 @@ test('application approval is bound to identity, exact application and fresh can
     verified: true, authenticatedAt: 100, applicationId, payloadSha256, action
   });
   assert.equal((await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: async ({ applicationId, payloadSha256, action }) => ({ verified: true, authenticatedAt: 1, applicationId, payloadSha256, action }), now: 100 })).status, 'INVALID_CANDIDATE_AUTHENTICATION');
+  assert.equal((await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: async ({ payloadSha256, action }) => ({ verified: true, authenticatedAt: 100, applicationId: 'another-application', payloadSha256, action }), now: 100 })).status, 'INVALID_CANDIDATE_AUTHENTICATION');
   const issued = await issueIdentityApplicationApprovalChallenge({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, candidateAuthAssertion: { opaque: 'assertion' }, verifyCandidateAuthentication: verifier, now: 100 });
   assert.equal(issued.status, 'CHALLENGE_ISSUED');
   const approved = await consumeIdentityApplicationApproval({ db, identityId: 'identity_candidate001', applicationId: prepared.applicationId, challengeToken: token, now: 101 });
