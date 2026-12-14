@@ -48,6 +48,19 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   ).bind(phone).first();
   let candidateProfile = {};
   try { candidateProfile = candidate?.profile_json ? JSON.parse(candidate.profile_json) : {}; } catch { candidateProfile = {}; }
+  const candidateIdentity = candidate?.candidate_id
+    ? await env.DB.prepare('SELECT identity_id FROM employment_candidate_identities WHERE legacy_candidate_id=? AND status=\'ACTIVE\' LIMIT 1')
+      .bind(candidate.candidate_id).first()
+    : null;
+  const identityId = candidateIdentity?.identity_id || '__no_candidate_identity__';
+  const identityCvRows = candidateIdentity
+    ? await env.DB.prepare('SELECT document_object_key FROM employment_candidate_cv_documents WHERE identity_id=?')
+      .bind(identityId).all()
+    : { results: [] };
+  const printCvRows = candidateIdentity
+    ? await env.DB.prepare('SELECT document_object_key FROM employment_cv_print_grants WHERE identity_id=?')
+      .bind(identityId).all()
+    : { results: [] };
 
   // Application packs and onboarding state can hold CV object keys that are
   // not stored in the candidate's primary profile. Read them before deleting
@@ -102,6 +115,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   const statements = [
     env.DB.prepare('DELETE FROM employment_application_events WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_recruitment_audit WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
+    env.DB.prepare('DELETE FROM employment_cv_print_grants WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_cv_documents WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_recovery_credentials WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_assisted_sessions WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_assisted_access_grants WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_access_events WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_identities WHERE identity_id = ?').bind(identityId),
     env.DB.prepare('DELETE FROM employment_candidate_notifications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_outreach WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_applications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
@@ -156,6 +176,8 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     ...(Array.isArray(candidateProfile?.pendingDocuments) ? candidateProfile.pendingDocuments.map(x => x?.objectKey) : []),
     ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : []),
     ...applicationDocuments.map(document => document?.objectKey),
+    ...(identityCvRows.results || []).map(row => row.document_object_key),
+    ...(printCvRows.results || []).map(row => row.document_object_key),
     ...onboardingCvKeys,
     ...applicationPackCvKeys
   ].filter(key => typeof key === 'string' && key.length > 0));
