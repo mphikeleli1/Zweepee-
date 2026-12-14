@@ -251,7 +251,7 @@ export class WhatsAppSessionEngine {
       if (currentStep) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
-          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are محفوظ and unchanged. Reply *CANCEL* to pause this task.`
+          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
         };
       }
     }
