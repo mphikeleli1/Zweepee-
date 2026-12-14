@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed } from '../src/employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments } from '../src/employment/vacancyFeeds.js';
 
 test('South African vacancy feed collector stages RSS jobs as unverified, never application-ready', async () => {
   const writes = [];
@@ -109,4 +109,78 @@ test('official DPSA document discovery fails closed when KV is unavailable', asy
   const result = await collector.collect(null);
   assert.equal(result.status, 'KV_UNAVAILABLE');
   assert.equal(result.documents, 0);
+});
+
+
+test('official DPSA annexure extraction stores bounded text separately from vacancy records', async () => {
+  const documentId = 'dpsa_test_agriculture';
+  const documentUrl = 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/a.pdf';
+  const key = 'employment:dpsa:document:' + documentId;
+  const values = new Map([[key, JSON.stringify({
+    documentId, documentType: 'DEPARTMENT_ANNEXURE', departmentOrProvince: 'Agriculture',
+    documentUrl, extractionStatus: 'NOT_EXTRACTED', verificationStatus: 'DOCUMENT_ONLY_NOT_A_VACANCY'
+  })]]);
+  const kv = {
+    list: async ({ prefix }) => ({ keys: [...values.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name })) }),
+    get: async (name) => values.get(name) || null,
+    put: async (name, value) => values.set(name, value)
+  };
+  let conversionCalled = false;
+  const ai = {
+    toMarkdown: async (file, options) => {
+      conversionCalled = true;
+      assert.equal(file.name, documentId + '.pdf');
+      assert.equal(file.blob.type, 'application/pdf');
+      assert.equal(options.conversionOptions.output.format, 'text');
+      return { format: 'text', data: 'POST 44/01: ADMIN CLERK\\nCENTRE: Gauteng: Pretoria\\nCLOSING DATE: 21 December 2026' };
+    }
+  };
+  const pdf = new TextEncoder().encode('%PDF-1.7\\nexample PDF bytes');
+  const result = await extractOfficialDpsaDocuments(kv, ai,
+    async (url) => {
+      assert.equal(url, documentUrl);
+      return new Response(pdf, { status: 200, headers: { 'Content-Type': 'application/pdf' } });
+    });
+  assert.equal(result.success, true);
+  assert.equal(result.attempted, 1);
+  assert.equal(result.extracted, 1);
+  assert.equal(conversionCalled, true);
+  const updated = JSON.parse(values.get(key));
+  assert.equal(updated.extractionStatus, 'EXTRACTED');
+  assert.equal(updated.verificationStatus, 'DOCUMENT_ONLY_NOT_A_VACANCY');
+  assert.equal(updated.extractedCharacters > 0, true);
+  assert.equal(values.get('employment:dpsa:text:' + documentId).includes('POST 44/01'), true);
+  assert.equal(values.has('employment:dpsa:vacancy:' + documentId), false);
+});
+
+test('official DPSA annexure extraction rejects non-PDF responses and delays retry', async () => {
+  const documentId = 'dpsa_bad_pdf';
+  const key = 'employment:dpsa:document:' + documentId;
+  const values = new Map([[key, JSON.stringify({
+    documentId, documentType: 'DEPARTMENT_ANNEXURE',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/b.pdf',
+    extractionStatus: 'NOT_EXTRACTED'
+  })]]);
+  const kv = {
+    list: async () => ({ keys: [{ name: key }] }),
+    get: async (name) => values.get(name),
+    put: async (name, value) => values.set(name, value)
+  };
+  const result = await extractOfficialDpsaDocuments(kv, { toMarkdown: async () => {
+    throw new Error('must not convert invalid bytes');
+  } }, async () => new Response('not a PDF', { status: 200 }));
+  assert.equal(result.extracted, 0);
+  assert.equal(result.errors.length, 1);
+  const updated = JSON.parse(values.get(key));
+  assert.equal(updated.extractionAttempts, 1);
+  assert.equal(updated.retryAfter > Date.now(), true);
+  assert.match(updated.lastExtractionError, /not a PDF/);
+});
+
+test('official DPSA extraction fails closed when Workers AI Markdown conversion is unavailable', async () => {
+  const result = await extractOfficialDpsaDocuments({
+    list: async () => ({ keys: [] }), get: async () => null, put: async () => {}
+  }, null, async () => { throw new Error('must not fetch'); });
+  assert.equal(result.status, 'AI_MARKDOWN_CONVERSION_UNAVAILABLE');
+  assert.equal(result.attempted, 0);
 });
