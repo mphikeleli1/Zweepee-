@@ -433,6 +433,9 @@ test('Lever reuses a saved exact-label answer when a later vacancy uses a differ
       ...candidate,
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: {
           'old-vacancy-field-123': 'Yes',
           'Are you legally authorised to work in South Africa?': 'Yes'
@@ -464,6 +467,9 @@ test('Lever asks again when wording changes even if an ATS field ID is reused', 
       ...candidate,
       profile: {
         email: 'person@example.com',
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: {
           'same-field-id': 'Yes',
           same_field_name: 'Yes',
