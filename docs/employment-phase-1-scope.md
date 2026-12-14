@@ -36,3 +36,14 @@ Phase 1 is a candidate-first employment service. It builds and maintains a candi
 - Phase 1 is free to candidates and does not charge employers.
 
 This boundary is a product and runtime constraint, not merely marketing copy. Any legacy employer-commercial capability must remain unreachable from Phase 1 routes and candidate journeys.
+
+
+## Vacancy-source configuration and reuse controls
+
+The Worker supports these source paths:
+- Adzuna South Africa API, only when credentials and the required commercial-use permission flag are configured.
+- Public Lever boards explicitly listed in `LEVER_JOB_SITES`; the feed is read-only and applications remain subject to separate employer-authorised ATS credentials.
+- Public Greenhouse boards explicitly listed in `GREENHOUSE_JOB_BOARDS`; the feed is read-only and applications remain on the employer's hosted application page.
+- GovPosts RSS, disabled unless the required permission flag is explicitly enabled. Its published developer guidance describes the free RSS/widget offering as non-commercial and public-interest use; commercial reuse must be confirmed before enabling it.
+
+Only configure a board/source after its published terms or written permission allow mrAI to retrieve and display its vacancy content. Public API availability is not, by itself, permission to redistribute listings. Do not scrape restricted job boards or bypass access controls. Every vacancy must retain its original source/application link, and stale public-board snapshots must not remain eligible for matching.
