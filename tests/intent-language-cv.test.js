@@ -37,12 +37,12 @@ test('CV intent accepts only constrained operation and section enums', () => {
     tasks: [{
       intent: 'CV_REQUEST',
       summary: 'change CV',
-      evidence: 'change my CV',
+      evidence: 'change my CV and update work experience',
       entities: { operation: 'change and improve', section: 'work experience' },
       missing: [],
       confidence: 0.95
     }]
-  }, 'change my CV');
+  }, 'change my CV and update work experience');
   assert.equal(invalid.tasks[0].entities.operation, undefined);
   assert.equal(invalid.tasks[0].entities.section, undefined);
 });
