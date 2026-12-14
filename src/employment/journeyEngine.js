@@ -755,7 +755,6 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', queued: 0, vacancies: [] };
     const candidate = await this.db.prepare('SELECT * FROM employment_candidates WHERE candidate_id = ?').bind(candidateId).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', queued: 0, vacancies: [] };
-    if (!candidate.application_mandate) return { success: false, status: 'CONSENT_REQUIRED', queued: 0, vacancies: [] };
     const matches = await this.findMatchingVacancies(profile, { limit: 20 });
     let queued = 0;
     for (const vacancy of matches.vacancies || []) {
@@ -764,7 +763,7 @@ export class EmploymentJourneyEngine {
           (application_id, application_ref, candidate_id, vacancy_id, status, approval_status, created_at, updated_at)
         SELECT ?, ?, candidate_id, ?, 'AWAITING_APPROVAL', 'PENDING', ?, ?
         FROM employment_candidates
-        WHERE candidate_id = ? AND application_mandate = 1
+        WHERE candidate_id = ?
         ON CONFLICT(candidate_id, vacancy_id) DO UPDATE SET
           application_ref=excluded.application_ref,
           status='AWAITING_APPROVAL', approval_status='PENDING', approved_at=NULL,
