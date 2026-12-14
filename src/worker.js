@@ -1249,8 +1249,11 @@ export default {
         // This context is descriptive only; it never authorises a write or approval.
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
+            const currentQuestion = savedEmploymentState.step === 'WORK_HISTORY_INTERVIEW'
+              ? getWorkHistoryInterviewQuestion(savedEmploymentState)
+              : getJobSeekerCurrentQuestion(savedEmploymentState.step);
             return { type: 'employment', step: savedEmploymentState.step,
-              currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+              currentQuestion,
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
