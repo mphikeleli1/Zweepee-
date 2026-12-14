@@ -1824,6 +1824,14 @@ export default {
                 await jobOnboarding.saveOnboardingState(sender, onboardingState);
               }
             }
+          } else if (cvReviewQueueActive && !isActiveJourneyAnswer && !activeJourneyHelpRequested &&
+              !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming) &&
+              !frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
+            employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
+              (savedCvReviewQueue?.awaitingEdit
+                ? 'Your CV correction is still open. Please type the exact correction or reply SKIP. Nothing has changed.'
+                : getCvClarificationQuestion(savedCvReviewQueue.items[Number(savedCvReviewQueue.index || 0)]) +
+                  '\nI could not match that message to this question. Nothing has changed; please clarify or answer the question.');
           } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
             onboardingState.step = 'AWAITING_CV_UPLOAD';
             onboardingState.isPaused = false;
