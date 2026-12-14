@@ -165,6 +165,15 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   for (const store of [env.RESUMES_KV, env.USERS_KV]) {
     for (const prefix of resumePrefixes) resumeObjectsDeleted += await deletePrefix(store, prefix);
   }
+  // Application-specific CVs use a candidate-ID namespace. Sweep the whole
+  // namespace as well as profile-listed keys so orphaned/older CV versions
+  // cannot survive merely because their metadata was missing or malformed.
+  if (candidate?.candidate_id) {
+    const applicationCvPrefix = `candidate-application-cv/${candidate.candidate_id}/`;
+    for (const store of [env.RESUMES_KV, env.USERS_KV]) {
+      resumeObjectsDeleted += await deletePrefix(store, applicationCvPrefix);
+    }
+  }
   const applicationDocuments = Object.values(
     candidateProfile?.applicationCvDocuments && typeof candidateProfile.applicationCvDocuments === 'object'
       ? candidateProfile.applicationCvDocuments : {}
