@@ -2404,16 +2404,17 @@ export default {
                     const lines = [
                       '• ' + (item.company || 'Employer') + ' — ' + (item.title || 'Vacancy') + ' (Ref: ' + item.applicationRef + ')',
                       '  Status: ' + item.status,
+                      '  Disclosure stage: ' + (manifest.disclosureStage || 'Not recorded'),
                       '  Receiving platform: ' + (manifest.provider || 'Not recorded'),
                       '  Destination: ' + (manifest.destination || 'Not recorded'),
                       '  Personal-information fields: ' + ((fields.personalInformation || []).join(', ') || 'None recorded'),
                       '  Screening questions: ' + ((fields.screeningQuestions || []).join('; ') || 'None recorded'),
                       '  Profile links: ' + ((fields.profileLinks || []).join(', ') || 'None recorded'),
-                      '  Documents: ' + ((manifest.documents || []).map(doc => typeof doc === 'string' ? doc : ((doc.category || 'DOCUMENT') + ' — ' + (doc.name || 'unnamed'))).join(', ') || 'None recorded'),
+                      '  Documents: ' + ((manifest.documents || []).map(doc => typeof doc === 'string' ? doc : ((doc.category || 'DOCUMENT') + ' — ' + (doc.name || 'unnamed') + (doc.transferStatus === 'UNKNOWN' ? ' (transfer outcome unknown)' : ''))).join(', ') || 'None recorded'),
                       '  Provider reference: ' + (item.providerReference || item.evidenceReference || 'Not available')
                     ];
                     return lines.join('\n');
-                  }).join('\n\n') + '\n\nThese records list the fields and document categories recorded by the submission route. They do not reproduce private answers or file contents. Where a receipt is missing, mrAI will not guess what was shared.'
+                  }).join('\n\n') + '\n\nThese records list the fields and document categories recorded by the submission route. They do not reproduce private answers or file contents. Where a receipt is missing, mrAI will not guess what was shared.' + (result.hasMore ? '\n\nShowing the 20 most recent applications. Send *WHAT INFORMATION DID YOU SEND MR-...* with an application reference to inspect a specific older application.' : '')
                 : result.success
                   ? 'You have no recorded job applications yet.'
                   : 'I could not retrieve your application disclosure history. No information has been changed.';
@@ -2443,7 +2444,9 @@ export default {
                 ? '*Your job applications*\n' + journey.applications.map(item => {
                     const label = item.approval_status === 'INVALID'
                       ? 'Stopped — application pack needs a fresh review; nothing was sent'
-                      : (statusLabels[item.status] || 'Update available');
+                      : item.submissionDelayed
+                        ? 'Submission confirmation delayed — being checked; do not apply again yet'
+                        : (statusLabels[item.status] || 'Update available');
                     return '• ' + item.title + ' — ' + item.company_name + ': ' + label + (item.outcome ? ' — ' + (outcomeLabels[item.outcome] || 'Outcome updated') : '') + ' (Ref: ' + item.application_ref + ')';
                   }).join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';

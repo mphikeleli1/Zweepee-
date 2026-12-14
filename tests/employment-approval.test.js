@@ -68,7 +68,8 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
   assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
   assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS', 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')") && sql.includes("approval_status='REVOKED'")));
-  assert.ok(statements.some(({sql}) => sql.includes("UPDATE employment_candidate_notifications SET status='CANCELLED'") && sql.includes('application_id IN')));
+  assert.ok(statements.some(({sql}) => sql.includes("UPDATE employment_candidate_notifications SET status='CANCELLED'") &&
+    sql.includes("WHERE candidate_id=? AND status='QUEUED'")));
   assert.ok(statements.some(({sql,args}) => sql.includes('SELECT application_id FROM employment_applications') && sql.includes("status='SUBMITTING'")));
   assert.ok(statements.some(({sql,args}) => sql.includes('INSERT INTO employment_application_events') && args.includes('MANDATE_REVOKED_DURING_SUBMISSION')));
   assert.equal(result.submissionsAlreadyInFlight, 1);
@@ -533,7 +534,7 @@ test('dispatcher quarantines approved applications with a missing snapshot inste
   assert.equal(eventCount, 1);
 });
 
-test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
+test('late provider confirmation resolves an uncertain submission without a duplicate attempt', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
   let submittedPayload = null;
@@ -562,7 +563,11 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 status = 'SUBMITTING';
                 return { meta: { changes: 1 } };
               }
-              if (sql.includes("SET status='SUBMITTED'")) status = 'SUBMITTED';
+              if (sql.includes("SET status='SUBMITTED'")) {
+                assert.ok(sql.includes("status IN ('SUBMITTING', 'SUBMISSION_UNCERTAIN')"));
+                if (!['SUBMITTING', 'SUBMISSION_UNCERTAIN'].includes(status)) return { meta: { changes: 0 } };
+                status = 'SUBMITTED';
+              }
               if (sql.includes("SET status='SUBMISSION_UNCERTAIN'")) status = 'SUBMISSION_UNCERTAIN';
               if (sql.includes("SET status='SUBMISSION_FAILED'")) status = 'SUBMISSION_FAILED';
               return { meta: { changes: 1 } };
@@ -578,6 +583,8 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
       submitApplication: async (payload) => {
         submittedPayload = payload;
         adapterCalls++;
+        // Simulate stale-submission reconciliation while the provider call is still in flight.
+        status = 'SUBMISSION_UNCERTAIN';
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
     },
@@ -1021,6 +1028,8 @@ test('stale SUBMITTING applications become visible uncertainty and are never que
   assert.equal(state, 'SUBMISSION_UNCERTAIN');
   assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events') &&
     entry.args.some(value => String(value).includes('worker stopped while this application was SUBMITTING'))));
+  assert.ok(statements.some(entry => entry.sql.includes('INSERT INTO employment_candidate_notifications') &&
+    entry.args.some(value => String(value).includes('Please do not apply again yet'))));
 });
 
 test('application dispatcher rechecks vacancy status and expires a vacancy that closes before claim', async () => {
@@ -1563,4 +1572,58 @@ test('application disclosure lookup stops when the WhatsApp number has no candid
   assert.equal(result.status, 'CANDIDATE_NOT_FOUND');
   assert.deepEqual(result.disclosures, []);
   assert.equal(prepared, 1, 'must not query application records for an unknown sender');
+});
+
+
+test('candidate journey flags a submission stuck beyond fifteen minutes without retrying it', async () => {
+  const staleAt = Date.now() - 16 * 60 * 1000;
+  const recentAt = Date.now() - 2 * 60 * 1000;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({ candidate_id: 'candidate_owner' }),
+            all: async () => ({
+              results: sql.includes('employment_applications')
+                ? [
+                    { application_id: 'a1', application_ref: 'MR-OLD', status: 'SUBMITTING', updated_at: staleAt },
+                    { application_id: 'a2', application_ref: 'MR-NEW', status: 'SUBMITTING', updated_at: recentAt }
+                  ]
+                : []
+            })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getCandidateJourney('27820000015');
+  assert.equal(result.success, true);
+  assert.equal(result.applications[0].submissionDelayed, true);
+  assert.equal(result.applications[1].submissionDelayed, false);
+});
+
+
+test('declining an application cannot overwrite a concurrent candidate approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ application_id: 'app_race', status: 'AWAITING_APPROVAL' }),
+            run: async () => ({ meta: { changes: 0 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.declineApplication('27820000015', 'MR-RACE');
+  assert.deepEqual(result, { success: false, status: 'APPLICATION_STATE_CHANGED' });
+  const update = statements.find(entry => entry.sql.includes("SET status='DECLINED'"));
+  assert.ok(update.sql.includes("status='AWAITING_APPROVAL' AND approval_status='PENDING'"));
+  assert.equal(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events')), false);
 });

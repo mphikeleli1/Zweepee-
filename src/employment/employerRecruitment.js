@@ -229,7 +229,12 @@ export async function updateEmployerApplicationStatus({ request, env }) {
       (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
       SELECT ?, a.application_id, a.candidate_id, 'APPLICATION_STATUS', ?, 'QUEUED', ?, ?
       FROM employment_applications a
-      WHERE a.application_id = ? AND a.status = ? AND a.status_change_token = ?`)
+      WHERE a.application_id = ? AND a.status = ? AND a.status_change_token = ?
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id = a.candidate_id
+            AND c.application_mandate = 1 AND c.consent_revoked_at IS NULL
+        )`)
       .bind(id('candidate_notification'), `Your application ${application.application_id} has an update: ${nextStatus.replace(/_/g, ' ')}.`, timestamp, timestamp, applicationId, nextStatus, changeToken)
   ]);
   if (Number(batchResults?.[0]?.meta?.changes || 0) !== 1) {
@@ -253,6 +258,7 @@ export async function dispatchCandidateEmploymentNotifications({ db, env, limit 
     FROM employment_candidate_notifications n
     JOIN employment_candidates c ON c.candidate_id = n.candidate_id
     WHERE n.status = 'QUEUED' AND n.attempts < 5
+      AND c.application_mandate = 1 AND c.consent_revoked_at IS NULL
     ORDER BY n.created_at ASC LIMIT ?
   `).bind(Math.min(100, Math.max(1, Number(limit) || 20))).all();
   const result = { sent: 0, failed: 0, skipped: 0 };
@@ -268,9 +274,30 @@ export async function dispatchCandidateEmploymentNotifications({ db, env, limit 
       UPDATE employment_candidate_notifications
       SET status = 'SENDING', attempts = attempts + 1, updated_at = ?
       WHERE notification_id = ? AND attempts < 5 AND status = 'QUEUED'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id = employment_candidate_notifications.candidate_id
+            AND c.application_mandate = 1 AND c.consent_revoked_at IS NULL
+        )
     `).bind(Date.now(), row.notification_id).run();
     if (!Number(claim.meta?.changes || 0)) { result.skipped++; continue; }
     try {
+      // Consent may have been revoked after the queue was read or claimed.
+      // Recheck immediately before the external WhatsApp send.
+      const candidatePermission = await db.prepare(`
+        SELECT candidate_id FROM employment_candidates
+        WHERE candidate_id = ? AND application_mandate = 1
+          AND consent_revoked_at IS NULL
+      `).bind(row.candidate_id).first();
+      if (!candidatePermission) {
+        await db.prepare(`
+          UPDATE employment_candidate_notifications
+          SET status = 'CANCELLED', updated_at = ?, last_error_code = 'CANDIDATE_PERMISSION_REVOKED'
+          WHERE notification_id = ? AND status = 'SENDING'
+        `).bind(Date.now(), row.notification_id).run();
+        result.skipped++;
+        continue;
+      }
       const { WhatsAppTransportAdapter } = await import('../whatsapp/transport.js');
       const whatsapp = new WhatsAppTransportAdapter('GREEN_API', env, fetchImpl);
       await whatsapp.sendMessage(row.phone_number, row.message_text);

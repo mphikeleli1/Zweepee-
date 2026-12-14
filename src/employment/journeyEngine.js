@@ -596,11 +596,7 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(`
       UPDATE employment_candidate_notifications SET status='CANCELLED', updated_at=?
       WHERE candidate_id=? AND status='QUEUED'
-        AND application_id IN (
-          SELECT application_id FROM employment_applications
-          WHERE candidate_id=? AND status='CANCELLED'
-        )
-    `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
+    `).bind(timestamp, candidate.candidate_id).run();
     // SUBMITTING means the provider request may already be in flight. Keep
     // it out of the cancellation sweep; its definitive response or uncertainty
     // must be recorded rather than falsely claiming it was stopped.
@@ -685,7 +681,7 @@ export class EmploymentJourneyEngine {
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', applications: [], outreach: [] };
     const [applications, outreach] = await Promise.all([
       this.db.prepare(`
-        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.submitted_at, a.provider_reference, a.outcome, v.title, v.company_name, v.location
+        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.updated_at, a.submitted_at, a.provider_reference, a.outcome, v.title, v.company_name, v.location
         FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
         WHERE a.candidate_id = ? ORDER BY a.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all(),
@@ -695,7 +691,12 @@ export class EmploymentJourneyEngine {
         WHERE o.candidate_id = ? ORDER BY o.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all()
     ]);
-    return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
+    const staleSubmissionCutoff = now() - 15 * 60 * 1000;
+    const applicationItems = (applications.results || []).map((row) => ({
+      ...row,
+      submissionDelayed: row.status === 'SUBMITTING' && Number(row.updated_at) > 0 && Number(row.updated_at) < staleSubmissionCutoff
+    }));
+    return { success: true, applications: applicationItems, outreach: outreach.results || [] };
   }
 
   async getApplicationDisclosure(phone, applicationRef = null) {
@@ -706,21 +707,30 @@ export class EmploymentJourneyEngine {
     ).bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', disclosures: [] };
     const ref = String(applicationRef || '').trim().toUpperCase();
+    // Select one latest disclosure receipt per application. A direct event JOIN
+    // multiplies rows and can let many receipts for recent applications crowd
+    // older applications out of the history limit.
     const rows = await this.db.prepare(`
       SELECT a.application_ref, a.status, a.submitted_at, a.provider_reference,
-             v.title, v.company_name, e.event_detail, e.evidence_reference, e.occurred_at
+             v.title, v.company_name,
+             (SELECT e.event_detail FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS event_detail,
+             (SELECT e.evidence_reference FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS evidence_reference,
+             (SELECT e.occurred_at FROM employment_application_events e
+               WHERE e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+               ORDER BY e.occurred_at DESC LIMIT 1) AS occurred_at
       FROM employment_applications a
-      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
-      LEFT JOIN employment_application_events e
-        ON e.application_id = a.application_id AND e.event_type = 'CANDIDATE_DATA_SHARED'
+      LEFT JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       WHERE a.candidate_id = ? AND (? = '' OR a.application_ref = ?)
-      ORDER BY a.created_at DESC, e.occurred_at DESC LIMIT 60
+      ORDER BY a.created_at DESC LIMIT 21
     `).bind(candidate.candidate_id, ref, ref).all();
-    const seen = new Set();
+    const selected = rows.results || [];
+    const hasMore = selected.length > 20;
     const disclosures = [];
-    for (const row of rows.results || []) {
-      if (seen.has(row.application_ref)) continue;
-      seen.add(row.application_ref);
+    for (const row of selected.slice(0, 20)) {
       let manifest = null;
       try { manifest = row.event_detail ? JSON.parse(row.event_detail) : null; } catch {}
       disclosures.push({
@@ -729,7 +739,7 @@ export class EmploymentJourneyEngine {
         evidenceReference: row.evidence_reference, occurredAt: row.occurred_at, manifest
       });
     }
-    return { success: true, disclosures };
+    return { success: true, disclosures, hasMore };
   }
 
   async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
@@ -1130,10 +1140,13 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.application_ref = ? AND a.status = 'AWAITING_APPROVAL'
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
-    await this.db.prepare(`
+    const updated = await this.db.prepare(`
       UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=?
-      WHERE application_id=?
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
     `).bind(now(), row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_STATE_CHANGED' };
+    }
     await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
     return { success: true, status: 'DECLINED', applicationRef: ref };
   }
@@ -1184,9 +1197,12 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', reconciled: 0 };
     const cutoff = now() - Math.max(60 * 1000, Number(staleAfterMs) || 5 * 60 * 1000);
     const rows = await this.db.prepare(`
-      SELECT application_id, updated_at
-      FROM employment_applications
-      WHERE status='SUBMITTING' AND updated_at<?
+      SELECT a.application_id, a.updated_at, a.candidate_id, a.application_ref,
+             c.phone_number, c.full_name, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
+      WHERE a.status='SUBMITTING' AND a.updated_at<?
       ORDER BY updated_at ASC LIMIT ?
     `).bind(cutoff, Math.min(500, Math.max(1, Number(limit) || 100))).all();
     let reconciled = 0;
@@ -1204,6 +1220,20 @@ export class EmploymentJourneyEngine {
         'The worker stopped while this application was SUBMITTING. Provider acceptance is unknown; reconcile with the employer before any further submission.',
         null
       );
+      const noticeAt = now();
+      await this.db.prepare(`
+        INSERT INTO employment_candidate_notifications
+          (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+        SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM employment_candidates
+          WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+        )
+      `).bind(
+        id('candidate_notification'), row.application_id, row.candidate_id,
+        `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not apply again yet; that could create a duplicate. I have marked it for checking and will not retry automatically. Reference: ${row.application_ref}.`,
+        noticeAt, noticeAt, row.candidate_id
+      ).run();
       reconciled++;
     }
     return { success: true, reconciled };
@@ -1365,24 +1395,32 @@ export class EmploymentJourneyEngine {
         thrownError = true;
         submitted = { uncertain: true, status: 'APPLICATION_ADAPTER_OUTCOME_UNKNOWN' };
       }
+      if (submitted?.disclosure && typeof submitted.disclosure === 'object' &&
+          Array.isArray(submitted.disclosure.documents) && submitted.disclosure.documents.length) {
+        // Lever document uploads are a separate transfer from the final application POST.
+        // Preserve that disclosure even when later form validation or submission fails.
+        await this.recordApplicationEvent(
+          row.application_id,
+          'CANDIDATE_DATA_SHARED',
+          JSON.stringify(submitted.disclosure).slice(0, 6000),
+          submitted.reference || null
+        );
+      }
       if (submitted?.success === true && submitted.submitted === true && submitted.reference) {
         const confirmedAt = now();
-        await this.db.prepare(`
+        const confirmed = await this.db.prepare(`
           UPDATE employment_applications
           SET status='SUBMITTED', submission_channel=?, provider_reference=?,
               submitted_at=?, updated_at=?
-          WHERE application_id=? AND status='SUBMITTING'
+          WHERE application_id=? AND status IN ('SUBMITTING', 'SUBMISSION_UNCERTAIN')
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
-        await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
-        if (submitted.disclosure && typeof submitted.disclosure === 'object') {
-          // Record categories and field labels, never field values or document contents.
-          await this.recordApplicationEvent(
-            row.application_id,
-            'CANDIDATE_DATA_SHARED',
-            JSON.stringify(submitted.disclosure).slice(0, 6000),
-            submitted.reference
-          );
+        if (Number(confirmed.meta?.changes || 0) !== 1) {
+          // Do not issue a success receipt or notification if this exact
+          // application is no longer in a state that can accept confirmation.
+          result.applicationOutcomesNotUpdated = (result.applicationOutcomesNotUpdated || 0) + 1;
+          continue;
         }
+        await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
         await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
           const timestamp = now();
