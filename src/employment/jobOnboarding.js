@@ -1356,7 +1356,7 @@ export function getWorkHistoryQuestions(state = {}) {
     ['security', /\b(security officer|security manager|security supervisor|control room operator|loss prevention|psira|close protection)\b/i],
     ['administration', /\b(administrator|administrative assistant|office manager|personal assistant|executive assistant|receptionist|office coordinator|data capturer)\b/i],
     ['creativeMedia', /\b(graphic designer|designer|copywriter|writer|content creator|ux writer)\b/i],
-    ['agriculture', /\b(farm manager|farmer|agricultur|agronomist|horticultur|livestock|forestry|aquaculture)\b/i],
+    ['agriculture', /\b(farm manager|farmer|agricultur|agronomist|horticulturist|horticulture|livestock|forestry|aquaculture)\b/i],
     ['bankingInsurance', /\b(bank|banking|banker|insurance|underwriter|claims|credit controller|loan officer|financial adviser|financial advisor|wealth manager|compliance officer|fraud analyst|debt collector)\b/i],
     ['energyEnvironment', /\b(renewable energy|solar|wind energy|power plant|utilities|water treatment|waste management|sustainability|environmental officer|environmental manager|esg|energy engineer)\b/i],
     ['education', /\b(teacher|educator|school principal|education|school administrator|teaching)\b/i],
