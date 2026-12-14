@@ -1237,14 +1237,10 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
-        // The work-history interview is a deterministic, persisted sub-journey.
-        // Its answers belong to the exact active question and must not be blocked
-        // by an unrelated front-door intent-classification failure.
+        // Work-history update is an explicit control command. All other natural-language
+        // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
           isWorkHistoryInterviewCommand(incomingForIntent);
-        const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
-          savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-          savedEmploymentState?.isPaused !== true;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1309,7 +1305,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent && !activeWorkHistoryInterview) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1472,7 +1468,8 @@ export default {
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
+            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true &&
+            (frontDoorInterpretation.interpretation.tasks || []).length === 0;
           const activeJourneyHelpRequested = frontDoorInterpretation?.ok === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_help_request === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
@@ -1591,7 +1588,7 @@ export default {
                 }
               }
             }
-          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION') {
+          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isActiveJourneyAnswer) {
             if (isCvDetailsApproval || isCvDetailsDecline) {
               const draft = onboardingState.data?.pendingCvProfileDraft || {};
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -1627,7 +1624,7 @@ export default {
             }
           } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
             employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
-          } else if (cvReviewQueueActive && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
+          } else if (cvReviewQueueActive && (isActiveJourneyAnswer || activeJourneyHelpRequested) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
@@ -1709,7 +1706,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
-          } else if (onboardingState.step === 'EDUCATION_UPDATE') {
+          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isActiveJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1759,8 +1756,21 @@ export default {
                 ? '*Current verified job matches:*\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\n${item.application_url || 'Apply link not supplied by source'}`).join('\n\n')
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+            // A separate request interrupts this interview. Preserve its exact
+            // question index and answers, then let the normal task router handle it.
+            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
+            onboardingState.step = 'COMPLETED';
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              activeJourneyHelpRequested) {
+            employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              isActiveJourneyAnswer) {
+            const interviewAnswer = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
@@ -1774,6 +1784,11 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
+            // An uncertain message is neither a CV answer nor a confirmed new task.
+            // Keep the interview untouched and ask the user to clarify.
+            employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
+              'I could not confidently match that to your current work-history question or another request. Your interview answer has not been saved. Please clarify what you meant.';
           } else if (onboardingState.step === 'AWAITING_CV_CONFIRMATION' && onboardingState.data?.cvReplacementPending === true && /^cv$/i.test(incoming.trim())) {
             const pending = onboardingState.data?.pendingCvDocument || {};
             const pendingKey = String(pending.objectKey || '');

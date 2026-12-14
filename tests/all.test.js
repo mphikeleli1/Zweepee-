@@ -1,5 +1,5 @@
 import { buildCv } from '../src/employment/cvBuilder.js';
-import { interpretMessage } from '../src/intentLayer.js';
+import { interpretMessage, buildMessages, normalizeInterpretation } from '../src/intentLayer.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -1798,4 +1798,31 @@ test('Deterministic employment choice matcher never accepts a message with an ap
   assert.equal(result.ok, false);
   assert.equal(result.interpretation, undefined);
   assert.ok(aiCalls > 0);
+});
+
+
+test('new food request cannot be accepted as an answer to an active employment interview', () => {
+  const userText = 'Get khc';
+  const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
+  const messages = buildMessages(userText, context);
+  assert.match(messages[0].content, /“Get khc” is likely a request for KFC/);
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'likely KFC order; confirm', evidence: 'khc', entities: {}, missing: ['confirm KFC'], confidence: 0.8 }],
+    active_journey_response: { is_answer: true, evidence: userText }
+  }, userText, context);
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+});
+
+test('drone specialist pilot request remains a new employment task during an active interview', () => {
+  const userText = 'Find me a job as a drone specialist pilot';
+  const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [{ intent: 'JOB_SEEKING', summary: 'find drone specialist pilot vacancies', evidence: userText, entities: {}, missing: [], confidence: 0.95 }],
+    active_journey_response: { is_answer: true, evidence: userText }
+  }, userText, context);
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.tasks[0].intent, 'JOB_SEEKING');
 });
