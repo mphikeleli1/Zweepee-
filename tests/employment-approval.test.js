@@ -1,4 +1,4 @@
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, getSessionStateJourneyContext, hasActiveSessionJourney, shouldUseJobSearchFailureFallback } from '../src/employment/activeJourneyIntent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1866,4 +1866,15 @@ test('business-agent setup and pending message composition are exposed as active
 test('delivery address step supplies the exact expected answer to intent discovery', () => {
   const context = getSessionStateJourneyContext({ step: 'AWAITING_NEW_ADDRESS' });
   assert.equal(context.currentQuestion, 'Please provide the full delivery address, including street or building, suburb and city.');
+});
+
+test('idle session defaults and empty checkpoint fields are not active journeys', () => {
+  const fields = ['step', 'cart', 'activeAddress', 'deliveryQuote', 'pricing', 'transactionId'];
+  assert.equal(hasActiveSessionJourney({
+    step: 'STATE_IDLE', cart: [], activeAddress: null, deliveryQuote: null,
+    pricing: null, transactionId: null
+  }, fields), false);
+  assert.equal(hasActiveSessionJourney({
+    step: 'STATE_AWAITING_APPROVAL', cart: [{ id: 'item' }], transactionId: 'tx-1'
+  }, fields), true);
 });
