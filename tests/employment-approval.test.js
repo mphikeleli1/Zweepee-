@@ -12,7 +12,30 @@ const snapshotJsonFor = (vacancyId) => JSON.stringify(approvedSnapshotFor(vacanc
 const snapshotHashFor = (vacancyId) => createHash('sha256').update(snapshotJsonFor(vacancyId)).digest('hex');
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
-import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
+import { LeverApplicationAdapter, buildApplicationPayload } from '../src/employment/leverApplicationAdapter.js';
+
+test('approved cover letter is mapped into matching Lever text fields', () => {
+  const payload = buildApplicationPayload({
+    personalInformation: [],
+    customQuestions: [{
+      id: 'custom-1',
+      fields: [
+        { id: 'cover-letter', name: 'cover_letter', text: 'Cover letter', type: 'textarea', required: true },
+        { id: 'why-role', name: 'why_role', text: 'Why do you want this role?', type: 'text', required: true }
+      ]
+    }],
+    urls: []
+  }, {
+    fullName: 'Candidate', phone: '27820000000',
+    profile: {
+      email: 'candidate@example.com',
+      applicationCoverLetter: 'I am applying because my experience matches this role.'
+    }
+  });
+  assert.equal(payload.missing, undefined);
+  assert.equal(payload.customQuestions[0].fields[0].value, 'I am applying because my experience matches this role.');
+  assert.equal(payload.customQuestions[0].fields[1].value, null);
+});
 
 test('revoking job-application permission disables mandate and cancels queued work', async () => {
   const statements = [];
