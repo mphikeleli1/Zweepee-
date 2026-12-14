@@ -1603,3 +1603,18 @@ test('waste-management role matching and insurance operations have dedicated evi
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('informal traders, self-employed workers and freelancers receive relevant experience questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Retail Assistant', employmentContext: 'informal trader; spaza shop', required: ['informalBusinessType', 'informalProducts', 'informalPurchasing', 'informalStock', 'informalSales', 'informalPayments', 'informalRecords', 'informalResults'] },
+    { role: 'Plumber', employmentContext: 'self-employed; own business', required: ['selfEmploymentService', 'selfEmploymentClients', 'selfEmploymentDelivery', 'selfEmploymentFinance', 'selfEmploymentQuality', 'selfEmploymentEvidence', 'tradesTasks'] },
+    { role: 'Graphic Designer', employmentContext: 'freelance and gig work', required: ['freelanceServices', 'freelanceClients', 'freelanceProjects', 'freelanceTools', 'freelanceCommercial', 'freelanceResults'] }
+  ];
+  for (const item of cases) {
+    const fields = getWorkHistoryQuestions({ data: item }).map(question => question.field);
+    for (const field of item.required) assert.ok(fields.includes(field), `${item.role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${item.role} must not contain duplicate question fields`);
+  }
+});
