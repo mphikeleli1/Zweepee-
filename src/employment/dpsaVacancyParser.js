@@ -96,7 +96,7 @@ export function parseDpsaAnnexureText(text, document = {}) {
       circular: document.circular || '',
       circularTitle: document.circularTitle || '',
       departmentOrProvince: document.departmentOrProvince || '',
-      employer: headerDepartment || document.departmentOrProvince || 'Public Service department — confirm from advert',
+      employer: headerDepartment ? 'Department of ' + headerDepartment : (document.departmentOrProvince || 'Public Service department — confirm from advert'),
       title,
       postCode: current.code,
       referenceNumber: reference,
