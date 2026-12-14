@@ -260,7 +260,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 6);
+  assert.equal(approvalUpdateArgs.length, 8);
   assert.ok(approvalUpdateSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
