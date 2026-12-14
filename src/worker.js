@@ -1230,6 +1230,10 @@ export default {
           isCvRegenerationCommand(incomingForIntent);
         const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
           /^(?:replace|update) my cv$/i.test(incomingForIntent);
+        // Exact typed approval/decline words must reach the deterministic Sentinel gate first.
+        // If no approval is pending, the active journey may still consume YES/NO as its answer.
+        const deterministicSentinelDecision = !buttonPayload && !locationObj &&
+          /^(?:yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(incomingForIntent);
 
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
@@ -1310,7 +1314,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
@@ -1333,7 +1337,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
               !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
