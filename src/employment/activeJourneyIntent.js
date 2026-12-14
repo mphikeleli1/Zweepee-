@@ -32,3 +32,15 @@ export function hasSeparateClassifiedTask(tasks) {
 export function shouldUseJobSearchFailureFallback(isJobSearchRequest, employmentReply, tasks) {
   return isJobSearchRequest === true && !employmentReply && !hasSeparateClassifiedTask(tasks);
 }
+
+export function getActiveCvReviewQueueContext(queue, currentQuestion) {
+  if (queue?.status !== 'ACTIVE' || !Array.isArray(queue.items)) return null;
+  const step = Number(queue.index || 0);
+  if (!Number.isInteger(step) || step < 0 || step >= queue.items.length) return null;
+  return {
+    type: 'employment-cv-review-clarification',
+    currentQuestion: String(currentQuestion || 'CV clarification question'),
+    step,
+    awaitingEdit: queue.awaitingEdit === true
+  };
+}
