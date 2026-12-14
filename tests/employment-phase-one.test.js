@@ -22,7 +22,7 @@ test('job match screen is candidate-to-vacancy, not employer candidate unlock', 
   const screen = new WhatsAppUIBuilder().renderJobsMatchScreen({
     jobTitle: 'Laboratory Technician', location: 'Johannesburg', quantity: 3
   });
-  assert.match(screen.text, /Matching vacancies:\*\* 3/i);
+  assert.match(screen.text, /Matching vacancies:\* 3/i);
   assert.match(screen.text, /approve that specific job/i);
   assert.doesNotMatch(screen.text, /Employer Fee|Placement Commission|Unlock Candidate|Candidates Matched/i);
   assert.deepEqual(screen.buttons, []);
