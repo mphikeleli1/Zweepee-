@@ -33,9 +33,10 @@ import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
-import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from './employment/vacancyFeeds.js';
+import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -43,6 +44,7 @@ import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmpl
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
 import { buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer } from './employment/professionalCareer.js';
+import { analyseEmploymentFitWithAI, draftEmploymentNarrativeWithAI } from './employment/intelligence.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -626,6 +628,22 @@ export default {
       });
     }
 
+    // Phase 1 is candidate-first. Employer-side recruitment access, candidate
+    // browsing, placement contracts and employer applicant management are deferred.
+    // Keep vacancy/ATS provider connectivity separate: it may support a candidate-
+    // approved application, but it does not grant an employer access to the database.
+    if (path === '/api/v25/employer/contracts' ||
+        path.startsWith('/api/v25/employer/recruitment/')) {
+      return new Response(JSON.stringify({
+        success: false,
+        status: 'PHASE_ONE_CANDIDATE_SERVICE_ONLY',
+        message: 'Employer recruitment services are not available in Phase 1.'
+      }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
     if (path === '/api/v25/employer/register' && method === 'POST') {
       const result = await submitEmployerRegistration({ request, env });
       return new Response(JSON.stringify(result.body), {
@@ -732,7 +750,7 @@ export default {
         const contractEngine = new RecruitmentContractEngine(env?.DB, env?.SESSIONS_KV);
 
         if (contractId) {
-          const bundle = await contractEngine.getContractEvidenceBundle(contractId);
+          const bundle = await contractEngine.getContractEvidenceBundle(contractId, employerId);
           return new Response(JSON.stringify(bundle), {
             headers: { 'Content-Type': 'application/json' }
           });
@@ -1218,7 +1236,6 @@ export default {
         const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
           savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
           savedEmploymentState?.isPaused !== true;
-        const isWorkHistoryFlowMessage = deterministicWorkHistoryUpdateIntent || activeWorkHistoryInterview;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1260,7 +1277,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1282,8 +1299,8 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-        const isJobSearchRequest = deterministicEmploymentIntent || (frontDoorTasks.length === 1 && frontDoorTasks[0].intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !isWorkHistoryFlowMessage) {
+        const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent && !activeWorkHistoryInterview) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
@@ -1314,7 +1331,7 @@ export default {
         if (env?.DB?.prepare && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
           let employmentStage = 'create-employment-engine';
           try {
-          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env) });
+          const employment = new EmploymentJourneyEngine(env.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
           const deliverApplicationPack = async (application, currentProfile = {}) => {
             const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
             const ref = String(application.application_ref || '').toUpperCase();
@@ -1348,6 +1365,15 @@ export default {
                 .filter(item => item?.question && item?.answer)
                 .map(item => [item.question, item.answer]))
             };
+            const vacancyRaw = application.raw_json ? (() => {
+              try { return JSON.parse(application.raw_json); } catch { return {}; }
+            })() : {};
+            const dpsaApplicationInstructions = vacancyRaw.source === 'OFFICIAL_DPSA'
+              ? String(vacancyRaw.applicationInstructions || '').slice(0, 3000)
+              : '';
+            const dpsaApplicationPortalUrl = vacancyRaw.source === 'OFFICIAL_DPSA'
+              ? String(vacancyRaw.applicationPortalUrl || '').slice(0, 500)
+              : '';
             const pack = buildApplicationPack(candidateProfile, {
               vacancy_id: application.vacancy_id, title: application.title,
               company_name: application.company_name, location: application.location,
@@ -1356,6 +1382,25 @@ export default {
               raw_json: application.raw_json
             }, { candidateId: application.candidate_id || '', vacancyId: application.vacancy_id || '', version: ref });
             if (!pack.readyForCandidateReview) return { delivered: false, reason: 'PROFILE_DETAILS_INCOMPLETE', missing: pack.missingCandidateInput };
+            // AI adds semantic evidence discovery only. It receives no candidate contact details and cannot change hard eligibility or approve/submit.
+            const aiFit = await analyseEmploymentFitWithAI(env, candidateProfile, {
+              title: application.title, description: application.description,
+              requirements: application.raw_json ? (() => { try { const raw = JSON.parse(application.raw_json); return raw.requirements || raw.qualifications || ''; } catch { return ''; } })() : ''
+            });
+            pack.aiFit = aiFit.success ? aiFit : null;
+            const aiNarrative = await draftEmploymentNarrativeWithAI(env, candidateProfile, {
+              title: application.title, company_name: application.company_name, description: application.description
+            });
+            if (aiNarrative.success) {
+              if (!candidateProfile.professionalSummary && !candidateProfile.summary && !candidateProfile.story) {
+                const cvLines = pack.cv.text.split('\n');
+                const contactIndex = cvLines.indexOf('CONTACT');
+                cvLines.splice(contactIndex >= 0 ? contactIndex : Math.min(3, cvLines.length), 0, '', 'PROFESSIONAL SUMMARY', aiNarrative.professionalSummary);
+                pack.cv.text = cvLines.join('\n');
+              }
+              pack.coverLetter = aiNarrative.coverLetter;
+              pack.aiNarrativeDraft = true;
+            }
             const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\n([^\n]+)\n?/, '$1\n');
             const pdfBytes = renderCvPdf(cvText), docxBytes = renderCvDocx(cvText);
             let pdfBinary = '', docxBinary = '';
@@ -1363,8 +1408,8 @@ export default {
             for (let offset = 0; offset < docxBytes.length; offset += 0x8000) docxBinary += String.fromCharCode(...docxBytes.subarray(offset, offset + 0x8000));
             const token = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
             const resumeStore = getCvStorage(env);
-            await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 600 });
-            await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 600 });
+            await resumeStore.put(`generated-cv/${token}`, btoa(pdfBinary), { expirationTtl: 7 * 24 * 60 * 60 });
+            await resumeStore.put(`generated-cv-docx/${token}`, btoa(docxBinary), { expirationTtl: 7 * 24 * 60 * 60 });
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download/${token}`, request.url).toString(),
               `mrAI-${ref}-CV.pdf`, `Private tailored CV for ${application.title} at ${application.company_name}. Review draft only; not shared or submitted.`);
             await transportAdapter.sendGreenApiFile(sender, new URL(`/employment/cv-download-docx/${token}`, request.url).toString(),
@@ -1375,14 +1420,25 @@ export default {
             const documents = pack.documentChecklist.length
               ? pack.documentChecklist.map(item => `${item.requirement}: ${item.status === 'AVAILABLE_CANDIDATE_DOCUMENT' ? 'available — confirmation still required' : 'not found in saved documents'}`).join('\n')
               : 'No supporting documents were specified by the vacancy.';
+            const dpsaAdvertInstructions = dpsaApplicationInstructions
+              ? `\n\n*ORIGINAL DPSA ADVERT AND APPLICATION DESTINATION*\nOfficial department annexure: ${application.application_url}\nReference number: ${application.source_reference}${dpsaApplicationPortalUrl ? '\nApplication portal: ' + dpsaApplicationPortalUrl : ''}\nInstructions copied from the advert:\n${dpsaApplicationInstructions}\n\nThe advert PDF is the original source. Follow the destination and method above. mrAI has not emailed or submitted anything.`
+              : '';
+            const z83Instructions = pack.z83Support
+              ? `\n\n*SOUTH AFRICAN PUBLIC-SERVICE FORM (Z83)*\nOfficial editable form: ${pack.z83Support.formUrl}\nThis is the current Z83 form effective 1 January 2021. I will not ask you to send identity, demographic, disability or criminal-history details in WhatsApp. Complete those sections privately in the official form.\n\n${pack.z83Support.submissionInstruction}\n\nI will ask you to confirm that you have completed and signed the form before this pack can pass its review.`
+              : '';
             const missingInput = pack.missingCandidateInput.length
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached CV and this cover letter. Nothing has been shared or submitted. Reply *PACK REVIEWED ${ref}* after checking it. If required answers or documents are missing, approval will be blocked until those gaps are resolved. You must separately approve this individual application.`
+              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}${dpsaAdvertInstructions}${z83Instructions}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
+              (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+              (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+              (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
+              `\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
+              cvStorageKey: `generated-cv/${token}`,
               deliveredAt: Date.now(), reviewedAt: null, pack
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
@@ -1662,11 +1718,38 @@ export default {
             } else {
               onboardingState.step = 'WORK_HISTORY_INTERVIEW';
               onboardingState.isPaused = false;
-              onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
+              if (onboardingState.data.workHistoryInterview && onboardingState.data.workHistoryInterviewPausedAt) {
+                // Resume the exact paused interview, including its question index
+                // and answers. A new job-search request must not erase that work.
+                delete onboardingState.data.workHistoryInterviewPausedAt;
+              } else {
+                onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
+              }
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand) {
+          } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
+            // The new request is not an answer to the old interview. Preserve its
+            // full state, update only an explicitly stated target role, and search.
+            onboardingState.data.workHistoryInterviewPausedAt = Date.now();
+            onboardingState.step = 'COMPLETED';
+            const requestedRole = getJobSearchTargetRole(incoming);
+            if (requestedRole) onboardingState.data.targetRole = requestedRole;
+            onboardingState.isPaused = false;
+            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
+            const saved = await employment.upsertCandidate({
+              phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
+            });
+            if (!saved.success) {
+              employmentReply = `I saved your new job-search request and preserved your previous interview progress, but could not refresh your job profile yet (${saved.status}). Please try again shortly.`;
+            } else {
+              const matches = await employment.findMatchingVacancies(onboardingState.data || {}, { limit: 5 });
+              employmentReply = matches.vacancies.length
+                ? '*Current verified job matches:*\\n' + matches.vacancies.map((item, index) => `${index + 1}. *${item.title}* — ${item.company_name}, ${item.location}\\n${item.application_url || 'Apply link not supplied by source'}`).join('\\n\\n')
+                : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
+            }
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -1746,7 +1829,10 @@ export default {
             // Build a separate pending review draft; never overwrite the saved/approved CV.
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
-            const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
+            const cvNarrative = await draftEmploymentNarrativeWithAI(env, jobProfile, { title: jobProfile.targetRole || jobProfile.intent });
+            const cvProfile = cvNarrative.success && !jobProfile.professionalProfile && !jobProfile.researchProfile
+              ? { ...jobProfile, professionalProfile: cvNarrative.professionalSummary } : jobProfile;
+            const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile: cvProfile, seekerType: cvProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
             onboardingState.data ||= {};
             const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
@@ -1948,12 +2034,18 @@ export default {
                     ? 'Your job profile is saved, but I am holding the CV because the work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
                     : 'Your job profile is saved, but I am holding the CV because the work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
                 } else {
+                  const candidateCvProfile = stepResult.candidateProfile || {};
+                  const cvNarrative = await draftEmploymentNarrativeWithAI(env, candidateCvProfile, {
+                    title: candidateCvProfile.targetRole || candidateCvProfile.intent
+                  });
+                  const cvProfileForDocument = cvNarrative.success && !candidateCvProfile.professionalProfile && !candidateCvProfile.researchProfile
+                    ? { ...candidateCvProfile, professionalProfile: cvNarrative.professionalSummary } : candidateCvProfile;
                   const cvText = buildCv({
                     name: baseProfile.name,
                     phone: sender,
                     address: baseProfile.address,
-                    jobProfile: stepResult.candidateProfile || {},
-                    seekerType: stepResult.candidateProfile?.seekerType
+                    jobProfile: cvProfileForDocument,
+                    seekerType: cvProfileForDocument.seekerType
                   });
                   let cvDelivered = false;
                   if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
@@ -2157,6 +2249,8 @@ export default {
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
+            const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
+            const outcomeMatch = incoming.match(/^(INTERVIEW|REJECTED|OFFER|WITHDRAWN)\s+(MR-[A-Z0-9-]+)$/i);
             if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
@@ -2174,25 +2268,71 @@ export default {
                   const activeKey = `employment_application_pack_active:${String(sender || '').replace(/[^0-9]/g, '')}`;
                   await env.USERS_KV.put(activeKey, ref, { expirationTtl: 7 * 24 * 60 * 60 });
                   const question = record.pack.screeningAnswers[unansweredIndex];
-                  employmentReply = `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
+                  employmentReply = question.z83Confirmation
+                    ? `Before this public-service application can be completed, please finish the official Z83 form privately: ${record.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Do not send sensitive declarations in WhatsApp.\n\n*${unansweredIndex + 1}. ${question.question}*`
+                    : `Before this application can be completed, I need your answer to one employer question.\n\n*${unansweredIndex + 1}. ${question.question}*\nPlease answer in your own words. I will not invent an answer.`;
                 } else {
                   record.reviewedAt = Date.now();
                   delete record.awaitingQuestionIndex;
                   await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
                   const missing = Array.isArray(record.pack.missingCandidateInput) ? record.pack.missingCandidateInput : [];
+                  const z83Note = record.pack.z83CompletionReported
+                    ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                    : '';
                   employmentReply = missing.length || record.pack.readyForSubmission !== true
                     ? `Your pack for *${ref}* is reviewed, but the application is NOT complete. I will not accept approval yet. Still needed:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'Please update the missing candidate details or documents, then ask me to refresh this pack.'}\nNothing has been submitted.`
-                    : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
+                    : `Your complete application pack for *${ref}* is marked as reviewed.${z83Note} Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
                               }
-              } else if (approveMatch) {
+              } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^cv approved (MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+              const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
+              const raw = await env?.USERS_KV?.get?.(key);
+              let record = null;
+              try { record = raw ? JSON.parse(raw) : null; } catch {}
+              if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
+                employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
+              } else {
+                const cvStore = getCvStorage(env);
+                let cvBytes = null;
+                try { cvBytes = record.cvStorageKey ? await cvStore?.get?.(record.cvStorageKey) : null; } catch {}
+                if (typeof cvBytes !== 'string' || !record.pack.candidateId) {
+                  employmentReply = `I could not retrieve the exact tailored CV file for *${ref}*. Nothing has been approved. Please refresh the application pack and review it again.`;
+                } else {
+                  const durableCvKey = `candidate-application-cv/${record.pack.candidateId}/${ref}.pdf`;
+                  try {
+                    await cvStore.put(durableCvKey, cvBytes);
+                    const savedCv = await employment.updateCandidateProfile(sender, {
+                      applicationCvDocuments: {
+                        [ref]: {
+                          objectKey: durableCvKey, fileName: `mrAI-${ref}-CV.pdf`,
+                          contentType: 'application/pdf', classification: 'CV',
+                          approved: true, approvedAt: Date.now(),
+                          version: record.pack.packVersion || ref
+                        }
+                      }
+                    });
+                    if (!savedCv.success) throw new Error('Candidate CV approval record could not be saved');
+                    record.cvApprovedAt = Date.now();
+                    record.cvApprovedVersion = record.pack.packVersion || ref;
+                    record.approvedCvObjectKey = durableCvKey;
+                    await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                    employmentReply = `Your tailored CV for *${ref}* is explicitly approved and securely saved for this application only. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+                  } catch {
+                    employmentReply = `I could not securely save the approved CV for *${ref}*. Nothing has been approved for submission. Please try again.`;
+                  }
+                }
+              }
+                          } else if (approveMatch) {
               const ref = approveMatch[2].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
-              if (!record?.deliveredAt || !record?.reviewedAt) {
-                employmentReply = `I have not recorded your review of the tailored CV and cover letter for *${ref}*. Nothing has been approved or submitted. First inspect the pack and reply *PACK REVIEWED ${ref}*.`;
+              if (!record?.deliveredAt || !record?.cvApprovedAt) {
+                employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
+              } else if (!record?.reviewedAt) {
+                employmentReply = `I have not recorded your review of the complete application pack for *${ref}*. Nothing has been submitted. Review the cover letter and answers, then reply *PACK REVIEWED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
                 employmentReply = `I cannot approve *${ref}* yet. Required candidate information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
@@ -2206,13 +2346,48 @@ export default {
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
               }
+            } else if (outcomeMatch) {
+              const result = await employment.recordCandidateReportedOutcome(sender, outcomeMatch[2], outcomeMatch[1]);
+              const outcomeLabels = { INTERVIEW_INVITATION: 'an interview invitation', REJECTION: 'a rejection', OFFER_RECEIVED: 'a job offer', CANDIDATE_WITHDRAWAL: 'your withdrawal' };
+              employmentReply = result.success
+                ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
+                : result.status === 'APPLICATION_NOT_SUBMITTED'
+                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
+                  : 'I could not find a submitted application with that reference. Please check the reference and try again.';
+            } else if (appliedMatch) {
+              const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
+              employmentReply = result.success
+                ? `Thanks. I have recorded that you reported completing the external application for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
+                : result.status === 'NOT_REPORTABLE'
+                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
+                  : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
             } else if (/^my job applications$/i.test(incoming)) {
               const journey = await employment.getCandidateJourney(sender);
+              const statusLabels = {
+                AWAITING_APPROVAL: 'Waiting for your decision',
+                QUEUED: 'Approved — waiting to be processed',
+                SUBMITTING: 'Being submitted',
+                SUBMITTED: 'Submitted — employer system confirmed receipt',
+                CANDIDATE_REPORTED_SUBMITTED: 'You reported applying — not independently confirmed',
+                AWAITING_CANDIDATE_EXTERNAL_SUBMISSION: 'Ready — finish on the employer website',
+                AWAITING_CANDIDATE_ANSWERS: 'One answer needed from you',
+                SUBMISSION_UNCERTAIN: 'Submission needs checking — do not apply again yet',
+                SUBMISSION_FAILED: 'Not submitted — needs attention',
+                EXPIRED: 'Vacancy closed or expired',
+                DECLINED: 'You declined this application',
+                CANCELLED: 'Cancelled'
+              };
+              const outcomeLabels = {
+                INTERVIEW_INVITATION: 'You reported an interview invitation',
+                REJECTION: 'You reported a rejection',
+                OFFER_RECEIVED: 'You reported a job offer',
+                CANDIDATE_WITHDRAWAL: 'You reported withdrawing'
+              };
               employmentReply = journey.success && journey.applications.length
-                ? '*Your job applications*\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${item.status} (${item.application_ref})`).join('\n')
+                ? '*Your job applications*\n' + journey.applications.map(item => '• ' + item.title + ' — ' + item.company_name + ': ' + (statusLabels[item.status] || 'Update available') + (item.outcome ? ' — ' + (outcomeLabels[item.outcome] || 'Outcome updated') : '') + ' (Ref: ' + item.application_ref + ')').join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
               const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
@@ -2253,7 +2428,9 @@ export default {
               } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
-                  employmentReply = 'I could not safely save that answer. Please answer the current employer question in your own words.';
+                  employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
+                    ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
+                    : 'I could not safely save that answer. Please answer the current employer question in your own words.';
                 } else {
                   activePackRecord.pack = savedAnswer.pack;
                   const nextIndex = activePackRecord.pack.screeningAnswers.findIndex(item => !item.answer);
@@ -2261,14 +2438,19 @@ export default {
                     activePackRecord.awaitingQuestionIndex = nextIndex + 1;
                     await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                     const nextQuestion = activePackRecord.pack.screeningAnswers[nextIndex];
-                    employmentReply = `Thank you. Next employer question:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nPlease answer in your own words.`;
+                    employmentReply = nextQuestion.z83Confirmation
+                      ? `One final public-service form check:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nReply YES only after completing and signing the official form: ${activePackRecord.pack.z83Support?.formUrl || 'official DPSA Z83 form'}.`
+                      : `Thank you. Next employer question:\n\n*${nextIndex + 1}. ${nextQuestion.question}*\nPlease answer in your own words.`;
                   } else {
                     delete activePackRecord.awaitingQuestionIndex;
                     activePackRecord.reviewedAt = null;
                     await env.USERS_KV.put(activePackKeyForRef, JSON.stringify(activePackRecord), { expirationTtl: 7 * 24 * 60 * 60 });
                     // Keep the application reference addressable so the candidate can correct an answer later.
                     const missing = activePackRecord.pack.missingCandidateInput || [];
-                    employmentReply = `Thank you. Your answers have been saved exactly as supplied. Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
+                    const z83Note = activePackRecord.pack.z83CompletionReported
+                      ? ' Your Z83 completion is recorded as your confirmation only; mrAI has not independently verified or submitted the form.'
+                      : '';
+                    employmentReply = `Thank you. Your answers have been saved exactly as supplied.${z83Note} Nothing has been submitted. Review the saved answers in your application pack and reply *PACK REVIEWED ${activePackRef}* again. ${missing.length ? 'The following items still need attention: ' + missing.join('; ') : 'The pack has passed its completeness check.'}`;
                   }
                 }
               } else {
@@ -3441,6 +3623,7 @@ export default {
     const configuredAdzunaTerms = String(env?.ADZUNA_SEARCH_TERMS || '').split(',').map((term) => term.trim()).filter(Boolean);
     let adzunaResult = null;
     let leverResult = null;
+    let greenhouseResult = null;
     let dispatchResult = null;
     let employmentNotifications = null;
     let healthReport = null;
@@ -3456,6 +3639,22 @@ export default {
           govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
     } });
     tasks.push(govposts_feedTask);
+
+    const official_dpsa_documentsTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'official_dpsa_document_index', scheduledAt,
+      work: async () => {
+        const collector = new OfficialDpsaDocumentFeed();
+        const result = await collector.collect(env?.SESSIONS_KV, { maxCirculars: 5, maxDocuments: 200 });
+        const extraction = await extractOfficialDpsaDocuments(env?.SESSIONS_KV, env?.AI, fetch, {
+          limit: 5, maxBytes: 12 * 1024 * 1024, maxTextChars: 400000
+        });
+        const promotion = await promoteDpsaVacancyDrafts(env?.DB, env?.SESSIONS_KV, { limit: 20 });
+        const combined = { discovery: result, extraction, promotion };
+        console.log('[employment:dpsa-document-index]', JSON.stringify(combined));
+        return combined;
+      }
+    });
+    tasks.push(official_dpsa_documentsTask);
 
     const seeker_role_rotationTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'seeker_role_rotation', scheduledAt, work: async () => {
       // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
@@ -3490,9 +3689,15 @@ export default {
     tasks.push(seeker_role_rotationTask);
 
     const adzuna_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'adzuna_feed', scheduledAt, work: async () => {
-      adzunaTerms = [...new Set([...seekerRoleTerms, ...configuredAdzunaTerms])]
-            .slice(0, 5);
-          if (!adzunaTerms.length) adzunaTerms.push('jobs');
+      const configuredCursorKey = 'employment:adzuna:configured_cursor';
+          const configuredCursor = Number(await env?.SESSIONS_KV?.get(configuredCursorKey)) || 0;
+          const selectedAdzunaTerms = selectAdzunaSearchTerms(
+            seekerRoleTerms, configuredAdzunaTerms, configuredCursor
+          );
+          adzunaTerms = selectedAdzunaTerms.terms;
+          if (configuredAdzunaTerms.length) {
+            await env?.SESSIONS_KV?.put(configuredCursorKey, String(selectedAdzunaTerms.nextConfiguredCursor));
+          }
           const adzunaCollector = new AdzunaSouthAfricaFeed();
           adzunaResult = await adzunaCollector.collect(env?.DB, {
             appId: env?.ADZUNA_APP_ID,
@@ -3511,10 +3716,18 @@ export default {
     } });
     tasks.push(lever_feedTask);
 
+    const greenhouse_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'greenhouse_feed', scheduledAt, work: async () => {
+      const greenhouseBoards = String(env?.GREENHOUSE_JOB_BOARDS || '').split(',').map((board) => board.trim()).filter(Boolean).slice(0, 50);
+      const greenhouseCollector = new GreenhousePublicVacancyFeed();
+      greenhouseResult = await greenhouseCollector.collect(env?.DB, { boards: greenhouseBoards });
+      console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult, greenhouse: greenhouseResult })}`);
+    } });
+    tasks.push(greenhouse_feedTask);
+
     const employment_dispatchTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'employment_dispatch', scheduledAt, work: async () => {
       // Applications remain individually approved. No adapter means no false
           // submission claim; candidates still receive the original verified apply link.
-          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env) });
+          const employment = new EmploymentJourneyEngine(env?.DB, { application: new LeverApplicationAdapter(env), aiEnv: env });
           dispatchResult = await employment.dispatchQueuedWork({ limit: 20, notifyCandidate: true });
           console.log(`Employment dispatch: ${JSON.stringify(dispatchResult)}`);
       
@@ -3791,7 +4004,7 @@ export default {
 
     console.log('[scheduled] run completed', JSON.stringify({
       runId,
-      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
+      tasks: tasks.map((task, index) => ({ name: ['draft_cleanup','govposts_feed','seeker_role_rotation','adzuna_feed','lever_feed','greenhouse_feed','employment_dispatch','courier_retry','sentinel_health'][index], success: task.success })),
       failed: tasks.filter(task => !task.success).length
     }));
   }};

@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
+import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
 
 test('revoking job-application permission disables mandate and cancels queued work', async () => {
   const statements = [];
   const db = {
     prepare(sql) {
       return {
+        all: async () => ({ results: [] }),
         bind(...args) {
           statements.push({ sql, args });
           return {
@@ -24,7 +26,8 @@ test('revoking job-application permission disables mandate and cancels queued wo
   assert.equal(result.status, 'MANDATE_REVOKED');
   assert.ok(statements.some(({sql}) => sql.includes('application_mandate=0') && sql.includes('consent_revoked_at') && sql.includes('profile_json')));
   assert.ok(statements.some(({sql}) => sql.includes("status='CANCELLED'") && sql.includes("status='QUEUED'")));
-  assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')") && sql.includes("approval_status='REVOKED'")));
+  assert.ok(statements.some(({sql}) => sql.includes("status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS', 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')") && sql.includes("approval_status='REVOKED'")));
+  assert.ok(statements.some(({sql}) => sql.includes("UPDATE employment_candidate_notifications SET status='CANCELLED'") && sql.includes('application_id IN')));
 });
 
 test('CV review metadata is durably patched without replacing the candidate profile', async () => {
@@ -51,6 +54,35 @@ test('CV review metadata is durably patched without replacing the candidate prof
   assert.equal(stored.documents[0].objectKey, 'existing-document');
   assert.equal(stored.cvObjectKey, 'candidate-cv/draft-1');
   assert.equal(stored.cvApproval, 'PENDING_REVIEW');
+});
+
+test('application-specific approved CV metadata is merged without erasing prior approvals', async () => {
+  let stored = {
+    applicationCvDocuments: {
+      'MR-OLD-111': { objectKey: 'old.pdf', approved: true }
+    },
+    targetRole: 'Administrator'
+  };
+  const db = {
+    prepare() {
+      return { bind(...args) {
+        return {
+          first: async () => ({ candidate_id: 'candidate_cv_map', profile_json: JSON.stringify(stored) }),
+          run: async () => { stored = JSON.parse(args[0]); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.updateCandidateProfile('27820000016', {
+    applicationCvDocuments: {
+      'MR-NEW-222': { objectKey: 'new.pdf', approved: true }
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(stored.targetRole, 'Administrator');
+  assert.equal(stored.applicationCvDocuments['MR-OLD-111'].objectKey, 'old.pdf');
+  assert.equal(stored.applicationCvDocuments['MR-NEW-222'].objectKey, 'new.pdf');
 });
 
 test('corrupt job onboarding state is discarded instead of trapping WhatsApp messages', async () => {
@@ -152,8 +184,8 @@ test('candidate-reported external application is tracked without claiming provid
         bind(...args) {
           statements.push({ sql, args });
           return {
-            first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
-              ? { application_id: 'app_2', status: 'QUEUED', title: 'Cashier', company_name: 'Example Retail' }
+            first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+              ? { application_id: 'app_2', status: 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', approval_status: 'APPROVED', title: 'Cashier', company_name: 'Example Retail' }
               : sql.includes('SELECT application_id FROM employment_applications')
                 ? { application_id: 'app_2' } : null,
             run: async () => ({ meta: { changes: 1 } }),
@@ -211,11 +243,14 @@ test('application approval atomically rechecks vacancy freshness after reading i
   const result = await engine.approveApplication('+27820000011', 'MR-RACE');
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
-  assert.ok(approvalUpdateSql.includes('c.application_mandate=1'));
+  assert.ok(approvalUpdateSql.includes('c.phone_number=?'));
+  assert.ok(approvalUpdateSql.includes('application_mandate=1'), 'the candidate must still have job-search permission');
+  assert.ok(approvalUpdateSql.includes('consent_revoked_at IS NULL'), 'revocation must win any approval race');
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(approvalUpdateArgs.length, 5);
+  assert.equal(approvalUpdateArgs.length, 6);
+  assert.ok(approvalUpdateSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
@@ -593,7 +628,8 @@ test('candidate answers resume only their approved application after every requi
   assert.equal(second.status, 'APPLICATION_RESUMED');
   assert.ok(applicationUpdateSql.includes('employment_candidates'));
   assert.ok(applicationUpdateSql.includes('employment_vacancies'));
-  assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
+  assert.ok(applicationUpdateSql.includes("c.phone_number=?"));
+  assert.ok(!applicationUpdateSql.includes("application_mandate"), "resuming the already-approved application must not depend on a standing mandate");
   assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
   assert.equal(applicationUpdateArgs.length, 4);
@@ -835,7 +871,8 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.ok(claimSql.includes("v.status='ACTIVE'"));
   assert.ok(claimSql.includes('v.source_verified=1'));
   assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.equal(claimArgs.length, 4, 'the atomic claim must bind vacancy expiry and public-source freshness checks');
+  assert.ok(claimSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
@@ -986,4 +1023,284 @@ test('deterministic job-search shortcut accepts common apostrophe and spelling v
   assert.equal(isDeterministicJobSearchRequest("Find me a job"), true);
   assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
   assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
+});
+
+
+test('candidate cannot report an external application before approving that exact vacancy', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+            ? { application_id: 'app_pending', status: 'AWAITING_APPROVAL', approval_status: 'PENDING', title: 'Cashier', company_name: 'Example Retail' }
+            : null,
+          run: async () => ({ meta: { changes: 1 } })
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedApplication('27820000012', 'MR-PENDING-123');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'NOT_REPORTABLE');
+  assert.ok(!statements.some(entry => entry.sql.includes("SET status='CANDIDATE_REPORTED_SUBMITTED'")));
+});
+
+test('candidate-reported external submission transition is atomic and requires APPROVED queue state', async () => {
+  let updateSql = '';
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+            ? { application_id: 'app_external', status: 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', approval_status: 'APPROVED', title: 'Driver', company_name: 'Example Fleet' }
+            : { application_id: 'app_external' },
+          run: async () => {
+            if (sql.includes("SET status='CANDIDATE_REPORTED_SUBMITTED'")) {
+              updateSql = sql;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 1 } };
+          }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedApplication('27820000013', 'MR-APPROVED-456');
+  assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
+  assert.ok(updateSql.includes("status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'"));
+  assert.ok(updateSql.includes("approval_status='APPROVED'"));
+});
+
+test('public vacancy without employer-authorised ATS credentials uses external application handoff', async () => {
+  const adapter = new LeverApplicationAdapter({});
+  const result = await adapter.submitApplication({
+    vacancy: {
+      application_method: 'LEVER_API',
+      application_url: 'https://jobs.lever.co/example/123/apply',
+      raw_json: JSON.stringify({ lever: { provider: 'LEVER', postingId: '123', jobUrl: 'https://jobs.lever.co/example/123' } })
+    },
+    candidate: { fullName: 'Candidate', phone: '27820000014', profile: { email: 'candidate@example.com' } }
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'EXTERNAL_APPLICATION_REQUIRED');
+  assert.equal(result.externalUrl, 'https://jobs.lever.co/example/123/apply');
+});
+
+test('vacancy discovery excludes public Lever jobs whose source has not refreshed within the freshness window', async () => {
+  let query = '';
+  let args = [];
+  const db = {
+    prepare(sql) {
+      query = sql;
+      return { bind(...values) {
+        args = values;
+        return { all: async () => ({ results: [] }) };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'Administrator',
+    locationAndTransport: 'Johannesburg'
+  });
+  assert.equal(result.success, true);
+  assert.ok(query.includes("source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %'"));
+  assert.ok(query.includes('OR updated_at > ?'));
+  assert.equal(args.length, 2);
+  assert.ok(args[1] < args[0]);
+});
+
+test('a stale public Lever listing is rejected at application approval even without a closing date', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => sql.includes('v.source_name, v.updated_at')
+            ? {
+                application_id: 'app_stale_lever',
+                status: 'AWAITING_APPROVAL',
+                application_ref: 'MR-STALE-LEVER',
+                candidate_id: 'candidate_stale',
+                vacancy_status: 'ACTIVE',
+                source_verified: 1,
+                expires_at: null,
+                source_name: 'Lever public job board — example',
+                updated_at: Date.now() - 72 * 60 * 60 * 1000,
+                title: 'Administrator',
+                company_name: 'Example',
+                application_url: 'https://jobs.lever.co/example/123/apply'
+              }
+            : null,
+          run: async () => ({ meta: { changes: 1 } })
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000015', 'MR-STALE-LEVER');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'VACANCY_STALE');
+  assert.ok(statements.some(item => item.sql.includes("status='EXPIRED'")));
+});
+
+test('approved application without ATS access is handed to the candidate instead of falsely marked failed', async () => {
+  let status = 'QUEUED';
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => ({ results: [] }),
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT application_id FROM employment_applications')
+              ? { application_id: 'app_external_handoff' } : null,
+            all: async () => {
+              if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
+              if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
+                application_id: 'app_external_handoff', application_ref: 'MR-EXT-111',
+                candidate_id: 'candidate_external', full_name: 'Candidate',
+                phone_number: '27820000016', profile_json: JSON.stringify({ email: 'candidate@example.com' }),
+                title: 'Administrator', company_name: 'Example Employer',
+                application_url: 'https://jobs.lever.co/example/123/apply',
+                raw_json: '{}', source_name: 'Lever public job board — example',
+                application_method: 'LEVER_API', source_verified: 1,
+                expires_at: null, updated_at: Date.now()
+              }] : [] };
+              return { results: [] };
+            },
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'")) {
+                status = 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION';
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, { application: new LeverApplicationAdapter({}) });
+  const result = await engine.dispatchQueuedWork({ limit: 1, notifyCandidate: true });
+  assert.equal(status, 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION');
+  assert.equal(result.applicationsAwaitingExternalAction, 1);
+  assert.ok(statements.some(item => item.sql.includes("notification_type") && item.args.some(value => String(value).includes('jobs.lever.co/example/123/apply'))));
+  assert.ok(statements.some(item => item.sql.includes('INSERT INTO employment_application_events') && item.args.includes('EXTERNAL_APPLICATION_ACTION_REQUIRED')));
+});
+
+test('candidate can report interview, rejection, offer or withdrawal only for a submitted application', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
+              ? { application_id: 'app_outcome', status: 'SUBMITTED', title: 'Administrator', company_name: 'Example' }
+              : { application_id: 'app_outcome' },
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedOutcome('27820000017', 'MR-OUTCOME-1', 'INTERVIEW');
+  assert.equal(result.success, true);
+  assert.equal(result.outcome, 'INTERVIEW_INVITATION');
+  assert.equal(result.verified, false);
+  assert.ok(statements.some(item => item.sql.includes('UPDATE employment_applications SET outcome=?')));
+  assert.ok(statements.some(item => item.sql.includes('INSERT INTO employment_application_events') &&
+    item.args.some(value => String(value).includes('not been independently verified'))));
+});
+
+test('candidate cannot report an interview or offer before an application is submitted', async () => {
+  let updateAttempted = false;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
+            ? { application_id: 'app_not_submitted', status: 'AWAITING_APPROVAL', title: 'Driver', company_name: 'Example' }
+            : { application_id: 'app_not_submitted' },
+          run: async () => { updateAttempted = true; return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedOutcome('27820000018', 'MR-NOT-SUBMITTED', 'OFFER');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'APPLICATION_NOT_SUBMITTED');
+  assert.equal(updateAttempted, false);
+});
+
+
+test('stale public Greenhouse listings are hidden from pending application approval', async () => {
+  let query = '';
+  let args = [];
+  const db = {
+    prepare(sql) {
+      query = sql;
+      return { bind(...values) {
+        args = values;
+        return { all: async () => ({ results: [] }) };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getPendingApplications('27820000019');
+  assert.equal(result.success, true);
+  assert.ok(query.includes("v.source_name NOT LIKE 'Lever public job board — %'"));
+  assert.ok(query.includes("v.source_name NOT LIKE 'Greenhouse public job board — %'"));
+  assert.ok(query.includes('OR v.updated_at > ?'));
+  assert.equal(args.length, 4);
+});
+
+test('a stale public Greenhouse listing is rejected at application approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => sql.includes('v.source_name, v.updated_at')
+            ? {
+                application_id: 'app_stale_greenhouse',
+                status: 'AWAITING_APPROVAL',
+                application_ref: 'MR-STALE-GREENHOUSE',
+                candidate_id: 'candidate_stale_greenhouse',
+                vacancy_status: 'ACTIVE',
+                source_verified: 1,
+                expires_at: null,
+                source_name: 'Greenhouse public job board — example',
+                updated_at: Date.now() - 72 * 60 * 60 * 1000,
+                title: 'Administrator',
+                company_name: 'Example',
+                application_url: 'https://boards.greenhouse.io/example/jobs/123'
+              }
+            : null,
+          run: async () => ({ meta: { changes: 1 } })
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000020', 'MR-STALE-GREENHOUSE');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'VACANCY_STALE');
+  assert.ok(statements.some(item => item.sql.includes("status='EXPIRED'")));
 });

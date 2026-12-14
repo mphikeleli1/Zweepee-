@@ -201,10 +201,31 @@ export class LeverApplicationAdapter {
     const jobUrl = leverJobUrl(raw);
     const apiKey = await this.apiKeyForVacancy(vacancy, raw);
     if (!apiKey || !postingId || !jobUrl || raw?.lever?.provider !== 'LEVER') {
-      return { success: false, status: 'LEVER_NOT_CONFIGURED_FOR_VACANCY' };
+      const externalUrl = (() => {
+        try {
+          const url = new URL(clean(vacancy?.application_url));
+          return url.protocol === 'https:' ? url.toString() : null;
+        } catch { return null; }
+      })();
+      return {
+        success: false,
+        status: externalUrl ? 'EXTERNAL_APPLICATION_REQUIRED' : 'LEVER_NOT_CONFIGURED_FOR_VACANCY',
+        externalUrl
+      };
     }
     if (!clean(candidate?.fullName) || !clean(candidate?.profile?.email)) {
       return { success: false, status: 'CANDIDATE_CONTACT_INCOMPLETE' };
+    }
+
+    const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
+      ? candidate.profile.applicationCvDocuments : {};
+    const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
+    if (!applicationCv || applicationCv.approved !== true || !clean(applicationCv.objectKey)) {
+      return {
+        success: false,
+        status: 'LEVER_APPROVED_APPLICATION_CV_MISSING',
+        missing: ['The tailored CV for this exact application must be explicitly approved']
+      };
     }
 
     // Enforce vacancy-level document requirements even when the ATS form does
@@ -212,7 +233,14 @@ export class LeverApplicationAdapter {
     const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
       ? vacancy.requiredDocuments
       : (Array.isArray(raw?.requiredDocuments) ? raw.requiredDocuments : []);
-    const documentChecklist = buildRequiredDocumentChecklist(candidate?.profile || {}, requiredDocuments);
+    const checklistProfile = {
+      ...(candidate?.profile || {}),
+      documents: [
+        { ...applicationCv, classification: 'CV' },
+        ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
+      ]
+    };
+    const documentChecklist = buildRequiredDocumentChecklist(checklistProfile, requiredDocuments);
     const missingDocuments = documentChecklist
       .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
       .map((item) => item.requirement);
@@ -266,6 +294,8 @@ export class LeverApplicationAdapter {
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
     const candidateDocuments = [
+      ...(applicationCv?.approved === true && clean(applicationCv.objectKey)
+        ? [{ ...applicationCv, classification: 'CV' }] : []),
       ...(Array.isArray(candidate?.profile?.pendingDocuments) ? candidate.profile.pendingDocuments : []),
       ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
     ];
@@ -287,9 +317,13 @@ export class LeverApplicationAdapter {
         (clean(doc.leverFieldId) && clean(doc.leverFieldId) === clean(field.id)) ||
         (clean(doc.leverFieldLabel) && clean(doc.leverFieldLabel) === label)
       );
-      const matchingDoc = exactDoc || (kind
-        ? candidateDocuments.find((doc) => String(doc.classification || '').toUpperCase() === kind)
-        : null);
+      // A CV field must receive this application's explicitly approved,
+      // exact tailored CV. Never substitute an older uploaded CV or a draft.
+      const matchingDoc = kind === 'CV'
+        ? (applicationCv?.approved === true ? applicationCv : null)
+        : (exactDoc || (kind
+          ? candidateDocuments.find((doc) => String(doc.classification || '').toUpperCase() === kind)
+          : null));
       if (!matchingDoc) continue;
       const key = clean(matchingDoc.objectKey || matchingDoc.key);
       if (!key) continue;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed } from '../src/employment/vacancyFeeds.js';
+import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from '../src/employment/vacancyFeeds.js';
 
 const sample = {
   results: [{
@@ -13,7 +13,9 @@ const sample = {
     description: 'Warehouse duties',
     salary_min: 9000,
     salary_max: 12000,
-    category: { label: 'Logistics' }
+    category: { label: 'Logistics' },
+    contract_type: 'permanent',
+    contract_time: 'full_time'
   }]
 };
 
@@ -54,6 +56,10 @@ test('Adzuna feed stores source-returned South African vacancies as verified and
   assert.equal(saved[0].args[5], 900000);
   assert.equal(saved[0].args[6], 1200000);
   assert.equal(saved[0].args[8], '12345');
+  const rawVacancy = JSON.parse(saved[0].args[11]);
+  assert.equal(rawVacancy.contractType, 'permanent');
+  assert.equal(rawVacancy.contractTime, 'full_time');
+  assert.deepEqual(rawVacancy.requirements.allowedWorkTypes, ['permanent']);
   assert.match(saved[0].sql, /source_verified, posted_at, expires_at/);
   assert.match(saved[0].sql, /'Adzuna'/);
   assert.equal(requested.length, 2);
@@ -270,7 +276,7 @@ test('Adzuna treats a missing results array as a provider schema error', async (
   assert.match(result.errors[0].error, /results array/);
 });
 
-test('Adzuna search deduplicates terms and bounds calls and provider response size', async () => {
+test('Adzuna search deduplicates terms and covers all five scheduled seeker role terms', async () => {
   const requested = [];
   const feed = new AdzunaSouthAfricaFeed(async (url) => {
     requested.push(new URL(url));
@@ -286,7 +292,8 @@ test('Adzuna search deduplicates terms and bounds calls and provider response si
     maxTerms: 10
   });
   assert.equal(result.success, true);
-  assert.equal(requested.length, 3);
+  assert.equal(requested.length, 5);
+  assert.deepEqual(requested.map(url => url.searchParams.get('what')), ['driver', 'warehouse', 'admin', 'cleaner', 'security']);
   assert.ok(requested.every(url => url.searchParams.get('results_per_page') === '25'));
 });
 
@@ -477,4 +484,116 @@ test('Lever empty board snapshot does not mass-close existing vacancies', async 
   assert.equal(result.sites, 1);
   assert.equal(result.fetched, 0);
   assert.equal(writes.length, 0, 'an empty provider snapshot must not trigger employer creation or vacancy closure');
+});
+
+
+test('Greenhouse public feed requires explicitly configured public boards', async () => {
+  let calls = 0;
+  const feed = new GreenhousePublicVacancyFeed(async () => { calls++; throw new Error('must not call'); });
+  const result = await feed.collect({}, { boards: [] });
+  assert.equal(result.status, 'BOARD_CONFIGURATION_REQUIRED');
+  assert.equal(calls, 0);
+});
+
+test('Greenhouse public feed stores published job details and original HTTPS application link', async () => {
+  const saved = [];
+  const db = { prepare(sql) {
+    return { bind(...args) { return { run: async () => { saved.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+  } };
+  const requested = [];
+  const feed = new GreenhousePublicVacancyFeed(async (url, options) => {
+    requested.push({ url: new URL(url), options });
+    return { ok: true, json: async () => ({ jobs: [{
+      id: 12345, title: 'Laboratory Technician', updated_at: '2026-12-10T09:00:00Z',
+      location: { name: 'Johannesburg, Gauteng' },
+      absolute_url: 'https://job-boards.greenhouse.io/example/jobs/12345',
+      content: '<p>Prepare samples &amp; maintain laboratory records.</p>',
+      departments: [{ name: 'Science' }], offices: [{ name: 'Johannesburg' }],
+      language: 'en', requisition_id: 'LAB-123'
+    }] }) };
+  });
+  const result = await feed.collect(db, { boards: ['example:Example Laboratories'] });
+  assert.equal(result.success, true);
+  assert.equal(result.fetched, 1);
+  assert.equal(result.stored, 1);
+  assert.equal(saved.length, 2);
+  assert.match(saved[0].sql, /INSERT INTO employment_vacancies/);
+  assert.equal(saved[0].args[0], 'greenhouse_example_12345');
+  assert.equal(saved[0].args[1], 'Laboratory Technician');
+  assert.equal(saved[0].args[2], 'Example Laboratories');
+  assert.equal(saved[0].args[3], 'Johannesburg, Gauteng');
+  assert.match(saved[0].args[4], /Prepare samples & maintain laboratory records/);
+  assert.equal(saved[0].args[5], 'https://job-boards.greenhouse.io/example/jobs/12345');
+  assert.equal(saved[0].args[6], 'Greenhouse public job board — example');
+  assert.equal(JSON.parse(saved[0].args[9]).greenhouse.provider, 'GREENHOUSE');
+  assert.match(saved[1].sql, /SET status='CLOSED'/);
+  assert.equal(requested[0].url.hostname, 'boards-api.greenhouse.io');
+  assert.equal(requested[0].url.searchParams.get('content'), 'true');
+  assert.equal(requested[0].options.redirect, 'error');
+});
+
+test('Greenhouse feed never closes jobs from an empty or malformed board snapshot', async () => {
+  const writes = [];
+  const db = { prepare(sql) {
+    return { bind(...args) { return { run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; } }; } };
+  } };
+  const feed = new GreenhousePublicVacancyFeed(async () => ({
+    ok: true, json: async () => ({ jobs: [{ id: 7, title: 'Missing Location', absolute_url: 'https://jobs.example.com/7', updated_at: '2026-12-10T09:00:00Z' }] })
+  }));
+  const result = await feed.collect(db, { boards: ['example:Example'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(writes.length, 0);
+  const emptyFeed = new GreenhousePublicVacancyFeed(async () => ({ ok: true, json: async () => ({ jobs: [] }) }));
+  const emptyResult = await emptyFeed.collect(db, { boards: ['example:Example'] });
+  assert.equal(emptyResult.success, true);
+  assert.equal(writes.length, 0);
+});
+
+test('Greenhouse feed rejects invalid dates and unsafe application URLs', async () => {
+  const writes = [];
+  const db = { prepare() {
+    return { bind() { return { run: async () => { writes.push(true); return { meta: { changes: 1 } }; } }; } };
+  } };
+  const feed = new GreenhousePublicVacancyFeed(async () => ({ ok: true, json: async () => ({ jobs: [
+    { id: 1, title: 'Role A', updated_at: 'not-a-date', location: { name: 'Soweto' }, absolute_url: 'https://jobs.example.com/1' },
+    { id: 2, title: 'Role B', updated_at: '2026-12-10T09:00:00Z', location: { name: 'Soweto' }, absolute_url: 'http://unsafe.example/2' }
+  ] }) }));
+  const result = await feed.collect(db, { boards: ['example:Example'] });
+  assert.equal(result.fetched, 0);
+  assert.equal(result.skipped, 2);
+  assert.equal(writes.length, 0);
+});
+
+
+test('Adzuna query rotation does not starve configured terms behind five seeker roles', () => {
+  const first = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['jobs', 'internships', 'learnerships'],
+    0
+  );
+  const second = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['jobs', 'internships', 'learnerships'],
+    first.nextConfiguredCursor
+  );
+  assert.deepEqual(first.terms, ['teacher', 'driver', 'nurse', 'accountant', 'jobs']);
+  assert.deepEqual(second.terms, ['teacher', 'driver', 'nurse', 'accountant', 'internships']);
+  assert.equal(first.terms.length, 5);
+  assert.equal(second.terms.length, 5);
+});
+
+test('Adzuna query rotation uses all configured terms when no seeker roles exist', () => {
+  const selected = selectAdzunaSearchTerms([], ['graduate', 'internships', 'learnerships', 'no experience', 'entry level'], 2);
+  assert.deepEqual(selected.terms, ['learnerships', 'no experience', 'entry level', 'graduate', 'internships']);
+});
+
+test('Adzuna query rotation deduplicates terms and backfills from remaining seeker roles', () => {
+  const selected = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['teacher', 'jobs'],
+    0
+  );
+  assert.equal(selected.terms.length, 5);
+  assert.deepEqual(selected.terms, ['teacher', 'driver', 'nurse', 'accountant', 'jobs']);
 });

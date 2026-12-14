@@ -27,11 +27,23 @@ function database() {
       return { sql, args: [], bind(...args) { this.args = args; return this; },
         async first() {
           if (this.sql.includes('SELECT candidate_id, profile_json')) {
-            return { candidate_id: 'candidate_27820000000', profile_json: JSON.stringify({ resumeObjectKey: 'legacy-cv-key' }) };
+            return { candidate_id: 'candidate_27820000000', profile_json: JSON.stringify({
+              resumeObjectKey: 'legacy-cv-key',
+              cvObjectKey: 'candidate-cv/current.pdf',
+              applicationCvDocuments: {
+                'MR-APP-123': { objectKey: 'candidate-application-cv/candidate_27820000000/MR-APP-123.pdf', approved: true }
+              }
+            }) };
           }
+          if (this.sql.includes('SELECT identity_id FROM employment_candidate_identities')) return { identity_id: 'identity_27820000000' };
           return null;
         },
-        async all() { return { results: [{ user_id: '27820000000', email: 'person@example.com' }] }; },
+        async all() {
+          if (this.sql.includes('FROM mrai_google_accounts')) return { results: [{ user_id: '27820000000', email: 'person@example.com' }] };
+          if (this.sql.includes('FROM employment_candidate_cv_documents')) return { results: [{ document_object_key: 'candidate-cv/old-version.pdf' }] };
+          if (this.sql.includes('FROM employment_cv_print_grants')) return { results: [{ document_object_key: 'candidate-cv/printed-copy.pdf' }] };
+          return { results: [] };
+        },
         async run() { calls.push({ sql: this.sql, args: this.args }); return { success: true }; }
       };
     },
@@ -45,12 +57,24 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     'users:27820000000': JSON.stringify({ name: 'Test', jobProfile: { resumeObjectKey: 'legacy-cv-key' } }),
     'bizprofile:27820000000': '{}',
     'ledger:27820000000': '{}',
-    'job-resumes/abc/old.pdf': 'old'
+    'job-resumes/abc/old.pdf': 'old',
+    'job_onboard:27820000000': JSON.stringify({ step: 'COMPLETED', data: { cvObjectKey: 'candidate-cv/onboarding.pdf' } }),
+    'employment_application_pack:27820000000:MR-APP-123': JSON.stringify({ cvStorageKey: 'generated-cv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', deliveredAt: Date.now() })
   });
   const sessions = kv({ 'session:27820000000': '{}', 'interpretations:27820000000': '[]' });
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('27820000000'));
   const ownerHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  const resumes = kv({ ['job-resumes/' + ownerHash + '/one.pdf']: 'one', 'job-resumes/hash-two/two.pdf': 'two' });
+  const resumes = kv({
+    ['job-resumes/' + ownerHash + '/one.pdf']: 'one',
+    'job-resumes/hash-two/two.pdf': 'two',
+    'candidate-cv/current.pdf': 'current',
+    'candidate-cv/onboarding.pdf': 'onboarding',
+    'candidate-cv/old-version.pdf': 'old-version',
+    'candidate-cv/printed-copy.pdf': 'printed-copy',
+    'candidate-application-cv/candidate_27820000000/MR-APP-123.pdf': 'approved',
+    'generated-cv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-pdf',
+    'generated-cv-docx/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-docx'
+  });
   const db = database();
   const revoked = [];
   const result = await erasePersonalAccount({
@@ -68,7 +92,17 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.equal(users.values.has('ledger:27820000000'), false);
   assert.equal(sessions.values.size, 0);
   assert.equal(resumes.values.size, 1);
+  assert.equal(resumes.values.has('job-resumes/hash-two/two.pdf'), true, 'another account CV must remain untouched');
+  assert.equal(users.values.has('job_onboard:27820000000'), false);
+  assert.equal(users.values.has('employment_application_pack:27820000000:MR-APP-123'), false);
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidates')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_identities')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_cv_documents')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_cv_print_grants')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_recovery_credentials')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_access_grants')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_sessions')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_access_events')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));

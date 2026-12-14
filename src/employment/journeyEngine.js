@@ -6,8 +6,13 @@
  * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
  */
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+import { rankEmploymentVacanciesWithAI } from './intelligence.js';
 
 const now = () => Date.now();
+// Public Lever boards refresh every six hours. If the source has not been
+// successfully refreshed for 48 hours, its vacancies are no longer safe to
+// present or submit against, even when the provider omitted a closing date.
+const LEVER_SOURCE_FRESHNESS_MS = 48 * 60 * 60 * 1000;
 const id = (prefix) => `${prefix}_${now()}_${Math.random().toString(36).slice(2, 10)}`;
 const parseJson = (value, fallback = {}) => {
   try { return JSON.parse(value); } catch (_) { return fallback; }
@@ -30,12 +35,60 @@ const containsTerm = (text, term) => {
   return false;
 };
 
+// Optional structured vacancy requirements are read only when the feed supplies
+// them. Missing candidate information is unknown, not an automatic rejection.
+function candidateMeetsDeclaredVacancyRequirements(profile = {}, vacancy = {}) {
+  const raw = parseJson(vacancy.raw_json, {});
+  const requirements = raw?.requirements && typeof raw.requirements === 'object' ? raw.requirements : {};
+  const list = (value) => Array.isArray(value) ? value.map(normalise).filter(Boolean) : [];
+  const matchesAny = (candidateText, allowed) => {
+    const candidate = normalise(candidateText);
+    return !candidate || allowed.some((item) => containsTerm(candidate, item) || containsTerm(item, candidate));
+  };
+
+  const eligibility = normalise(profile.workEligibility);
+  const allowedEligibility = list(requirements.allowedWorkEligibility);
+  if (eligibility && allowedEligibility.length) {
+    // Candidates often answer conversationally ("I need employer sponsorship")
+    // while provider metadata is categorical ("sponsorship available"). Match
+    // this explicit shared category without weakening unrelated eligibility rules.
+    const needsSponsorship = /\b(sponsor|sponsorship|visa)\b/.test(eligibility);
+    const sponsorshipAllowed = allowedEligibility.some((item) => /\b(sponsor|sponsorship|visa)\b/.test(item));
+    if (needsSponsorship && sponsorshipAllowed) {
+      // Explicitly compatible sponsorship category.
+    } else if (!matchesAny(eligibility, allowedEligibility)) {
+      return false;
+    }
+  }
+
+  const workType = normalise(profile.workType);
+  const allowedWorkTypes = list(requirements.allowedWorkTypes);
+  if (workType && allowedWorkTypes.length && !matchesAny(workType, allowedWorkTypes)) return false;
+
+  const workMode = normalise(profile.workMode);
+  const allowedWorkModes = list(requirements.allowedWorkModes);
+  if (workMode && allowedWorkModes.length && !matchesAny(workMode, allowedWorkModes)) return false;
+
+  const requiredCredentials = list(requirements.requiredCredentials);
+  const declaredCredentials = normalise([
+    profile.professionalCredentials, profile.certifications, profile.certificates,
+    profile.licenseCode, profile.driverLicence, profile.tradeTest
+  ].filter(Boolean).join(' '));
+  const explicitlyNoCredentials = /^(none|no|not applicable|n a|skip)$/i.test(declaredCredentials);
+  if (requiredCredentials.length && explicitlyNoCredentials) return false;
+  if (requiredCredentials.length && declaredCredentials &&
+      !requiredCredentials.every((credential) => containsTerm(declaredCredentials, credential))) return false;
+
+  return true;
+}
+
 export class EmploymentJourneyEngine {
   constructor(db, adapters = {}) {
     this.db = db;
     this.employerOutreachAdapter = adapters.employerOutreach || null;
     this.applicationAdapter = adapters.application || null;
     this.selfAwareness = adapters.selfAwareness || new AgentSelfAwareness(db);
+    this.aiEnv = adapters.aiEnv || null;
   }
 
   /**
@@ -279,8 +332,12 @@ export class EmploymentJourneyEngine {
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
     const profile = parseJson(candidate.profile_json, {});
     for (const [key, value] of Object.entries(patch)) {
-      if (!/^(cvObjectKey|cvFileName|cvGeneratedAt|cvApproval|cvApprovedAt)$/.test(key)) continue;
-      profile[key] = value;
+      if (!/^(cvObjectKey|cvFileName|cvGeneratedAt|cvApproval|cvApprovedAt|applicationCvDocuments)$/.test(key)) continue;
+      if (key === 'applicationCvDocuments' && value && typeof value === 'object' && !Array.isArray(value)) {
+        profile[key] = { ...(profile[key] && typeof profile[key] === 'object' && !Array.isArray(profile[key]) ? profile[key] : {}), ...value };
+      } else {
+        profile[key] = value;
+      }
     }
     await this.db.prepare(
       'UPDATE employment_candidates SET profile_json = ?, updated_at = ? WHERE candidate_id = ?'
@@ -364,7 +421,7 @@ export class EmploymentJourneyEngine {
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
-            AND c.phone_number=? AND c.application_mandate=1
+            AND c.phone_number=? AND c.consent_revoked_at IS NULL
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -480,8 +537,17 @@ export class EmploymentJourneyEngine {
     // Cancel them alongside queued applications; SUBMITTING is deliberately untouched.
     await this.db.prepare(`UPDATE employment_applications
       SET status='CANCELLED', approval_status='REVOKED', updated_at=?
-      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS')`)
+      WHERE candidate_id=? AND status IN ('AWAITING_APPROVAL', 'QUEUED', 'AWAITING_CANDIDATE_ANSWERS', 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION')`)
       .bind(timestamp, candidate.candidate_id).run();
+    // Queued application links and prompts must not be sent after withdrawal.
+    await this.db.prepare(`
+      UPDATE employment_candidate_notifications SET status='CANCELLED', updated_at=?
+      WHERE candidate_id=? AND status='QUEUED'
+        AND application_id IN (
+          SELECT application_id FROM employment_applications
+          WHERE candidate_id=? AND status='CANCELLED'
+        )
+    `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
     return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
   }
 
@@ -600,9 +666,10 @@ export class EmploymentJourneyEngine {
           OR source_name LIKE 'Lever public job board — %'
         )
         AND (expires_at IS NULL OR expires_at > ?)
+        AND ((source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %') OR updated_at > ?)
       ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now()).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS).all();
     // Deterministic role families widen wording without inventing qualifications.
     // The original role remains mandatory evidence; synonyms only improve recall.
     const roleFamilies = [
@@ -640,13 +707,11 @@ export class EmploymentJourneyEngine {
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
     const locationTerms = words(locationText);
-    const ranked = (result.results || []).map((vacancy) => {
+    const scored = (result.results || []).map((vacancy) => {
       const titleText = normalise(vacancy.title);
       const descriptionText = normalise(vacancy.description || '');
       const roleText = `${titleText} ${descriptionText}`;
       const locationValue = normalise(vacancy.location);
-      // Prefer exact token/phrase boundaries: "car" must not match "career",
-      // and generic words such as "work" must not inflate a candidate's score.
       const locationMatch = !locationText || containsTerm(locationValue, locationText) ||
         locationTerms.some((term) => containsTerm(locationValue, term));
       const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
@@ -658,12 +723,64 @@ export class EmploymentJourneyEngine {
       const roleScore = (directPhraseMatch ? 5 : 0) + directTermMatches * 2 +
         synonymMatches * 3 + Math.min(skillMatches, 4);
       return { vacancy, roleScore, locationMatch, directPhraseMatch, skillMatches };
-    }).filter((item) => item.roleScore > 0 && item.locationMatch)
-      .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0))
-      .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+    }).filter((item) => item.locationMatch &&
+      candidateMeetsDeclaredVacancyRequirements(profile, item.vacancy));
+    const byRole = [...scored].filter((item) => item.roleScore > 0)
+      .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0));
+    const fallbackRanked = byRole.slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+
+    // AI sees a bounded, diverse shortlist: deterministic role matches plus
+    // recent vacancies that may fit through transferable skills despite title
+    // or wording differences. Location and explicit eligibility filters have
+    // already run and remain authoritative.
+    let semanticRankings = null;
+    if (this.aiEnv && scored.length) {
+      const roleIds = new Set(byRole.slice(0, 20).map((item) => item.vacancy.vacancy_id));
+      const recent = [...scored].sort((a, b) =>
+        Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0)).slice(0, 30);
+      const shortlist = [...scored.filter((item) => roleIds.has(item.vacancy.vacancy_id)), ...recent]
+        .filter((item, index, all) => all.findIndex((other) => other.vacancy.vacancy_id === item.vacancy.vacancy_id) === index)
+        .slice(0, 50).map((item) => item.vacancy);
+      const ai = await rankEmploymentVacanciesWithAI(this.aiEnv, profile, shortlist);
+      if (ai.success) semanticRankings = ai.rankings;
+    }
+
+    if (semanticRankings?.length) {
+      const byId = new Map(scored.map((item) => [item.vacancy.vacancy_id, item]));
+      const aiById = new Map(semanticRankings.map((item) => [item.vacancyId, item]));
+      const semantic = semanticRankings.map((item) => ({
+        ...byId.get(item.vacancyId),
+        aiMatch: item
+      })).filter((item) => item.vacancy);
+      // Preserve direct deterministic matches when the model omits them, but
+      // let evidence-grounded transferable matches compete on the same list.
+      const included = new Set(semantic.map((item) => item.vacancy.vacancy_id));
+      for (const item of fallbackRanked) {
+        if (semantic.length >= Math.max(1, Math.min(50, Number(limit) || 20))) break;
+        if (!included.has(item.vacancy.vacancy_id)) {
+          semantic.push({ ...item, aiMatch: null });
+          included.add(item.vacancy.vacancy_id);
+        }
+      }
+      semantic.sort((a, b) =>
+        (Number(b.aiMatch?.score) || 0) - (Number(a.aiMatch?.score) || 0) ||
+        b.roleScore - a.roleScore ||
+        Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0));
+      return {
+        success: true,
+        vacancies: semantic.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((item) => ({
+          ...item.vacancy,
+          matchScore: item.aiMatch ? item.aiMatch.score : item.roleScore,
+          matchEvidence: item.aiMatch
+            ? { type: item.aiMatch.kind, reason: item.aiMatch.reason, evidence: item.aiMatch.evidence }
+            : { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
+        }))
+      };
+    }
+
     return {
       success: true,
-      vacancies: ranked.map((item) => ({
+      vacancies: fallbackRanked.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((item) => ({
         ...item.vacancy, matchScore: item.roleScore,
         matchEvidence: { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
       }))
@@ -703,7 +820,9 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', queued: 0, vacancies: [] };
     const candidate = await this.db.prepare('SELECT * FROM employment_candidates WHERE candidate_id = ?').bind(candidateId).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', queued: 0, vacancies: [] };
-    if (!candidate.application_mandate) return { success: false, status: 'CONSENT_REQUIRED', queued: 0, vacancies: [] };
+    // This permission covers vacancy discovery and preparation only; it is not
+    // application approval. Every individual application still needs its own YES.
+    if (!candidate.application_mandate) return { success: false, status: 'JOB_SEARCH_PERMISSION_REQUIRED', queued: 0, vacancies: [] };
     const matches = await this.findMatchingVacancies(profile, { limit: 20 });
     let queued = 0;
     for (const vacancy of matches.vacancies || []) {
@@ -739,8 +858,9 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL'
         AND a.approval_status = 'PENDING' AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
       ORDER BY a.created_at DESC LIMIT ?
-    `).bind(phoneNumber, now(), Math.max(1, Math.min(20, Number(limit) || 10))).all();
+    `).bind(phoneNumber, now(), now() - LEVER_SOURCE_FRESHNESS_MS, Math.max(1, Math.min(20, Number(limit) || 10))).all();
     return { success: true, applications: result.results || [] };
   }
 
@@ -751,7 +871,7 @@ export class EmploymentJourneyEngine {
     const row = await this.db.prepare(`
       SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
-             v.title, v.company_name, v.application_url
+             v.title, v.company_name, v.application_url, v.source_name, v.updated_at
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
@@ -760,7 +880,9 @@ export class EmploymentJourneyEngine {
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
     if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
-        (row.expires_at != null && Number(row.expires_at) <= now())) {
+        (row.expires_at != null && Number(row.expires_at) <= now()) ||
+        (['Lever public job board — ', 'Greenhouse public job board — '].some((prefix) => String(row.source_name || '').startsWith(prefix)) &&
+          Number(row.updated_at || 0) <= now() - LEVER_SOURCE_FRESHNESS_MS)) {
       await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
         .bind(now(), row.application_id).run();
       await this.recordApplicationEvent(row.application_id, 'EXPIRED', 'Vacancy was no longer current and verified at approval time.', ref);
@@ -775,14 +897,16 @@ export class EmploymentJourneyEngine {
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
             AND c.phone_number=? AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
+            AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         )
-    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt).run();
+    `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     }
@@ -799,22 +923,29 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, v.title, v.company_name
+      SELECT a.application_id, a.status, a.approval_status, v.title, v.company_name
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
-    if (!['QUEUED', 'AWAITING_APPROVAL'].includes(row.status)) {
+    // A candidate may report completing an external application only after
+    // explicitly approving this exact vacancy. Discovery or a pending pack is
+    // never enough. The transition is atomic to prevent racing the dispatcher.
+    if (row.status !== 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION' || row.approval_status !== 'APPROVED') {
       return { success: false, status: 'NOT_REPORTABLE', currentStatus: row.status };
     }
     const timestamp = now();
-    await this.db.prepare(`
+    const updated = await this.db.prepare(`
       UPDATE employment_applications SET status='CANDIDATE_REPORTED_SUBMITTED',
         submission_channel='CANDIDATE_EXTERNAL', submitted_at=?, updated_at=?
-      WHERE application_id=?
+      WHERE application_id=? AND status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'
+        AND approval_status='APPROVED'
     `).bind(timestamp, timestamp, row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'NOT_REPORTABLE', currentStatus: 'APPLICATION_STATE_CHANGED' };
+    }
     await this.recordApplicationEvent(
       row.application_id,
       'CANDIDATE_REPORTED_SUBMITTED',
@@ -824,6 +955,52 @@ export class EmploymentJourneyEngine {
     return {
       success: true, status: 'CANDIDATE_REPORTED_SUBMITTED',
       applicationRef: ref, title: row.title, companyName: row.company_name
+    };
+  }
+
+  async recordCandidateReportedOutcome(phone, applicationRef, outcome) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP' };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const allowed = {
+      INTERVIEW: 'INTERVIEW_INVITATION',
+      REJECTED: 'REJECTION',
+      OFFER: 'OFFER_RECEIVED',
+      WITHDRAWN: 'CANDIDATE_WITHDRAWAL'
+    };
+    const canonical = allowed[String(outcome || '').trim().toUpperCase()];
+    if (!phoneNumber || !/^MR-[A-Z0-9-]+$/.test(ref) || !canonical) {
+      return { success: false, status: 'INVALID_OUTCOME_REPORT' };
+    }
+    const row = await this.db.prepare(`
+      SELECT a.application_id, a.status, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id = a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      WHERE c.phone_number=? AND a.application_ref=?
+    `).bind(phoneNumber, ref).first();
+    if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
+    if (!['SUBMITTED', 'CANDIDATE_REPORTED_SUBMITTED'].includes(row.status)) {
+      return { success: false, status: 'APPLICATION_NOT_SUBMITTED', currentStatus: row.status };
+    }
+    const updatedAt = now();
+    const updated = await this.db.prepare(`
+      UPDATE employment_applications SET outcome=?, updated_at=?
+      WHERE application_id=? AND status IN ('SUBMITTED', 'CANDIDATE_REPORTED_SUBMITTED')
+    `).bind(canonical, updatedAt, row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_STATE_CHANGED' };
+    }
+    await this.recordApplicationEvent(
+      row.application_id,
+      'CANDIDATE_REPORTED_OUTCOME',
+      `Candidate reported application outcome: ${canonical}. This has not been independently verified by the employer.`,
+      ref
+    );
+    return {
+      success: true, status: 'OUTCOME_RECORDED', outcome: canonical,
+      applicationRef: ref, title: row.title, companyName: row.company_name,
+      verified: false
     };
   }
 
@@ -848,12 +1025,12 @@ export class EmploymentJourneyEngine {
   async startCandidateCampaign({ phone, name, profile = {} } = {}) {
     const saved = await this.upsertCandidate({ phone, name, profile });
     if (!saved.success) return saved;
-    if (!saved.authorised) return { success: true, candidateId: saved.candidate.candidate_id, authorised: false, outreach: { queued: 0 }, applications: { queued: 0 } };
-    // A standing mandate allows mrAI to prepare matches only. It never authorises
-    // sending a CV or submitting an application without a separate YES per vacancy.
+    // Candidate onboarding and a job-search request allow vacancy discovery and
+    // preparation only. Submission remains blocked until this exact application
+    // receives its own explicit approval.
     const applications = await this.queueMatchingApplications(saved.candidate.candidate_id, profile);
-    const outreach = { success: true, status: 'DISABLED_PENDING_PER_TARGET_APPROVAL', queued: 0 };
-    return { success: true, candidateId: saved.candidate.candidate_id, authorised: true, outreach, applications };
+    const outreach = { success: true, status: 'DISABLED_PHASE_ONE', queued: 0 };
+    return { success: true, candidateId: saved.candidate.candidate_id, authorised: false, outreach, applications };
   }
 
   async recordApplicationEvent(applicationId, eventType, detail = '', evidenceReference = null) {
@@ -950,17 +1127,23 @@ export class EmploymentJourneyEngine {
       }
     }
     const applicationRows = await this.db.prepare(`
-      SELECT a.application_id, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
+      SELECT a.application_id, a.application_ref, c.candidate_id, c.full_name, c.phone_number, c.profile_json, v.*, e.contact_phone AS employer_contact_phone
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       LEFT JOIN employment_employers e ON e.employer_id = v.employer_id
       WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
-        AND c.application_mandate = 1 AND v.status = 'ACTIVE'
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id=a.candidate_id AND c.application_mandate=1
+            AND c.consent_revoked_at IS NULL
+        )
+        AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
+        AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         AND (? IS NULL OR a.application_id = ?)
       ORDER BY a.created_at ASC LIMIT ?
-    `).bind(now(), applicationId, applicationId, limit).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
     for (const row of applicationRows.results || []) {
       if (!this.applicationAdapter?.submitApplication) { result.waitingForApplicationIntegration++; continue; }
 
@@ -973,15 +1156,17 @@ export class EmploymentJourneyEngine {
         WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
           AND EXISTS (
             SELECT 1 FROM employment_candidates
-            WHERE candidate_id=employment_applications.candidate_id AND application_mandate=1
+            WHERE candidate_id=employment_applications.candidate_id
+              AND application_mandate=1 AND consent_revoked_at IS NULL
           )
           AND EXISTS (
             SELECT 1 FROM employment_vacancies v
             WHERE v.vacancy_id=employment_applications.vacancy_id
               AND v.status='ACTIVE' AND v.source_verified=1
               AND (v.expires_at IS NULL OR v.expires_at > ?)
+              AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
           )
-      `).bind(claimedAt, row.application_id, claimedAt).run();
+      `).bind(claimedAt, row.application_id, claimedAt, claimedAt - LEVER_SOURCE_FRESHNESS_MS).run();
       if (Number(claim.meta?.changes || 0) !== 1) {
         // If the vacancy went stale after selection, close this approved queue
         // item instead of leaving it silently stranded or attempting submission.
@@ -1045,6 +1230,43 @@ export class EmploymentJourneyEngine {
           ).run();
         }
         result.applicationsSubmitted++;
+      } else if (submitted?.status === 'EXTERNAL_APPLICATION_REQUIRED' && submitted.externalUrl) {
+        // Public vacancy discovery does not imply ATS submission access. Keep
+        // the approved application alive and give the candidate a direct,
+        // honest hand-off instead of recording a false submission failure.
+        const waitingAt = now();
+        const waiting = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', updated_at=?
+          WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+        `).bind(waitingAt, row.application_id).run();
+        if (Number(waiting.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'EXTERNAL_APPLICATION_ACTION_REQUIRED',
+            'No authorised employer ATS connection is available. Candidate was given the employer application link; no application was submitted by mrAI.',
+            submitted.externalUrl
+          );
+          if (notifyCandidate) {
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              SELECT ?, ?, ?, 'EXTERNAL_APPLICATION_ACTION_REQUIRED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_applications a
+                JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+                WHERE a.application_id=? AND a.status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'
+                  AND a.approval_status='APPROVED' AND c.application_mandate=1
+                  AND c.consent_revoked_at IS NULL
+              )
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\\n\\nWhen finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
+              waitingAt, waitingAt, row.application_id
+            ).run();
+          }
+          result.applicationsAwaitingExternalAction = (result.applicationsAwaitingExternalAction || 0) + 1;
+        }
       } else if (submitted?.uncertain === true) {
         // Provider may have accepted the request but the response was lost.
         // Remove it from the automatic queue to prevent duplicate applications.
@@ -1058,6 +1280,18 @@ export class EmploymentJourneyEngine {
             : 'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
           null
         );
+        if (notifyCandidate) {
+          const noticeAt = now();
+          await this.db.prepare(`
+            INSERT INTO employment_candidate_notifications
+              (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+            VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?)
+          `).bind(
+            id('candidate_notification'), row.application_id, row.candidate_id,
+            `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. I have marked it for checking and will not retry automatically.`,
+            noticeAt, noticeAt
+          ).run();
+        }
         await this.reflectApplicationOutcome(row, 'OUTCOME_UNCERTAIN', { status: submitted?.status || 'SUBMISSION_UNCERTAIN' });
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
@@ -1109,6 +1343,18 @@ export class EmploymentJourneyEngine {
             `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
             null
           );
+          if (notifyCandidate) {
+            const noticeAt = now();
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?)
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `Your application for ${row.title} at ${row.company_name} was not submitted. The employer system did not confirm receipt. No automatic retry will be made. You can check the application status in WhatsApp by sending *MY JOB APPLICATIONS*.`,
+              noticeAt, noticeAt
+            ).run();
+          }
           await this.reflectApplicationOutcome(row, 'DEFINITE_FAILURE', { status: failureStatus });
           result.applicationsFailed = (result.applicationsFailed || 0) + 1;
           result.lastApplicationStatus = failureStatus;

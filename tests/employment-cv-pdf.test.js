@@ -288,21 +288,28 @@ test('employment interview selects distinct professional paths across HR, procur
   const profiles = [
     ['HR Manager', /workforce size|employee groups/i],
     ['Procurement Specialist', /categories, materials, services/i],
-    ['University Lecturer', /subject, discipline, modules/i],
-    ['Marketing Manager', /Which products, services, brands/i],
+    ['University Lecturer', /subject, discipline or modules/i],
+    ['Marketing Manager', /Which products, services (?:or )?brands/i],
     ['Financial Analyst', /financial-analysis area/i],
-    ['Accountant', /accounting area/i],
+    ['Accountant', /area of accounting/i],
     ['Registered Nurse', /healthcare setting/i],
-    ['Attorney', /legal practice areas/i],
+    ['Attorney', /area of law/i],
     ['Project Manager', /projects or programmes/i],
     ['Supply Chain Manager', /logistics, transport/i],
     ['Software Developer', /IT specialism/i],
     ['Electrician', /trade or technical specialisation/i],
     ['Hotel Operations Manager', /hospitality environment/i],
-    ['Renewable Energy Project Developer', /energy or environmental field/i]
+    ['Renewable Energy Project Developer', /energy or environmental field/i],
+    ['Investigative Journalist', /media format/i],
+    ['Market Research Analyst', /type of research/i],
+    ['Academic Dean', /type of institution/i],
+    ['Factory Machine Operator', /factory or plant/i],
+    ['Production Supervisor', /factory or plant/i],
+    ['Wellness Coach', /wellness service/i],
+    ['Registered Dietitian', /healthcare setting/i]
   ];
   for (const [targetRole, expected] of profiles) {
-    const index = ['HR Manager','Procurement Specialist','University Lecturer','Marketing Manager','Financial Analyst','Accountant','Registered Nurse','Attorney','Project Manager','Supply Chain Manager','Software Developer','Electrician','Hotel Operations Manager','Renewable Energy Project Developer'].includes(targetRole) ? 0 : 3;
+    const index = 0;
     const state = { data: { targetRole, workHistoryInterview: { index, answers: {} } } };
     assert.match(getWorkHistoryInterviewQuestion(state), expected, targetRole);
   }
@@ -589,12 +596,12 @@ test('employment interview covers fitness, property, sport, technology and a bro
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const profiles = [
     ['Personal Trainer', /fitness role/i],
-    ['Property Portfolio Manager', /property type and portfolio/i],
+    ['Property Portfolio Manager', /property did you manage/i],
     ['Sports Coach', /sport, code, discipline/i],
     ['Product Manager', /technology field/i],
     ['Real Estate Agent', /property market/i],
     ['Quantity Surveyor', /construction sector/i],
-    ['Production Manager', /manufacturing sector/i],
+    ['Production Manager', /factory or plant/i],
     ['Laboratory Scientist', /scientific discipline/i],
     ['Social Worker', /social-care setting/i],
     ['Security Manager', /security environment/i],
@@ -617,7 +624,7 @@ test('open occupational interview supports hybrid roles and formal, informal and
   assert.match(getWorkHistoryInterviewQuestion(hybrid), /IT specialism/i);
   const hybridState = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 1, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(hybridState), /How was this work arranged/i);
-  const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 12, answers: {} } } };
+  const secondProfessionModule = { data: { targetRole: 'Sports Data Analyst', workHistoryInterview: { index: 19, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(secondProfessionModule), /sport, code, discipline/i);
   const roleState = { data: { targetRole: 'Community Drone Mapping Specialist', workHistoryInterview: { index: 3, answers: {} } } };
   assert.match(getWorkHistoryInterviewQuestion(roleState), /Community Drone Mapping Specialist/i);
@@ -714,7 +721,7 @@ test('broad responsibility answers are broken into separate stock, HR and sales 
 });
 
 
-test('work-history questions always show concrete answer options and options requests do not advance', async () => {
+test('work-history questions stay short and options requests do not advance', async () => {
   const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const engine = new JobSeekerOnboardingEngine(null);
   const id = '27820000081';
@@ -725,9 +732,11 @@ test('work-history questions always show concrete answer options and options req
     } }
   });
   const before = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(before), /Examples\/options: ordering; receiving; stock counts/i);
+  assert.match(getWorkHistoryInterviewQuestion(before), /^Work experience: Which stock duties did you personally handle\?/i);
+  assert.doesNotMatch(getWorkHistoryInterviewQuestion(before), /Examples\/options|choose any that apply|main tasks you personally performed/i);
   const response = await engine.handleJobSeekerMessage(id, 'Give me options');
-  assert.match(response.text, /Examples\/options: ordering; receiving; stock counts/i);
+  assert.match(response.text, /^Work experience: Which stock duties did you personally handle\?/i);
+  assert.doesNotMatch(response.text, /Examples\/options|choose any that apply/i);
   const after = await engine.getOnboardingState(id);
   assert.equal(after.data.workHistoryInterview.index, 0);
   assert.equal(after.data.workHistoryInterview.answers.stockManagement, undefined);
@@ -739,7 +748,7 @@ test('store manager answers mentioning HR duties do not select the HR specialist
     data: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'I supervised stock, checked HR issues and tracked daily sales.',
-      workHistoryInterview: { index: 23, answers: {} }
+      workHistoryInterview: { index: 99, answers: {} }
     }
   };
   assert.equal(getWorkHistoryInterviewQuestion(state), null);
@@ -825,14 +834,14 @@ test('Store Manager interview options stay practical and role-specific', async (
       { field: 'departmentAndProducts', prompt: 'Which department or product areas did you look after?' }
     ] }
   } });
-  assert.match(department, /grocery; fresh produce; liquor; general merchandise/i);
+  assert.match(department, /grocery[\s\S]*fresh produce[\s\S]*liquor[\s\S]*general merchandise/i);
   const accounts = getWorkHistoryInterviewQuestion({ data: {
     targetRole: 'Store Manager',
     workHistoryInterview: { index: 0, answers: {}, questions: [
       { field: 'accountManagement', prompt: 'Which wholesale account duties did you handle?' }
     ] }
   } });
-  assert.match(accounts, /quotations; bulk orders; customer discounts; credit accounts/i);
+  assert.match(accounts, /quotations[\s\S]*bulk orders[\s\S]*customer discounts[\s\S]*credit accounts/i);
   assert.doesNotMatch(department + accounts, /HRIS|ATS|succession planning|executives did you advise/i);
 });
 
@@ -1039,4 +1048,627 @@ test('onboarding stores candidate-declared education and availability without cl
   await engine.handleJobSeekerMessage('27820000103', 'Immediately available');
   state = await engine.getOnboardingState('27820000103');
   assert.equal(state.data.availability, 'Immediately available');
+});
+
+
+test('sales interview asks each stage separately instead of bundling the sales cycle', async () => {
+  const { getWorkHistoryQuestions, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = { data: { targetRole: 'Sales Representative' } };
+  const questions = getWorkHistoryQuestions(state);
+  const fields = questions.map(item => item.field);
+  assert.ok(questions.length <= 12, 'sales interview asks its distinct evidence questions one at a time');
+  const stages = ['salesProspecting', 'salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
+  for (const field of stages) assert.ok(fields.includes(field), `missing separate sales stage: ${field}`);
+  assert.equal(fields.includes('salesCycle'), false);
+  const first = getWorkHistoryInterviewQuestion({ data: {
+    targetRole: 'Sales Representative',
+    workHistoryInterview: { index: fields.indexOf('salesProspecting'), questions, answers: {} }
+  } });
+  assert.match(first, /identify and approach potential customers/i);
+  assert.doesNotMatch(first, /qualification|presentations|proposals|negotiation|closing|account growth/i);
+  assert.doesNotMatch(first, /Examples\/options|choose any that apply/i);
+});
+
+test('work-history questions offer numbered choices while keeping free-text answers available', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const state = { data: { workHistoryInterview: {
+    index: 0,
+    answers: {},
+    questions: [{ field: 'stockManagement', prompt: 'Which stock duties did you personally handle?' }]
+  } } };
+  const prompt = getWorkHistoryInterviewQuestion(state);
+  assert.match(prompt, /1\. ordering/i);
+  assert.match(prompt, /3\. stock counts/i);
+  assert.match(prompt, /type your own answer/i);
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000159';
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: { targetRole: 'Retail Store Manager', workHistoryInterview: {
+      index: 0, answers: {}, questions: [{ field: 'stockManagement', prompt: 'Which stock duties did you personally handle?' }]
+    } }
+  });
+  await engine.handleJobSeekerMessage(id, '1,3');
+  const saved = await engine.getOnboardingState(id);
+  assert.equal(saved.data.workHistoryInterview.answers.stockManagement, 'ordering; stock counts');
+});
+
+test('compound work-history questions are not misleadingly presented as yes-no', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'supplierManagement', prompt: 'Did you negotiate supplier prices, check invoices, and follow up deliveries? What could you approve?' }]
+  } } });
+  assert.doesNotMatch(prompt, /1\. Yes\n2\. No/);
+  assert.match(prompt, /type your own answer/i);
+});
+
+test('sales interview separates product, customer, proposal and results details', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const questions = getWorkHistoryQuestions({ data: { targetRole: 'Sales Manager' } });
+  const fields = questions.map(item => item.field);
+  for (const field of ['salesProducts', 'salesCustomers', 'salesProposals', 'salesResults', 'salesResultsPeriod']) {
+    assert.ok(fields.includes(field), `missing separate sales question: ${field}`);
+  }
+  const byField = Object.fromEntries(questions.map(item => [item.field, item.prompt]));
+  assert.doesNotMatch(byField.salesProducts, /\b(and|who)\b/i);
+  assert.doesNotMatch(byField.salesCustomers, /\b(and|what)\b/i);
+  assert.match(byField.salesProposals, /prepare quotations or proposals/i);
+  assert.ok(!fields.includes('salesProposalDetails'), 'proposal details should be conditional on a YES answer');
+  assert.doesNotMatch(byField.salesResults, /\b(and|over what period)\b/i);
+});
+
+test('sales prospecting questions offer relevant options without restricting free text', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'salesProspecting', prompt: 'How did you identify and approach prospective customers?' }]
+  } } });
+  assert.match(prompt, /cold calling/i);
+  assert.match(prompt, /networking/i);
+  assert.match(prompt, /type your own answer/i);
+});
+
+test('genuinely closed work-history questions show yes-no choices', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'pdp', prompt: 'Do you currently hold a valid PDP?' }]
+  } } });
+  assert.match(prompt, /1\. Yes/);
+  assert.match(prompt, /2\. No/);
+  assert.match(prompt, /3\. Not sure/);
+  assert.match(prompt, /type your own answer/i);
+});
+
+test('profession-specific interviews retain relevant questions beyond the old nine-question cap', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const retail = getWorkHistoryQuestions({ data: { targetRole: 'Retail Store Manager' } });
+  const fields = retail.map(item => item.field);
+  assert.ok(retail.length > 10, 'retail bank must not be silently truncated');
+  for (const field of ['salesTargets', 'grossMargin', 'stockManagement', 'supplierManagement', 'financialControls', 'peopleManagement', 'decisionAuthority']) {
+    assert.ok(fields.includes(field), `missing relevant retail evidence question: ${field}`);
+  }
+  assert.equal(fields.some(field => field.startsWith('hr')), false, 'routine staff duties must not add a separate HR profession bank');
+});
+
+test('a saved interview longer than twelve questions is not treated as corrupt by length alone', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000158';
+  const questions = Array.from({ length: 57 }, (_, index) => ({
+    field: `validQuestion${index}`,
+    prompt: `Relevant saved question ${index + 1}?`
+  }));
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: {
+      targetRole: 'Retail Store Manager',
+      workHistoryInterview: { index: 3, answers: { validQuestion0: 'Captured answer' }, questions }
+    }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.match(response.text, /Relevant saved question 4/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.questions.length, 57);
+  assert.equal(state.data.workHistoryInterview.index, 3);
+  assert.equal(state.data.workHistoryInterview.answers.validQuestion0, 'Captured answer');
+});
+
+test('natural-language job search recognises punctuation and extracts the requested role', async () => {
+  const { isDeterministicJobSearchRequest, getJobSearchTargetRole } = await import('../src/employment/jobOnboarding.js');
+  const message = 'Find me a job as a drone. specialist pilot';
+  assert.equal(isDeterministicJobSearchRequest(message), true);
+  assert.equal(getJobSearchTargetRole(message), 'drone specialist pilot');
+});
+
+
+test('legacy 57-question sales interview is reduced to pending role-specific questions', async () => {
+  const { JobSeekerOnboardingEngine, getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000157';
+  const questions = Array.from({ length: 57 }, (_, index) => ({
+    field: index === 50 ? 'salesCycle' : `legacyQuestion${index}`,
+    prompt: index === 50
+      ? 'Describe your sales cycle: prospecting, qualification, presentations, proposals, negotiation, closing and account growth.'
+      : `Unrelated legacy question ${index + 1}?`
+  }));
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: {
+      targetRole: 'Sales Representative',
+      workHistoryInterview: {
+        index: 50,
+        answers: { salesMarket: 'I sold industrial equipment to businesses.' },
+        questions
+      }
+    }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.match(response.text, /How did you identify and approach potential customers\?/i);
+  assert.doesNotMatch(response.text, /sales cycle|prospecting, qualification|legacy question/i);
+  const state = await engine.getOnboardingState(id);
+  assert.ok(state.data.workHistoryInterview.questions.length >= 10);
+  assert.equal(state.data.workHistoryInterview.answers.salesMarket, 'I sold industrial equipment to businesses.');
+  assert.equal(state.data.workHistoryInterview.index, 0);
+});
+
+
+test('legal assistant, lecturer and laboratory interviews use distinct focused questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    {
+      role: 'Legal Assistant',
+      required: ['legalPracticeArea', 'legalJurisdiction', 'legalClientTypes', 'legalMatterTypes', 'legalResearch', 'legalDrafting', 'legalSystems', 'legalCredentials', 'legalAuthority', 'legalSupervision']
+    },
+    {
+      role: 'University Lecturer',
+      required: ['academicDiscipline', 'academicModules', 'academicLevels', 'teachingLoad', 'teachingHours', 'curriculumDesign', 'assessmentDesign', 'assessmentMarking', 'assessmentModeration', 'research', 'academicAuthority']
+    },
+    {
+      role: 'Laboratory Technician',
+      required: ['scienceDiscipline', 'scienceSetting', 'scienceMethods', 'scienceEquipment', 'scienceCalibration', 'scienceQuality', 'scienceSafety', 'scienceDataCollection', 'scienceDataAnalysis', 'scienceDataReporting', 'scienceCredentials']
+    }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('healthcare, accounting, IT and project-management interviews separate distinct evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Registered Nurse', required: ['healthcareSetting', 'healthcareDiscipline', 'patientGroup', 'clinicalScope', 'clinicalCaseload', 'clinicalResponsibilities', 'clinicalStandards', 'infectionControl', 'patientSafety', 'clinicalAuthority', 'clinicalSupervision'] },
+    { role: 'Accountant', required: ['accountingScope', 'accountingEntities', 'accountingVolume', 'accountingProcesses', 'accountingClose', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingAudit', 'accountingControls', 'accountingAuthority', 'accountingSignoff'] },
+    { role: 'IT Support Specialist', required: ['itSpecialism', 'itEnvironment', 'itUsers', 'itInfrastructure', 'itProjects', 'itProjectRole', 'itTools', 'itTicketing', 'itSecurity', 'itBackupRecovery', 'itAuthority', 'itChangeApproval'] },
+    { role: 'Project Manager', required: ['pmProjectPortfolio', 'pmIndustry', 'pmProjectScale', 'pmLifecycle', 'pmBudget', 'pmSchedule', 'pmResources', 'pmRisk', 'pmIssues', 'pmChange', 'pmTeam', 'pmVendors', 'pmAuthority', 'pmApproval'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('engineering, architecture, procurement, marketing, education, trades, logistics and social-care interviews retain focused specialist evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Civil Engineer', required: ['engineeringDiscipline', 'engineeringSpecialisation', 'projectPurpose', 'projectRole', 'technicalDesign', 'engineeringStandards', 'technicalAuthority', 'technicalSignoff', 'engineeringRegistration'] },
+    { role: 'Architectural Technologist', required: ['architectureTitle', 'architectureStatus', 'projectTypes', 'designStages', 'designDocuments', 'buildingCodes', 'planningApprovals', 'contractAdministration', 'sacapStatus'] },
+    { role: 'Procurement Officer', required: ['procurementCategory', 'procurementSpend', 'supplierCount', 'sourcingDocuments', 'bidEvaluation', 'supplierPerformance', 'contractAuthority', 'procurementApproval'] },
+    { role: 'Marketing Manager', required: ['marketingPortfolio', 'marketingAudience', 'marketingStrategy', 'marketingChannels', 'marketingBudget', 'marketingCampaigns', 'marketingMetrics', 'marketingApproval'] },
+    { role: 'School Teacher', required: ['educationLevel', 'educationSubjects', 'educationGrades', 'lessonPlanning', 'curriculum', 'educationAssessment', 'marking', 'inclusiveLearning', 'teacherRegistration'] },
+    { role: 'Electrician', required: ['tradeSpecialism', 'authorisedWork', 'tradeProjects', 'tradeTools', 'tradeStandards', 'tradeQuoting', 'tradeQuality', 'tradeAuthority'] },
+    { role: 'Logistics Manager', required: ['logisticsOperation', 'logisticsVolume', 'fleetScale', 'warehouseScale', 'planningDispatch', 'logisticsSystems', 'logisticsKpis', 'logisticsApproval'] },
+    { role: 'Social Worker', required: ['careSetting', 'careClientGroups', 'careCaseload', 'careAssessments', 'carePlans', 'careSafeguarding', 'mandatoryReporting', 'careCredentials', 'careSupervision'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('retail, HR, finance, hospitality, fitness, property, sports and technology interviews use focused questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Retail Store Manager', required: ['departmentAndProducts', 'customerSegments', 'teamAndLeadership', 'directReports', 'salesTargets', 'targetPeriod', 'commercialTurnover', 'grossMargin', 'stockManagement', 'supplierManagement', 'financialControls', 'accountManagement', 'decisionAuthority'] },
+    { role: 'HR Manager', required: ['hrWorkforceScope', 'hrSites', 'hrRecruitment', 'hrRecruitmentVolume', 'hrEmployeeRelations', 'hrCaseAuthority', 'hrLabourLaw', 'hrSystems', 'hrAdvisory', 'hrApproval'] },
+    { role: 'Financial Analyst', required: ['financeDomain', 'financeOutputs', 'financialModels', 'modelMethods', 'financialStatements', 'financialRatios', 'budgeting', 'forecasting', 'varianceAnalysis', 'riskMethodology', 'financeAuthority'] },
+    { role: 'Hotel Manager', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityVolume', 'hospitalityEvents', 'hospitalitySystems', 'hospitalityTeam', 'hospitalityFoodSafety', 'hospitalityBudget', 'hospitalityCostControl'] },
+    { role: 'Personal Trainer', required: ['fitnessSpecialism', 'fitnessClientGroups', 'fitnessAssessment', 'fitnessProgramming', 'fitnessMethods', 'fitnessSafety', 'fitnessReferrals', 'fitnessCredentials', 'fitnessAuthority'] },
+    { role: 'Property Manager', required: ['propertyType', 'propertyPortfolio', 'tenantOnboarding', 'propertyInspections', 'rentCollection', 'arrears', 'propertyBudgets', 'maintenanceCoordination', 'propertyCompliance', 'propertyAuthority'] },
+    { role: 'Sports Coach', required: ['sportsDiscipline', 'sportsLevel', 'sportsRole', 'sportsParticipants', 'sportsProgramme', 'sportsPerformance', 'sportsSafeguarding', 'sportsCredentials', 'sportsFinalAuthority'] },
+    { role: 'Technology Product Manager', required: ['technologyDomain', 'technologyProducts', 'technologyUsers', 'technologyLifecycle', 'technologyRequirements', 'technologyDesign', 'technologyStack', 'technologyTesting', 'technologyDeployment', 'technologySecurity', 'technologyApproval'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('real-estate, construction, manufacturing, security, administration, creative, agriculture, banking and energy interviews retain distinct evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Estate Agent', required: ['realEstateMarket', 'realEstatePropertyTypes', 'realEstateLeadGeneration', 'realEstateQualification', 'realEstateViewings', 'realEstateTransactions', 'realEstateCompliance', 'realEstateCredentials'] },
+    { role: 'Construction Site Manager', required: ['constructionSector', 'constructionProjectTypes', 'constructionScope', 'constructionRole', 'constructionPlanning', 'constructionSubcontractors', 'constructionCertificates', 'constructionSafety', 'constructionAuthority'] },
+    { role: 'Production Manager', required: ['manufacturingSector', 'manufacturingProducts', 'manufacturingProcess', 'manufacturingScale', 'manufacturingResponsibilities', 'manufacturingSystems', 'manufacturingQuality', 'manufacturingMetrics', 'manufacturingAuthority'] },
+    { role: 'Security Officer', required: ['securityEnvironment', 'securitySites', 'securityDuties', 'securityIncidentResponse', 'securitySystems', 'securityProcedures', 'securityCredentials', 'securityAuthority'] },
+    { role: 'Administrative Assistant', required: ['adminIndustry', 'adminDepartment', 'adminWorkload', 'adminScheduling', 'adminCorrespondence', 'adminDataCapture', 'adminSystems', 'adminAccuracy', 'adminAuthority'] },
+    { role: 'Graphic Designer', required: ['creativeDiscipline', 'creativeSpecialism', 'creativePortfolio', 'creativeContribution', 'creativeTools', 'creativeBriefs', 'creativeRevisions', 'creativeRights'] },
+    { role: 'Farm Manager', required: ['agriSector', 'agriOperation', 'agriScale', 'agriCrops', 'agriLivestock', 'agriOperations', 'agriMachinery', 'agriCompliance', 'agriAuthority'] },
+    { role: 'Banking Consultant', required: ['financialServicesArea', 'financialServicesClients', 'financialServicesVolumes', 'financialServicesTasks', 'financialServicesSystems', 'financialServicesCompliance', 'financialServicesCredentials', 'financialServicesApproval'] },
+    { role: 'Renewable Energy Technician', required: ['energyDomain', 'energyAssets', 'energyProjects', 'energyResponsibilities', 'energyOperations', 'energyMaintenance', 'energyMonitoring', 'energyStandards', 'energyCredentials'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('general fallback interview asks focused questions and preserves unique fields', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const questions = getWorkHistoryQuestions({ data: { targetRole: 'Operations Assistant' } });
+  const fields = questions.map(item => item.field);
+  for (const field of ['employerAndTitle', 'dates', 'workEnvironment', 'department', 'coreResponsibilities', 'personalTasks', 'toolsAndSystems', 'independentWork', 'decisionAuthority', 'approvalLimits', 'achievements', 'achievementEvidence']) {
+    assert.ok(fields.includes(field), `general fallback is missing ${field}`);
+  }
+  assert.equal(new Set(fields).size, fields.length);
+});
+
+
+
+test('travel and tourism has a dedicated interview path separate from hospitality', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const travel = getWorkHistoryQuestions({ data: { targetRole: 'Travel Consultant' } });
+  const travelFields = travel.map(item => item.field);
+  for (const field of ['travelTourismSetting', 'travelTourismRole', 'travelTourismServices', 'travelTourismSystems', 'travelTourismItineraries', 'travelTourismTicketing', 'travelTourismDisruptions', 'travelTourismSales', 'travelTourismOutcomes']) {
+    assert.ok(travelFields.includes(field), `travel and tourism interview is missing ${field}`);
+  }
+  assert.equal(travelFields.some(field => field.startsWith('hospitality')), false, 'travel consultant must not be routed into the hospitality bank');
+
+  const tourGuide = getWorkHistoryQuestions({ data: { targetRole: 'Tour Guide' } }).map(item => item.field);
+  assert.ok(tourGuide.includes('travelTourismGuiding'), 'tour guides need destination and group-specific questions');
+
+  const hotel = getWorkHistoryQuestions({ data: { targetRole: 'Hotel Manager' } }).map(item => item.field);
+  assert.ok(hotel.includes('hospitalitySetting'), 'hotel managers must retain the hospitality bank');
+  assert.equal(hotel.some(field => field.startsWith('travelTourism')), false, 'hotel management must not be routed into travel tourism');
+});
+
+
+test('marine, aviation and economics roles use dedicated specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Marine Operations Officer', required: ['marineSector', 'marineRole', 'marineVessel', 'marineOperations', 'marineSafety', 'marineCompliance', 'marineCredentials', 'marineAuthority'] },
+    { role: 'Commercial Pilot', required: ['aviationSector', 'aviationRole', 'aviationAircraft', 'aviationOperations', 'aviationSafety', 'aviationCompliance', 'aviationCredentials', 'aviationAuthority'] },
+    { role: 'Economist', required: ['economicsField', 'economicsRole', 'economicsMethods', 'economicsData', 'economicsTools', 'economicsModels', 'economicsOutputs', 'economicsCredentials'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('marine and aviation technical roles can retain their engineering specialist path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const marineEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Marine Engineer' } }).map(item => item.field);
+  assert.ok(marineEngineer.includes('marineSector'));
+  assert.ok(marineEngineer.includes('engineeringDiscipline'));
+  const aircraftEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Aircraft Engineer' } }).map(item => item.field);
+  assert.ok(aircraftEngineer.includes('aviationSector'));
+  assert.ok(aircraftEngineer.includes('engineeringDiscipline'));
+});
+
+test('science and accounting retain their existing dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const science = getWorkHistoryQuestions({ data: { targetRole: 'Research Scientist' } }).map(item => item.field);
+  for (const field of ['scienceDiscipline', 'scienceMethods', 'scienceEquipment', 'scienceDataAnalysis', 'scienceCredentials']) assert.ok(science.includes(field));
+  const accounting = getWorkHistoryQuestions({ data: { targetRole: 'Accountant' } }).map(item => item.field);
+  for (const field of ['accountingScope', 'accountingProcesses', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingSignoff']) assert.ok(accounting.includes(field));
+});
+
+
+test('safety, mining, infrastructure, NGO, domestic work, government and general-worker roles have dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Occupational Health and Safety Officer', required: ['safetySector', 'safetyRole', 'safetyRiskAssessments', 'safetyInspections', 'safetyIncidents', 'safetyLegal', 'safetyAudits', 'safetyCredentials', 'safetyAuthority'] },
+    { role: 'Underground Miner', required: ['miningOperation', 'miningCommodity', 'miningRole', 'miningEquipment', 'miningMethods', 'miningSafety', 'miningCompliance', 'miningCredentials'] },
+    { role: 'Mining Engineer', required: ['miningOperation', 'miningSafety', 'engineeringDiscipline', 'technicalAuthority'] },
+    { role: 'Infrastructure Project Officer', required: ['infrastructureType', 'infrastructureRole', 'infrastructureLifecycle', 'infrastructureProjects', 'infrastructureDelivery', 'infrastructureCompliance', 'infrastructureOutcomes'] },
+    { role: 'NGO Programme Officer', required: ['ngoMission', 'ngoRole', 'ngoProgramme', 'ngoBeneficiaries', 'ngoProjectCycle', 'ngoFunding', 'ngoMonitoring', 'ngoSafeguarding'] },
+    { role: 'Domestic Worker', required: ['domesticSetting', 'domesticRole', 'domesticDuties', 'domesticRoutine', 'domesticSafety', 'domesticReferences'] },
+    { role: 'Municipal Administrator', required: ['governmentSphere', 'governmentDepartment', 'governmentRole', 'governmentMandate', 'governmentPolicy', 'governmentSystems', 'governmentAuthority'] },
+    { role: 'General Worker', required: ['workerEnvironment', 'workerRole', 'workerTasks', 'workerTools', 'workerPhysicalWork', 'workerSafety', 'workerShifts'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('sector and profession paths combine for hybrid public-sector, NGO and infrastructure roles', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const publicAccountant = getWorkHistoryQuestions({ data: { targetRole: 'Municipal Accountant' } }).map(item => item.field);
+  assert.ok(publicAccountant.includes('governmentSphere'));
+  assert.ok(publicAccountant.includes('accountingProcesses'));
+
+  const ngoSocialWorker = getWorkHistoryQuestions({ data: { targetRole: 'NGO Social Worker' } }).map(item => item.field);
+  assert.ok(ngoSocialWorker.includes('ngoMission'));
+  assert.ok(ngoSocialWorker.includes('careAssessments'));
+
+  const infrastructureEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Civil Infrastructure Engineer' } }).map(item => item.field);
+  assert.ok(infrastructureEngineer.includes('infrastructureType'));
+  assert.ok(infrastructureEngineer.includes('engineeringDiscipline'));
+});
+
+
+test('leisure, outdoor, lifestyle, care, entertainment and educational roles use dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Leisure Centre Manager', required: ['leisureSetting', 'leisureRole', 'leisureActivities', 'leisureSafety', 'leisureFacilities', 'leisureResults'] },
+    { role: 'Adventure Guide', required: ['outdoorEnvironment', 'outdoorRole', 'outdoorPlanning', 'outdoorRisk', 'outdoorEmergencies', 'outdoorCredentials'] },
+    { role: 'Personal Stylist', required: ['lifestyleService', 'lifestyleRole', 'lifestyleNeeds', 'lifestyleDelivery', 'lifestylePrivacy'] },
+    { role: 'Home-Based Care Worker', required: ['careSetting', 'careRole', 'careNeeds', 'careDuties', 'careSafety', 'careAuthority'] },
+    { role: 'Theatre Stage Manager', required: ['entertainmentFormat', 'entertainmentRole', 'entertainmentProduction', 'entertainmentTechnical', 'entertainmentSafety'] },
+    { role: 'Vocational Training Facilitator', required: ['educationalSetting', 'educationalRole', 'educationalProgramme', 'educationalDelivery', 'educationalAssessment'] },
+    { role: 'ECD Practitioner', required: ['educationalSetting', 'educationalRole', 'careSetting', 'careDuties'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('leisure, outdoor and entertainment roles remain separate from unrelated hospitality paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const leisure = getWorkHistoryQuestions({ data: { targetRole: 'Recreation Centre Supervisor' } }).map(item => item.field);
+  assert.ok(leisure.includes('leisureSetting'));
+  const outdoor = getWorkHistoryQuestions({ data: { targetRole: 'Wilderness Guide' } }).map(item => item.field);
+  assert.ok(outdoor.includes('outdoorEnvironment'));
+  const entertainment = getWorkHistoryQuestions({ data: { targetRole: 'Theatre Production Manager' } }).map(item => item.field);
+  assert.ok(entertainment.includes('entertainmentFormat'));
+});
+
+
+test('fashion, beauty, personal care, automotive, animal, home and garden roles use dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Fashion Buyer', required: ['fashionSector', 'fashionRole', 'fashionRange', 'fashionSourcing', 'fashionMerchandising'] },
+    { role: 'Beauty Therapist', required: ['beautySetting', 'beautyRole', 'beautyTreatments', 'beautyHygiene', 'beautyContraindications', 'beautyTraining'] },
+    { role: 'Hairdresser', required: ['personalCareSetting', 'personalCareRole', 'personalCareServices', 'personalCareHygiene'] },
+    { role: 'Automotive Mechanic', required: ['automotiveSector', 'automotiveRole', 'automotiveDiagnostics', 'automotiveWork', 'automotiveSafety', 'tradeSpecialism'] },
+    { role: 'Veterinary Nurse', required: ['animalSetting', 'animalRole', 'animalCare', 'animalHealth', 'animalWelfare'] },
+    { role: 'Interior Designer', required: ['homeSector', 'homeRole', 'homeAssessment', 'homePlanning', 'homeMaterials'] },
+    { role: 'Landscaper', required: ['gardenSetting', 'gardenRole', 'gardenPlants', 'gardenTasks', 'gardenEquipment'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('automotive, home and garden specialist paths combine with relevant technical trades where appropriate', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const mechanic = getWorkHistoryQuestions({ data: { targetRole: 'Automotive Mechanic' } }).map(item => item.field);
+  assert.ok(mechanic.includes('automotiveSector'));
+  assert.ok(mechanic.includes('tradeSpecialism'));
+  const handyman = getWorkHistoryQuestions({ data: { targetRole: 'Home Maintenance Handyman' } }).map(item => item.field);
+  assert.ok(handyman.includes('homeSector'));
+  assert.ok(handyman.includes('homeRole'));
+  const horticulturist = getWorkHistoryQuestions({ data: { targetRole: 'Horticulturist' } }).map(item => item.field);
+  assert.ok(horticulturist.includes('gardenSetting'));
+  assert.ok(horticulturist.includes('agriMethods'));
+});
+
+
+test('contact-centre and BPO roles use a dedicated customer-operations interview path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Call Centre Agent', required: ['contactCentreOperation', 'contactCentreCampaign', 'contactCentreChannels', 'contactCentreVolume', 'contactCentreSystems', 'contactCentreResolution', 'contactCentreEscalation', 'contactCentreTargets', 'contactCentreQuality', 'contactCentreCompliance'] },
+    { role: 'BPO Quality Analyst', required: ['contactCentreOperation', 'contactCentreSystems', 'contactCentreQuality', 'contactCentrePerformance'] },
+    { role: 'Contact Centre Team Leader', required: ['contactCentreSupport', 'contactCentreShift', 'contactCentreOutcomes'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('professional drivers use a dedicated transport and road-safety interview path', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Truck Driver', required: ['driverWorkType', 'driverVehicle', 'driverLicence', 'driverPdp', 'driverRoutes', 'driverDistance', 'driverLoads', 'driverInspections', 'driverSafety', 'driverRecords', 'driverIncidents'] },
+    { role: 'Delivery Driver', required: ['driverWorkType', 'driverPlanning', 'driverCustomerHandling', 'driverPerformance'] },
+    { role: 'Forklift Operator', required: ['driverVehicle', 'driverEquipment', 'driverSafety'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('emergency, telecoms, utilities, religious, corrections, consulting and executive roles use specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Firefighter', required: ['emergencyDiscipline', 'emergencyIncidents', 'emergencyProtocols', 'emergencyEquipment', 'emergencySafety', 'emergencyCredentials'] },
+    { role: 'Paramedic', required: ['emergencyIncidents', 'emergencyMedicalScope', 'emergencyProtocols', 'emergencyRecords'] },
+    { role: 'Fibre Technician', required: ['telecomNetwork', 'telecomWork', 'telecomEquipment', 'telecomFaults', 'telecomFieldSafety'] },
+    { role: 'Water Treatment Operator', required: ['utilityService', 'utilityAssets', 'utilitySystems', 'utilitySafety', 'utilityQuality'] },
+    { role: 'Pastor', required: ['religiousOrganisation', 'religiousResponsibilities', 'religiousPastoral', 'religiousGovernance'] },
+    { role: 'Correctional Officer', required: ['correctionsSetting', 'correctionsDuties', 'correctionsProcedures', 'correctionsSafety', 'correctionsAuthority'] },
+    { role: 'Management Consultant', required: ['consultingDiscipline', 'consultingProblem', 'consultingMethods', 'consultingDeliverables', 'consultingOutcomes'] },
+    { role: 'Chief Financial Officer', required: ['executiveMandate', 'executiveScale', 'executivePnl', 'executiveGovernance', 'executiveDecisions'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('job-seeker onboarding captures employment circumstances, work eligibility and work setting separately', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000181';
+
+  await engine.saveOnboardingState(id, { step: 'EMPLOYMENT_CONTEXT', seekerType: 'GENERAL', data: {} });
+  const contextPrompt = await engine.handleJobSeekerMessage(id, 'I am retrenched and now doing informal and gig work');
+  assert.match(contextPrompt.text, /highest completed school or college qualification/i);
+  let state = await engine.getOnboardingState(id);
+  assert.equal(state.data.employmentContext, 'I am retrenched and now doing informal and gig work');
+
+  await engine.saveOnboardingState(id, { step: 'WORK_ELIGIBILITY', data: {} });
+  const eligibilityPrompt = await engine.handleJobSeekerMessage(id, 'South African citizen');
+  assert.match(eligibilityPrompt.text, /work arrangement/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workEligibility, 'South African citizen');
+
+  await engine.saveOnboardingState(id, { step: 'WORK_MODE', data: {} });
+  const modePrompt = await engine.handleJobSeekerMessage(id, 'Remote or hybrid');
+  assert.match(modePrompt.text, /Which employer types/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workMode, 'Remote or hybrid');
+
+  const employerPrompt = await engine.handleJobSeekerMessage(id, 'Public sector, private companies and international remote roles');
+  assert.match(employerPrompt.text, /practical workplace, interview or access arrangements/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.employerScope, 'Public sector, private companies and international remote roles');
+
+  const adjustmentPrompt = await engine.handleJobSeekerMessage(id, 'Accessible interview venue; no medical details');
+  assert.match(adjustmentPrompt.text, /professional registrations, trade tests/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workAdjustments, 'Accessible interview venue; no medical details');
+
+  const credentialsPrompt = await engine.handleJobSeekerMessage(id, 'Trade test and Code 10');
+  assert.match(credentialsPrompt.text, /When could you start/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.professionalCredentials, 'Trade test and Code 10');
+});
+
+
+test('commercial cleaning, warehouse operations and facilities management have distinct specialist interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Commercial Cleaning Supervisor', required: ['cleaningSetting', 'cleaningScope', 'cleaningMethods', 'cleaningChemicals', 'cleaningStandards', 'cleaningSchedule', 'cleaningInspections', 'cleaningSupervision', 'cleaningSafety', 'cleaningOutcomes'] },
+    { role: 'Warehouse Inventory Controller', required: ['warehouseType', 'warehouseGoods', 'warehouseFlow', 'warehouseVolume', 'warehouseSystems', 'warehouseAccuracy', 'warehouseInventory', 'warehouseDispatch', 'warehouseSafety', 'warehouseAuthority'] },
+    { role: 'Warehouse Manager', required: ['warehouseType', 'warehouseFlow', 'warehouseVolume', 'warehouseSystems', 'warehouseTeam', 'logisticsOperation', 'logisticsKpis'] },
+    { role: 'Facilities Manager', required: ['facilitiesPortfolio', 'facilitiesAssets', 'facilitiesServices', 'facilitiesMaintenance', 'facilitiesContractors', 'facilitiesCompliance', 'facilitiesBudgets', 'facilitiesSystems', 'facilitiesPerformance', 'facilitiesAuthority', 'propertySystems'] },
+    { role: 'Maintenance Coordinator', required: ['facilitiesRole', 'facilitiesMaintenance', 'facilitiesContractors', 'facilitiesIncidents', 'facilitiesOutcomes'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+
+  const domestic = getWorkHistoryQuestions({ data: { targetRole: 'Domestic Worker' } }).map(item => item.field);
+  assert.ok(domestic.includes('domesticDuties'));
+  assert.equal(domestic.some(field => field.startsWith('cleaning')), false, 'domestic work should not be forced through commercial cleaning');
+});
+
+
+test('waste-management role matching and insurance operations have dedicated evidence-led interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Waste Management Supervisor', required: ['wasteSetting', 'wasteStreams', 'wasteProcess', 'wasteScale', 'wasteRecords', 'wasteCompliance', 'wasteSafety', 'wasteEnvironmental', 'wasteTeam', 'wasteAuthority', 'wasteOutcomes'] },
+    { role: 'Recycling Operator', required: ['wasteSetting', 'wasteStreams', 'wasteEquipment', 'wasteSafety', 'wastePerformance'] },
+    { role: 'Insurance Claims Assessor', required: ['insuranceBusiness', 'insuranceClass', 'insuranceClaims', 'insuranceSystems', 'insuranceCompliance', 'insuranceConduct', 'insuranceFraud', 'insuranceAuthority', 'financialServicesTasks'] },
+    { role: 'Short-Term Insurance Broker', required: ['insuranceBusiness', 'insuranceClass', 'insuranceBrokerService', 'insuranceTargets', 'insuranceCredentials', 'insuranceAuthority', 'financialServicesClients'] },
+    { role: 'Insurance Underwriter', required: ['insuranceUnderwriting', 'insuranceProducts', 'insuranceSystems', 'insuranceCompliance', 'insuranceAuthority'] },
+    { role: 'Hotel Receptionist', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityFunctions', 'hospitalitySystems', 'hospitalityServiceStandards'] },
+    { role: 'Housekeeping Supervisor', required: ['hospitalitySetting', 'hospitalityTeam', 'hospitalityScheduling', 'hospitalityServiceStandards'] },
+    { role: 'Food and Beverage Manager', required: ['hospitalitySetting', 'hospitalityPurchasing', 'hospitalityRevenue', 'hospitalityCostControl'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+
+test('informal traders, self-employed workers and freelancers receive relevant experience questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Retail Assistant', employmentContext: 'informal trader; spaza shop', required: ['informalBusinessType', 'informalProducts', 'informalPurchasing', 'informalStock', 'informalSales', 'informalPayments', 'informalRecords', 'informalResults'] },
+    { role: 'Plumber', employmentContext: 'self-employed; own business', required: ['selfEmploymentService', 'selfEmploymentClients', 'selfEmploymentDelivery', 'selfEmploymentFinance', 'selfEmploymentQuality', 'selfEmploymentEvidence', 'tradeSpecialism', 'tradeProjects', 'tradeQuoting'] },
+    { role: 'Graphic Designer', employmentContext: 'freelance and gig work', required: ['freelanceServices', 'freelanceClients', 'freelanceProjects', 'freelanceTools', 'freelanceCommercial', 'freelanceResults'] }
+  ];
+  for (const item of cases) {
+    const fields = getWorkHistoryQuestions({ data: { ...item, targetRole: item.role } }).map(question => question.field);
+    for (const field of item.required) assert.ok(fields.includes(field), `${item.role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${item.role} must not contain duplicate question fields`);
+  }
+});
+
+// Regression coverage for non-formal South African work histories.
+
+test('first-time job seekers are asked about practical evidence before target roles', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+
+  const noExampleId = '27820000071';
+  await engine.saveOnboardingState(noExampleId, {
+    step: 'FIRST_TIME_INTERESTS',
+    seekerType: 'FIRST_TIME',
+    data: {}
+  });
+  let result = await engine.handleJobSeekerMessage(noExampleId, 'I am interested in computers');
+  assert.match(result.text, /Outside formal employment/i);
+  result = await engine.handleJobSeekerMessage(noExampleId, 'No');
+  assert.match(result.text, /Which specific job titles or roles/i);
+  let state = await engine.getOnboardingState(noExampleId);
+  assert.equal(state.data.interests, 'I am interested in computers');
+  assert.equal(state.data.nonFormalExperience, 'No');
+  assert.equal(state.data.nonFormalExperienceExample, '');
+
+  const exampleId = '27820000072';
+  await engine.saveOnboardingState(exampleId, {
+    step: 'FIRST_TIME_INTERESTS',
+    seekerType: 'FIRST_TIME',
+    data: {}
+  });
+  result = await engine.handleJobSeekerMessage(exampleId, 'I enjoy fixing phones');
+  assert.match(result.text, /Outside formal employment/i);
+  result = await engine.handleJobSeekerMessage(exampleId, 'Yes, I repaired phones for neighbours');
+  assert.match(result.text, /Tell me about one example/i);
+  result = await engine.handleJobSeekerMessage(exampleId, 'I diagnosed faults and replaced screens for five neighbours');
+  assert.match(result.text, /Which specific job titles or roles/i);
+  state = await engine.getOnboardingState(exampleId);
+  assert.equal(state.data.nonFormalExperience, 'Yes, I repaired phones for neighbours');
+  assert.equal(state.data.nonFormalExperienceExample, 'I diagnosed faults and replaced screens for five neighbours');
+});
+
+test('first-time candidate CVs include declared practical projects without inventing employment', () => {
+  const cv = buildCv({
+    name: 'First Job Candidate',
+    phone: '27820000000',
+    jobProfile: {
+      targetRole: 'Junior Mobile Phone Technician',
+      nonFormalExperience: 'I repaired phones for neighbours in my community',
+      nonFormalExperienceExample: 'I diagnosed faults and replaced screens for five neighbours'
+    }
+  });
+  assert.match(cv, /PRACTICAL, VOLUNTEER & PROJECT EXPERIENCE/);
+  assert.match(cv, /repaired phones for neighbours/i);
+  assert.match(cv, /diagnosed faults and replaced screens for five neighbours/i);
+  assert.doesNotMatch(cv, /PROFESSIONAL EXPERIENCE|Employer:|Employment dates:/);
 });

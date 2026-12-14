@@ -526,21 +526,16 @@ test('24. PersonalAgent Multi-BA Ownership & Transport Failover Escalation', asy
 test('25. Multi-Dimensional Matching Engine (Jobs, Property, Travel Bundles)', () => {
   const discovery = new NetworkDiscovery();
   const matchingEngine = new AgentMatchingEngine(discovery);
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
 
+  // Legacy network hiring must not invent candidate records. All employment
+  // matches come from source-backed vacancies through EmploymentJourneyEngine.
   const jobsMatch = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
   });
   assert.equal(jobsMatch.vertical, 'JOBS');
-  assert.ok(jobsMatch.matched.length > 0);
-  assert.equal(jobsMatch.matched[0].salaryCents, 500000);
+  assert.deepEqual(jobsMatch.matched, []);
+  assert.equal(jobsMatch.status, 'NO_VERIFIED_MATCHES');
 
   const propMatch = matchingEngine.matchMultiDimensional({
     queryText: '2 bed flat around jhb CBD end Sep kid friendly',
@@ -570,29 +565,29 @@ test('26. Advice Prohibition Rule & Job Matching Monetization', async () => {
   assert.ok(medicalQuery.text.includes('Professional Service Referral Conduit'));
   assert.ok(medicalQuery.text.includes('I do *not* provide direct medical, financial, or legal advice'));
 
-  // Entry level cashier (< R8k/mo) -> R500 flat fee
+  // Phase 1: no employer placement fee at any salary level
   const jobPricingEntry = calculatePricing({
     intentMode: 'JOB_MATCHING',
     goodsSubtotalCents: 500000, // R5,000/mo salary
     rawTransportQuoteCents: 0
   });
-  assert.equal(jobPricingEntry.jobMatchingFeeCents, 50000, 'Entry level cashier must be R500.00 flat placement fee');
+  assert.equal(jobPricingEntry.jobMatchingFeeCents, 0, 'Phase 1 must not charge an employer placement fee');
 
-  // Mid-tier postgraduate (R15,000/mo) -> 8% fee = R1,200 (120,000 cents)
+  // Mid-tier role remains fee-free in Phase 1
   const jobPricingMid = calculatePricing({
     intentMode: 'JOB_MATCHING',
     goodsSubtotalCents: 1500000, // R15,000/mo salary
     rawTransportQuoteCents: 0
   });
-  assert.equal(jobPricingMid.jobMatchingFeeCents, 120000, 'Mid-tier postgraduate must be 8% placement fee = R1,200');
+  assert.equal(jobPricingMid.jobMatchingFeeCents, 0, 'Phase 1 must not charge a mid-tier placement fee');
 
-  // Senior executive (R30,000/mo) -> 12% fee = R3,600 (360,000 cents)
+  // Senior roles also remain fee-free in Phase 1
   const jobPricingSenior = calculatePricing({
     intentMode: 'JOB_MATCHING',
     goodsSubtotalCents: 3000000, // R30,000/mo salary
     rawTransportQuoteCents: 0
   });
-  assert.equal(jobPricingSenior.jobMatchingFeeCents, 360000, 'Senior executive must be 12% placement fee = R3,600');
+  assert.equal(jobPricingSenior.jobMatchingFeeCents, 0, 'Phase 1 must not charge a senior placement fee');
 });
 
 test('27. Dynamic Affiliate Referral Commissions & Buyer Early Escrow Release Override', async () => {
@@ -1073,61 +1068,15 @@ test('37. RSA ID Age Gate Verification & Intelligent Vehicle Sizing', () => {
   assert.equal(heavyVehicle, 'BAKKIE_1TON', 'Heavy load >10kg must upgrade to BAKKIE_1TON');
 });
 
-test('38. Ultra-Superior AI Job Matching & Proactive Candidate Placement', () => {
+test('38. Legacy agent-network hiring returns no matches without a verified candidate directory', () => {
   const matchingEngine = new AgentMatchingEngine();
-  // Explicit synthetic fixtures belong in tests only, never in a live candidate pool.
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_cashier_1', fullName: 'Test Candidate One', phone: '27821112222',
-    role: 'Cashier / Retail Staff', suburb: 'Midrand, Gauteng',
-    location: { lat: -25.998, lng: 28.126 }, qualifications: ['Matric', 'Code 8 Drivers License'],
-    languages: ['English', 'isiZulu', 'Sotho'], experienceYears: 3,
-    hasPoliceClearance: true, referenceRatingStars: 4.9, salaryCents: 500000
-  });
-  matchingEngine.jobEngine.registerCandidate({
-    candidateId: 'test_engineer_2', fullName: 'Test Candidate Two', phone: '27823334444',
-    role: 'Junior Software Engineer / Data Analyst', suburb: 'Rosebank, Johannesburg',
-    location: { lat: -26.145, lng: 28.043 }, qualifications: ['BSc Computer Science', 'Matric', 'Python Certified'],
-    languages: ['English', 'isiXhosa', 'Afrikaans'], experienceYears: 2,
-    hasPoliceClearance: true, referenceRatingStars: 5.0, salaryCents: 1800000
-  });
-
-  // 1. Match Cashiers (< 5km Proximity Priority)
-  const cashierMatches = matchingEngine.matchMultiDimensional({
+  const result = matchingEngine.matchMultiDimensional({
     queryText: 'Cashier Midrand',
     filters: { vertical: 'JOBS' }
   });
-
-  assert.equal(cashierMatches.vertical, 'JOBS');
-  assert.ok(cashierMatches.matched.length > 0);
-
-  const topMatch = cashierMatches.matched[0];
-  assert.ok(topMatch.title.includes('Cashier'));
-  assert.ok(topMatch.proximityBadge.includes('📍'));
-  assert.ok(topMatch.verifiedBadge.includes('Police Cleared'));
-
-  // Verify Anti-Circumvention Masking
-  assert.ok(topMatch.agentName.includes('[CONTACT MASKED UNTIL UNLOCK]'));
-
-  // 2. Unlock Candidate Contact Details for Employer
-  const unlockResult = matchingEngine.jobEngine.unlockCandidateForEmployer({
-    candidateId: 'test_cashier_1',
-    employerId: 'emp_picknpay_sandton',
-    salaryCents: 500000
-  });
-
-  assert.equal(unlockResult.success, true);
-  assert.equal(unlockResult.unlockedCandidate.phone, '27821112222');
-  assert.equal(unlockResult.unlockedCandidate.fullName, 'Test Candidate One');
-  assert.equal(unlockResult.unlockRecord.feeCents, 50000);
-  assert.ok(unlockResult.employerNotice.includes('14-Day Free Replacement Guarantee'));
-
-  // 3. Match Postgraduate Software Engineer / Data Analyst
-  const postgradMatches = matchingEngine.matchMultiDimensional({
-    queryText: 'Software Engineer Rosebank',
-    filters: { vertical: 'JOBS', maxSalaryCents: 2000000 }
-  });
-
-  assert.ok(postgradMatches.matched.some(m => m.title.includes('Software Engineer')));
+  assert.equal(result.vertical, 'JOBS');
+  assert.deepEqual(result.matched, []);
+  assert.equal(result.status, 'NO_VERIFIED_MATCHES');
 });
 
 test('39. SA Job Board Aggregator, WhatsApp CV Forwarding & Reputation Graph', async () => {
@@ -1202,11 +1151,13 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
 
   const answers = [
     'Code 10', 'Yes', 'Code 10 delivery driver', 'I drove delivery trucks for three years',
-    'Matric 2004', 'English and isiZulu', 'skip',
-    'Soweto, up to 20km', 'Permanent', 'Immediately', 'R15,000'
+    'Currently employed and looking for a better role', 'Matric 2004', 'English and isiZulu', 'skip',
+    'Soweto, up to 20km', 'South African citizen', 'Permanent', 'On-site', 'Any employer type', 'No adjustments needed', 'Code 10 and valid PrDP', 'Immediately', 'R15,000'
   ];
   let result;
   for (const answer of answers) result = await onboarding.handleJobSeekerMessage('27840001111', answer);
+  const driverStateBeforeMandate = await onboarding.getOnboardingState('27840001111');
+  assert.equal(driverStateBeforeMandate.step, 'EMPLOYMENT_MANDATE', JSON.stringify(driverStateBeforeMandate));
   assert.ok(result.text.includes('separately'));
   result = await onboarding.handleJobSeekerMessage('27840001111', 'YES');
   assert.equal(result.completed, true);
@@ -1221,11 +1172,13 @@ test('40. Intent-first adaptive job seeker onboarding, pause/resume and per-appl
   assert.ok(noCv.text.includes('qualification'));
   const gradAnswers = [
     'BSc Computer Science from Wits, 2024', 'Software Engineer',
-    'Two and a half years building Node.js services', 'English',
-    'me@example.com', 'Rosebank, Gauteng', 'Hybrid',
-    '30 days notice', 'R22,000'
+    'Two and a half years building Node.js services', 'Currently employed and open to a career move',
+    'English', 'me@example.com', 'Rosebank, Gauteng', 'South African citizen',
+    'Permanent', 'Hybrid', 'Private or public sector', 'No adjustments needed', 'None', '30 days notice', 'R22,000'
   ];
   for (const answer of gradAnswers) result = await graduate.handleJobSeekerMessage('27840002222', answer);
+  const graduateStateBeforeMandate = await graduate.getOnboardingState('27840002222');
+  assert.equal(graduateStateBeforeMandate.step, 'EMPLOYMENT_MANDATE', JSON.stringify(graduateStateBeforeMandate));
   result = await graduate.handleJobSeekerMessage('27840002222', 'NO');
   assert.equal(result.completed, true);
   assert.equal(result.seekerType, 'GRADUATE');
@@ -1330,7 +1283,11 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
   assert.equal(employerContracts[0].contractId, signRes.contractId);
 
   // 3. Court-Admissible Evidence Bundle Export
-  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId);
+  const unauthorizedBundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_other_company');
+  assert.equal(unauthorizedBundle.success, false, 'another employer must not retrieve this contract by guessing its ID');
+  assert.equal(unauthorizedBundle.error, 'Contract reference not found');
+
+  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_woolies_sandton');
   assert.equal(bundle.success, true);
   assert.ok(bundle.evidenceText.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
   assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
@@ -1352,6 +1309,17 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
   const exportScreen = await sessionEngine.handleIncomingMessage('emp_woolies_sandton', `EXPORT CONTRACT ${signRes.contractId}`);
   assert.ok(exportScreen.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
   assert.ok(exportScreen.text.includes('102.165.20.1'));
+
+  const otherEmployerSession = new WhatsAppSessionEngine();
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'hi');
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Cape Town');
+  await otherEmployerSession.handleIncomingMessage('emp_other_company', 'Other Employer');
+  otherEmployerSession.contractEngine.acceptedContracts.set(signRes.contractId, signRes.record);
+  const crossEmployerExport = await otherEmployerSession.handleIncomingMessage(
+    'emp_other_company', `EXPORT CONTRACT ${signRes.contractId}`
+  );
+  assert.ok(!crossEmployerExport.text.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
+  assert.match(crossEmployerExport.text, /not found under your employer record/i);
 });
 
 test('45. Flight concierge never fabricates payment links or booking confirmations', async () => {

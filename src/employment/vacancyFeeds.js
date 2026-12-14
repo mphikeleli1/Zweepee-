@@ -1,3 +1,4 @@
+import { parseDpsaAnnexureText } from './dpsaVacancyParser.js';
 /**
  * South African vacancy feed ingestion.
  * GovPosts RSS is an independent index of DPSA public-service circulars.
@@ -182,7 +183,7 @@ export class AdzunaSouthAfricaFeed {
 
     const terms = [...new Set((Array.isArray(searchTerms) ? searchTerms : ['jobs'])
       .map((term) => String(term || '').trim()).filter(Boolean))]
-      .slice(0, Math.max(1, Math.min(3, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 3)));
+      .slice(0, Math.max(1, Math.min(5, Number.isFinite(Number(maxTerms)) ? Number(maxTerms) : 5)));
     const summary = { success: true, provider: 'ADZUNA_ZA', fetched: 0, stored: 0, skipped: 0, errors: [] };
     const seenVacancies = new Set();
 
@@ -262,7 +263,18 @@ export class AdzunaSouthAfricaFeed {
             String(ad.description || ad.description_snippet || '').slice(0, 6000),
             salaryMinCents, salaryMaxCents, link, sourceId,
             postedAt, expiresAt,
-            JSON.stringify({ provider: 'Adzuna', searchTerm: term, category: ad.category?.label || null }),
+            JSON.stringify({
+              provider: 'Adzuna',
+              searchTerm: term,
+              category: ad.category?.label || null,
+              contractType: ad.contract_type || null,
+              contractTime: ad.contract_time || null,
+              // Adzuna's contract_type is an explicit employment-type field.
+              // Do not infer work setting, work eligibility or credentials from prose.
+              requirements: ['permanent', 'contract'].includes(String(ad.contract_type || '').toLowerCase())
+                ? { allowedWorkTypes: [String(ad.contract_type).toLowerCase()] }
+                : {}
+            }),
             Date.now(), Date.now()
           ).run();
           summary.fetched++;
@@ -455,4 +467,392 @@ export class LeverPublicVacancyFeed {
     }
     return summary;
   }
+}
+
+/**
+ * Public Greenhouse Job Board API. Only explicitly configured public board
+ * tokens are polled. This is read-only discovery; applications remain on the
+ * employer's hosted application page unless a separate authorised adapter exists.
+ * Configure GREENHOUSE_JOB_BOARDS as "token:Employer Name".
+ */
+export class GreenhousePublicVacancyFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(db, { boards = [] } = {}) {
+    if (!db) return { success: false, status: 'DECLARED_GAP', boards: 0, fetched: 0, stored: 0 };
+    const configured = (Array.isArray(boards) ? boards : []).map((entry) => {
+      const [token, ...labelParts] = String(entry || '').split(':');
+      return { token: token.trim(), companyName: labelParts.join(':').trim() || token.trim() };
+    }).filter((entry) => /^[a-z0-9_-]{2,80}$/i.test(entry.token)).slice(0, 50);
+    if (!configured.length) return { success: false, status: 'BOARD_CONFIGURATION_REQUIRED', boards: 0, fetched: 0, stored: 0 };
+
+    const summary = { success: true, provider: 'GREENHOUSE_PUBLIC_JOB_BOARD', boards: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
+    for (const board of configured) {
+      try {
+        const url = new URL('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(board.token) + '/jobs');
+        url.searchParams.set('content', 'true');
+        const response = await this.fetch(url.toString(), {
+          headers: { Accept: 'application/json' },
+          redirect: 'error',
+          cf: { cacheTtl: 900, cacheEverything: true },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error('Greenhouse public job board HTTP ' + response.status);
+        const payload = await readJsonLimited(response);
+        if (!payload || !Array.isArray(payload.jobs)) throw new Error('Greenhouse response did not contain a jobs array');
+        const syncStartedAt = Date.now();
+        // Empty or partially malformed snapshots are not safe evidence that all
+        // previously ingested vacancies have been withdrawn.
+        let snapshotReliable = payload.jobs.length > 0;
+
+        for (const job of payload.jobs) {
+          const jobId = String(job?.id ?? '').trim();
+          const title = String(job?.title || '').trim();
+          const location = String(job?.location?.name || '').trim();
+          const applicationUrl = String(job?.absolute_url || '').trim();
+          const updatedAt = Date.parse(job?.updated_at || '');
+          let validUrl = false;
+          try {
+            const parsed = new URL(applicationUrl);
+            validUrl = parsed.protocol === 'https:' && parsed.username === '' &&
+              parsed.password === '' && parsed.port === '';
+          } catch {}
+          if (!/^[a-z0-9_-]{1,100}$/i.test(jobId) || !title || !location ||
+              !validUrl || !Number.isFinite(updatedAt) || updatedAt <= 0 ||
+              updatedAt > Date.now() + 86400000) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const description = String(job?.content || '')
+            .replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+            .replace(/&#39;/gi, "'").replace(/\s+/g, ' ').trim().slice(0, 7000);
+          const vacancyId = 'greenhouse_' + board.token.toLowerCase() + '_' + jobId;
+          const raw = {
+            greenhouse: {
+              provider: 'GREENHOUSE',
+              boardToken: board.token,
+              jobId,
+              department: Array.isArray(job.departments) ? job.departments.map((item) => item?.name).filter(Boolean) : [],
+              offices: Array.isArray(job.offices) ? job.offices.map((item) => item?.name).filter(Boolean) : [],
+              language: job.language || null,
+              requisitionId: job.requisition_id || null
+            },
+            source: 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(board.token) + '/jobs'
+          };
+          const saved = await db.prepare(`
+            INSERT INTO employment_vacancies (
+              vacancy_id, employer_id, title, company_name, location, description,
+              salary_min_cents, salary_max_cents, application_url, application_method,
+              source_name, source_reference, source_verified, posted_at, expires_at,
+              status, raw_json, created_at, updated_at
+            ) VALUES (?, NULL, ?, ?, ?, ?, NULL, NULL, ?, 'EXTERNAL_LINK',
+              ?, ?, 1, ?, NULL, 'ACTIVE', ?, ?, ?)
+            ON CONFLICT(vacancy_id) DO UPDATE SET
+              title=excluded.title, company_name=excluded.company_name,
+              location=excluded.location, description=excluded.description,
+              application_url=excluded.application_url, application_method=excluded.application_method,
+              source_name=excluded.source_name, source_reference=excluded.source_reference,
+              source_verified=1, posted_at=excluded.posted_at, expires_at=NULL,
+              status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at
+          `).bind(
+            vacancyId, title.slice(0, 300), board.companyName.slice(0, 200),
+            location.slice(0, 200), description, applicationUrl,
+            'Greenhouse public job board — ' + board.token, applicationUrl,
+            updatedAt, JSON.stringify(raw), Date.now(), Date.now()
+          ).run();
+          summary.fetched++;
+          summary.stored += Number(saved.meta?.changes || 0);
+        }
+        if (snapshotReliable) {
+          await db.prepare(`
+            UPDATE employment_vacancies
+            SET status='CLOSED', updated_at=?
+            WHERE source_name=? AND status='ACTIVE' AND updated_at<?
+          `).bind(Date.now(), 'Greenhouse public job board — ' + board.token, syncStartedAt).run();
+        }
+        summary.boards++;
+      } catch (error) {
+        summary.errors.push({ board: board.token, error: String(error?.message || error).slice(0, 180) });
+      }
+    }
+    return summary;
+  }
+}
+
+
+
+/**
+ * Select a bounded Adzuna query batch without starving configured discovery
+ * terms when there are many candidate target roles. The configured cursor is
+ * persisted by the scheduled worker so every approved term gets a turn.
+ */
+export function selectAdzunaSearchTerms(seekerTerms = [], configuredTerms = [], configuredCursor = 0) {
+  const unique = (values) => [...new Set((Array.isArray(values) ? values : [])
+    .map((value) => String(value || '').trim()).filter(Boolean))];
+  const seekers = unique(seekerTerms);
+  const configured = unique(configuredTerms);
+  const selected = seekers.slice(0, configured.length ? 4 : 5);
+  const start = configured.length ? ((Math.max(0, Math.trunc(Number(configuredCursor) || 0)) % configured.length)) : 0;
+  let used = 0;
+  let added = 0;
+  const slots = Math.max(0, 5 - selected.length);
+  for (let offset = 0; offset < configured.length && added < slots; offset++) {
+    const term = configured[(start + offset) % configured.length];
+    used = offset + 1;
+    if (!selected.includes(term)) {
+      selected.push(term);
+      added++;
+    }
+  }
+  for (const term of seekers.slice(selected.filter((value) => seekers.includes(value)).length)) {
+    if (selected.length >= 5) break;
+    if (!selected.includes(term)) selected.push(term);
+  }
+  if (!selected.length) selected.push('jobs');
+  return {
+    terms: selected.slice(0, 5),
+    nextConfiguredCursor: configured.length ? (start + Math.max(1, used)) % configured.length : 0
+  };
+}
+
+
+const DPSA_INDEX_URL = 'https://www.dpsa.gov.za/newsroom/psvc/';
+const DPSA_HOST = 'www.dpsa.gov.za';
+const dpsaStableId = (value) => 'dpsa_' + Array.from(String(value)).reduce((h, c) => ((h * 33) ^ c.charCodeAt(0)) >>> 0, 5381).toString(36);
+const decodeHtmlAttribute = (value = '') => String(value)
+  .replace(/&amp;/g, '&').replace(/&#038;/g, '&')
+  .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+
+function officialDpsaUrl(value, base = DPSA_INDEX_URL) {
+  try {
+    const url = new URL(decodeHtmlAttribute(value), base);
+    if (url.protocol !== 'https:' || url.hostname !== DPSA_HOST) return null;
+    if (!url.pathname.startsWith('/dpsa2g/documents/vacancies/')) return null;
+    if (!/\.pdf$/i.test(url.pathname)) return null;
+    url.hash = '';
+    return url.toString();
+  } catch { return null; }
+}
+
+function extractDpsaLinks(html, baseUrl) {
+  const links = [];
+  for (const match of String(html || '').matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = decodeHtmlAttribute(match[1]);
+    const label = clean(match[2]).slice(0, 180);
+    let url;
+    try {
+      url = new URL(href, baseUrl);
+    } catch { continue; }
+    if (url.protocol !== 'https:' || url.hostname !== DPSA_HOST) continue;
+    links.push({ url: url.toString(), label });
+  }
+  return links;
+}
+
+/**
+ * Discovers official DPSA circular PDFs and department/province annexures.
+ * This is a document index only: PDFs are not converted into vacancy records
+ * until a supported extraction and advert-level validation stage exists.
+ */
+export class OfficialDpsaDocumentFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(kv, { maxCirculars = 3, maxDocuments = 120 } = {}) {
+    if (!kv?.put) return { success: false, status: 'KV_UNAVAILABLE', circulars: 0, documents: 0, errors: [] };
+    const summary = { success: true, circulars: 0, documents: 0, skipped: 0, errors: [] };
+    try {
+      const response = await this.fetch(DPSA_INDEX_URL, {
+        headers: { Accept: 'text/html' },
+        cf: { cacheTtl: 300, cacheEverything: true }
+      });
+      if (!response.ok) throw new Error('DPSA index HTTP ' + response.status);
+      const html = await readTextLimited(response, 1024 * 1024);
+      const circularPages = extractDpsaLinks(html, DPSA_INDEX_URL)
+        .filter((link) => /\/newsroom\/psvc\/circular-\d+-of-\d{4}\/?$/i.test(new URL(link.url).pathname))
+        .slice(0, Math.max(1, Math.min(5, Number(maxCirculars) || 3)));
+
+      for (const page of circularPages) {
+        try {
+          const pageResponse = await this.fetch(page.url, {
+            headers: { Accept: 'text/html' },
+            cf: { cacheTtl: 300, cacheEverything: true }
+          });
+          if (!pageResponse.ok) throw new Error('Circular page HTTP ' + pageResponse.status);
+          const pageHtml = await readTextLimited(pageResponse, 1024 * 1024);
+          const pageTitle = clean(pageHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || page.label);
+          const circularMatch = page.url.match(/circular-(\d+)-of-(\d{4})/i);
+          const postingDate = clean(pageHtml.match(/Posting Date:\s*([^<\n]+)/i)?.[1] || '');
+          const circularId = circularMatch ? circularMatch[1] + '-' + circularMatch[2] : dpsaStableId(page.url);
+          const docs = extractDpsaLinks(pageHtml, page.url)
+            .map((link) => ({ ...link, pdfUrl: officialDpsaUrl(link.url, page.url) }))
+            .filter((link) => link.pdfUrl)
+            .slice(0, Math.max(1, maxDocuments - summary.documents));
+
+          for (const doc of docs) {
+            const isFullCircular = /full document|circular\s*\d+/i.test(doc.label);
+            const record = {
+              documentId: dpsaStableId(doc.pdfUrl),
+              source: 'OFFICIAL_DPSA',
+              circular: circularId,
+              circularTitle: pageTitle,
+              postingDate,
+              documentType: isFullCircular ? 'FULL_CIRCULAR' : 'DEPARTMENT_ANNEXURE',
+              departmentOrProvince: isFullCircular ? 'All departments and provinces' : doc.label || 'Unlabelled annexure',
+              documentUrl: doc.pdfUrl,
+              circularPageUrl: page.url,
+              discoveredAt: Date.now(),
+              extractionStatus: 'NOT_EXTRACTED',
+              verificationStatus: 'DOCUMENT_ONLY_NOT_A_VACANCY'
+            };
+            await kv.put('employment:dpsa:document:' + record.documentId, JSON.stringify(record), { expirationTtl: 180 * 24 * 60 * 60 });
+            summary.documents++;
+          }
+          summary.circulars++;
+        } catch (error) {
+          summary.errors.push({ page: page.url, error: String(error?.message || error).slice(0, 180) });
+        }
+      }
+      await kv.put('employment:dpsa:index:last_success', JSON.stringify({
+        fetchedAt: Date.now(), circulars: summary.circulars, documents: summary.documents
+      }), { expirationTtl: 30 * 24 * 60 * 60 });
+    } catch (error) {
+      summary.success = false;
+      summary.errors.push({ page: DPSA_INDEX_URL, error: String(error?.message || error).slice(0, 180) });
+    }
+    return summary;
+  }
+}
+
+
+async function readBytesLimited(response, maxBytes) {
+  const declared = Number(response?.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw new Error('DPSA PDF exceeded the byte limit');
+  }
+  if (!response?.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error('DPSA PDF exceeded the byte limit');
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw new Error('DPSA PDF exceeded the byte limit');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+/**
+ * Converts a small, bounded batch of official department/province annexures
+ * to text using the already-configured Cloudflare Workers AI Markdown service.
+ * Extracted text is retained separately from vacancy records; no job is
+ * activated or matched by this stage.
+ */
+export async function extractOfficialDpsaDocuments(kv, ai, fetchImpl = fetch, {
+  limit = 5,
+  maxBytes = 12 * 1024 * 1024,
+  maxTextChars = 400000
+} = {}) {
+  if (!kv?.list || !kv?.get || !kv?.put) {
+    return { success: false, status: 'KV_UNAVAILABLE', attempted: 0, extracted: 0, errors: [] };
+  }
+  if (typeof ai?.toMarkdown !== 'function') {
+    return { success: false, status: 'AI_MARKDOWN_CONVERSION_UNAVAILABLE', attempted: 0, extracted: 0, errors: [] };
+  }
+  const summary = { success: true, attempted: 0, extracted: 0, draftsCreated: 0, skipped: 0, errors: [] };
+  const listing = await kv.list({ prefix: 'employment:dpsa:document:', limit: 1000 });
+  const candidates = [];
+  for (const entry of listing?.keys || []) {
+    const raw = await kv.get(entry.name);
+    if (!raw) continue;
+    let record;
+    try { record = JSON.parse(raw); } catch { summary.skipped++; continue; }
+    if (record?.documentType !== 'DEPARTMENT_ANNEXURE' || record?.extractionStatus === 'EXTRACTED') continue;
+    if (Number(record?.retryAfter || 0) > Date.now()) continue;
+    candidates.push({ key: entry.name, record });
+  }
+
+  for (const item of candidates.slice(0, Math.max(1, Math.min(10, Number(limit) || 5)))) {
+    const { key, record } = item;
+    summary.attempted++;
+    try {
+      const documentUrl = officialDpsaUrl(record.documentUrl);
+      if (!documentUrl || documentUrl !== record.documentUrl) throw new Error('DPSA document URL failed source validation');
+      const response = await fetchImpl(documentUrl, {
+        headers: { Accept: 'application/pdf, application/octet-stream' },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error('DPSA PDF HTTP ' + response.status);
+      const finalUrl = response.url ? officialDpsaUrl(response.url) : documentUrl;
+      if (!finalUrl || new URL(finalUrl).pathname !== new URL(documentUrl).pathname) {
+        throw new Error('DPSA PDF redirected outside its approved source URL');
+      }
+      const bytes = await readBytesLimited(response, maxBytes);
+      if (bytes.byteLength < 8 || new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
+        throw new Error('DPSA annexure response was not a PDF document');
+      }
+      const converted = await ai.toMarkdown({
+        name: record.documentId + '.pdf',
+        blob: new Blob([bytes], { type: 'application/pdf' })
+      }, { conversionOptions: { output: { format: 'text' } } });
+      const result = Array.isArray(converted) ? converted[0] : converted;
+      if (!result || result.format === 'error' || typeof result.data !== 'string' || !result.data.trim()) {
+        throw new Error(String(result?.error || 'Cloudflare PDF conversion returned no text'));
+      }
+      if (result.data.length > maxTextChars) throw new Error('Extracted DPSA text exceeded the storage safety limit');
+      const textKey = 'employment:dpsa:text:' + record.documentId;
+      await kv.put(textKey, result.data, { expirationTtl: 180 * 24 * 60 * 60 });
+      const vacancyDrafts = parseDpsaAnnexureText(result.data, record);
+      for (const draft of vacancyDrafts) {
+        await kv.put('employment:dpsa:draft:' + draft.vacancyId, JSON.stringify(draft), {
+          expirationTtl: 180 * 24 * 60 * 60
+        });
+      }
+      summary.draftsCreated += vacancyDrafts.length;
+      const updated = {
+        ...record,
+        extractionStatus: 'EXTRACTED',
+        extractedAt: Date.now(),
+        extractedTextKey: textKey,
+        extractedCharacters: result.data.length,
+        extractionFormat: result.format,
+        draftCount: vacancyDrafts.length,
+        draftStatus: 'PENDING_VALIDATION'
+      };
+      delete updated.retryAfter;
+      delete updated.lastExtractionError;
+      await kv.put(key, JSON.stringify(updated), { expirationTtl: 180 * 24 * 60 * 60 });
+      summary.extracted++;
+    } catch (error) {
+      const attempts = Number(record.extractionAttempts || 0) + 1;
+      await kv.put(key, JSON.stringify({
+        ...record,
+        extractionAttempts: attempts,
+        retryAfter: Date.now() + 24 * 60 * 60 * 1000,
+        lastExtractionError: String(error?.message || error).slice(0, 240)
+      }), { expirationTtl: 180 * 24 * 60 * 60 });
+      summary.errors.push({ documentId: record.documentId, error: String(error?.message || error).slice(0, 180) });
+    }
+  }
+  return summary;
 }

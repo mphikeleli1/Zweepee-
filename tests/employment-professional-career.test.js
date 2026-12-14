@@ -215,3 +215,62 @@ test('candidate can identify and correct one employer answer without changing an
   assert.equal(corrected.pack.readyForSubmission, false);
   assert.equal(corrected.pack.submissionStatus, 'NOT_SUBMITTED');
 });
+
+
+test('public-service application packs include official Z83 guidance without collecting sensitive declarations', async () => {
+  const pack = buildApplicationPack(profile, {
+    vacancy_id: 'dpsa-role-1',
+    title: 'Administrative Officer',
+    company_name: 'Department of Public Service',
+    location: 'Pretoria',
+    source_name: 'GovPosts all-province RSS',
+    source_reference: 'https://www.dpsa.gov.za/vacancies/advert.pdf',
+    description: 'Administrative duties'
+  }, { candidateId: 'candidate-1', vacancyId: 'dpsa-role-1' });
+  assert.ok(pack.z83Support);
+  assert.match(pack.z83Support.formUrl, /editable.*Z83.*pdf/i);
+  assert.equal(pack.z83Support.vacancy.referenceNumber, '');
+  assert.equal(pack.z83Support.vacancy.sourceLink, 'https://www.dpsa.gov.za/vacancies/advert.pdf');
+  assert.equal(pack.z83Support.suppliedSections.advertisedPost, false);
+  assert.equal(pack.z83Support.suppliedSections.contactDetails, true);
+  assert.equal(pack.z83Support.suppliedSections.qualifications, true);
+  assert.ok(pack.screeningAnswers.some(item => item.z83Confirmation === true));
+  assert.ok(pack.screeningAnswers.some(item => item.question.includes('completed and checked the official Z83')));
+  assert.doesNotMatch(pack.screeningAnswers.map(item => item.question).join(' '), /identity number|race|disability|criminal record/i);
+  assert.match(pack.z83Support.privacyInstruction, /does not ask for these details in WhatsApp/i);
+});
+
+test('Z83 completion must be explicitly confirmed before a public-service pack can pass completeness', () => {
+  const pack = buildApplicationPack(profile, {
+    vacancy_id: 'dpsa-role-2',
+    title: 'Registry Clerk',
+    company_name: 'Department of Cooperative Governance',
+    source_name: 'DPSA Public Service Vacancy Circular',
+    source_reference: 'Circular 44 of 2026',
+    description: 'Registry and administrative duties'
+  }, { candidateId: 'candidate-1', vacancyId: 'dpsa-role-2' });
+  const z83Index = pack.screeningAnswers.findIndex(item => item.z83Confirmation === true);
+  assert.ok(z83Index >= 0);
+  const notYet = recordApplicationPackAnswer(pack, z83Index + 1, 'NOT YET');
+  assert.equal(notYet.success, false);
+  assert.equal(notYet.reason, 'Z83_COMPLETION_REQUIRED');
+  const completed = recordApplicationPackAnswer(pack, z83Index + 1, 'YES');
+  assert.equal(completed.success, true);
+  assert.equal(completed.pack.screeningAnswers[z83Index].answer, 'YES');
+  assert.equal(completed.pack.screeningAnswers[z83Index].status, 'CANDIDATE_REPORTED_Z83_COMPLETED');
+  assert.equal(completed.pack.z83CompletionReported, true);
+  assert.equal(completed.pack.readyForSubmission, true);
+});
+
+test('ordinary private-sector application packs do not include Z83 requirements', () => {
+  const pack = buildApplicationPack(profile, {
+    vacancy_id: 'private-role-1',
+    title: 'Operations Manager',
+    company_name: 'Private Logistics Ltd',
+    source_name: 'Lever public job board — example',
+    source_reference: 'https://jobs.example.com/role',
+    description: 'Operations and logistics'
+  }, { candidateId: 'candidate-1', vacancyId: 'private-role-1' });
+  assert.equal(pack.z83Support, null);
+  assert.equal(pack.screeningAnswers.some(item => item.z83Confirmation === true), false);
+});

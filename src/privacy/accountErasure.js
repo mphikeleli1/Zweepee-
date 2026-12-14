@@ -33,8 +33,15 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   const rawId = String(waId || '').trim();
   const phone = digitsOnly(rawId);
   const identities = [...new Set([rawId, phone].filter(Boolean))];
-  if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function') {
+  if (!phone || !env?.DB?.prepare || typeof env.DB.batch !== 'function' ||
+      !env.USERS_KV?.get || !env.USERS_KV?.delete || !env.USERS_KV?.list ||
+      !env.SESSIONS_KV?.delete) {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+  }
+  for (const store of [env.RESUMES_KV, env.USERS_KV]) {
+    if (store && (typeof store.delete !== 'function' || typeof store.list !== 'function')) {
+      return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+    }
   }
 
   const profileKeys = identities.map(id => 'users:' + id);
@@ -48,6 +55,49 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   ).bind(phone).first();
   let candidateProfile = {};
   try { candidateProfile = candidate?.profile_json ? JSON.parse(candidate.profile_json) : {}; } catch { candidateProfile = {}; }
+  const candidateIdentity = candidate?.candidate_id
+    ? await env.DB.prepare('SELECT identity_id FROM employment_candidate_identities WHERE legacy_candidate_id=? AND status=\'ACTIVE\' LIMIT 1')
+      .bind(candidate.candidate_id).first()
+    : null;
+  const identityId = candidateIdentity?.identity_id || '__no_candidate_identity__';
+  const identityCvRows = candidateIdentity
+    ? await env.DB.prepare('SELECT document_object_key FROM employment_candidate_cv_documents WHERE identity_id=?')
+      .bind(identityId).all()
+    : { results: [] };
+  const printCvRows = candidateIdentity
+    ? await env.DB.prepare('SELECT document_object_key FROM employment_cv_print_grants WHERE identity_id=?')
+      .bind(identityId).all()
+    : { results: [] };
+
+  // Application packs and onboarding state can hold CV object keys that are
+  // not stored in the candidate's primary profile. Read them before deleting
+  // the records so every private copy can be removed in the same erasure.
+  const applicationPackKeys = [];
+  const applicationPackCvKeys = new Set();
+  if (env.USERS_KV?.list) {
+    const prefix = `employment_application_pack:${phone}:`;
+    let cursor;
+    do {
+      const page = await env.USERS_KV.list({ prefix, cursor, limit: 1000 });
+      for (const item of page.keys || []) {
+        applicationPackKeys.push(item.name);
+        const raw = await env.USERS_KV.get(item.name);
+        try {
+          const record = raw ? JSON.parse(raw) : null;
+          if (typeof record?.cvStorageKey === 'string') applicationPackCvKeys.add(record.cvStorageKey);
+        } catch { /* malformed pack metadata cannot supply a storage key */ }
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+      if (!page.list_complete && !cursor) throw new Error('APPLICATION_PACK_LIST_INCOMPLETE');
+    } while (cursor);
+  }
+
+  const onboardingKeys = identities.map(identity => `job_onboard:${identity}`);
+  const onboardingStates = [];
+  for (const key of onboardingKeys) {
+    const raw = await env.USERS_KV?.get?.(key);
+    try { if (raw) onboardingStates.push(JSON.parse(raw)); } catch { /* malformed legacy onboarding state */ }
+  }
 
   let googleAccountsRevoked = 0;
   let googleRevocationUnconfirmed = 0;
@@ -72,6 +122,13 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   const statements = [
     env.DB.prepare('DELETE FROM employment_application_events WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_recruitment_audit WHERE application_id IN (SELECT application_id FROM employment_applications WHERE candidate_id = ?)').bind(candidate?.candidate_id || '__no_candidate__'),
+    env.DB.prepare('DELETE FROM employment_candidate_access_events WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_cv_print_grants WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_cv_documents WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_recovery_credentials WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_assisted_sessions WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_assisted_access_grants WHERE identity_id = ?').bind(identityId),
+    env.DB.prepare('DELETE FROM employment_candidate_identities WHERE identity_id = ?').bind(identityId),
     env.DB.prepare('DELETE FROM employment_candidate_notifications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_outreach WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
     env.DB.prepare('DELETE FROM employment_applications WHERE candidate_id = ?').bind(candidate?.candidate_id || '__no_candidate__'),
@@ -97,8 +154,6 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure', created_by = 'DELETED' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_recruitment_audit SET actor = 'DELETED' WHERE actor = ?").bind(phone)
   ];
-  await env.DB.batch(statements);
-
   // Remove every CV object under this account's hashed storage prefix. Scan both
   // the dedicated resume namespace and the legacy user namespace if present.
   const resumePrefixes = [...new Set(await Promise.all(identities.map(async id => 'job-resumes/' + await sha256Hex(id) + '/')))];
@@ -106,18 +161,50 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   for (const store of [env.RESUMES_KV, env.USERS_KV]) {
     for (const prefix of resumePrefixes) resumeObjectsDeleted += await deletePrefix(store, prefix);
   }
+  const applicationDocuments = Object.values(
+    candidateProfile?.applicationCvDocuments && typeof candidateProfile.applicationCvDocuments === 'object'
+      ? candidateProfile.applicationCvDocuments : {}
+  );
+  const onboardingCvKeys = onboardingStates.flatMap(state => {
+    const data = state?.data || {};
+    const jobProfile = data?.jobProfile || data?.candidateProfile || {};
+    return [
+      data.cvObjectKey, data.resumeObjectKey, data.pendingCvDocument?.objectKey,
+      jobProfile.cvObjectKey, jobProfile.resumeObjectKey
+    ];
+  });
   const explicitResumeKeys = new Set([
-    profile?.jobProfile?.resumeObjectKey,
-    candidateProfile?.resumeObjectKey,
+    profile?.cvObjectKey, profile?.resumeObjectKey,
+    profile?.jobProfile?.cvObjectKey, profile?.jobProfile?.resumeObjectKey,
+    candidateProfile?.cvObjectKey, candidateProfile?.resumeObjectKey,
     ...(Array.isArray(profile?.pendingDocuments) ? profile.pendingDocuments.map(x => x?.objectKey) : []),
     ...(Array.isArray(candidateProfile?.pendingDocuments) ? candidateProfile.pendingDocuments.map(x => x?.objectKey) : []),
-    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : [])
+    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : []),
+    ...applicationDocuments.map(document => document?.objectKey),
+    ...(identityCvRows.results || []).map(row => row.document_object_key),
+    ...(printCvRows.results || []).map(row => row.document_object_key),
+    ...onboardingCvKeys,
+    ...applicationPackCvKeys
   ].filter(key => typeof key === 'string' && key.length > 0));
+
+  // Tailored application packs retain a PDF token and its matching Word copy.
+  // Remove both, even if the user had not yet approved the CV.
+  for (const key of [...explicitResumeKeys]) {
+    const generatedMatch = key.match(/^generated-cv\/([a-f0-9]{64})$/i);
+    if (generatedMatch) explicitResumeKeys.add(`generated-cv-docx/${generatedMatch[1]}`);
+  }
   for (const key of explicitResumeKeys) {
     for (const store of [env.RESUMES_KV, env.USERS_KV]) {
       if (store?.delete) await store.delete(key);
     }
   }
+  for (const key of applicationPackKeys) await env.USERS_KV?.delete?.(key);
+  for (const key of onboardingKeys) await env.USERS_KV?.delete?.(key);
+
+  // Delete database records only after all discoverable CV objects and their
+  // metadata have been removed. If object deletion fails, a retry can still
+  // read the candidate identity/document rows and finish the cleanup.
+  await env.DB.batch(statements);
 
   for (const identity of identities) {
     for (const key of ['users:' + identity, 'bizprofile:' + identity, 'ledger:' + identity]) {

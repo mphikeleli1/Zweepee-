@@ -61,6 +61,7 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
   }, fetchImpl);
   const result = await adapter.submitApplication({
     vacancy: {
+      application_ref: 'MR-E2E-123',
       raw_json: JSON.stringify({
         lever: {
           provider: 'LEVER',
@@ -74,9 +75,15 @@ test('WhatsApp CV download -> private KV -> Lever file upload -> confirmed appli
       phone: '+27820001111',
       profile: {
         email: 'candidate@example.com',
-        resumeObjectKey: saved.key,
-        resumeFileName: saved.fileName,
-        resumeContentType: saved.contentType
+        applicationCvDocuments: {
+          'MR-E2E-123': {
+            objectKey: saved.key,
+            fileName: saved.fileName,
+            contentType: saved.contentType,
+            classification: 'CV',
+            approved: true
+          }
+        }
       }
     }
   });
