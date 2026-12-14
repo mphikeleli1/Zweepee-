@@ -1338,6 +1338,43 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
+
+        // Park any active WhatsApp session journey before the worker routes a
+        // newly classified task (including employment, which can return before
+        // the session engine runs). The original state is preserved verbatim.
+        const interruptibleFields = [
+          'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
+          'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
+          'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
+          'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
+          'flow', 'heavyweightJourney', 'foodRecommendationPending',
+          'foodRecommendationAwaitingFoodType'
+        ];
+        const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
+        const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
+        const hasSessionJourney = interruptibleFields.some(field =>
+          Object.prototype.hasOwnProperty.call(savedWhatsAppSession || {}, field) &&
+          savedWhatsAppSession[field] !== null && savedWhatsAppSession[field] !== false
+        );
+        if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
+            hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+          const fields = {};
+          for (const field of interruptibleFields) {
+            if (Object.prototype.hasOwnProperty.call(savedWhatsAppSession, field)) {
+              fields[field] = savedWhatsAppSession[field];
+              delete savedWhatsAppSession[field];
+            }
+          }
+          savedWhatsAppSession.parkedSessionJourneys = Array.isArray(savedWhatsAppSession.parkedSessionJourneys)
+            ? savedWhatsAppSession.parkedSessionJourneys : [];
+          savedWhatsAppSession.parkedSessionJourneys.push({
+            fields, pausedAt: Date.now(),
+            taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
+          });
+          savedWhatsAppSession.parkedSessionJourneys = savedWhatsAppSession.parkedSessionJourneys.slice(-5);
+          await sessionEngine.saveSession(sender, savedWhatsAppSession);
+        }
+
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
