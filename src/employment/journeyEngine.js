@@ -853,22 +853,28 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, v.title, v.company_name
+      SELECT a.application_id, a.status, a.approval_status, v.title, v.company_name
       FROM employment_applications a
       JOIN employment_candidates c ON c.candidate_id = a.candidate_id
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       WHERE c.phone_number = ? AND a.application_ref = ?
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND' };
-    if (!['QUEUED', 'AWAITING_APPROVAL'].includes(row.status)) {
+    // A candidate may report completing an external application only after
+    // explicitly approving this exact vacancy. Discovery or a pending pack is
+    // never enough. The transition is atomic to prevent racing the dispatcher.
+    if (row.status !== 'QUEUED' || row.approval_status !== 'APPROVED') {
       return { success: false, status: 'NOT_REPORTABLE', currentStatus: row.status };
     }
     const timestamp = now();
-    await this.db.prepare(`
+    const updated = await this.db.prepare(`
       UPDATE employment_applications SET status='CANDIDATE_REPORTED_SUBMITTED',
         submission_channel='CANDIDATE_EXTERNAL', submitted_at=?, updated_at=?
-      WHERE application_id=?
+      WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
     `).bind(timestamp, timestamp, row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'NOT_REPORTABLE', currentStatus: 'APPLICATION_STATE_CHANGED' };
+    }
     await this.recordApplicationEvent(
       row.application_id,
       'CANDIDATE_REPORTED_SUBMITTED',
