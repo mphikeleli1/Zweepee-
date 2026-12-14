@@ -209,7 +209,7 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   assert.equal(result.savedState.data.targetRole, 'drone specialist pilot');
 
   const resume = await sendWhatsAppMessage({
-    text: 'update my work experience',
+    text: 'update my employment history',
     initialState: result.savedState,
     aiResults: []
   });
