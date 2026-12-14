@@ -197,3 +197,42 @@ APPLICATIONS : Apply online at https://careers.dcs.gov.za/.`, {
   assert.equal(drafts[0].closingDate, '2026-12-21');
   assert.equal(drafts[0].closingAt, Date.UTC(2026, 11, 21, 13, 45));
 });
+
+
+test('DPSA parser keeps provincial department instructions with the correct post section', () => {
+  const text = `ANNEXURE Z
+PROVINCIAL ADMINISTRATION: GAUTENG
+DEPARTMENT OF ECONOMIC DEVELOPMENT
+APPLICATIONS : Apply online to the https: jobs.gauteng.gpg.gov.za website only.
+CLOSING DATE : 21 December 2026
+NOTE : Updated CV required.
+OTHER POST
+POST 44/390 : DEPUTY DIRECTOR: CONSUMER INVESTIGATIONS REF NO: REFS/057544
+CENTRE : Umnotho House Johannesburg
+REQUIREMENTS : Degree in Law and investigations experience.
+DUTIES : Manage consumer complaints and investigations.
+ENQUIRIES : Siphiwe Nhlapho.
+PROVINCIAL TREASURY
+APPLICATIONS : Applications should be submitted online at: https://jobs.gauteng.gov.za
+CLOSING DATE : 22 December 2026 @00:00 midnight
+NOTE : Updated CV required.
+OTHER POST
+POST 44/391 : ASSISTANT DIRECTOR: ACCOUNTING COMPLIANCE REF NO: REFS/057547
+CENTRE : Johannesburg
+REQUIREMENTS : Tertiary qualification in Accounting or Finance.
+DUTIES : Manage statutory deductions and accounting compliance.`;
+  const drafts = parseDpsaAnnexureText(text, {
+    documentId: 'dpsa_gauteng_44',
+    departmentOrProvince: 'Gauteng',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/z.pdf'
+  });
+  assert.equal(drafts.length, 2);
+  assert.equal(drafts[0].employer, 'Department of ECONOMIC DEVELOPMENT');
+  assert.match(drafts[0].applicationInstructions, /jobs\.gauteng\.gpg\.gov\.za/);
+  assert.equal(drafts[0].closingDate, '2026-12-21');
+  assert.equal(drafts[0].readiness, 'PENDING_VALIDATION');
+  assert.equal(drafts[1].employer, 'PROVINCIAL TREASURY');
+  assert.match(drafts[1].applicationInstructions, /jobs\.gauteng\.gov\.za/);
+  assert.equal(drafts[1].closingDate, '2026-12-22');
+  assert.equal(drafts[1].closingAt, Date.UTC(2026, 11, 21, 22, 0));
+});
