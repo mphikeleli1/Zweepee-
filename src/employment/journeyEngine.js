@@ -858,7 +858,7 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.status = 'AWAITING_APPROVAL'
         AND a.approval_status = 'PENDING' AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
-        AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
+        AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
       ORDER BY a.created_at DESC LIMIT ?
     `).bind(phoneNumber, now(), now() - LEVER_SOURCE_FRESHNESS_MS, Math.max(1, Math.min(20, Number(limit) || 10))).all();
     return { success: true, applications: result.results || [] };
@@ -881,7 +881,7 @@ export class EmploymentJourneyEngine {
     if (row.status !== 'AWAITING_APPROVAL') return { success: false, status: 'NOT_AWAITING_APPROVAL' };
     if (row.vacancy_status !== 'ACTIVE' || Number(row.source_verified) !== 1 ||
         (row.expires_at != null && Number(row.expires_at) <= now()) ||
-        (String(row.source_name || '').startsWith('Lever public job board — ') &&
+        (['Lever public job board — ', 'Greenhouse public job board — '].some((prefix) => String(row.source_name || '').startsWith(prefix)) &&
           Number(row.updated_at || 0) <= now() - LEVER_SOURCE_FRESHNESS_MS)) {
       await this.db.prepare(`UPDATE employment_applications SET status='EXPIRED', approval_status='EXPIRED', updated_at=? WHERE application_id=?`)
         .bind(now(), row.application_id).run();
@@ -904,7 +904,7 @@ export class EmploymentJourneyEngine {
           WHERE v.vacancy_id=employment_applications.vacancy_id
             AND v.status='ACTIVE' AND v.source_verified=1
             AND (v.expires_at IS NULL OR v.expires_at > ?)
-            AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
+            AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         )
     `).bind(approvedAt, approvedAt, row.application_id, phoneNumber, approvedAt, approvedAt - LEVER_SOURCE_FRESHNESS_MS).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
@@ -1140,7 +1140,7 @@ export class EmploymentJourneyEngine {
         )
         AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
-        AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
+        AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
         AND (? IS NULL OR a.application_id = ?)
       ORDER BY a.created_at ASC LIMIT ?
     `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, applicationId, applicationId, limit).all();
@@ -1164,7 +1164,7 @@ export class EmploymentJourneyEngine {
             WHERE v.vacancy_id=employment_applications.vacancy_id
               AND v.status='ACTIVE' AND v.source_verified=1
               AND (v.expires_at IS NULL OR v.expires_at > ?)
-              AND (v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?)
+              AND ((v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %') OR v.updated_at > ?)
           )
       `).bind(claimedAt, row.application_id, claimedAt, claimedAt - LEVER_SOURCE_FRESHNESS_MS).run();
       if (Number(claim.meta?.changes || 0) !== 1) {
