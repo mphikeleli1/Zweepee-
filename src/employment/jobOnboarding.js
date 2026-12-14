@@ -159,7 +159,7 @@ const WORK_HISTORY_BANKS = {
     ['hrAuthority','Which HR decisions could you make independently?'],
   ],
   procurement: [
-    ['procurementCategory','Which procurement categories, materials or services did you source?'],
+    ['procurementCategory','Which categories, materials, services or goods did you source?'],
     ['procurementIndustry','In which industry or organisation did you do this?'],
     ['procurementSpend','What approximate annual or monthly spend was within your scope?'],
     ['supplierCount','How many suppliers did you work with regularly?'],
