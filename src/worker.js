@@ -2233,6 +2233,7 @@ export default {
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
+            const appliedMatch = incoming.match(/^(?:applied|i applied|done)\\s+(MR-[A-Z0-9-]+)$/i);
             if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
@@ -2323,6 +2324,13 @@ export default {
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
               }
+            } else if (appliedMatch) {
+              const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
+              employmentReply = result.success
+                ? `Thanks. I have recorded that you reported completing the external application for *${result.title}* at *${result.companyName}*. The employer has not independently confirmed receipt.`
+                : result.status === 'NOT_REPORTABLE'
+                  ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
+                  : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
