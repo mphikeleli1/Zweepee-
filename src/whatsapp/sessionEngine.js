@@ -3897,7 +3897,9 @@ export class WhatsAppSessionEngine {
         : [];
       const confirmedFoodIntent = restaurantTasks.some(task =>
         task.intent === 'FOOD_GROCERY_ORDER' && Number(task.confidence) >= 0.6
-      );
+      ) || Boolean(session.pendingPublicRestaurantBrand && !restaurantTasks.some(task =>
+        task.intent !== 'FOOD_GROCERY_ORDER' && task.intent !== 'OTHER' && Number(task.confidence) >= 0.5
+      ));
       const needsAiClarification = Boolean(restaurantAi?.ok && restaurantAi.interpretation?.clarifying_question);
       if (needsAiClarification && !session.jobOnboardingActive) return { text: restaurantAi.interpretation.clarifying_question };
       const restaurantRequest = confirmedFoodIntent ? parsePublicRestaurantRequest(menuText, {
@@ -4928,7 +4930,12 @@ export class WhatsAppSessionEngine {
         );
       const cleanInbound = String(text).trim();
       const journeyControl = exitWords || /^(pause|resume|continue)[\\s!.?]*$/i.test(cleanInbound);
-      const aiClarification = cachedIntent?.ok ? cachedIntent.interpretation?.clarifying_question : null;
+      const aiClarification = cachedIntent?.ok
+        ? (cachedIntent.interpretation?.clarifying_question ||
+          ((rawClassifiedTasks.length && rawClassifiedTasks.every(task => task.intent === 'OTHER' || Number(task.confidence) < 0.6))
+            ? 'I’m not confident I understood that. Could you say a little more about what you want me to do?'
+            : null))
+        : null;
       const unrelatedNewTask = !journeyControl && classifiedUnrelatedTask;
       if (!cachedIntent?.ok && !journeyControl && !this._parkingJobOnboarding) {
         return { text: 'I could not confidently interpret that message, so I have not changed your work-history answers. Please rephrase what you want me to do.' };
@@ -5725,9 +5732,13 @@ export class WhatsAppSessionEngine {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
-          if (ai.interpretation?.clarifying_question && !session.jobOnboardingActive) {
-            return { text: ai.interpretation.clarifying_question };
-          }
+          const interpretedTasks = ai.interpretation?.tasks || [];
+          const unresolvedIntent = interpretedTasks.length > 0 && interpretedTasks.every(task =>
+            task.intent === 'OTHER' || Number(task.confidence) < 0.6
+          );
+          const clarification = ai.interpretation?.clarifying_question ||
+            (unresolvedIntent ? 'I’m not confident I understood that. Could you say a little more about what you want me to do?' : null);
+          if (clarification && !session.jobOnboardingActive) return { text: clarification };
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
