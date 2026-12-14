@@ -1498,3 +1498,37 @@ test('a stale public Greenhouse listing is rejected at application approval', as
   assert.equal(result.status, 'VACANCY_STALE');
   assert.ok(statements.some(item => item.sql.includes("status='EXPIRED'")));
 });
+
+
+test('candidate disclosure history returns only recorded disclosure manifests for their own number', async () => {
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          calls.push({ sql, args });
+          return {
+            first: async () => ({ candidate_id: 'candidate_owner' }),
+            all: async () => ({ results: [{
+              application_ref: 'MR-APP-123', status: 'SUBMITTED', submitted_at: 1234,
+              provider_reference: 'lever-123', title: 'Warehouse Manager',
+              company_name: 'Example Logistics',
+              event_detail: JSON.stringify({ provider: 'LEVER', destination: 'https://jobs.example.com',
+                fields: { personalInformation: ['fullName', 'email'], screeningQuestions: ['Are you authorised?'], profileLinks: [] },
+                documents: ['CV'] }),
+              evidence_reference: 'lever-123', occurred_at: 1234
+            }] })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getApplicationDisclosure('27820000015', 'MR-APP-123');
+  assert.equal(result.success, true);
+  assert.equal(result.disclosures.length, 1);
+  assert.equal(result.disclosures[0].manifest.provider, 'LEVER');
+  assert.deepEqual(result.disclosures[0].manifest.fields.personalInformation, ['fullName', 'email']);
+  assert.ok(calls.some(call => call.sql.includes('e.event_type = \'CANDIDATE_DATA_SHARED\'') &&
+    call.args[0] === 'candidate_owner' && call.args[1] === 'MR-APP-123'));
+});
