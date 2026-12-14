@@ -33,8 +33,12 @@ test('Lever adapter blocks vacancy-required documents even when the ATS form has
       ...candidate,
       profile: {
         ...candidate.profile,
-        resumeObjectKey: 'private/cv.pdf',
-        resumeFileName: 'cv.pdf'
+        applicationCvDocuments: {
+          'MR-APP-123': {
+            objectKey: 'private/cv.pdf', fileName: 'cv.pdf',
+            contentType: 'application/pdf', classification: 'CV', approved: true
+          }
+        }
       }
     }
   });
@@ -248,8 +252,8 @@ test('Lever adapter blocks required file upload when candidate has no saved CV',
     }), { status: 200 });
   });
   const result = await adapter.submitApplication({ vacancy, candidate });
-  assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
-  assert.deepEqual(result.missing, ['Upload your CV']);
+  assert.equal(result.status, 'LEVER_APPROVED_APPLICATION_CV_MISSING');
+  assert.deepEqual(result.missing, ['The tailored CV for this exact application must be explicitly approved']);
   assert.equal(posts, 0);
 });
 
