@@ -161,6 +161,19 @@ test('trades quote: exact maths, CPA elements, validity date, sourced plumber no
 });
 
 import { WhatsAppSessionEngine as WSE } from '../src/whatsapp/sessionEngine.js';
+test('typed YES cannot approve a checkout while the explicit checkout button is required', async () => {
+  const engine = new WSE();
+  engine.antiAbuse.screenInboundMessage = async () => ({ isBlocked: false });
+  engine.getSession = async () => ({
+    step: 'STATE_AWAITING_APPROVAL',
+    transactionId: 'food-tx-1',
+    cart: [{ id: 'item-1' }]
+  });
+  engine.saveSession = async () => {};
+  const result = await engine.handleIncomingMessage('27829990002', 'YES');
+  assert.match(result.text, /use the \*Approve\* or \*Cancel\* button/i);
+  assert.match(result.text, /Nothing has been charged or submitted/i);
+});
 test('Sentinel reference approval is handled before active quote and job journeys', async () => {
   const engine = new WSE();
   let abuseScreened = false;
