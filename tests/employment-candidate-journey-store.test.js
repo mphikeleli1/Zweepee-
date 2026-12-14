@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getCandidateJourneyState, saveCandidateJourneyState,
-  getCandidateIdentityIdForLegacyCandidate
+  getCandidateIdentityIdForLegacyCandidate, CandidateIdentityJourneyKV
 } from '../src/employment/candidateJourneyStore.js';
 
 function fakeDb() {
@@ -34,6 +34,9 @@ function fakeDb() {
           run: async () => {
             if (sql.includes('INSERT INTO employment_candidate_journey_states')) {
               states.set(values[0], { identity_id: values[0], state_json: values[1], updated_at: values[2] });
+            } else if (sql.includes('DELETE FROM employment_candidate_journey_states')) {
+              const existed = states.delete(values[0]);
+              return { meta: { changes: existed ? 1 : 0 } };
             }
             return { meta: { changes: 1 } };
           }
@@ -73,4 +76,21 @@ test('legacy candidates resolve through their migration link, not their phone nu
     success: true, status: 'IDENTITY_FOUND', identityId: 'identity_candidate001'
   });
   assert.equal((await getCandidateIdentityIdForLegacyCandidate({ db, candidateId: '27820000000' })).status, 'IDENTITY_NOT_FOUND');
+});
+
+test('KV adapter routes existing onboarding code through identity-owned D1 state only', async () => {
+  const db = fakeDb();
+  const kv = new CandidateIdentityJourneyKV(db);
+  const key = 'job_onboard:identity_candidate001';
+  await kv.put(key, JSON.stringify({ step: 'TARGET_ROLE', data: { locationAndTransport: 'Soweto' } }));
+  assert.deepEqual(JSON.parse(await kv.get(key)), { step: 'TARGET_ROLE', data: { locationAndTransport: 'Soweto' } });
+  assert.equal(await kv.get('job_onboard:27820000000'), null);
+  await kv.delete(key);
+  assert.equal(await kv.get(key), JSON.stringify({ step: 'AWAITING_INTENT', data: {} }));
+});
+
+test('KV adapter refuses to save identity state for unknown candidates or phone-number keys', async () => {
+  const kv = new CandidateIdentityJourneyKV(fakeDb());
+  await assert.rejects(() => kv.put('job_onboard:27820000000', JSON.stringify({ step: 'START', data: {} })));
+  await assert.rejects(() => kv.put('job_onboard:identity_unknown001', JSON.stringify({ step: 'START', data: {} })));
 });
