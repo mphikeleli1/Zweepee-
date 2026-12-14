@@ -640,10 +640,13 @@ test('adaptive interview guides vague unfamiliar-role answers with a simpler que
   });
   await engine.handleJobSeekerMessage(id, 'Self-employed drone mapping specialist');
   const state = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(state), /employment dates|main roles or projects/i);
+  assert.match(getWorkHistoryInterviewQuestion(state), /How was this work arranged/i);
+  await engine.handleJobSeekerMessage(id, 'Self-employed');
+  const afterArrangement = await engine.getOnboardingState(id);
+  assert.match(getWorkHistoryInterviewQuestion(afterArrangement), /employment dates|main roles or projects/i);
   await engine.handleJobSeekerMessage(id, '2022 to 2025');
-  const after = await engine.getOnboardingState(id);
-  assert.match(getWorkHistoryInterviewQuestion(after), /How was this work arranged/i);
+  const afterDates = await engine.getOnboardingState(id);
+  assert.ok(getWorkHistoryInterviewQuestion(afterDates));
 
   const vagueId = '27820000062';
   await engine.saveOnboardingState(vagueId, {
