@@ -293,7 +293,7 @@ test('employment interview selects distinct professional paths across HR, procur
     ['Financial Analyst', /financial-analysis area/i],
     ['Accountant', /area of accounting/i],
     ['Registered Nurse', /healthcare setting/i],
-    ['Attorney', /legal practice areas/i],
+    ['Attorney', /area of law/i],
     ['Project Manager', /projects or programmes/i],
     ['Supply Chain Manager', /logistics, transport/i],
     ['Software Developer', /IT specialism/i],
