@@ -1448,6 +1448,7 @@ export default {
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
               cvStorageKey: `generated-cv/${token}`,
+              vacancyRawJson: application.raw_json || '{}', candidateProfile,
               deliveredAt: Date.now(), reviewedAt: null, pack
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
@@ -2346,7 +2347,16 @@ export default {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
                 employmentReply = `I cannot approve *${ref}* yet. Required candidate information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
               } else {
-                const result = await employment.approveApplication(sender, ref);
+                if (!record.approvedCvObjectKey || !record.candidateProfile || !record.pack?.vacancySnapshot) {
+                  employmentReply = `I cannot safely approve *${ref}* because the exact reviewed candidate snapshot or approved CV is missing. Nothing has been submitted. Please refresh and review the application pack again.`;
+                } else {
+                  const frozenCandidateProfile = {
+                    ...record.candidateProfile,
+                    leverAnswers: { ...(record.candidateProfile.leverAnswers || {}), ...Object.fromEntries((record.pack.screeningAnswers || []).filter(item => item?.question && item?.answer).map(item => [item.question, item.answer])) },
+                    applicationCvDocuments: { ...(record.candidateProfile.applicationCvDocuments || {}), [ref]: { objectKey: record.approvedCvObjectKey, fileName: `mrAI-${ref}-CV.pdf`, contentType: 'application/pdf', classification: 'CV', approved: true, approvedAt: record.cvApprovedAt, version: record.cvApprovedVersion } }
+                  };
+                  const approvedSnapshot = { packVersion: record.pack.packVersion, candidateProfile: frozenCandidateProfile, vacancySnapshot: record.pack.vacancySnapshot, vacancyRawJson: record.vacancyRawJson || '{}', cvObjectKey: record.approvedCvObjectKey, coverLetter: record.pack.coverLetter || '', screeningAnswers: record.pack.screeningAnswers || [], approvedAt: Date.now() };
+                  const result = await employment.approveApplication(sender, ref, approvedSnapshot);
                 employmentReply = result.success
                   ? `✅ Your separate approval for *${result.title}* at *${result.companyName}* is recorded. The application is queued. I will report submission only after the employer system confirms receipt.`
                   : result.status === 'VACANCY_STALE'
