@@ -1202,3 +1202,28 @@ test('legacy 57-question sales interview is reduced to pending role-specific que
   assert.equal(state.data.workHistoryInterview.answers.salesMarket, 'I sold industrial equipment to businesses.');
   assert.equal(state.data.workHistoryInterview.index, 0);
 });
+
+
+test('legal assistant, lecturer and laboratory interviews use distinct focused questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    {
+      role: 'Legal Assistant',
+      required: ['legalPracticeArea', 'legalJurisdiction', 'legalClientTypes', 'legalMatterTypes', 'legalResearch', 'legalDrafting', 'legalSystems', 'legalCredentials', 'legalAuthority', 'legalSupervision']
+    },
+    {
+      role: 'University Lecturer',
+      required: ['academicDiscipline', 'academicModules', 'academicLevels', 'teachingLoad', 'teachingHours', 'curriculumDesign', 'assessmentDesign', 'assessmentMarking', 'assessmentModeration', 'research', 'academicAuthority']
+    },
+    {
+      role: 'Laboratory Technician',
+      required: ['scienceDiscipline', 'scienceSetting', 'scienceMethods', 'scienceEquipment', 'scienceCalibration', 'scienceQuality', 'scienceSafety', 'scienceDataCollection', 'scienceDataAnalysis', 'scienceDataReporting', 'scienceCredentials']
+    }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
