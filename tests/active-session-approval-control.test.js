@@ -39,3 +39,14 @@ test('OTHER and low-confidence tasks do not interrupt an active journey', () => 
     tasks: [{ intent: 'JOB_SEEKING', confidence: 0.4 }]
   }), false);
 });
+
+import { canParkSessionJourney, MAX_PARKED_SESSION_JOURNEYS } from '../src/employment/activeJourneyIntent.js';
+
+test('paused journey capacity never silently drops the oldest saved task', () => {
+  assert.equal(MAX_PARKED_SESSION_JOURNEYS, 5);
+  assert.equal(canParkSessionJourney([]), true);
+  assert.equal(canParkSessionJourney(undefined), true);
+  assert.equal(canParkSessionJourney([1, 2, 3, 4]), true);
+  assert.equal(canParkSessionJourney([1, 2, 3, 4, 5]), false);
+  assert.equal(canParkSessionJourney([1, 2, 3, 4, 5, 6]), false);
+});

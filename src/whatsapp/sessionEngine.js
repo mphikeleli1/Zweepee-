@@ -30,7 +30,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
-import { shouldParkForClassifiedTask } from '../employment/activeJourneyIntent.js';
+import { shouldParkForClassifiedTask, canParkSessionJourney } from '../employment/activeJourneyIntent.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
@@ -2450,6 +2450,9 @@ export class WhatsAppSessionEngine {
     const isJourneyControl = /^(?:cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isApprovalControl = isWorkspaceApprovalControl || isReferenceApprovalControl || isJourneyControl;
     if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession)) {
+      if (!canParkSessionJourney(gateSession.parkedSessionJourneys)) {
+        return { text: 'I already have five paused tasks saved. To avoid losing any of your work, I have not started this new request. Reply *RESUME PREVIOUS TASK* to continue one of your saved tasks, then try again.' };
+      }
       const fields = {};
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(gateSession, field)) {
@@ -2460,7 +2463,6 @@ export class WhatsAppSessionEngine {
       gateSession.parkedSessionJourneys = Array.isArray(gateSession.parkedSessionJourneys)
         ? gateSession.parkedSessionJourneys : [];
       gateSession.parkedSessionJourneys.push({ fields, pausedAt: Date.now(), taskSummary: gateTasks.map(task => task.summary).join('; ').slice(0, 300) });
-      gateSession.parkedSessionJourneys = gateSession.parkedSessionJourneys.slice(-5);
       await this.saveSession(waId, gateSession);
     }
     const hasAnyActiveJourney = hasInterruptibleSessionJourney(gateSession);
