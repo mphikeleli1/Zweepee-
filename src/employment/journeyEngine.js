@@ -657,6 +657,10 @@ export class EmploymentJourneyEngine {
 
   async findMatchingVacancies(profile = {}, { limit = 20 } = {}) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', vacancies: [] };
+    const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
+    // The first comma-delimited segment is the candidate's supplied locality.
+    // Do not use a shared province as a proxy for a commutable location.
+    const primaryLocation = normalise(locationText.split(',')[0]);
     const result = await this.db.prepare(`
       SELECT * FROM employment_vacancies
       WHERE status = 'ACTIVE' AND source_verified = 1
@@ -667,9 +671,10 @@ export class EmploymentJourneyEngine {
         )
         AND (expires_at IS NULL OR expires_at > ?)
         AND ((source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %') OR updated_at > ?)
+        AND (? = '' OR lower(location) LIKE '%' || lower(?) || '%')
       ORDER BY posted_at DESC
       LIMIT 250
-    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS).all();
+    `).bind(now(), now() - LEVER_SOURCE_FRESHNESS_MS, primaryLocation, primaryLocation).all();
     // Deterministic role families widen wording without inventing qualifications.
     // The original role remains mandatory evidence; synonyms only improve recall.
     const roleFamilies = [
@@ -705,11 +710,7 @@ export class EmploymentJourneyEngine {
       profile.interests, profile.skills, profile.coreSkills, profile.certifications,
       profile.certificates, profile.languages, ...experienceEvidence, ...educationEvidence, ...projectEvidence
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
-    const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
-    // Match the candidate's actual locality, not a shared province. For example,
-    // Soweto and Pretoria both contain Gauteng but are not interchangeable
-    // commuting areas. The first comma-delimited segment is the supplied locality.
-    const primaryLocation = normalise(locationText.split(',')[0]);
+
     const scored = (result.results || []).map((vacancy) => {
       const titleText = normalise(vacancy.title);
       const descriptionText = normalise(vacancy.description || '');
