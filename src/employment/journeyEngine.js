@@ -115,7 +115,7 @@ export class EmploymentJourneyEngine {
       'universalEmailDraft', 'gmailInboxResults', 'workspaceDraft',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress', 'step'
     ];
