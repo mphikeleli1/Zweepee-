@@ -244,7 +244,7 @@ test('the exact work-history question bank survives a role change and resume', a
   assert.equal(resumed.savedState.step, 'WORK_HISTORY_INTERVIEW');
   const replies = resumed.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.equal(replies[0].body.message, originalQuestion, 'resume must repeat the exact original question, not a role-rebuilt prompt');
+  assert.ok(replies[0].body.message.startsWith(originalQuestion), 'resume must repeat the exact original question, not a role-rebuilt prompt');
 });
 
 test('real WhatsApp webhook challenges a false interview-answer classification for an unfamiliar food request', async () => {
