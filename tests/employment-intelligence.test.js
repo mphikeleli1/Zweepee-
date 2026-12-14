@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyseEmploymentFitWithAI, buildEmploymentEvidenceLedger } from '../src/employment/intelligence.js';
+import { analyseEmploymentFitWithAI, buildEmploymentEvidenceLedger, draftEmploymentNarrativeWithAI } from '../src/employment/intelligence.js';
 
 test('employment AI maps semantic vacancy requirements only to exact candidate evidence IDs', async () => {
   let sent = '';
@@ -72,4 +72,41 @@ test('employment AI degrades safely when Workers AI is unavailable', async () =>
   assert.equal(result.success, false);
   assert.equal(result.status, 'AI_UNAVAILABLE');
   assert.deepEqual(result.requirementMatches, []);
+});
+
+
+test('AI drafts professional CV wording from candidate evidence without sending contact details', async () => {
+  let sent = '';
+  const env = {
+    AI: { run: async (_model, input) => {
+      sent = input.messages[1].content;
+      return { response: JSON.stringify({
+        professionalSummary: 'Practical retail worker with experience assisting customers, answering product questions and handling returns.',
+        coverLetter: 'Dear Hiring Team,\n\nI am applying for the Retail Assistant role. My background includes helping customers and handling returns.\n\nKind regards'
+      }) };
+    } }
+  };
+  const result = await draftEmploymentNarrativeWithAI(env, {
+    fullName: 'Private Name', phone: '+27820000000', email: 'private@example.com',
+    experienceAndSkills: 'Helped customers, answered product questions and handled returns.'
+  }, { title: 'Retail Assistant', company_name: 'Example Retail' });
+  assert.equal(result.success, true);
+  assert.equal(result.reviewRequired, true);
+  assert.match(result.professionalSummary, /Practical retail worker/i);
+  assert.match(result.coverLetter, /Dear Hiring Team/);
+  assert.doesNotMatch(sent, /Private Name|private@example.com|\+27820000000/);
+});
+
+test('AI narrative rejects new numerical claims not present in candidate or vacancy evidence', async () => {
+  const env = {
+    AI: { run: async () => ({ response: JSON.stringify({
+      professionalSummary: 'Retail worker with 10 years of proven experience in customer service and stock control.',
+      coverLetter: 'Dear Hiring Team, I am applying for the Retail Assistant role. I bring relevant customer service experience and would welcome an interview.'
+    }) }) }
+  };
+  const result = await draftEmploymentNarrativeWithAI(env, {
+    skills: ['Customer service'], experienceAndSkills: 'Helped customers in a small shop.'
+  }, { title: 'Retail Assistant', description: 'Customer service and stock control' });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'AI_NARRATIVE_FAILED');
 });
