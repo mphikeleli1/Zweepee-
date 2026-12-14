@@ -1801,18 +1801,21 @@ test('Deterministic employment choice matcher never accepts a message with an ap
 });
 
 
-test('new food request cannot be accepted as an answer to an active employment interview', () => {
+test('ambiguous slang is clarified rather than hardcoded or forced into an active interview answer', () => {
   const userText = 'Get khc';
   const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
   const messages = buildMessages(userText, context);
-  assert.match(messages[0].content, /“Get khc” is likely a request for KFC/);
+  assert.match(messages[0].content, /not sufficiently certain|clarifying_question/i);
+  assert.doesNotMatch(messages[0].content, /“Get khc” is likely a request for KFC/);
   const result = normalizeInterpretation({
     language: 'en',
-    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'likely KFC order; confirm', evidence: 'khc', entities: {}, missing: ['confirm KFC'], confidence: 0.8 }],
-    active_journey_response: { is_answer: true, evidence: userText }
+    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'possible food order', evidence: 'khc', entities: {}, missing: ['confirm what was meant'], confidence: 0.55 }],
+    active_journey_response: { is_answer: true, evidence: userText },
+    clarifying_question: 'Could you clarify what you mean by “khc”?'
   }, userText, context);
   assert.equal(result.active_journey_response.is_answer, false);
   assert.equal(result.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.clarifying_question, 'Could you clarify what you mean by “khc”?');
 });
 
 test('drone specialist pilot request remains a new employment task during an active interview', () => {
