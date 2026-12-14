@@ -57,11 +57,40 @@ import { interpretMessage, logInterpretation, readInterpretations, formatInterpr
 async function findEmploymentCandidateIdentityId(db, phone) {
   const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
   if (!db?.prepare || !phoneNumber) return null;
-  const row = await db.prepare(`SELECT i.identity_id
-    FROM employment_candidate_identities i
-    JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
-    WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
-  return row?.identity_id || null;
+  try {
+    const row = await db.prepare(`SELECT i.identity_id
+      FROM employment_candidate_identities i
+      JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
+      WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
+    return row?.identity_id || null;
+  } catch {
+    // Older environments without the identity migration retain legacy KV behavior.
+    return null;
+  }
+}
+
+async function getEmploymentOnboardingContext(db, kv, phone) {
+  const identityId = await findEmploymentCandidateIdentityId(db, phone);
+  const ownerId = identityId || String(phone || '');
+  const store = identityId ? new CandidateIdentityJourneyKV(db) : kv;
+  if (identityId && kv?.get && kv?.delete) {
+    try {
+      const existing = await db.prepare(
+        'SELECT identity_id FROM employment_candidate_journey_states WHERE identity_id=? LIMIT 1'
+      ).bind(identityId).first();
+      if (!existing) {
+        const legacyKey = `job_onboard:${phone}`;
+        const legacyState = await kv.get(legacyKey);
+        if (legacyState) {
+          await store.put(`job_onboard:${identityId}`, legacyState);
+          await kv.delete(legacyKey);
+        }
+      }
+    } catch (error) {
+      console.warn('[employment-identity] onboarding-state migration deferred:', error?.message || 'unknown error');
+    }
+  }
+  return { identityId, ownerId, store };
 }
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1162,8 +1191,9 @@ export default {
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const jobCvContext = await getEmploymentOnboardingContext(env?.DB, env?.USERS_KV, sender);
+          const jobCvEngine = new JobSeekerOnboardingEngine(jobCvContext.store || env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(jobCvContext.ownerId);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
           const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
           if (awaitingExistingCv) {
@@ -1175,7 +1205,7 @@ export default {
               extractedTextAvailable: !!stored.extractedText,
               replacement: awaitingCvReplacement
             };
-            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+            await jobCvEngine.saveOnboardingState(jobCvContext.ownerId, jobCvState);
           }
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
@@ -1226,35 +1256,11 @@ export default {
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        // Once a candidate has a durable identity, onboarding progress belongs to
-        // that identity rather than whichever WhatsApp device is currently used.
-        const employmentCandidateIdentityId = env?.DB?.prepare && sender
-          ? await findEmploymentCandidateIdentityId(env.DB, sender)
-          : null;
-        const employmentJourneyOwnerId = employmentCandidateIdentityId || sender;
-        const employmentJourneyStore = employmentCandidateIdentityId
-          ? new CandidateIdentityJourneyKV(env.DB)
-          : env?.USERS_KV;
-        // One-time migration for existing candidates: copy the old WhatsApp-keyed
-        // onboarding record only when no identity-owned record exists. Preserve the
-        // old record if D1 is unavailable or the copy fails.
-        if (employmentCandidateIdentityId && env?.USERS_KV?.get && env?.USERS_KV?.delete) {
-          try {
-            const identityState = await env.DB.prepare(
-              'SELECT identity_id FROM employment_candidate_journey_states WHERE identity_id=? LIMIT 1'
-            ).bind(employmentCandidateIdentityId).first();
-            if (!identityState) {
-              const legacyKey = `job_onboard:${sender}`;
-              const legacyState = await env.USERS_KV.get(legacyKey);
-              if (legacyState) {
-                await employmentJourneyStore.put(`job_onboard:${employmentCandidateIdentityId}`, legacyState);
-                await env.USERS_KV.delete(legacyKey);
-              }
-            }
-          } catch (error) {
-            console.warn('[employment-identity] onboarding-state migration deferred:', error?.message || 'unknown error');
-          }
-        }
+        // Candidate identity owns the saved journey; WhatsApp is only the current channel.
+        const employmentJourneyContext = await getEmploymentOnboardingContext(env?.DB, env?.USERS_KV, sender);
+        const employmentCandidateIdentityId = employmentJourneyContext.identityId;
+        const employmentJourneyOwnerId = employmentJourneyContext.ownerId;
+        const employmentJourneyStore = employmentJourneyContext.store;
         const savedEmploymentState = employmentJourneyStore && employmentJourneyOwnerId
           ? await new JobSeekerOnboardingEngine(employmentJourneyStore).getOnboardingState(employmentJourneyOwnerId)
           : null;
