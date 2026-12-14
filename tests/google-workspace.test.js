@@ -681,6 +681,10 @@ test('Google Drive response reader preserves complete small text', async () => {
 
 test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
   const { engine } = whatsappEmailHarness();
+  engine.jobOnboardingEngine = {
+    async saveOnboardingState() {},
+    async handleJobSeekerMessage() { return { text:'Job-seeker journey started.' }; }
+  };
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
