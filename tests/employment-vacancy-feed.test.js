@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed } from '../src/employment/vacancyFeeds.js';
+import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from '../src/employment/vacancyFeeds.js';
 
 const sample = {
   results: [{
@@ -563,4 +563,37 @@ test('Greenhouse feed rejects invalid dates and unsafe application URLs', async 
   assert.equal(result.fetched, 0);
   assert.equal(result.skipped, 2);
   assert.equal(writes.length, 0);
+});
+
+
+test('Adzuna query rotation does not starve configured terms behind five seeker roles', () => {
+  const first = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['jobs', 'internships', 'learnerships'],
+    0
+  );
+  const second = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['jobs', 'internships', 'learnerships'],
+    first.nextConfiguredCursor
+  );
+  assert.deepEqual(first.terms, ['teacher', 'driver', 'nurse', 'accountant', 'jobs']);
+  assert.deepEqual(second.terms, ['teacher', 'driver', 'nurse', 'accountant', 'internships']);
+  assert.equal(first.terms.length, 5);
+  assert.equal(second.terms.length, 5);
+});
+
+test('Adzuna query rotation uses all configured terms when no seeker roles exist', () => {
+  const selected = selectAdzunaSearchTerms([], ['graduate', 'internships', 'learnerships', 'no experience', 'entry level'], 2);
+  assert.deepEqual(selected.terms, ['learnerships', 'no experience', 'entry level', 'graduate', 'internships']);
+});
+
+test('Adzuna query rotation deduplicates terms and backfills from remaining seeker roles', () => {
+  const selected = selectAdzunaSearchTerms(
+    ['teacher', 'driver', 'nurse', 'accountant', 'electrician'],
+    ['teacher', 'jobs'],
+    0
+  );
+  assert.equal(selected.terms.length, 5);
+  assert.deepEqual(selected.terms, ['teacher', 'driver', 'nurse', 'accountant', 'jobs']);
 });
