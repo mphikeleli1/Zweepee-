@@ -1742,6 +1742,12 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   delete userSession.activeAddress;
   await sessionEngine.saveSession(waId, userSession);
 
+  sessionEngine._lastAiInterpretation = {
+    text: 'Kfc',
+    result: { ok: true, interpretation: { tasks: [{
+      intent: 'FOOD_GROCERY_ORDER', summary: 'Order from KFC', evidence: 'Kfc', confidence: 0.96
+    }] } }
+  };
   const kfcPrompt = await sessionEngine.handleIncomingMessage(waId, 'Kfc');
   assert.match(kfcPrompt.text, /which suburb and city/i);
   const pending = await sessionEngine.getSession(waId);
