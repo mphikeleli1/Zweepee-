@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -2735,10 +2735,7 @@ export default {
               status: employmentReply ? 'REPLIED' : 'FILE_SENT'
             }), { headers: { 'Content-Type': 'application/json' } });
           }
-          const hasSeparateClassifiedTask = frontDoorTasks.some(task =>
-            Number(task?.confidence || 0) >= 0.6 && !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
-          );
-          if (isJobSearchRequest && !employmentReply && !hasSeparateClassifiedTask) {
+          if (shouldUseJobSearchFailureFallback(isJobSearchRequest, employmentReply, frontDoorTasks)) {
             employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
           }
           if (employmentReply) {
