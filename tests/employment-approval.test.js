@@ -1198,3 +1198,51 @@ test('approved application without ATS access is handed to the candidate instead
   assert.ok(statements.some(item => item.sql.includes("notification_type") && item.args.some(value => String(value).includes('jobs.lever.co/example/123/apply'))));
   assert.ok(statements.some(item => item.sql.includes('INSERT INTO employment_application_events') && item.args.includes('EXTERNAL_APPLICATION_ACTION_REQUIRED')));
 });
+
+test('candidate can report interview, rejection, offer or withdrawal only for a submitted application', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
+              ? { application_id: 'app_outcome', status: 'SUBMITTED', title: 'Administrator', company_name: 'Example' }
+              : { application_id: 'app_outcome' },
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedOutcome('27820000017', 'MR-OUTCOME-1', 'INTERVIEW');
+  assert.equal(result.success, true);
+  assert.equal(result.outcome, 'INTERVIEW_INVITATION');
+  assert.equal(result.verified, false);
+  assert.ok(statements.some(item => item.sql.includes('UPDATE employment_applications SET outcome=?')));
+  assert.ok(statements.some(item => item.sql.includes('INSERT INTO employment_application_events') &&
+    item.args.some(value => String(value).includes('not been independently verified'))));
+});
+
+test('candidate cannot report an interview or offer before an application is submitted', async () => {
+  let updateAttempted = false;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
+            ? { application_id: 'app_not_submitted', status: 'AWAITING_APPROVAL', title: 'Driver', company_name: 'Example' }
+            : { application_id: 'app_not_submitted' },
+          run: async () => { updateAttempted = true; return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedOutcome('27820000018', 'MR-NOT-SUBMITTED', 'OFFER');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'APPLICATION_NOT_SUBMITTED');
+  assert.equal(updateAttempted, false);
+});
