@@ -54,3 +54,30 @@ test('an ambiguous message during restaurant setup leaves the saved step and dra
   });
   assert.equal(session.parkedRestaurantMenu, undefined);
 });
+
+test('a classified new request parks a Google Drive search and explicit continue restores it', async () => {
+  const session = {
+    driveManagementDraft: { step: 'query', mode: 'rename', accountEmail: 'owner@example.com' },
+    driveFileResults: { email: 'owner@example.com', files: [{ id: 'file_1', name: 'Budget.docx' }] }
+  };
+  const engine = makeEngine(session);
+  const message = 'Find me a job as a drone specialist pilot';
+  engine._lastAiInterpretation = { text: message, result: { ok: true, interpretation: {
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.98, evidence: message }],
+    active_journey_response: { is_answer: false, is_help_request: false },
+    clarifying_question: null
+  } } };
+
+  await engine.handleIncomingMessage('27820000000', message);
+
+  assert.equal(session.driveManagementDraft, undefined);
+  assert.equal(session.driveFileResults, undefined);
+  assert.equal(session.parkedDriveJourney.driveManagementDraft.step, 'query');
+  assert.equal(session.parkedDriveJourney.driveFileResults.files[0].id, 'file_1');
+
+  const resumed = await engine.handleIncomingMessage('27820000000', 'continue drive');
+  assert.match(resumed.text, /Google Drive task is restored/i);
+  assert.equal(session.driveManagementDraft.step, 'query');
+  assert.equal(session.driveFileResults.files[0].id, 'file_1');
+  assert.equal(session.parkedDriveJourney, undefined);
+});
