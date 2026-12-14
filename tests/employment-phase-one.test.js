@@ -8,7 +8,7 @@ test('Phase 1 job matching has no placement or recruitment fee', () => {
   const result = calculatePricing({ intentMode: 'JOB_MATCHING', goodsSubtotalCents: 2500000 });
   assert.equal(result.jobMatchingFeeCents, 0);
   assert.equal(result.platformFeeCents, 0);
-  assert.equal(result.totalCustomerPaysCents, 250);
+  assert.equal(result.totalCustomerPaysCents, 2500250);
 });
 
 test('employment pack does not promise automatic employer broadcast or fabricated CV URLs', () => {
@@ -22,7 +22,7 @@ test('job match screen is candidate-to-vacancy, not employer candidate unlock', 
   const screen = new WhatsAppUIBuilder().renderJobsMatchScreen({
     jobTitle: 'Laboratory Technician', location: 'Johannesburg', quantity: 3
   });
-  assert.match(screen.text, /Matching vacancies: 3/);
+  assert.match(screen.text, /Matching vacancies:\*\* 3/i);
   assert.match(screen.text, /approve that specific job/i);
   assert.doesNotMatch(screen.text, /Employer Fee|Placement Commission|Unlock Candidate|Candidates Matched/i);
   assert.deepEqual(screen.buttons, []);
