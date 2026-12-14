@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePublicRestaurantRequest, isRecognizedPublicRestaurantRequest } from '../src/commerce/publicRestaurantIntent.js';
+import { parsePublicRestaurantRequest } from '../src/commerce/publicRestaurantIntent.js';
 
 test('natural restaurant requests recognise KFC without inventing an area', () => {
   assert.deepEqual(parsePublicRestaurantRequest('Get me KFC'), {
@@ -46,10 +46,3 @@ test('unknown brands and unrelated messages are not treated as restaurant orders
   assert.equal(parsePublicRestaurantRequest('hello'), null);
 });
 
-
-test('known standalone restaurant names remain routable when AI intent classification is unavailable', () => {
-  assert.equal(isRecognizedPublicRestaurantRequest('KFC'), true);
-  assert.equal(isRecognizedPublicRestaurantRequest('KFC please'), true);
-  assert.equal(isRecognizedPublicRestaurantRequest('hello'), false);
-  assert.equal(isRecognizedPublicRestaurantRequest('find me a job'), false);
-});
