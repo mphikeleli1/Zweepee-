@@ -229,7 +229,12 @@ export async function updateEmployerApplicationStatus({ request, env }) {
       (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
       SELECT ?, a.application_id, a.candidate_id, 'APPLICATION_STATUS', ?, 'QUEUED', ?, ?
       FROM employment_applications a
-      WHERE a.application_id = ? AND a.status = ? AND a.status_change_token = ?`)
+      WHERE a.application_id = ? AND a.status = ? AND a.status_change_token = ?
+        AND EXISTS (
+          SELECT 1 FROM employment_candidates c
+          WHERE c.candidate_id = a.candidate_id
+            AND c.application_mandate = 1 AND c.consent_revoked_at IS NULL
+        )`)
       .bind(id('candidate_notification'), `Your application ${application.application_id} has an update: ${nextStatus.replace(/_/g, ' ')}.`, timestamp, timestamp, applicationId, nextStatus, changeToken)
   ]);
   if (Number(batchResults?.[0]?.meta?.changes || 0) !== 1) {
