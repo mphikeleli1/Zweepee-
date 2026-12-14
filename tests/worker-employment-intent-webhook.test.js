@@ -106,6 +106,7 @@ async function sendWhatsAppMessage({ text, initialState, initialSession = {}, ad
       result: await response.json(),
       savedState: JSON.parse(await usersKv.get(stateKey)),
       userKvValues: Object.fromEntries(usersKv.values),
+      sessionKvValues: Object.fromEntries(sessionsKv.values),
       outbound,
       aiCalls
     };
@@ -441,7 +442,7 @@ test('real WhatsApp webhook preserves employer-screening index when a new reques
 
   assert.equal(result.response.status, 200);
   assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
-  const savedSession = JSON.parse(result.userKvValues[`session:${sender}`]);
+  const savedSession = JSON.parse(result.sessionKvValues[`session:${sender}`]);
   assert.deepEqual(savedSession.pendingLeverQuestions, pendingLeverQuestions,
     'employer-screening index and previously saved answers must remain unchanged');
 });
