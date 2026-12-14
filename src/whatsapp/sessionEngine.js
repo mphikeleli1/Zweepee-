@@ -58,7 +58,7 @@ const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
   'pendingOrchestration', 'pendingDestinationClarification',
   'restaurantMenuStep', 'restaurantMenuDraft',
-  'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
+  'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
   'foodRecommendationAwaitingFoodType',
   // Commerce checkout is a journey too: preserve the basket, quote and
@@ -194,7 +194,7 @@ export class WhatsAppSessionEngine {
       'parkedSessionJourneys',
       'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults', 'googleDocDraft',
       'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedFlow',
       'flow',
       'parkedSessionJourneys',
@@ -236,7 +236,7 @@ export class WhatsAppSessionEngine {
       'pendingAgentExecution', 'employerRegistrationDraft',
       'parkedSessionJourneys', 'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
       'googleDocDraft', 'restaurantMenuStep', 'restaurantMenuDraft', 'pendingPublicRestaurantBrand',
-      'pendingLeverQuestions', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
+      'pendingLeverQuestions', 'pendingApplicationPack', 'foodRecommendationPending', 'foodRecommendationAwaitingFoodType',
       'parkedSessionJourneys', 'cart', 'deliveryQuote', 'pricing', 'transactionId',
       'restaurantOrderId', 'activeAddress'
     ];
@@ -3758,9 +3758,16 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Public restaurant click-and-collect discovery. Natural customer language is
-    // parsed deterministically; an unanswered area is retained for the next message.
-    if (!buttonPayload) {
+    // Public restaurant click-and-collect is executable only after a grounded
+    // FOOD_GROCERY_ORDER classification from the universal intent gate.
+    const frontDoorInterpretation = this._lastAiInterpretation?.text === String(text)
+      ? this._lastAiInterpretation.result?.interpretation : null;
+    const groundedIntents = Array.isArray(frontDoorInterpretation?.tasks)
+      ? frontDoorInterpretation.tasks.filter(task => Number(task.confidence || 0) >= 0.6 &&
+          typeof task.evidence === 'string' && task.evidence.trim())
+      : [];
+    const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER');
+    if (!buttonPayload && restaurantIntentAuthorized) {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
@@ -4761,12 +4768,15 @@ export class WhatsAppSessionEngine {
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
     const qtext = fixQuoteWords(text);
+    const businessIntentAuthorized = groundedIntents.some(task =>
+      ['BUSINESS_HELP', 'TRADES_HIRE'].includes(task.intent)
+    );
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
+    if (!buttonPayload && businessIntentAuthorized && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
       return await startBackOffice(TRADES, text);
     }
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
+    if (!buttonPayload && businessIntentAuthorized && !session.flow && !session.jobOnboardingActive && (QUOTE_TRIGGER.test(qtext) || oneMessage) && !/\b(insurance|car|medical aid|loan)\b/i.test(text)) {
       const prof0 = await loadBizProfile(this.kvUsers, waId);
       return await startBackOffice(!/invoice/i.test(qtext) && prof0 && prof0.trade ? TRADES : QUOTE, qtext);
     }
