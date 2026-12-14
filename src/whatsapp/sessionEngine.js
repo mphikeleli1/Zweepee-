@@ -60,14 +60,24 @@ const INTERRUPTIBLE_SESSION_JOURNEY_FIELDS = Object.freeze([
   'restaurantMenuStep', 'restaurantMenuDraft',
   'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
   'flow', 'heavyweightJourney', 'foodRecommendationPending',
-  'foodRecommendationAwaitingFoodType'
+  'foodRecommendationAwaitingFoodType',
+  // Commerce checkout is a journey too: preserve the basket, quote and
+  // transaction identity when another request temporarily takes priority.
+  'cart', 'deliveryQuote', 'pricing', 'transactionId',
+  'restaurantOrderId', 'activeAddress', 'step'
 ]);
 
 function hasInterruptibleSessionJourney(session) {
-  return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) =>
-    Object.prototype.hasOwnProperty.call(session || {}, field) &&
-    session[field] !== null && session[field] !== false
-  );
+  return INTERRUPTIBLE_SESSION_JOURNEY_FIELDS.some((field) => {
+    if (!Object.prototype.hasOwnProperty.call(session || {}, field)) return false;
+    const value = session[field];
+    if (value === null || value === false || value === undefined) return false;
+    if (field === 'cart') return Array.isArray(value) && value.length > 0;
+    if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+    if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+    if (field === 'transactionId' || field === 'restaurantOrderId' || field === 'activeAddress') return !!String(value || '').trim();
+    return true;
+  });
 }
 
 import { buildCv, hasJobProfile } from '../employment/cvBuilder.js';
