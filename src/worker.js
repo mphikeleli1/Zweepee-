@@ -43,6 +43,7 @@ import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmpl
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
 import { buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer } from './employment/professionalCareer.js';
+import { analyseEmploymentFitWithAI } from './employment/intelligence.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -1371,6 +1372,12 @@ export default {
               raw_json: application.raw_json
             }, { candidateId: application.candidate_id || '', vacancyId: application.vacancy_id || '', version: ref });
             if (!pack.readyForCandidateReview) return { delivered: false, reason: 'PROFILE_DETAILS_INCOMPLETE', missing: pack.missingCandidateInput };
+            // AI adds semantic evidence discovery only. It receives no candidate contact details and cannot change hard eligibility or approve/submit.
+            const aiFit = await analyseEmploymentFitWithAI(env, candidateProfile, {
+              title: application.title, description: application.description,
+              requirements: application.raw_json ? (() => { try { const raw = JSON.parse(application.raw_json); return raw.requirements || raw.qualifications || ''; } catch { return ''; } })() : ''
+            });
+            pack.aiFit = aiFit.success ? aiFit : null;
             const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\n([^\n]+)\n?/, '$1\n');
             const pdfBytes = renderCvPdf(cvText), docxBytes = renderCvDocx(cvText);
             let pdfBinary = '', docxBinary = '';
@@ -1395,6 +1402,8 @@ export default {
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
               `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
+                (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+                (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
