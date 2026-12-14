@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SouthAfricanVacancyFeed } from '../src/employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed } from '../src/employment/vacancyFeeds.js';
 
 test('South African vacancy feed collector stages RSS jobs as unverified, never application-ready', async () => {
   const writes = [];
@@ -62,4 +62,51 @@ test('third-party feed is not accessed without explicit commercial-use permissio
   const collector = new SouthAfricanVacancyFeed(async () => { throw new Error('must not fetch'); });
   const result = await collector.collect({});
   assert.equal(result.status, 'SOURCE_PERMISSION_REQUIRED');
+});
+
+
+test('official DPSA index discovers department annexure PDFs without inventing vacancy records', async () => {
+  const indexUrl = 'https://www.dpsa.gov.za/newsroom/psvc/';
+  const circularUrl = 'https://www.dpsa.gov.za/newsroom/psvc/circular-44-of-2026/';
+  const indexHtml = `
+    <a href="/newsroom/psvc/circular-44-of-2026/">Circular 44 of 2026</a>
+    <a href="https://evil.example/newsroom/psvc/circular-99-of-2026/">Fake circular</a>`;
+  const circularHtml = `
+    <h1>Circular 44 of 2026</h1><p>Posting Date: 4 December 2026</p>
+    <a href="https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/circular.pdf">Circular 44 (click here to view the full document)</a>
+    <a href="/dpsa2g/documents/vacancies/2026/44/a.pdf">Agriculture</a>
+    <a href="https://evil.example/dpsa2g/documents/vacancies/2026/44/fake.pdf">Fake department</a>
+    <a href="http://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/not-secure.pdf">Insecure</a>`;
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url === indexUrl) return new Response(indexHtml, { status: 200 });
+    if (url === circularUrl) return new Response(circularHtml, { status: 200 });
+    throw new Error('Unexpected URL ' + url);
+  };
+  const values = new Map();
+  const kv = { put: async (key, value, options) => values.set(key, { value, options }) };
+  const collector = new OfficialDpsaDocumentFeed(fetchImpl);
+  const result = await collector.collect(kv);
+  assert.equal(result.success, true);
+  assert.equal(result.circulars, 1);
+  assert.equal(result.documents, 2);
+  assert.equal(calls.length, 2);
+  const records = [...values.entries()]
+    .filter(([key]) => key.startsWith('employment:dpsa:document:'))
+    .map(([, entry]) => JSON.parse(entry.value));
+  assert.equal(records.some((record) => record.departmentOrProvince === 'Agriculture' &&
+    record.documentType === 'DEPARTMENT_ANNEXURE'), true);
+  assert.equal(records.some((record) => record.documentType === 'FULL_CIRCULAR'), true);
+  assert.equal(records.every((record) => record.verificationStatus === 'DOCUMENT_ONLY_NOT_A_VACANCY'), true);
+  assert.equal(records.every((record) => record.extractionStatus === 'NOT_EXTRACTED'), true);
+  assert.equal(records.every((record) => record.documentUrl.startsWith('https://www.dpsa.gov.za/')), true);
+  assert.equal(values.has('employment:dpsa:index:last_success'), true);
+});
+
+test('official DPSA document discovery fails closed when KV is unavailable', async () => {
+  const collector = new OfficialDpsaDocumentFeed(async () => { throw new Error('must not fetch'); });
+  const result = await collector.collect(null);
+  assert.equal(result.status, 'KV_UNAVAILABLE');
+  assert.equal(result.documents, 0);
 });
