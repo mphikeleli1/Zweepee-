@@ -390,7 +390,6 @@ test('vacancy matching recognises common South African job-title equivalents and
 
 test('dispatcher refuses an approved application when its frozen snapshot digest is altered', async () => {
   let adapterCalls = 0;
-  let status = 'QUEUED';
   const db = {
     prepare(sql) {
       return {
@@ -417,7 +416,6 @@ test('dispatcher refuses an approved application when its frozen snapshot digest
   const result = await engine.dispatchQueuedWork({ limit: 1 });
   assert.equal(adapterCalls, 0);
   assert.equal(result.waitingForApplicationIntegration, 1);
-  assert.equal(status, 'QUEUED');
 });
 
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
