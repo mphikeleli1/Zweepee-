@@ -373,9 +373,13 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     if (!phoneNumber) return { success: false, status: 'INVALID_PHONE' };
     const candidate = await this.db.prepare(
-      'SELECT candidate_id, profile_json FROM employment_candidates WHERE phone_number = ?'
+      'SELECT candidate_id, profile_json, application_mandate, consent_revoked_at FROM employment_candidates WHERE phone_number = ?'
     ).bind(phoneNumber).first();
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
+    const applicationId = String(question.applicationId || '').trim();
+    if (applicationId && (Number(candidate.application_mandate) !== 1 || candidate.consent_revoked_at)) {
+      return { success: false, status: 'APPLICATION_PERMISSION_REVOKED' };
+    }
     const profile = parseJson(candidate.profile_json, {});
     const target = question.kind === 'personal' ? 'leverPersonalInformation'
       : question.kind === 'url' ? 'leverUrls' : 'leverAnswers';
@@ -392,7 +396,6 @@ export class EmploymentJourneyEngine {
 
     // Resume only the exact approved application whose required questions have
     // all been answered. A candidate's answer never creates new approval.
-    const applicationId = String(question.applicationId || '').trim();
     if (!applicationId) return { success: true, status: 'ANSWERS_SAVED' };
     const pendingByApplication = profile.leverPendingApplications &&
       typeof profile.leverPendingApplications === 'object' && !Array.isArray(profile.leverPendingApplications)
@@ -1363,6 +1366,7 @@ export class EmploymentJourneyEngine {
           UPDATE employment_applications
           SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', updated_at=?
           WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+            AND EXISTS (SELECT 1 FROM employment_candidates c WHERE c.candidate_id=employment_applications.candidate_id AND c.application_mandate=1 AND c.consent_revoked_at IS NULL)
         `).bind(waitingAt, row.application_id).run();
         if (Number(waiting.meta?.changes || 0) === 1) {
           await this.recordApplicationEvent(
@@ -1429,7 +1433,8 @@ export class EmploymentJourneyEngine {
           // Pause outside the dispatch queue until the candidate supplies the
           // missing answers. Re-queueing here would repeatedly call the ATS
           // every cron cycle without any new candidate input.
-          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'")
+          const paused = await this.db.prepare("UPDATE employment_applications SET status='AWAITING_CANDIDATE_ANSWERS', updated_at=? WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+            AND EXISTS (SELECT 1 FROM employment_candidates c WHERE c.candidate_id=employment_applications.candidate_id AND c.application_mandate=1 AND c.consent_revoked_at IS NULL)")
             .bind(now(), row.application_id).run();
           await this.recordApplicationEvent(
             row.application_id,
