@@ -44,3 +44,42 @@ export function getActiveCvReviewQueueContext(queue, currentQuestion) {
     awaitingEdit: queue.awaitingEdit === true
   };
 }
+
+export function getSessionStateJourneyContext(session) {
+  if (!session || typeof session !== 'object') return null;
+  if (session.step && session.step !== 'STATE_IDLE') {
+    const step = String(session.step);
+    const questions = {
+      AWAITING_NEW_ADDRESS: 'Please provide the full delivery address, including street or building, suburb and city.',
+      AWAITING_P2P_LISTING_DETAILS: 'Please provide the item name, asking price in Rand and category for the listing draft.',
+      STATE_CART_REVIEW: 'The customer is reviewing the current basket and may add items or proceed to delivery.',
+      STATE_AWAITING_APPROVAL: 'A specific checkout preview is waiting for explicit approval. A new natural-language task is not approval.',
+      STATE_AWAITING_RESTAURANT: 'An order request is waiting for the restaurant to accept or reject it. No payment has been taken.',
+      AWAITING_PROACTIVE_CLARIFICATION: `Please clarify the exact item or model requested: ${String(session.vagueQuery || 'the selected item')}.`,
+      AWAITING_CAMERA_CAPTURE: 'Please send the requested camera photo or image for the current task.'
+    };
+    return {
+      type: 'whatsapp-session-step',
+      step,
+      currentQuestion: questions[step] || `The current WhatsApp task is at step ${step}. Determine whether the message answers that step or starts a separate task.`,
+      hasCart: Array.isArray(session.cart) && session.cart.length > 0,
+      hasPendingOrder: Boolean(session.restaurantOrderId)
+    };
+  }
+  if (session.businessStep) {
+    const step = String(session.businessStep);
+    const questions = {
+      AWAITING_BIZ_NAME: 'What is the business name?',
+      AWAITING_BIZ_SERVICES: 'What main products or services does the business offer?'
+    };
+    return {
+      type: 'business-agent-setup',
+      step,
+      currentQuestion: questions[step] || `The business-agent setup is waiting at step ${step}.`
+    };
+  }
+  if (session.pendingCompositeText) {
+    return { type: 'pending-message-composition', step: 'awaiting-continuation', currentQuestion: 'A saved message composition is awaiting its next step.' };
+  }
+  return null;
+}
