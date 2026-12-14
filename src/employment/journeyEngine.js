@@ -30,6 +30,43 @@ const containsTerm = (text, term) => {
   return false;
 };
 
+// Optional structured vacancy requirements are read only when the feed supplies
+// them. Missing candidate information is unknown, not an automatic rejection.
+function candidateMeetsDeclaredVacancyRequirements(profile = {}, vacancy = {}) {
+  const raw = parseJson(vacancy.raw_json, {});
+  const requirements = raw?.requirements && typeof raw.requirements === 'object' ? raw.requirements : {};
+  const list = (value) => Array.isArray(value) ? value.map(normalise).filter(Boolean) : [];
+  const candidateValues = (value) => normalise(value).split(' ').filter(Boolean);
+  const matchesAny = (candidateText, allowed) => {
+    const candidate = normalise(candidateText);
+    return !candidate || allowed.some((item) => containsTerm(candidate, item) || containsTerm(item, candidate));
+  };
+
+  const eligibility = normalise(profile.workEligibility);
+  const allowedEligibility = list(requirements.allowedWorkEligibility);
+  if (eligibility && allowedEligibility.length && !matchesAny(eligibility, allowedEligibility)) return false;
+
+  const workType = normalise(profile.workType);
+  const allowedWorkTypes = list(requirements.allowedWorkTypes);
+  if (workType && allowedWorkTypes.length && !matchesAny(workType, allowedWorkTypes)) return false;
+
+  const workMode = normalise(profile.workMode);
+  const allowedWorkModes = list(requirements.allowedWorkModes);
+  if (workMode && allowedWorkModes.length && !matchesAny(workMode, allowedWorkModes)) return false;
+
+  const requiredCredentials = list(requirements.requiredCredentials);
+  const declaredCredentials = normalise([
+    profile.professionalCredentials, profile.certifications, profile.certificates,
+    profile.licenseCode, profile.driverLicence, profile.tradeTest
+  ].filter(Boolean).join(' '));
+  const explicitlyNoCredentials = /^(none|no|not applicable|n a|skip)$/i.test(declaredCredentials);
+  if (requiredCredentials.length && explicitlyNoCredentials) return false;
+  if (requiredCredentials.length && declaredCredentials &&
+      !requiredCredentials.every((credential) => containsTerm(declaredCredentials, credential))) return false;
+
+  return true;
+}
+
 export class EmploymentJourneyEngine {
   constructor(db, adapters = {}) {
     this.db = db;
@@ -658,7 +695,8 @@ export class EmploymentJourneyEngine {
       const roleScore = (directPhraseMatch ? 5 : 0) + directTermMatches * 2 +
         synonymMatches * 3 + Math.min(skillMatches, 4);
       return { vacancy, roleScore, locationMatch, directPhraseMatch, skillMatches };
-    }).filter((item) => item.roleScore > 0 && item.locationMatch)
+    }).filter((item) => item.roleScore > 0 && item.locationMatch &&
+      candidateMeetsDeclaredVacancyRequirements(profile, item.vacancy))
       .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0))
       .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
     return {
