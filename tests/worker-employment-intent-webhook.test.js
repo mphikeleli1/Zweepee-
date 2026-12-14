@@ -211,7 +211,18 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   const resume = await sendWhatsAppMessage({
     text: 'update my work experience',
     initialState: result.savedState,
-    aiResults: []
+    aiResults: [{
+      language: 'en',
+      tasks: [{
+        intent: 'CV_REQUEST',
+        summary: 'update saved work experience',
+        evidence: 'update my work experience',
+        entities: { operation: 'update', section: 'work experience' },
+        missing: [], confidence: 0.96
+      }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
   });
   assert.equal(resume.response.status, 200);
   assert.equal(resume.savedState.step, 'WORK_HISTORY_INTERVIEW');
