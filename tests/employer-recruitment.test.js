@@ -166,5 +166,5 @@ test('queued candidate notifications are not sent after mandate revocation', asy
   assert.equal(permissionChecks, 1);
   assert.equal(sends, 0);
   assert.ok(updates.some(entry => entry.sql.includes("status = 'CANCELLED'") &&
-    entry.args.includes('CANDIDATE_PERMISSION_REVOKED')));
+    entry.sql.includes("CANDIDATE_PERMISSION_REVOKED")));
 });
