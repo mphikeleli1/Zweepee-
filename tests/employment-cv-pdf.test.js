@@ -1062,6 +1062,40 @@ test('sales interview asks each stage separately instead of bundling the sales c
   assert.doesNotMatch(first, /Examples\/options|choose any that apply/i);
 });
 
+test('profession-specific interviews retain relevant questions beyond the old nine-question cap', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const retail = getWorkHistoryQuestions({ data: { targetRole: 'Retail Store Manager' } });
+  const fields = retail.map(item => item.field);
+  assert.ok(retail.length > 10, 'retail bank must not be silently truncated');
+  for (const field of ['salesTargets', 'grossMargin', 'stockManagement', 'supplierManagement', 'financialControls', 'peopleManagement', 'decisionAuthority']) {
+    assert.ok(fields.includes(field), `missing relevant retail evidence question: ${field}`);
+  }
+  assert.equal(fields.some(field => field.startsWith('hr')), false, 'routine staff duties must not add a separate HR profession bank');
+});
+
+test('a saved interview longer than twelve questions is not treated as corrupt by length alone', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+  const id = '27820000158';
+  const questions = Array.from({ length: 57 }, (_, index) => ({
+    field: `validQuestion${index}`,
+    prompt: `Relevant saved question ${index + 1}?`
+  }));
+  await engine.saveOnboardingState(id, {
+    step: 'WORK_HISTORY_INTERVIEW',
+    data: {
+      targetRole: 'Retail Store Manager',
+      workHistoryInterview: { index: 3, answers: { validQuestion0: 'Captured answer' }, questions }
+    }
+  });
+  const response = await engine.handleJobSeekerMessage(id, 'Give me options');
+  assert.match(response.text, /Relevant saved question 4/i);
+  const state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workHistoryInterview.questions.length, 57);
+  assert.equal(state.data.workHistoryInterview.index, 3);
+  assert.equal(state.data.workHistoryInterview.answers.validQuestion0, 'Captured answer');
+});
+
 test('natural-language job search recognises punctuation and extracts the requested role', async () => {
   const { isDeterministicJobSearchRequest, getJobSearchTargetRole } = await import('../src/employment/jobOnboarding.js');
   const message = 'Find me a job as a drone. specialist pilot';
