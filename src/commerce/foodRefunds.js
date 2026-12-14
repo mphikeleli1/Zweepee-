@@ -245,3 +245,19 @@ export class FoodRefundService {
       reason: Number(result?.meta?.changes || 0) === 1 ? 'UPDATED' : 'NO_MATCH_OR_ALREADY_FINAL' };
   }
 }
+
+
+/**
+ * The two refund roles must use distinct configured identities and distinct
+ * secrets. This is configuration separation, not proof of human identity.
+ */
+export function hasDistinctRefundOperatorCredentials(env) {
+  const approverId = clean(env?.FOOD_REFUNDS_APPROVER_ID).toLowerCase();
+  const reviewerId = clean(env?.FOOD_REFUNDS_REVIEWER_ID).toLowerCase();
+  const approverToken = clean(env?.FOOD_REFUNDS_TOKEN);
+  const reviewerToken = clean(env?.FOOD_REFUNDS_REVIEW_TOKEN);
+  return approverId.length >= 2 && reviewerId.length >= 2 &&
+    approverId !== reviewerId &&
+    approverToken.length >= 24 && reviewerToken.length >= 24 &&
+    approverToken !== reviewerToken;
+}
