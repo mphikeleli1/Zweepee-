@@ -262,7 +262,18 @@ export class AdzunaSouthAfricaFeed {
             String(ad.description || ad.description_snippet || '').slice(0, 6000),
             salaryMinCents, salaryMaxCents, link, sourceId,
             postedAt, expiresAt,
-            JSON.stringify({ provider: 'Adzuna', searchTerm: term, category: ad.category?.label || null }),
+            JSON.stringify({
+              provider: 'Adzuna',
+              searchTerm: term,
+              category: ad.category?.label || null,
+              contractType: ad.contract_type || null,
+              contractTime: ad.contract_time || null,
+              // Adzuna's contract_type is an explicit employment-type field.
+              // Do not infer work setting, work eligibility or credentials from prose.
+              requirements: ['permanent', 'contract'].includes(String(ad.contract_type || '').toLowerCase())
+                ? { allowedWorkTypes: [String(ad.contract_type).toLowerCase()] }
+                : {}
+            }),
             Date.now(), Date.now()
           ).run();
           summary.fetched++;
