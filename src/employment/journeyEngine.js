@@ -685,7 +685,7 @@ export class EmploymentJourneyEngine {
     if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', applications: [], outreach: [] };
     const [applications, outreach] = await Promise.all([
       this.db.prepare(`
-        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.submitted_at, a.provider_reference, a.outcome, v.title, v.company_name, v.location
+        SELECT a.application_id, a.application_ref, a.approval_status, a.status, a.updated_at, a.submitted_at, a.provider_reference, a.outcome, v.title, v.company_name, v.location
         FROM employment_applications a JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
         WHERE a.candidate_id = ? ORDER BY a.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all(),
@@ -695,7 +695,7 @@ export class EmploymentJourneyEngine {
         WHERE o.candidate_id = ? ORDER BY o.created_at DESC LIMIT 30
       `).bind(candidate.candidate_id).all()
     ]);
-    return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
+    const staleSubmissionCutoff = now() - 15 * 60 * 1000;\n    const applicationItems = (applications.results || []).map((row) => ({\n      ...row,\n      submissionDelayed: row.status === 'SUBMITTING' && Number(row.updated_at) > 0 && Number(row.updated_at) < staleSubmissionCutoff\n    }));\n    return { success: true, applications: applicationItems, outreach: outreach.results || [] };
   }
 
   async getApplicationDisclosure(phone, applicationRef = null) {
