@@ -1378,7 +1378,7 @@ export default {
               ? pack.missingCandidateInput.map(item => '• ' + item).join('\n')
               : 'None';
             await transportAdapter.sendMessage(sender, { text:
-              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached CV and this cover letter. Nothing has been shared or submitted. Reply *PACK REVIEWED ${ref}* after checking it. If required answers or documents are missing, approval will be blocked until those gaps are resolved. You must separately approve this individual application.`
+              `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
               applicationRef: ref, vacancyId: application.vacancy_id,
@@ -2211,14 +2211,30 @@ export default {
                     : `Your complete application pack for *${ref}* is marked as reviewed. Nothing has been submitted. To authorise this one application, reply *APPROVE ${ref}*. Otherwise reply *DECLINE ${ref}*.`;
                 }
                               }
-              } else if (approveMatch) {
+              } else if (/^cv approved MR-[A-Z0-9-]+$/i.test(incoming)) {
+              const ref = incoming.match(/^cv approved (MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+              const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
+              const raw = await env?.USERS_KV?.get?.(key);
+              let record = null;
+              try { record = raw ? JSON.parse(raw) : null; } catch {}
+              if (!record?.deliveredAt || record?.pack?.readyForCandidateReview !== true || !record?.pack?.cv?.text) {
+                employmentReply = `I cannot find a delivered tailored CV draft for *${ref}*. Nothing has been approved. Refresh the application pack first.`;
+              } else {
+                record.cvApprovedAt = Date.now();
+                record.cvApprovedVersion = record.pack.packVersion || ref;
+                await env.USERS_KV.put(key, JSON.stringify(record), { expirationTtl: 7 * 24 * 60 * 60 });
+                employmentReply = `Your tailored CV for *${ref}* is explicitly approved. This approves only that CV version. Please review the rest of the pack and reply *PACK REVIEWED ${ref}*; the application itself still needs separate approval.`;
+              }
+                          } else if (approveMatch) {
               const ref = approveMatch[2].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
               const raw = await env?.USERS_KV?.get?.(key);
               let record = null;
               try { record = raw ? JSON.parse(raw) : null; } catch {}
-              if (!record?.deliveredAt || !record?.reviewedAt) {
-                employmentReply = `I have not recorded your review of the tailored CV and cover letter for *${ref}*. Nothing has been approved or submitted. First inspect the pack and reply *PACK REVIEWED ${ref}*.`;
+              if (!record?.deliveredAt || !record?.cvApprovedAt) {
+                employmentReply = `I have not recorded explicit approval of the tailored CV for *${ref}*. Nothing has been approved or submitted. Inspect it and reply *CV APPROVED ${ref}* only if accurate.`;
+              } else if (!record?.reviewedAt) {
+                employmentReply = `I have not recorded your review of the complete application pack for *${ref}*. Nothing has been submitted. Review the cover letter and answers, then reply *PACK REVIEWED ${ref}*.`;
               } else if (record.pack?.readyForSubmission !== true || (record.pack?.missingCandidateInput || []).length > 0) {
                 const missing = Array.isArray(record.pack?.missingCandidateInput) ? record.pack.missingCandidateInput : [];
                 employmentReply = `I cannot approve *${ref}* yet. Required candidate information is still missing:\n${missing.length ? missing.map(item => '• ' + item).join('\n') : 'The pack has not passed its completeness check.'}\nNothing has been approved or submitted.`;
