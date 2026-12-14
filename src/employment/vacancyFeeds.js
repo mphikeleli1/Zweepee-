@@ -467,3 +467,117 @@ export class LeverPublicVacancyFeed {
     return summary;
   }
 }
+
+/**
+ * Public Greenhouse Job Board API. Only explicitly configured public board
+ * tokens are polled. This is read-only discovery; applications remain on the
+ * employer's hosted application page unless a separate authorised adapter exists.
+ * Configure GREENHOUSE_JOB_BOARDS as "token:Employer Name".
+ */
+export class GreenhousePublicVacancyFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(db, { boards = [] } = {}) {
+    if (!db) return { success: false, status: 'DECLARED_GAP', boards: 0, fetched: 0, stored: 0 };
+    const configured = (Array.isArray(boards) ? boards : []).map((entry) => {
+      const [token, ...labelParts] = String(entry || '').split(':');
+      return { token: token.trim(), companyName: labelParts.join(':').trim() || token.trim() };
+    }).filter((entry) => /^[a-z0-9_-]{2,80}$/i.test(entry.token)).slice(0, 50);
+    if (!configured.length) return { success: false, status: 'BOARD_CONFIGURATION_REQUIRED', boards: 0, fetched: 0, stored: 0 };
+
+    const summary = { success: true, provider: 'GREENHOUSE_PUBLIC_JOB_BOARD', boards: 0, fetched: 0, stored: 0, skipped: 0, errors: [] };
+    for (const board of configured) {
+      try {
+        const url = new URL('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(board.token) + '/jobs');
+        url.searchParams.set('content', 'true');
+        const response = await this.fetch(url.toString(), {
+          headers: { Accept: 'application/json' },
+          redirect: 'error',
+          cf: { cacheTtl: 900, cacheEverything: true },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error('Greenhouse public job board HTTP ' + response.status);
+        const payload = await readJsonLimited(response);
+        if (!payload || !Array.isArray(payload.jobs)) throw new Error('Greenhouse response did not contain a jobs array');
+        const syncStartedAt = Date.now();
+        // Empty or partially malformed snapshots are not safe evidence that all
+        // previously ingested vacancies have been withdrawn.
+        let snapshotReliable = payload.jobs.length > 0;
+
+        for (const job of payload.jobs) {
+          const jobId = String(job?.id ?? '').trim();
+          const title = String(job?.title || '').trim();
+          const location = String(job?.location?.name || '').trim();
+          const applicationUrl = String(job?.absolute_url || '').trim();
+          const updatedAt = Date.parse(job?.updated_at || '');
+          let validUrl = false;
+          try {
+            const parsed = new URL(applicationUrl);
+            validUrl = parsed.protocol === 'https:' && parsed.username === '' &&
+              parsed.password === '' && parsed.port === '';
+          } catch {}
+          if (!/^[a-z0-9_-]{1,100}$/i.test(jobId) || !title || !location ||
+              !validUrl || !Number.isFinite(updatedAt) || updatedAt <= 0 ||
+              updatedAt > Date.now() + 86400000) {
+            snapshotReliable = false;
+            summary.skipped++;
+            continue;
+          }
+          const description = String(job?.content || '')
+            .replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+            .replace(/&#39;/gi, "'").replace(/\s+/g, ' ').trim().slice(0, 7000);
+          const vacancyId = 'greenhouse_' + board.token.toLowerCase() + '_' + jobId;
+          const raw = {
+            greenhouse: {
+              provider: 'GREENHOUSE',
+              boardToken: board.token,
+              jobId,
+              department: Array.isArray(job.departments) ? job.departments.map((item) => item?.name).filter(Boolean) : [],
+              offices: Array.isArray(job.offices) ? job.offices.map((item) => item?.name).filter(Boolean) : [],
+              language: job.language || null,
+              requisitionId: job.requisition_id || null
+            },
+            source: 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(board.token) + '/jobs'
+          };
+          const saved = await db.prepare(`
+            INSERT INTO employment_vacancies (
+              vacancy_id, employer_id, title, company_name, location, description,
+              salary_min_cents, salary_max_cents, application_url, application_method,
+              source_name, source_reference, source_verified, posted_at, expires_at,
+              status, raw_json, created_at, updated_at
+            ) VALUES (?, NULL, ?, ?, ?, ?, NULL, NULL, ?, 'EXTERNAL_LINK',
+              ?, ?, 1, ?, NULL, 'ACTIVE', ?, ?, ?)
+            ON CONFLICT(vacancy_id) DO UPDATE SET
+              title=excluded.title, company_name=excluded.company_name,
+              location=excluded.location, description=excluded.description,
+              application_url=excluded.application_url, application_method=excluded.application_method,
+              source_name=excluded.source_name, source_reference=excluded.source_reference,
+              source_verified=1, posted_at=excluded.posted_at, expires_at=NULL,
+              status='ACTIVE', raw_json=excluded.raw_json, updated_at=excluded.updated_at
+          `).bind(
+            vacancyId, title.slice(0, 300), board.companyName.slice(0, 200),
+            location.slice(0, 200), description, applicationUrl,
+            'Greenhouse public job board — ' + board.token, applicationUrl,
+            updatedAt, JSON.stringify(raw), Date.now(), Date.now()
+          ).run();
+          summary.fetched++;
+          summary.stored += Number(saved.meta?.changes || 0);
+        }
+        if (snapshotReliable) {
+          await db.prepare(`
+            UPDATE employment_vacancies
+            SET status='CLOSED', updated_at=?
+            WHERE source_name=? AND status='ACTIVE' AND updated_at<?
+          `).bind(Date.now(), 'Greenhouse public job board — ' + board.token, syncStartedAt).run();
+        }
+        summary.boards++;
+      } catch (error) {
+        summary.errors.push({ board: board.token, error: String(error?.message || error).slice(0, 180) });
+      }
+    }
+    return summary;
+  }
+}
+
