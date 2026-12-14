@@ -3915,7 +3915,7 @@ export class WhatsAppSessionEngine {
           session.jobOnboardingActive = false;
           session.parkedJobOnboarding = true;
           await this.saveSession(waId, session);
-          jobPauseNote = '\\n\\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_';
+          jobPauseNote = '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_';
         }
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
         if (restaurantRequest.needsArea) {
