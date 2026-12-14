@@ -1394,6 +1394,20 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
 
+        // A classifier clarification is a real response, not an empty route.
+        // Return it before any journey handler can consume the message as an answer.
+        // This preserves every active journey exactly as it was.
+        const frontDoorClarification = frontDoorInterpretation?.ok
+          ? String(frontDoorInterpretation.interpretation.clarifying_question || '').trim()
+          : '';
+        if (!buttonPayload && !locationObj && frontDoorClarification && frontDoorTasks.length === 0 &&
+            frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
+          await transportAdapter.sendMessage(sender, { text: frontDoorClarification });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+
         // Park any active WhatsApp session journey before the worker routes a
         // newly classified task (including employment, which can return before
         // the session engine runs). The original state is preserved verbatim.
