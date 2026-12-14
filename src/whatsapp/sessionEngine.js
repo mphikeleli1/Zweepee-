@@ -3899,11 +3899,11 @@ export class WhatsAppSessionEngine {
         task.intent === 'FOOD_GROCERY_ORDER' && Number(task.confidence) >= 0.6
       );
       const needsAiClarification = Boolean(restaurantAi?.ok && restaurantAi.interpretation?.clarifying_question);
-      if (needsAiClarification) return { text: restaurantAi.interpretation.clarifying_question };
+      if (needsAiClarification && !session.jobOnboardingActive) return { text: restaurantAi.interpretation.clarifying_question };
       const restaurantRequest = confirmedFoodIntent ? parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
-      });
+      }) : null;
       if (restaurantRequest) {
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
         if (restaurantRequest.needsArea) {
@@ -5721,12 +5721,14 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
     if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && String(text || '').trim().length > 0) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
+          if (ai.interpretation?.clarifying_question && !session.jobOnboardingActive) {
+            return { text: ai.interpretation.clarifying_question };
+          }
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };
