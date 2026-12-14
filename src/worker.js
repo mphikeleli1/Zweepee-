@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext, getActiveCvReviewQueueContext, shouldUseJobSearchFailureFallback } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1282,6 +1282,15 @@ export default {
           }
         }
 
+
+        const savedCvReviewQueue = savedEmploymentState?.data?.cvReviewQueue;
+        const savedCvReviewIndex = Number(savedCvReviewQueue?.index || 0);
+        const savedCvReviewPrompt = savedCvReviewQueue?.awaitingEdit
+          ? 'Type the exact CV correction you want included, or reply SKIP.'
+          : (Array.isArray(savedCvReviewQueue?.items) && savedCvReviewIndex < savedCvReviewQueue.items.length
+            ? getCvClarificationQuestion(savedCvReviewQueue.items[savedCvReviewIndex]) : null);
+        const savedCvReviewQueueContext = getActiveCvReviewQueueContext(savedCvReviewQueue, savedCvReviewPrompt);
+
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1289,6 +1298,7 @@ export default {
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
+          if (savedCvReviewQueueContext) return savedCvReviewQueueContext;
           if (pendingApplicationPackQuestionContext) return {
             type: pendingApplicationPackQuestionContext.mode === 'correction'
               ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
