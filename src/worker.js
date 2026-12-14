@@ -33,7 +33,7 @@ import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
-import { SouthAfricanVacancyFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
@@ -3626,6 +3626,17 @@ export default {
           govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
     } });
     tasks.push(govposts_feedTask);
+
+    const official_dpsa_documentsTask = await runScheduledTask({
+      db: env?.DB, runId, taskName: 'official_dpsa_document_index', scheduledAt,
+      work: async () => {
+        const collector = new OfficialDpsaDocumentFeed();
+        const result = await collector.collect(env?.SESSIONS_KV, { maxCirculars: 3, maxDocuments: 120 });
+        console.log('[employment:dpsa-document-index]', JSON.stringify(result));
+        return result;
+      }
+    });
+    tasks.push(official_dpsa_documentsTask);
 
     const seeker_role_rotationTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'seeker_role_rotation', scheduledAt, work: async () => {
       // Rotate through distinct opted-in seeker roles. A fixed "latest 100"
