@@ -75,7 +75,7 @@ test('real Green-API Worker webhook clarifies unknown store request without adva
     USERS_KV: usersKv,
     SESSIONS_KV: sessionsKv,
     CATALOG_CACHE_KV: makeKv(),
-    GREEN_API_WEBHOOK_TOKEN: 'test-webhook-token',
+    GREEN_API_WEBHOOK_TOKEN: 'test-webhook-token-long-enough-123456',
     GREEN_API_INSTANCE_ID: 'test-instance',
     GREEN_API_TOKEN: 'test-api-token',
     GREEN_API_URL: 'https://green-api.example',
@@ -98,7 +98,7 @@ test('real Green-API Worker webhook clarifies unknown store request without adva
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer test-webhook-token'
+        Authorization: 'Bearer test-webhook-token-long-enough-123456'
       },
       body: JSON.stringify(payload)
     }), env, ctx);
