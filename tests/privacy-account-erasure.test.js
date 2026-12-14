@@ -103,6 +103,7 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_access_grants')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_sessions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_access_events')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_contacts')), 'candidate phone/email contact records must be erased before the identity');
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
