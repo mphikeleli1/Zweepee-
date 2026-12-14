@@ -1263,6 +1263,33 @@ export default {
             console.warn('[employment-screening] pending question context unavailable:', error?.message || 'unknown error');
           }
         }
+
+        // Application-pack screening answers are stored in KV, independently
+        // from the D1 Lever follow-up queue. Load the exact pending question
+        // before classification so a new request cannot be mistaken for an answer.
+        let pendingApplicationPackQuestionContext = null;
+        if (env?.USERS_KV?.get && sender) {
+          try {
+            const phoneKey = String(sender).replace(/[^0-9]/g, '');
+            const activeRef = await env.USERS_KV.get(`employment_application_pack_active:${phoneKey}`);
+            if (activeRef) {
+              const raw = await env.USERS_KV.get(`employment_application_pack:${phoneKey}:${String(activeRef).toUpperCase()}`);
+              const record = raw ? JSON.parse(raw) : null;
+              const questionNumber = Number(record?.awaitingCorrectionIndex || record?.awaitingQuestionIndex || 0);
+              const question = questionNumber > 0
+                ? record?.pack?.screeningAnswers?.[questionNumber - 1] : null;
+              if (question) pendingApplicationPackQuestionContext = {
+                applicationRef: String(activeRef).toUpperCase(),
+                mode: record.awaitingCorrectionIndex ? 'correction' : 'screening',
+                currentQuestion: question.question || question.label || 'Employer screening question',
+                step: questionNumber - 1
+              };
+            }
+          } catch (error) {
+            console.warn('[employment-application-pack] pending question context unavailable:', error?.message || 'unknown error');
+          }
+        }
+
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1270,6 +1297,12 @@ export default {
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
+          if (pendingApplicationPackQuestionContext) return {
+            type: pendingApplicationPackQuestionContext.mode === 'correction'
+              ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
+            currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
+            step: pendingApplicationPackQuestionContext.step
+          };
           if (pendingEmployerQuestionContext) return {
             type: 'employer-screening-questions',
             vacancy: pendingEmployerQuestionContext.vacancy,
@@ -2710,7 +2743,10 @@ export default {
               status: employmentReply ? 'REPLIED' : 'FILE_SENT'
             }), { headers: { 'Content-Type': 'application/json' } });
           }
-          if (isJobSearchRequest && !employmentReply) {
+          const hasSeparateClassifiedTask = frontDoorTasks.some(task =>
+            Number(task?.confidence || 0) >= 0.6 && !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+          );
+          if (isJobSearchRequest && !employmentReply && !hasSeparateClassifiedTask) {
             employmentReply = 'I received your job-search request, but could not complete the search. Your saved profile and permission are unchanged. Please try again shortly.';
           }
           if (employmentReply) {
