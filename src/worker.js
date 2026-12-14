@@ -1282,49 +1282,74 @@ export default {
           }
         }
 
-        const activeJourneyContext = (() => {
-          if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
-            return { type: 'employment', step: savedEmploymentState.step,
-              currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
-              answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
-              knownFields: Object.keys(savedEmploymentState.data || {}) };
-          }
-          if (pendingApplicationPackQuestionContext) return {
-            type: pendingApplicationPackQuestionContext.mode === 'correction'
-              ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
-            currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
-            step: pendingApplicationPackQuestionContext.step
-          };
-          if (pendingEmployerQuestionContext) return {
-            type: 'employer-screening-questions',
-            vacancy: pendingEmployerQuestionContext.vacancy,
-            currentQuestion: pendingEmployerQuestionContext.currentQuestion,
-            step: pendingEmployerQuestionContext.step
-          };
-          const s = savedWhatsAppSession || {};
-          if (s.heavyweightJourney?.destinationId) return {
-            type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
-            step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
-          };
-          if (s.flow?.rb) return { type: 'rulebook-flow', ruleBook: s.flow.rb,
-            step: s.flow.step || 0, problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {}) };
-          if (s.pendingLeverQuestions?.applicationId) {
-            const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
-            return { type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
-              currentQuestion: q?.label || null, step: s.pendingLeverQuestions.index || 0 };
-          }
-          if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
-          if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
-          if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
-          if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
-          if (s.driveFileResults) return { type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 };
-          if (s.googleDocDraft) return { type: 'google-doc-draft', step: s.googleDocDraft.step || null };
-          if (s.pendingUniversalExecution) return { type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null };
-          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep };
-          if (s.pendingPublicRestaurantBrand) return { type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand };
-          if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) return { type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' };
-          return null;
-        })();
+        // Build a registry of every active journey, not a first-match chain.
+        // A completed employment profile can still have an open CV review queue,
+        // and durable employer/application questions can coexist with session work.
+        const activeJourneyContexts = [];
+        if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
+          activeJourneyContexts.push({
+            type: 'employment', step: savedEmploymentState.step,
+            currentQuestion: getJobSeekerCurrentQuestion(savedEmploymentState.step),
+            answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
+            knownFields: Object.keys(savedEmploymentState.data || {})
+          });
+        }
+        const cvReviewQueue = savedEmploymentState?.data?.cvReviewQueue;
+        if (cvReviewQueue?.status === 'ACTIVE') {
+          const code = cvReviewQueue.items?.[Number(cvReviewQueue.index || 0)];
+          activeJourneyContexts.push({
+            type: cvReviewQueue.awaitingEdit ? 'cv-review-correction' : 'cv-review-clarification',
+            currentQuestion: code ? getCvClarificationQuestion(code) : 'CV review clarification',
+            step: Number(cvReviewQueue.index || 0)
+          });
+        }
+        if (pendingApplicationPackQuestionContext) activeJourneyContexts.push({
+          type: pendingApplicationPackQuestionContext.mode === 'correction'
+            ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
+          currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
+          step: pendingApplicationPackQuestionContext.step
+        });
+        if (pendingEmployerQuestionContext) activeJourneyContexts.push({
+          type: 'employer-screening-questions',
+          vacancy: pendingEmployerQuestionContext.vacancy,
+          currentQuestion: pendingEmployerQuestionContext.currentQuestion,
+          step: pendingEmployerQuestionContext.step
+        });
+        const s = savedWhatsAppSession || {};
+        if (s.heavyweightJourney?.destinationId) activeJourneyContexts.push({
+          type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
+          step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
+        });
+        if (s.flow?.rb) activeJourneyContexts.push({
+          type: 'rulebook-flow', ruleBook: s.flow.rb, step: s.flow.step || 0,
+          problem: s.flow.problem || null, knownFields: Object.keys(s.flow.answers || {})
+        });
+        if (s.pendingLeverQuestions?.applicationId) {
+          const q = s.pendingLeverQuestions.questions?.[s.pendingLeverQuestions.index || 0];
+          activeJourneyContexts.push({
+            type: 'employer-screening-questions', vacancy: s.pendingLeverQuestions.title || null,
+            currentQuestion: q?.label || q?.text || null, step: s.pendingLeverQuestions.index || 0
+          });
+        }
+        if (s.workspaceDraft) activeJourneyContexts.push({ type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null });
+        if (s.universalEmailDraft) activeJourneyContexts.push({ type: 'google-email-draft', step: s.universalEmailDraft.step || null });
+        if (s.driveManagementDraft) activeJourneyContexts.push({ type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null });
+        if (s.driveBrowseDraft) activeJourneyContexts.push({ type: 'google-drive-browse', step: s.driveBrowseDraft.step || null });
+        if (s.driveFileResults) activeJourneyContexts.push({ type: 'google-drive-file-selection', count: s.driveFileResults.files?.length || 0 });
+        if (s.googleDocDraft) activeJourneyContexts.push({ type: 'google-doc-draft', step: s.googleDocDraft.step || null });
+        if (s.pendingUniversalExecution) activeJourneyContexts.push({ type: 'google-workspace-approval', service: s.pendingUniversalExecution.service || null, action: s.pendingUniversalExecution.action || null });
+        if (s.pendingAgentExecution) activeJourneyContexts.push({ type: 'submission-approval', destination: s.pendingAgentExecution.destinationId || null, status: s.pendingAgentExecution.status || null });
+        if (s.employerRegistrationDraft) activeJourneyContexts.push({ type: 'employer-registration', step: s.employerRegistrationDraft.step || null });
+        if (s.pendingOrchestration?.tasks?.length) activeJourneyContexts.push({ type: 'multi-task-orchestration', step: s.pendingOrchestration.step || null });
+        if (s.pendingDestinationClarification) activeJourneyContexts.push({ type: 'destination-clarification' });
+        if (s.restaurantMenuStep) activeJourneyContexts.push({ type: 'restaurant-menu-setup', step: s.restaurantMenuStep });
+        if (s.pendingPublicRestaurantBrand) activeJourneyContexts.push({ type: 'restaurant-area-selection', brand: s.pendingPublicRestaurantBrand });
+        if (s.foodRecommendationPending || s.foodRecommendationAwaitingFoodType) activeJourneyContexts.push({ type: 'food-recommendation', step: s.foodRecommendationAwaitingFoodType ? 'food-type' : 'budget' });
+        const activeJourneyContext = activeJourneyContexts.length === 1
+          ? activeJourneyContexts[0]
+          : activeJourneyContexts.length > 1
+            ? { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not treat the message as an answer to any one task; identify a new request or ask which task the user wants to continue.' }
+            : null;
         // Work-history update is an explicit control command. All other natural-language
         // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
@@ -1375,7 +1400,8 @@ export default {
           if (env?.AI) {
             try {
               frontDoorInterpretation = await interpretMessage(env, incomingForIntent, {
-                activeJourney: activeJourneyContext
+                activeJourney: activeJourneyContext,
+                activeJourneys: activeJourneyContexts
               });
               try { await logInterpretation(env?.SESSIONS_KV, sender, incomingForIntent, frontDoorInterpretation); } catch (_) {}
               if (!frontDoorInterpretation?.ok) frontDoorAiFailure = frontDoorInterpretation?.reason || 'AI intent classification unavailable';
