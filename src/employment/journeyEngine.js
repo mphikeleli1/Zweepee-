@@ -1144,10 +1144,13 @@ export class EmploymentJourneyEngine {
       WHERE c.phone_number = ? AND a.application_ref = ? AND a.status = 'AWAITING_APPROVAL'
     `).bind(phoneNumber, ref).first();
     if (!row) return { success: false, status: 'APPLICATION_NOT_FOUND_OR_NOT_PENDING' };
-    await this.db.prepare(`
+    const updated = await this.db.prepare(`
       UPDATE employment_applications SET status='DECLINED', approval_status='DECLINED', updated_at=?
-      WHERE application_id=?
+      WHERE application_id=? AND status='AWAITING_APPROVAL' AND approval_status='PENDING'
     `).bind(now(), row.application_id).run();
+    if (Number(updated.meta?.changes || 0) !== 1) {
+      return { success: false, status: 'APPLICATION_STATE_CHANGED' };
+    }
     await this.recordApplicationEvent(row.application_id, 'DECLINED_BY_CANDIDATE', 'Candidate declined this individual application.', ref);
     return { success: true, status: 'DECLINED', applicationRef: ref };
   }
