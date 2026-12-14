@@ -2412,7 +2412,6 @@ export default {
               } else if (activePackRecord?.awaitingQuestionIndex && isActiveJourneyAnswer) {
                 const savedAnswer = recordApplicationPackAnswer(activePackRecord.pack, activePackRecord.awaitingQuestionIndex, incoming);
                 if (!savedAnswer.success) {
-                  const currentQuestion = activePackRecord.pack.screeningAnswers[activePackRecord.awaitingQuestionIndex - 1];
                   employmentReply = savedAnswer.reason === 'Z83_COMPLETION_REQUIRED'
                     ? `I have not marked the Z83 as complete. Please finish and sign the official form privately first: ${activePackRecord.pack.z83Support?.formUrl || 'use the official DPSA Z83 form'}. Then reply YES. Do not send sensitive details in WhatsApp.`
                     : 'I could not safely save that answer. Please answer the current employer question in your own words.';
