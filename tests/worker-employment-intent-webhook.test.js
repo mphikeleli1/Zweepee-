@@ -373,6 +373,44 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
 });
 
 
+test('real WhatsApp webhook preserves application-pack answers when a new request interrupts', async () => {
+  const original = originalState();
+  const applicationRef = 'APP-INTERRUPT';
+  const activeKey = 'employment_application_pack_active:27820000000';
+  const recordKey = 'employment_application_pack:27820000000:APP-INTERRUPT';
+  const applicationRecord = {
+    awaitingQuestionIndex: 2,
+    pack: { screeningAnswers: [
+      { question: 'Why do you want this role?', answer: 'I have relevant experience.' },
+      { question: 'Describe your leadership experience.', answer: 'I led a team of nine.' },
+      { question: 'What is your availability?', answer: null }
+    ] }
+  };
+  const message = 'Find me a job as a drone specialist pilot';
+  const jobTask = {
+    ...task('JOB_SEEKING', message, 'find drone specialist pilot jobs'),
+    entities: { target_role: 'drone specialist pilot' }
+  };
+  const result = await sendWhatsAppMessage({
+    text: message,
+    initialState: original,
+    additionalUserKv: {
+      [activeKey]: applicationRef,
+      [recordKey]: JSON.stringify(applicationRecord)
+    },
+    aiResults: [
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null },
+      { language: 'en', tasks: [jobTask], active_journey_response: { is_answer: false, is_help_request: false, evidence: '' }, clarifying_question: null }
+    ]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.equal(result.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
+  assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
+  assert.deepEqual(JSON.parse(result.userKvValues[recordKey]), applicationRecord,
+    'application-pack question index and previously saved answers must remain unchanged');
+});
+
 test('real WhatsApp webhook does not advance work history or an application pack on an ambiguous answer', async () => {
   const original = originalState();
   const applicationRef = 'APP-123';
