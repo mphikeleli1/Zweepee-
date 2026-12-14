@@ -21,7 +21,7 @@ import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { isRecognizedPublicRestaurantRequest } from './commerce/publicRestaurantIntent.js';
-import { FoodRefundService } from './commerce/foodRefunds.js';
+import { FoodRefundService, hasDistinctRefundOperatorCredentials } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
 import { SentinelSelfHealingMonitor } from './sentinel/sentinel.js';
@@ -3205,12 +3205,12 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/request' && method === 'POST') {
-      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
-      if (approverId.length < 2) {
-        return new Response(JSON.stringify({ error: 'Refund approver identity is not configured' }), {
+      if (!hasDistinctRefundOperatorCredentials(env)) {
+        return new Response(JSON.stringify({ error: 'Refunds require distinct approver/reviewer identities and separate strong request/review tokens' }), {
           status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
+      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
       const authorization = request.headers.get('authorization') || '';
       const supplied = /^Bearer /i.test(authorization) ? authorization.slice(7).trim() : '';
       if (!await constantTimeSecretMatch(env?.FOOD_REFUNDS_TOKEN, supplied)) {
@@ -3239,15 +3239,8 @@ export default {
     }
 
     if (path === '/api/v25/food/refunds/execute' && method === 'POST') {
-      const approverId = String(env?.FOOD_REFUNDS_APPROVER_ID || '').trim();
-      const reviewerId = String(env?.FOOD_REFUNDS_REVIEWER_ID || '').trim();
-      if (approverId.length < 2 || reviewerId.length < 2) {
-        return new Response(JSON.stringify({ error: 'Both refund operator identities must be configured' }), {
-          status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-        });
-      }
-      if (approverId.toLowerCase() === reviewerId.toLowerCase()) {
-        return new Response(JSON.stringify({ error: 'Refund approver and reviewer must be different operators' }), {
+      if (!hasDistinctRefundOperatorCredentials(env)) {
+        return new Response(JSON.stringify({ error: 'Refunds require distinct approver/reviewer identities and separate strong request/review tokens' }), {
           status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }

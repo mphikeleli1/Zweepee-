@@ -356,3 +356,19 @@ test('refund request and execution claims re-check order eligibility atomically 
   assert.match(claim, /o\.payment_reference=food_refunds\.payment_reference/);
   assert.match(claim, /o\.customer_total_cents=food_refunds\.amount_cents/);
 });
+
+import { hasDistinctRefundOperatorCredentials } from '../src/commerce/foodRefunds.js';
+
+test('refund operations require distinct operator identities and separate strong secrets', () => {
+  const valid = {
+    FOOD_REFUNDS_APPROVER_ID: 'support-operator-a',
+    FOOD_REFUNDS_REVIEWER_ID: 'finance-operator-b',
+    FOOD_REFUNDS_TOKEN: 'a'.repeat(32),
+    FOOD_REFUNDS_REVIEW_TOKEN: 'b'.repeat(32)
+  };
+  assert.equal(hasDistinctRefundOperatorCredentials(valid), true);
+  assert.equal(hasDistinctRefundOperatorCredentials({ ...valid, FOOD_REFUNDS_REVIEWER_ID: 'SUPPORT-OPERATOR-A' }), false);
+  assert.equal(hasDistinctRefundOperatorCredentials({ ...valid, FOOD_REFUNDS_REVIEW_TOKEN: valid.FOOD_REFUNDS_TOKEN }), false);
+  assert.equal(hasDistinctRefundOperatorCredentials({ ...valid, FOOD_REFUNDS_REVIEW_TOKEN: 'short' }), false);
+  assert.equal(hasDistinctRefundOperatorCredentials({ ...valid, FOOD_REFUNDS_REVIEWER_ID: '' }), false);
+});
