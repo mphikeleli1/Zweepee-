@@ -29,12 +29,15 @@ function fieldValue(profile, field, kind) {
       ? [profile.leverUrls, profile.applicationUrls]
       : [profile.leverAnswers, profile.applicationAnswers];
   const exactLabel = clean(field.text || field.label || field.description);
+  const fieldDescriptor = `${String(field.name || '').replace(/[_-]/g, ' ')} ${exactLabel}`;
+  if (kind === 'custom' && /\bcover letter\b/i.test(fieldDescriptor) && clean(profile.applicationCoverLetter)) {
+    return profile.applicationCoverLetter;
+  }
   for (const map of maps) {
     if (!isObject(map)) continue;
     // Screening answers are reusable only when the employer's question wording
     // is identical. ATS IDs/names can be recycled while the question changes.
     if (kind === 'custom') {
-      if (/\\bcover letter\\b/i.test(exactLabel) && clean(profile.applicationCoverLetter)) return profile.applicationCoverLetter;
       if (exactLabel && Object.prototype.hasOwnProperty.call(map, exactLabel)) return map[exactLabel];
       continue;
     }
