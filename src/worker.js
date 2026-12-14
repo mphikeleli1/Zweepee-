@@ -20,7 +20,6 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { isRecognizedPublicRestaurantRequest } from './commerce/publicRestaurantIntent.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -37,7 +36,7 @@ import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
 import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
-import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
+import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isAcademicCvUpdateCommand, getWorkHistoryInterviewQuestion, getWorkHistoryQuestions, shouldAskForExistingCv, getReturningCandidateStep } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
 import { LeverApplicationAdapter } from './employment/leverApplicationAdapter.js';
 import { provisionLeverEmployerCredential, reviewLeverEmployerVerification, listPendingEmployerIntegrations, submitEmployerRegistration, listPendingEmployerRegistrations, reviewEmployerRegistration, linkEmployerVacancySource } from './employment/leverCredentials.js';
@@ -1214,14 +1213,9 @@ export default {
           }
           messageText = extracted.text;
         }
-        // AI is used for intent discovery, but an exact supported public restaurant
-        // request is already a grounded deterministic signal. Do not make the user
-        // wait for a model call before the existing restaurant journey asks for area.
+        // Every natural-language message is interpreted by the same AI front door.
+        // No phrase recogniser may select, suppress, or authorise a destination.
         const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
-        const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
-          isDeterministicJobSearchRequest(incomingForIntent);
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
@@ -1350,10 +1344,6 @@ export default {
           : activeJourneyContexts.length > 1
             ? { type: 'multiple-active-journeys', currentQuestion: 'There are multiple unfinished tasks. Do not treat the message as an answer to any one task; identify a new request or ask which task the user wants to continue.' }
             : null;
-        // Work-history update is an explicit control command. All other natural-language
-        // messages must pass the front-door classifier before they can advance a journey.
-        const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
-          isWorkHistoryInterviewCommand(incomingForIntent);
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1416,29 +1406,6 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
-
-        // Deterministic recognisers may identify candidate wording, but they never
-        // authorise routing. The AI must independently classify the same message.
-        // If it cannot validate a recognised restaurant/job request, ask instead
-        // of letting a phrase matcher choose the destination.
-        if (!buttonPayload && !locationObj && deterministicRestaurantIntent &&
-            !frontDoorTasks.some(task => task.intent === 'FOOD_GROCERY_ORDER')) {
-          const question = frontDoorInterpretation?.interpretation?.clarifying_question ||
-            'What would you like me to get, and from which store?';
-          await transportAdapter.sendMessage(sender, { text: question });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
-        if (!buttonPayload && !locationObj && deterministicEmploymentIntent &&
-            !frontDoorTasks.some(task => task.intent === 'JOB_SEEKING')) {
-          const question = frontDoorInterpretation?.interpretation?.clarifying_question ||
-            'Are you looking for a job, or would you like help with something else?';
-          await transportAdapter.sendMessage(sender, { text: question });
-          return await inboundResponse(JSON.stringify({
-            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
-          }), { headers: { 'Content-Type': 'application/json' } });
-        }
 
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
@@ -1995,7 +1962,7 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+              frontDoorTasks.length > 0) {
             // Snapshot legacy question banks before any other task can alter the
             // profile context used to generate role-specific questions.
             onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
