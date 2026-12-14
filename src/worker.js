@@ -1440,7 +1440,12 @@ export default {
           return await inboundResponse(JSON.stringify({ success: true, handled: 'session-journey-resume', status: 'RESTORED' }), { headers: { 'Content-Type': 'application/json' } });
         }
 
-        const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        // During any active journey, only the universal AI gate may classify a new job-search task.
+        // Deterministic phrase shortcuts remain available only when no journey is active;
+        // they must never override an ANSWER, UNCLEAR, or failed classification.
+        const isJobSearchRequest = activeJourneyContext
+          ? frontDoorTasks.some(task => task.intent === 'JOB_SEEKING')
+          : (deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING'));
         if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
