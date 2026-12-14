@@ -270,3 +270,39 @@ test('legacy scenario outputs with provider gaps are universally forced to prepa
     assert.doesNotMatch(result.finalRenderText, inventedClaim, input);
   }
 });
+
+
+test('a new Rule Book destination parks standalone progress and explicit continue restores the exact question', () => {
+  const engine = new WhatsAppSessionEngine(null, null, null, null, {});
+  const session = {
+    heavyweightJourney: {
+      destinationId: 'RENTAL_HOUSING',
+      destinationLabel: 'Rental Housing Tribunal',
+      stepIndex: 2,
+      answers: { province: 'Gauteng', role: 'Tenant' },
+      startedAt: '2026-12-14T10:00:00.000Z'
+    }
+  };
+
+  const interrupted = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'Help me with my SASSA disability grant', session, {}
+  );
+  assert.ok(interrupted);
+  assert.equal(session.heavyweightJourney, null);
+  assert.equal(session.parkedHeavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.parkedHeavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.parkedHeavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+
+  const resumed = engine.processHeavyweightRuleBookRequest(
+    '27820000000', 'continue', session, {}
+  );
+  assert.equal(session.parkedHeavyweightJourney, undefined);
+  assert.equal(session.heavyweightJourney.destinationId, 'RENTAL_HOUSING');
+  assert.equal(session.heavyweightJourney.stepIndex, 2);
+  assert.deepEqual(session.heavyweightJourney.answers, {
+    province: 'Gauteng', role: 'Tenant'
+  });
+  assert.match(resumed.text, /Your Rental Housing Tribunal preparation is restored/i);
+});

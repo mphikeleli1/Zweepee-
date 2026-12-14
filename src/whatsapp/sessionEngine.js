@@ -238,7 +238,23 @@ export class WhatsAppSessionEngine {
 
   processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const incoming = String(rawText || '').trim();
-    const activeJourney = session?.heavyweightJourney;
+    let activeJourney = session?.heavyweightJourney;
+    // Resume a parked preparation journey only on an explicit control word.
+    // The saved answer map and question index remain untouched.
+    if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
+        /^(?:continue|resume|continue my task|resume my task)[.! ]*$/i.test(incoming)) {
+      session.heavyweightJourney = session.parkedHeavyweightJourney;
+      delete session.parkedHeavyweightJourney;
+      activeJourney = session.heavyweightJourney;
+      const guide = getHeavyweightGuide(activeJourney.destinationId);
+      const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+      if (currentStep) {
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
+        };
+      }
+    }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
         const taskId = activeJourney.orchestrationTaskId;
@@ -261,6 +277,14 @@ export class WhatsAppSessionEngine {
         };
       }
       if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
+        // A standalone Rule Book journey has no orchestration task ID to own
+        // its checkpoint. Park the complete state before routing the new request.
+        // Never discard answers or silently reinterpret the new request as an answer.
+        session.parkedHeavyweightJourney = {
+          ...activeJourney,
+          answers: { ...(activeJourney.answers || {}) },
+          pausedAt: new Date().toISOString()
+        };
         session.heavyweightJourney = null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
