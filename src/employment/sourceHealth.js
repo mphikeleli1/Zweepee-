@@ -76,7 +76,7 @@ export async function getEmploymentSourceHealth({ request, env, now = Date.now()
     const names = configs.map((item) => item.taskName);
     const placeholders = names.map(() => '?').join(', ');
     const result = await env.DB.prepare(`
-      SELECT task_name, status, scheduled_at, started_at, finished_at, error_code, error_message
+      SELECT task_name, status, scheduled_at, started_at, finished_at, error_code, error_message, result_summary_json
       FROM scheduled_job_runs
       WHERE task_name IN (${placeholders})
       ORDER BY scheduled_at DESC
@@ -94,6 +94,13 @@ export async function getEmploymentSourceHealth({ request, env, now = Date.now()
   const sources = configs.map((config) => {
     const latest = latestByTask.get(config.taskName) || null;
     const state = freshnessState(config, latest, now, maxAgeMs);
+    let metrics = null;
+    if (latest?.result_summary_json) {
+      try {
+        const parsed = JSON.parse(latest.result_summary_json);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metrics = parsed;
+      } catch { /* Ignore malformed legacy or manually edited summaries. */ }
+    }
     return {
       source: config.id,
       taskName: config.taskName,
@@ -104,7 +111,8 @@ export async function getEmploymentSourceHealth({ request, env, now = Date.now()
       lastFinishedAt: latest?.finished_at ?? null,
       lastRunStatus: latest?.status ?? null,
       lastErrorCode: latest?.error_code ?? null,
-      lastError: latest?.status === 'FAILED' ? clean(latest.error_message).slice(0, 240) : null
+      lastError: latest?.status === 'FAILED' ? clean(latest.error_message).slice(0, 240) : null,
+      lastMetrics: metrics
     };
   });
   return {
