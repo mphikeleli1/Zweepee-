@@ -176,6 +176,10 @@ export class FoodRefundService {
         String(row.currency).toUpperCase() !== 'ZAR') {
       return { updated: false, reason: 'REFUND_RECORD_MISMATCH' };
     }
+    if ((row.paystack_refund_id != null && Number(row.paystack_refund_id) !== Number(provider.refundId)) ||
+        (row.paystack_refund_reference && String(row.paystack_refund_reference) !== clean(provider.refundReference))) {
+      return { updated: false, reason: 'PROVIDER_REFUND_ID_MISMATCH' };
+    }
     const allowedCurrentStatuses = {
       PROCESSING: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
       UNCERTAIN: ['PROCESSING', 'UNCERTAIN', 'PENDING', 'NEEDS_ATTENTION'],
@@ -238,9 +242,12 @@ export class FoodRefundService {
           provider_updated_at=?, updated_at=?
       WHERE payment_reference=? AND amount_cents=? AND currency='ZAR'
         AND refund_reference=?
+        AND (paystack_refund_id IS NULL OR ? IS NULL OR paystack_refund_id=?)
+        AND (paystack_refund_reference IS NULL OR paystack_refund_reference=?)
         AND status IN ('PENDING','PROCESSING','NEEDS_ATTENTION','UNCERTAIN')`)
       .bind(status, providerId, suppliedRefundReference, Date.now(), Date.now(),
-        clean(transactionReference), Number(amountCents), suppliedRefundReference).run();
+        clean(transactionReference), Number(amountCents), suppliedRefundReference,
+        providerId, providerId, suppliedRefundReference).run();
     return { updated: Number(result?.meta?.changes || 0) === 1,
       reason: Number(result?.meta?.changes || 0) === 1 ? 'UPDATED' : 'NO_MATCH_OR_ALREADY_FINAL' };
   }
