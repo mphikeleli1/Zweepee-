@@ -37,6 +37,7 @@ export function buildEmploymentEvidenceLedger(profile = {}) {
   };
   values(profile.skills).forEach((v, i) => add(`skills.${i}`, v, 'candidate-declared skill'));
   values(profile.coreSkills).forEach((v, i) => add(`coreSkills.${i}`, v, 'candidate-declared skill'));
+  add('profile.summary', profile.professionalProfile || profile.professionalSummary || profile.summary || profile.story, 'candidate-provided professional summary');
   add('experience.summary', profile.experienceAndSkills, 'candidate-described work and practical skills');
   add('experience.nonFormal', profile.nonFormalExperience, 'candidate-described informal or volunteer experience');
   add('experience.nonFormalExample', profile.nonFormalExperienceExample, 'candidate-described informal or volunteer example');
