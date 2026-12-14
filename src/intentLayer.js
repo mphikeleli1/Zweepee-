@@ -131,7 +131,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
       // Grounding: every entity value must really appear in the user's message.
       for (const [k, v] of Object.entries(entities)) {
         if (!inMessage(userText, v)) {
-          if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = valOrEmpty(v);
+          if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = str(v, 80);
           delete entities[k];
         }
       }
