@@ -3506,8 +3506,17 @@ export class WhatsAppSessionEngine {
       }
     }
 
+    // A separately classified request must never be written into a durable
+    // employer screening answer, even when the pending question was restored
+    // from D1 after its short-lived WhatsApp session disappeared.
+    const cachedFrontDoorIntent = this._lastAiInterpretation?.text === text && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const pendingQuestionHasSeparateTask = (cachedFrontDoorIntent?.tasks || []).some(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
     // Collect only actual required fields after approval of this exact vacancy.
-    if (!buttonPayload && session.pendingLeverQuestions?.applicationId) {
+    if (!buttonPayload && session.pendingLeverQuestions?.applicationId && !pendingQuestionHasSeparateTask) {
       const pending = session.pendingLeverQuestions;
       const reply = String(text || '').trim();
       if (restoredLeverQuestions && /^(?:hi|hello|hey|menu|help|resume application|continue application)[!. ]*$/i.test(reply)) {
