@@ -50,17 +50,47 @@ import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeli
 import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
+import { CandidateIdentityJourneyKV } from './employment/candidateJourneyStore.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
   const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
   if (!db?.prepare || !phoneNumber) return null;
-  const row = await db.prepare(`SELECT i.identity_id
-    FROM employment_candidate_identities i
-    JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
-    WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
-  return row?.identity_id || null;
+  try {
+    const row = await db.prepare(`SELECT i.identity_id
+      FROM employment_candidate_identities i
+      JOIN employment_candidates c ON c.candidate_id=i.legacy_candidate_id
+      WHERE c.phone_number=? AND i.status='ACTIVE' LIMIT 1`).bind(phoneNumber).first();
+    return row?.identity_id || null;
+  } catch {
+    // Older environments without the identity migration retain legacy KV behavior.
+    return null;
+  }
+}
+
+async function getEmploymentOnboardingContext(db, kv, phone) {
+  const identityId = await findEmploymentCandidateIdentityId(db, phone);
+  const ownerId = identityId || String(phone || '');
+  const store = identityId ? new CandidateIdentityJourneyKV(db) : kv;
+  if (identityId && kv?.get && kv?.delete) {
+    try {
+      const existing = await db.prepare(
+        'SELECT identity_id FROM employment_candidate_journey_states WHERE identity_id=? LIMIT 1'
+      ).bind(identityId).first();
+      if (!existing) {
+        const legacyKey = `job_onboard:${phone}`;
+        const legacyState = await kv.get(legacyKey);
+        if (legacyState) {
+          await store.put(`job_onboard:${identityId}`, legacyState);
+          await kv.delete(legacyKey);
+        }
+      }
+    } catch (error) {
+      console.warn('[employment-identity] onboarding-state migration deferred:', error?.message || 'unknown error');
+    }
+  }
+  return { identityId, ownerId, store };
 }
 
 async function constantTimeSecretMatch(expected, supplied) {
@@ -1161,8 +1191,9 @@ export default {
           intakeSession.pendingDocumentIntake = { objectKey: stored.key, fileName: stored.fileName, contentType: stored.contentType };
           if (profile.name) intakeSession.onboardingStep = 'ONBOARDING_COMPLETED';
           await sessionEngine.saveSession(sender, intakeSession);
-          const jobCvEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const jobCvState = await jobCvEngine.getOnboardingState(sender);
+          const jobCvContext = await getEmploymentOnboardingContext(env?.DB, env?.USERS_KV, sender);
+          const jobCvEngine = new JobSeekerOnboardingEngine(jobCvContext.store || env.USERS_KV);
+          const jobCvState = await jobCvEngine.getOnboardingState(jobCvContext.ownerId);
           const awaitingExistingCv = jobCvState.step === 'AWAITING_CV_UPLOAD';
           const awaitingCvReplacement = awaitingExistingCv && jobCvState.data?.cvReplacementPending === true;
           if (awaitingExistingCv) {
@@ -1174,7 +1205,7 @@ export default {
               extractedTextAvailable: !!stored.extractedText,
               replacement: awaitingCvReplacement
             };
-            await jobCvEngine.saveOnboardingState(sender, jobCvState);
+            await jobCvEngine.saveOnboardingState(jobCvContext.ownerId, jobCvState);
           }
           const onboardingReply = !profile.name
             ? await sessionEngine.handleIncomingMessage(sender, 'hello')
@@ -1225,8 +1256,13 @@ export default {
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
-        const savedEmploymentState = env?.USERS_KV && sender
-          ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
+        // Candidate identity owns the saved journey; WhatsApp is only the current channel.
+        const employmentJourneyContext = await getEmploymentOnboardingContext(env?.DB, env?.USERS_KV, sender);
+        const employmentCandidateIdentityId = employmentJourneyContext.identityId;
+        const employmentJourneyOwnerId = employmentJourneyContext.ownerId;
+        const employmentJourneyStore = employmentJourneyContext.store;
+        const savedEmploymentState = employmentJourneyStore && employmentJourneyOwnerId
+          ? await new JobSeekerOnboardingEngine(employmentJourneyStore).getOnboardingState(employmentJourneyOwnerId)
           : null;
         // The work-history interview is a deterministic, persisted sub-journey.
         // Its answers belong to the exact active question and must not be blocked
@@ -1270,7 +1306,7 @@ export default {
                   : 'TARGET_ROLE';
                 savedEmploymentState.isPaused = false;
               }
-              await new JobSeekerOnboardingEngine(env.USERS_KV).saveOnboardingState(sender, savedEmploymentState);
+              await new JobSeekerOnboardingEngine(employmentJourneyStore).saveOnboardingState(employmentJourneyOwnerId, savedEmploymentState);
               console.log('[employment-profile] restored durable candidate fields into WhatsApp onboarding state');
             }
           } catch (error) {
@@ -1310,11 +1346,11 @@ export default {
         // reclassified as an unrelated request when the employment DB is unavailable.
         if (env?.USERS_KV && sender && !buttonPayload && !locationObj && String(messageText || '').trim()) {
           const consentIncoming = String(messageText).trim();
-          const consentEngine = new JobSeekerOnboardingEngine(env.USERS_KV);
-          const consentState = await consentEngine.getOnboardingState(sender);
+          const consentEngine = new JobSeekerOnboardingEngine(employmentJourneyStore || env.USERS_KV);
+          const consentState = await consentEngine.getOnboardingState(employmentJourneyOwnerId);
           const affirmativeConsent = /^(yes|y|yeah|yep|i do|i have)$/i.test(consentIncoming);
           if (affirmativeConsent && consentState.step === 'EMPLOYMENT_MANDATE') {
-            const consentResult = await consentEngine.handleJobSeekerMessage(sender, consentIncoming);
+            const consentResult = await consentEngine.handleJobSeekerMessage(employmentJourneyOwnerId, consentIncoming);
             await transportAdapter.sendMessage(sender, { text: consentResult.text });
             return await inboundResponse(JSON.stringify({ success: true, handled: 'employment-consent', status: 'SAVED' }), { headers: { 'Content-Type': 'application/json' } });
           }
@@ -1443,12 +1479,12 @@ export default {
             }), { expirationTtl: 7 * 24 * 60 * 60 });
             return { delivered: true, applicationRef: ref };
           };
-          const jobOnboarding = new JobSeekerOnboardingEngine(env?.USERS_KV);
+          const jobOnboarding = new JobSeekerOnboardingEngine(employmentJourneyStore || env?.USERS_KV);
           const incoming = String(messageText).trim();
           employmentStage = 'read-job-onboarding-state';
-          const onboardingState = await jobOnboarding.getOnboardingState(sender);
+          const onboardingState = await jobOnboarding.getOnboardingState(employmentJourneyOwnerId);
           employmentStage = 'check-saved-job-state';
-          const hasSavedJobState = !!(await env?.USERS_KV?.get(`job_onboard:${sender}`));
+          const hasSavedJobState = !!(await employmentJourneyStore?.get(`job_onboard:${employmentJourneyOwnerId}`));
           // The previous live test may already have persisted the new-user CV
           // question. If this is actually a returning candidate, restore their
           // saved profile step before routing the new job-search request.
@@ -1457,7 +1493,7 @@ export default {
               !shouldAskForExistingCv({ hasDurableCandidate: hasDurableEmploymentCandidate, state: onboardingState })) {
             onboardingState.step = getReturningCandidateStep(onboardingState);
             onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
@@ -1505,7 +1541,7 @@ export default {
             if (badField) {
               delete onboardingState.data[badField];
               onboardingState.step = contaminatedFieldSteps[badField];
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             }
           }
           const cvJourneyAnswer = String(isActiveJourneyAnswer
@@ -1526,7 +1562,7 @@ export default {
               onboardingState.data?.cvReplacementPending !== true &&
               (isCvDocumentConfirmation || isNotCvDocument)) {
             if (isNotCvDocument) {
-              const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'OTHER');
+              const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, 'OTHER');
               employmentReply = stepResult.text;
             } else {
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -1546,7 +1582,7 @@ export default {
                     receivedAt: document.receivedAt
                   };
                   onboardingState.step = 'AWAITING_CV_PROFILE_CONFIRMATION';
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                   const fields = draft.fields;
                   const preview = [
                     fields.email ? 'Email address found' : null,
@@ -1575,8 +1611,8 @@ export default {
                   await sessionEngine.onboardingEngine.saveUserProfile(sender, {
                     jobProfile, pendingDocuments: remainingDocuments
                   });
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                  const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
+                  await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
+                  const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, 'CV');
                   employmentReply = 'I could not reliably extract structured details, so I have not guessed or added any. Your original CV is attached privately. ' + stepResult.text;
                 }
               }
@@ -1605,8 +1641,8 @@ export default {
                 await sessionEngine.onboardingEngine.saveUserProfile(sender, {
                   jobProfile: onboardingState.data, pendingDocuments: remainingDocuments
                 });
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
-                const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, 'CV');
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
+                const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, 'CV');
                 employmentReply = (isCvDetailsApproval
                   ? '✅ I have added the details you confirmed to your private job profile and attached the original CV. '
                   : 'The original CV is attached privately. I have not imported its extracted details. ') +
@@ -1632,7 +1668,7 @@ export default {
               if (result.action === 'EDIT') {
                 queue.awaitingEdit = true;
                 onboardingState.data.cvReviewQueue = queue;
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                 employmentReply = 'Please type the exact wording or correction you want included. I will not guess what you mean. You can say *SKIP* instead.';
               } else if (!result.resolved) {
                 employmentReply = 'I could not match that response to this CV question. ' + (queue.awaitingEdit
@@ -1667,7 +1703,7 @@ export default {
                   onboardingState.data.cvReviewClarificationsComplete = true;
                   employmentReply = 'Thanks. I have saved your clarifications. Send *regenerate my CV* and I will prepare a fresh review draft. Your existing CV remains unchanged until you approve the new draft.';
                 }
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               }
             }
           } else if (replaceCvCommand && hasSavedJobState && onboardingState.step === 'COMPLETED' && onboardingState.data?.cvObjectKey) {
@@ -1675,7 +1711,7 @@ export default {
             onboardingState.isPaused = false;
             onboardingState.data.cvReplacementPending = true;
             delete onboardingState.data.pendingCvDocument;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             employmentReply = 'I will replace your saved CV only after you upload the new PDF and confirm it. Your current CV remains available, and its approval status will not change unless the replacement is confirmed. Please upload the improved CV as a PDF now.';
           } else if (replaceCvCommand) {
             employmentReply = 'I could not find a completed saved CV to replace. Nothing has been changed. Send *find jobs* to continue your job profile.';
@@ -1685,7 +1721,7 @@ export default {
             } else {
               onboardingState.step = 'ACADEMIC_RESEARCH_PROFILE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               employmentReply = getJobSeekerCurrentQuestion('ACADEMIC_RESEARCH_PROFILE');
             }
 
@@ -1696,11 +1732,11 @@ export default {
             } else {
               onboardingState.step = 'EDUCATION_UPDATE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
           } else if (onboardingState.step === 'EDUCATION_UPDATE') {
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
@@ -1725,7 +1761,7 @@ export default {
               } else {
                 onboardingState.data.workHistoryInterview = { index: 0, answers: {} };
               }
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
@@ -1736,7 +1772,7 @@ export default {
             const requestedRole = getJobSearchTargetRole(incoming);
             if (requestedRole) onboardingState.data.targetRole = requestedRole;
             onboardingState.isPaused = false;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const saved = await employment.upsertCandidate({
               phone: sender, name: baseProfile.name, profile: onboardingState.data || {}
@@ -1750,7 +1786,7 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
-            const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
+            const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, incoming);
             if (stepResult.profileUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
               const savedProfile = await employment.upsertCandidate({
@@ -1804,7 +1840,7 @@ export default {
                   delete onboardingState.data.cvReplacementPending;
                   delete onboardingState.data.pendingCvDocument;
                   onboardingState.step = 'COMPLETED';
-                  await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                  await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                   onboardingState.data.cvDocumentId = registered.documentId;
                   employmentReply = '✅ Your improved CV has replaced the saved draft. Please review the PDF before using it. Its status is *NOT APPROVED* until you explicitly approve it. Nothing has been shared with an employer.';
                 }
@@ -1817,7 +1853,7 @@ export default {
             if (/\b(?:what|wat)\b.*\b(job title|profile)\b/i.test(savedEducation)) {
               delete onboardingState.data.highestEducation;
               if (onboardingState.step === 'LANGUAGES') onboardingState.step = 'EDUCATION';
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             }
             const savedTitle = onboardingState.data?.targetRole;
             employmentReply = savedTitle
@@ -1842,7 +1878,7 @@ export default {
                 status: 'ACTIVE', items: clarificationItems, index: 0,
                 resolvedCodes: [], awaitingEdit: false, startedAt: Date.now()
               };
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               employmentReply = 'Before I build the CV, I need to clarify a few important details. I will ask no more than four questions, one at a time. ' + getCvClarificationQuestion(clarificationItems[0]);
             } else if (!audit.passed) {
               employmentReply = 'I cannot create a reliable replacement CV yet. Your existing saved CV has not been changed. Please complete these missing essentials first: ' + audit.issues.filter(issue => issue.severity === 'blocker').map(issue => issue.message).join(' ');
@@ -1866,7 +1902,7 @@ export default {
                   db: env.DB, identityId, documentObjectKey: pendingKey, documentVersion: String(pendingAt)
                 }) : { success: false, status: 'CANDIDATE_IDENTITY_NOT_FOUND' };
                 if (!registered.success) throw new Error('CV draft could not be registered for candidate approval');
-                await jobOnboarding.saveOnboardingState(sender, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvDocumentId: registered.documentId, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, { ...onboardingState, data: { ...(onboardingState.data || {}), pendingCvObjectKey: pendingKey, pendingCvDocumentId: registered.documentId, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' } });
                 await employment.updateCandidateProfile(sender, { pendingCvObjectKey: pendingKey, pendingCvFileName: 'mrAI-CV.pdf', pendingCvGeneratedAt: pendingAt, pendingCvApproval: 'PENDING_REVIEW' });
                 const pdfUrl = new URL(`/employment/cv-download/${token}`, request.url).toString();
                 await transportAdapter.sendGreenApiFile(sender, pdfUrl, 'mrAI-CV.pdf', 'This is a NEW CV review draft made from your saved profile. Your previous CV has not been replaced. Check every detail, then reply *CV APPROVED* to make this the active CV, or *CV NOT APPROVED* to reject it. Nothing is shared with an employer.');
@@ -1954,7 +1990,7 @@ export default {
             }
           } else if (cancelJobSearch && hasSavedJobState && onboardingState.step !== 'COMPLETED') {
             onboardingState.isPaused = true;
-            await jobOnboarding.saveOnboardingState(sender, onboardingState);
+            await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             employmentReply = '⏸️ Job search paused. Your answers are saved. You can ask me about anything else; I will not continue job questions. Send RESUME JOB SEARCH whenever you want to continue.';
           } else if (startJobSearch && hasSavedJobState && onboardingState.step === 'COMPLETED') {
             employmentStage = 'read-basic-user-profile';
@@ -1985,14 +2021,14 @@ export default {
           } else if (startJobSearch || (onboardingActive && isActiveJourneyAnswer) || resumeJobSearch) {
             if (resumeJobSearch) {
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             }
             if (startJobSearch && hasSavedJobState && onboardingState.isPaused) {
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             }
             if (startJobSearch && !hasSavedJobState) {
-              await jobOnboarding.saveOnboardingState(sender, {
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, {
                 step: 'AWAITING_CV', seekerType: 'GENERAL',
                 data: { intent: incoming }
               });
@@ -2004,10 +2040,10 @@ export default {
               // existing answers. Ask about the user's CV before collecting more facts.
               onboardingState.step = 'AWAITING_CV';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
             }
             // RESUME is a control command, never an answer to the current profile question.
-          const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
+          const stepResult = await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, (startJobSearch || resumeJobSearch) ? '' : (isActiveJourneyAnswer && frontDoorInterpretation.interpretation.active_journey_response.answer_value ? frontDoorInterpretation.interpretation.active_journey_response.answer_value : incoming));
             if (stepResult.completed) {
               employmentStage = 'read-basic-user-profile';
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
@@ -2023,13 +2059,13 @@ export default {
                 } else if (getCvMissingFields(stepResult.candidateProfile || {}).length) {
                   const missing = getCvMissingFields(stepResult.candidateProfile || {});
                   const first = missing[0];
-                  const repairState = await jobOnboarding.getOnboardingState(sender);
+                  const repairState = await jobOnboarding.getOnboardingState(employmentJourneyOwnerId);
                   repairState.step = first === 'targetRole' ? 'CV_REPAIR_TARGET_ROLE' : 'CV_REPAIR_EXPERIENCE_SKILLS';
                   repairState.cvRepairNeedsExperience = missing.includes('experienceAndSkills');
                   repairState.isPaused = false;
                   if (first === 'targetRole') delete repairState.data.targetRole;
                   if (first === 'experienceAndSkills') delete repairState.data.experienceAndSkills;
-                  await jobOnboarding.saveOnboardingState(sender, repairState);
+                  await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, repairState);
                   employmentReply = first === 'targetRole'
                     ? 'Your job profile is saved, but I am holding the CV because the work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
                     : 'Your job profile is saved, but I am holding the CV because the work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
@@ -2079,7 +2115,7 @@ export default {
                       stepResult.candidateProfile.cvApproval = 'PENDING_REVIEW';
                       stepResult.candidateProfile.cvApprovedAt = null;
                       stepResult.candidateProfile.cvDocumentId = registered.documentId;
-                      await jobOnboarding.saveOnboardingState(sender, {
+                      await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, {
                         ...onboardingState, data: { ...(onboardingState.data || {}), ...stepResult.candidateProfile }
                       });
                       await employment.updateCandidateProfile(sender, {
@@ -2170,7 +2206,7 @@ export default {
                 }
                 onboardingState.data.cvApproval = 'APPROVED';
                 onboardingState.data.cvApprovedAt = Date.now();
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   cvObjectKey: onboardingState.data.cvObjectKey || null,
                   cvFileName: onboardingState.data.cvFileName || null,
@@ -2202,7 +2238,7 @@ export default {
                 onboardingState.data.pendingCvFileName = null;
                 onboardingState.data.pendingCvGeneratedAt = null;
                 onboardingState.data.pendingCvApproval = 'CHANGES_REQUESTED';
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   pendingCvObjectKey: null, pendingCvFileName: null,
                   pendingCvGeneratedAt: null, pendingCvApproval: 'CHANGES_REQUESTED'
@@ -2212,7 +2248,7 @@ export default {
               } else {
                 onboardingState.data.cvApproval = 'CHANGES_REQUESTED';
                 onboardingState.data.cvApprovedAt = null;
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
                 await employment.updateCandidateProfile(sender, {
                   cvApproval: 'CHANGES_REQUESTED', cvApprovedAt: null
                 });
@@ -2229,7 +2265,7 @@ export default {
                 onboardingState.data.applicationMandate = false;
                 onboardingState.data.consentAt = null;
                 onboardingState.data.consentRevokedAt = Date.now();
-                await jobOnboarding.saveOnboardingState(sender, onboardingState);
+                await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
               }
               employmentReply = 'Your job-application permission has been revoked. Any applications still waiting in the queue have been cancelled. An application already being submitted to an employer may not be recallable; check *MY JOB APPLICATIONS* for its recorded status.';
             } else {
@@ -2243,8 +2279,8 @@ export default {
             } else {
               onboardingState.step = 'EMPLOYMENT_MANDATE';
               onboardingState.isPaused = false;
-              await jobOnboarding.saveOnboardingState(sender, onboardingState);
-              employmentReply = (await jobOnboarding.handleJobSeekerMessage(sender, '')).text;
+              await jobOnboarding.saveOnboardingState(employmentJourneyOwnerId, onboardingState);
+              employmentReply = (await jobOnboarding.handleJobSeekerMessage(employmentJourneyOwnerId, '')).text;
             }
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
