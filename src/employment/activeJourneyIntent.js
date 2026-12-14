@@ -155,3 +155,9 @@ export function canParkSessionJourney(parkedJourneys) {
 export function isSentinelReferenceApprovalCommand(text) {
   return /^(?:yes|approve|send it|no|decline|cancel)\s+(?:MR|INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(String(text || '').trim());
 }
+
+
+/** Bare approval words are decisions only when a Sentinel approval is pending. */
+export function isSentinelGenericApprovalCommand(text) {
+  return /^(?:yes|y|approve|send it|no|n|nope|decline|cancel|stop)[.! ]*$/i.test(String(text || '').trim());
+}
