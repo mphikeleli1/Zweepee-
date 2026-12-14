@@ -26,9 +26,12 @@ export function buildZ83Support(profile = {}, vacancy = {}) {
   const languages = Array.isArray(profile.languages) ? profile.languages : [];
   const references = Array.isArray(profile.references) ? profile.references :
     (Array.isArray(profile.referees) ? profile.referees : []);
+  const raw = typeof vacancy.raw_json === 'string'
+    ? (() => { try { return JSON.parse(vacancy.raw_json); } catch { return {}; } })()
+    : (vacancy.raw && typeof vacancy.raw === 'object' ? vacancy.raw : {});
+  const referenceNumber = clean(vacancy.reference_number || vacancy.referenceNumber || raw.referenceNumber || raw.reference_number);
   const suppliedSections = {
-    advertisedPost: Boolean(clean(vacancy.title) && clean(vacancy.company_name || vacancy.companyName) &&
-      clean(vacancy.source_reference || vacancy.sourceReference)),
+    advertisedPost: Boolean(clean(vacancy.title) && clean(vacancy.company_name || vacancy.companyName) && referenceNumber),
     contactDetails: Boolean(clean(profile.phone) && clean(profile.email)),
     languages: languages.length > 0,
     qualifications: education.length > 0 || Boolean(clean(profile.highestEducation || profile.qualification)),
@@ -41,7 +44,9 @@ export function buildZ83Support(profile = {}, vacancy = {}) {
     vacancy: {
       position: clean(vacancy.title),
       department: clean(vacancy.company_name || vacancy.companyName),
-      referenceNumber: clean(vacancy.source_reference || vacancy.sourceReference)
+      referenceNumber,
+      sourceLink: clean(vacancy.application_url || vacancy.applicationUrl || vacancy.source_reference || vacancy.sourceReference),
+      closingDate: clean(vacancy.closing_date || vacancy.closingDate || raw.closingDate || raw.closing_date)
     },
     suppliedSections,
     privateCompletionRequired: [
