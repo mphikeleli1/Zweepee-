@@ -1,3 +1,4 @@
+import { buildZ83Support, isZ83CompletionConfirmation } from './z83.js';
 /**
  * Deterministic professional career toolkit.
  * Every generated statement must be traceable to candidate-supplied facts or a vacancy.
@@ -196,6 +197,10 @@ export function recordApplicationPackAnswer(pack = {}, questionNumber, answer) {
   }
   if (!value) return { success: false, reason: 'EMPTY_ANSWER' };
   if (value.length > 2000) return { success: false, reason: 'ANSWER_TOO_LONG' };
+  const targetQuestion = pack.screeningAnswers[index];
+  if (isZ83CompletionConfirmation(targetQuestion) && !/^(?:yes|yes[,!. ]|completed|done|i have completed|i have filled in and signed)/i.test(value)) {
+    return { success: false, reason: 'Z83_COMPLETION_REQUIRED' };
+  }
   const screeningAnswers = pack.screeningAnswers.map((item, i) => i === index
     ? { ...item, answer: value, status: 'CANDIDATE_SUPPLIED_REVIEW_REQUIRED' }
     : item);
@@ -348,6 +353,18 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
       status: priorAnswer ? 'CANDIDATE_PREVIOUSLY_SUPPLIED_REVIEW_REQUIRED' : 'CANDIDATE_INPUT_REQUIRED'
     };
   });
+  const z83Support = buildZ83Support(profile, vacancy);
+  if (z83Support) {
+    screeningAnswers.push({
+      index: screeningAnswers.length,
+      question: z83Support.confirmationQuestion,
+      answer: null,
+      profileEvidence: [],
+      kind: 'z83_completion_confirmation',
+      z83Confirmation: true,
+      status: 'CANDIDATE_INPUT_REQUIRED'
+    });
+  }
   const requiredDocuments = Array.isArray(vacancy.requiredDocuments)
     ? vacancy.requiredDocuments.map(clean).filter(Boolean)
     : (Array.isArray(raw.requiredDocuments) ? raw.requiredDocuments.map(clean).filter(Boolean) : []);
@@ -381,6 +398,7 @@ export function buildApplicationPack(profile = {}, vacancy = {}, { candidateId =
     cv,
     coverLetter,
     screeningAnswers,
+    z83Support,
     requiredDocuments,
     documentChecklist,
     missingCandidateInput: [...new Set(missing)],
