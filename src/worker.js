@@ -1237,14 +1237,10 @@ export default {
         const savedEmploymentState = env?.USERS_KV && sender
           ? await new JobSeekerOnboardingEngine(env.USERS_KV).getOnboardingState(sender)
           : null;
-        // The work-history interview is a deterministic, persisted sub-journey.
-        // Its answers belong to the exact active question and must not be blocked
-        // by an unrelated front-door intent-classification failure.
+        // Work-history update is an explicit control command. All other natural-language
+        // messages must pass the front-door classifier before they can advance a journey.
         const deterministicWorkHistoryUpdateIntent = !buttonPayload && !locationObj &&
           isWorkHistoryInterviewCommand(incomingForIntent);
-        const activeWorkHistoryInterview = !buttonPayload && !locationObj &&
-          savedEmploymentState?.step === 'WORK_HISTORY_INTERVIEW' &&
-          savedEmploymentState?.isPaused !== true;
         // On a fresh job-search request, hydrate any missing WhatsApp onboarding
         // fields from the durable D1 candidate record. KV is the active journey
         // state; D1 is the durable profile source. Existing KV answers win.
@@ -1309,7 +1305,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent && !activeWorkHistoryInterview) {
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 && !deterministicRestaurantIntent && !deterministicEmploymentIntent && !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
