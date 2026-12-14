@@ -2001,7 +2001,8 @@ export default {
             } else {
               employmentReply = stepResult.text;
             }
-          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch) {
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              !isActiveJourneyAnswer && !activeJourneyHelpRequested) {
             // An uncertain message is neither a CV answer nor a confirmed new task.
             // Keep the interview untouched and ask the user to clarify.
             employmentReply = frontDoorInterpretation?.interpretation?.clarifying_question ||
