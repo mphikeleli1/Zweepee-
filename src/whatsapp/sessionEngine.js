@@ -4771,9 +4771,7 @@ export class WhatsAppSessionEngine {
       return { text: notes.length ? st.text.replace('\n\n', `\n\n${notes.join('\n')}\n\n`) : st.text };
     };
     const qtext = fixQuoteWords(text);
-    const businessIntentAuthorized = groundedIntents.some(task =>
-      ['BUSINESS_HELP', 'TRADES_HIRE'].includes(task.intent)
-    );
+    const businessIntentAuthorized = groundedIntents.some(task => task.intent === 'BUSINESS_HELP');
     const quoteWords = /\b(quote|quotation|invoice)\b/i.test(qtext);
     const oneMessage = quoteWords && !!fastLane(qtext).prefill.items;
     if (!buttonPayload && businessIntentAuthorized && !session.flow && !session.jobOnboardingActive && (TRADES_TRIGGER.test(text) || isTradesCustomerQuoteRequest(text) || orchestrationDispatch?.dispatch === 'TRADES_QUOTE_FLOW')) {
@@ -5722,7 +5720,8 @@ export class WhatsAppSessionEngine {
     };
 
     const screeningAnswerMatch = careerCommand.match(/^ANSWER APPLICATION QUESTION\s+(\d+)\s*:\s*([\s\S]+)$/i);
-    if (screeningAnswerMatch) {
+    const applicationPackAnswerAuthorized = groundedIntents.some(task => task.intent === 'APPLICATION_PACK_ANSWER');
+    if (screeningAnswerMatch && applicationPackAnswerAuthorized) {
       if (!session.pendingApplicationPack) return { text: 'There is no active application pack. Send FIND JOBS, then PREPARE APPLICATION 1.' };
       const result = recordApplicationPackAnswer(session.pendingApplicationPack, screeningAnswerMatch[1], screeningAnswerMatch[2]);
       if (!result.success) {
