@@ -196,3 +196,27 @@ test('vacancy search freshness-gates Greenhouse public boards', async () => {
   await engine.findMatchingVacancies({ targetRole: 'technician', locationAndTransport: 'Johannesburg' });
   assert.match(query, /source_name NOT LIKE 'Greenhouse public job board — %'/);
 });
+
+
+test('AI semantic ranking rejects a valid evidence ID unrelated to the vacancy', async () => {
+  const db = {
+    prepare() {
+      return { bind() { return { all: async () => ({ results: [
+        { vacancy_id: 'customer-success-1', title: 'Customer Success Associate', company_name: 'Example Co',
+          location: 'Soweto, Gauteng', description: 'Build customer relationships and resolve customer queries.', posted_at: 20 }
+      ] }) }; } };
+    }
+  };
+  const env = { AI: { run: async () => ({ response: JSON.stringify({ rankings: [
+    { vacancyId: 'customer-success-1', factIds: ['skills.0'], kind: 'transferable',
+      reason: 'The candidate has relevant experience.', score: 99 }
+  ] }) }) } };
+  const engine = new EmploymentJourneyEngine(db, { aiEnv: env });
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'shop assistant',
+    locationAndTransport: 'Soweto, Gauteng',
+    skills: ['Forklift operation and pallet handling']
+  });
+  assert.equal(result.success, true);
+  assert.deepEqual(result.vacancies, []);
+});
