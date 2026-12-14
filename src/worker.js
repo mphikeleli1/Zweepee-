@@ -1370,10 +1370,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || deterministicWorkHistoryUpdateIntent ||
-              (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent))) {
+        if (!buttonPayload && !locationObj && incomingForIntent.length > 0) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
             try {
@@ -1393,6 +1390,29 @@ export default {
         const frontDoorTasks = frontDoorInterpretation?.ok
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
+
+        // Deterministic recognisers may identify candidate wording, but they never
+        // authorise routing. The AI must independently classify the same message.
+        // If it cannot validate a recognised restaurant/job request, ask instead
+        // of letting a phrase matcher choose the destination.
+        if (!buttonPayload && !locationObj && deterministicRestaurantIntent &&
+            !frontDoorTasks.some(task => task.intent === 'FOOD_GROCERY_ORDER')) {
+          const question = frontDoorInterpretation?.interpretation?.clarifying_question ||
+            'What would you like me to get, and from which store?';
+          await transportAdapter.sendMessage(sender, { text: question });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!buttonPayload && !locationObj && deterministicEmploymentIntent &&
+            !frontDoorTasks.some(task => task.intent === 'JOB_SEEKING')) {
+          const question = frontDoorInterpretation?.interpretation?.clarifying_question ||
+            'Are you looking for a job, or would you like help with something else?';
+          await transportAdapter.sendMessage(sender, { text: question });
+          return await inboundResponse(JSON.stringify({
+            success: true, handled: 'intent-clarification', status: 'CLARIFICATION_REQUIRED'
+          }), { headers: { 'Content-Type': 'application/json' } });
+        }
 
         // A classifier clarification is a real response, not an empty route.
         // Return it before any journey handler can consume the message as an answer.
@@ -1459,14 +1479,8 @@ export default {
         // During any active journey, only the universal AI gate may classify a new job-search task.
         // Deterministic phrase shortcuts remain available only when no journey is active;
         // they must never override an ANSWER, UNCLEAR, or failed classification.
-        const isJobSearchRequest = activeJourneyContext
-          ? frontDoorTasks.some(task => task.intent === 'JOB_SEEKING')
-          : (deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING'));
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0 &&
-            (activeJourneyContext || deterministicWorkHistoryUpdateIntent ||
-              (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
-               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
-               !deterministicCvReplacementIntent))) {
+        const isJobSearchRequest = frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && incomingForIntent.length > 0) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
           await transportAdapter.sendMessage(sender, { text: 'I could not reliably understand that request just now, so I have not started or changed anything. Please try again shortly.' });
           return await inboundResponse(JSON.stringify({ success: true, handled: 'intent-gate-unavailable', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
