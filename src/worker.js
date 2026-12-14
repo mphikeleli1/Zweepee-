@@ -1349,11 +1349,13 @@ export default {
           console.log(`[whatsapp-timing] stage=intent provider=${providerType} duration_ms=${Date.now() - intentStartedAt} model_ms=${Number.isFinite(frontDoorInterpretation?.ms) ? frontDoorInterpretation.ms : 'na'} model=${frontDoorInterpretation?.model || 'none'} outcome=${frontDoorInterpretation?.ok ? 'ok' : 'failed'}`);
         }
         const frontDoorTasks = frontDoorInterpretation?.ok
-          ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
+          ? frontDoorInterpretation.interpretation.tasks.filter(task =>
+              task.confidence >= 0.6 && !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+            )
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
         if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+            (activeJourneyContext || (!deterministicEmploymentIntent &&
               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
               !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           console.error('[intent-gate] classification failed; no destination was executed:', frontDoorAiFailure);
@@ -1807,7 +1809,7 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              !activeJourneyHelpRequested && !isActiveJourneyAnswer && frontDoorInterpretation?.ok) {
+              !activeJourneyHelpRequested && !isActiveJourneyAnswer && frontDoorTasks.length === 0 && frontDoorInterpretation?.ok) {
             // Low-confidence, unknown or ambiguous language is never an interview answer.
             // Keep the exact question and all saved answers untouched until the user clarifies.
             employmentReply = frontDoorInterpretation.interpretation.clarifying_question ||
