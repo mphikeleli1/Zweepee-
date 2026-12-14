@@ -1679,3 +1679,52 @@ test('reapplication refuses to create a duplicate while another attempt is activ
   const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
   assert.deepEqual(result, {success:false,status:'APPLICATION_ALREADY_IN_PROGRESS'});
 });
+
+
+test('dispatcher stops an approved application if mandate is revoked after claim but before provider handoff', async () => {
+  let status = 'QUEUED';
+  let adapterCalls = 0;
+  const events = [];
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => sql.includes("a.status = 'QUEUED'") && status === 'QUEUED'
+          ? { results: [{
+              application_id: 'app_revoke_handoff', application_ref: 'MR-REVOKE',
+              candidate_id: 'candidate_revoke_handoff', vacancy_id: 'vac_revoke_handoff',
+              approved_snapshot_json: snapshotJsonFor('vac_revoke_handoff'),
+              approved_snapshot_hash: snapshotHashFor('vac_revoke_handoff'),
+              full_name: 'Candidate', phone_number: '27820000020',
+              profile_json: '{}', title: 'Test role', company_name: 'Test employer'
+            }] }
+          : { results: [] },
+        bind(...args) {
+          return {
+            first: async () => null,
+            run: async () => {
+              if (sql.includes("SET status='SUBMITTING'")) {
+                if (status !== 'QUEUED') return { meta: { changes: 0 } };
+                status = 'SUBMITTING';
+              }
+              if (sql.includes("SET status='CANCELLED', approval_status='REVOKED'")) {
+                status = 'CANCELLED';
+              }
+              if (sql.includes('INSERT INTO employment_application_events')) events.push(args);
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => { adapterCalls++; return { success: true, submitted: true }; } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(adapterCalls, 0);
+  assert.equal(status, 'CANCELLED');
+  assert.equal(result.applicationsCancelledAfterClaim, 1);
+  assert.equal(events.length, 1);
+  assert.equal(events[0][2], 'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF');
+  assert.match(events[0][3], /No application request was sent/);
+});
