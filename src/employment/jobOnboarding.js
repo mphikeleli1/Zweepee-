@@ -183,7 +183,7 @@ const WORK_HISTORY_BANKS = {
     ['procurementFinalSignoff','Who held final procurement approval?'],
   ],
   lecturer: [
-    ['academicDiscipline','Which academic subject or discipline did you teach?'],
+    ['academicDiscipline','Which subject, discipline or modules did you teach?'],
     ['academicModules','Which modules or courses did you teach?'],
     ['academicLevels','At what qualification levels did you teach?'],
     ['teachingLoad','How many students did you typically teach?'],
@@ -464,7 +464,8 @@ const WORK_HISTORY_BANKS = {
     ['fitnessAuthority','Which decisions can you make independently within your professional scope?'],
   ],
   property: [
-    ['propertyPortfolio','What property type and portfolio did you manage?'],
+    ['propertyType','What type of property did you manage?'],
+    ['propertyPortfolio','What size and composition was your property portfolio?'],
     ['propertyScale','How many units, buildings or properties were in your portfolio?'],
     ['propertyStakeholderVolume','How many tenants, owners or leases did you support?'],
     ['propertyFloorArea','What approximate floor area did you manage, if relevant?'],
