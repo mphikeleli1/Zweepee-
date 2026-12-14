@@ -2641,21 +2641,31 @@ export default {
                 const pending = await employment.getPendingLeverQuestions(sender);
               if (pending.pending) {
                 const question = pending.pending.questions[pending.pending.index];
-                const saved = await employment.saveCandidateApplicationAnswer(sender, {
-                  ...question, applicationId: pending.pending.applicationId
-                }, incoming);
-                if (saved.status === 'APPLICATION_RESUMED') {
-                  employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
-                } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
-                  const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
-                  await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
-                  const nextQuestion = pending.pending.questions[nextIndex];
-                  employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
-                } else if (saved.success) {
-                  employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
-                } else {
-                  employmentReply = 'I could not safely save that answer. Please try again.';
+                if (isActiveJourneyAnswer) {
+                  const answerValue = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
+                  const saved = await employment.saveCandidateApplicationAnswer(sender, {
+                    ...question, applicationId: pending.pending.applicationId
+                  }, answerValue);
+                  if (saved.status === 'APPLICATION_RESUMED') {
+                    employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
+                  } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
+                    const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
+                    await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                    const nextQuestion = pending.pending.questions[nextIndex];
+                    employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
+                  } else if (saved.success) {
+                    employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
+                  } else {
+                    employmentReply = 'I could not safely save that answer. Please try again.';
+                  }
+                } else if (activeJourneyHelpRequested) {
+                  employmentReply = `Your application is waiting for one employer question. Your saved answers are unchanged. Please answer: *${question.label || question.text || question.fieldName || 'the current employer question'}*`;
+                } else if (!frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
+                  const clarification = String(frontDoorInterpretation?.interpretation?.clarifying_question || '').trim();
+                  employmentReply = clarification || 'I could not tell whether that was an answer to the employer question or a new request. Nothing was saved. Please clarify, or answer the current employer question.';
                 }
+                // A separately classified task deliberately leaves this pending
+                // employer question untouched so the normal task router can run.
               }
               }
             }
