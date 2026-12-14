@@ -48,6 +48,18 @@ test('job matching does not treat a shared province as a locality match', async 
   assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['soweto-1']);
 });
 
+
+test('job matching retains exact multi-word locality matches', async () => {
+  const engine = engineWithVacancies([
+    { vacancy_id: 'cape-town-1', title: 'Retail Assistant', location: 'Cape Town, Western Cape', description: 'Assist customers and operate tills', posted_at: 10 }
+  ]);
+  const result = await engine.findMatchingVacancies({
+    targetRole: 'shop assistant',
+    locationAndTransport: 'Cape Town, Western Cape; bus'
+  });
+  assert.deepEqual(result.vacancies.map((item) => item.vacancy_id), ['cape-town-1']);
+});
+
 test('job matching does not treat a substring inside an unrelated word as a role match', async () => {
   const engine = engineWithVacancies([
     { vacancy_id: 'career-1', title: 'Career Adviser', location: 'Soweto, Gauteng', description: 'Career development and coaching', posted_at: 10 }
