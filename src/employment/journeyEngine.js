@@ -401,6 +401,55 @@ export class EmploymentJourneyEngine {
     if (!pending || !Array.isArray(pending.questions) || !pending.questions.length) {
       return { success: true, status: 'ANSWERS_SAVED_NO_PENDING_APPLICATION' };
     }
+    const matchesQuestion = (item) => {
+      if (String(item.kind || 'custom') !== String(question.kind || 'custom')) return false;
+      const pendingAliases = [item.fieldId, item.fieldName, item.label, item.text]
+        .map((entry) => String(entry || '').trim()).filter(Boolean);
+      return aliases.some((alias) => pendingAliases.includes(alias));
+    };
+    if (!pending.questions.some(matchesQuestion)) {
+      return { success: true, status: 'ANSWERS_SAVED_NO_MATCHING_PENDING_QUESTION' };
+    }
+    // The extra answer is candidate-supplied, but it still belongs only to this
+    // already-approved application. Patch that application's frozen snapshot
+    // and its digest; never rebuild it from the mutable live profile.
+    const application = await this.db.prepare(`
+      SELECT approved_snapshot_json, approved_snapshot_hash
+      FROM employment_applications
+      WHERE application_id=? AND candidate_id=?
+        AND status='AWAITING_CANDIDATE_ANSWERS' AND approval_status='APPROVED'
+    `).bind(applicationId, candidate.candidate_id).first();
+    if (!application?.approved_snapshot_json || !application?.approved_snapshot_hash) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    let approvedSnapshot;
+    try { approvedSnapshot = JSON.parse(application.approved_snapshot_json); } catch { approvedSnapshot = null; }
+    if (!approvedSnapshot?.candidateProfile) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    const frozenAnswers = approvedSnapshot.candidateProfile[target] &&
+      typeof approvedSnapshot.candidateProfile[target] === 'object' && !Array.isArray(approvedSnapshot.candidateProfile[target])
+      ? { ...approvedSnapshot.candidateProfile[target] } : {};
+    for (const alias of aliases) frozenAnswers[alias] = value;
+    approvedSnapshot.candidateProfile[target] = frozenAnswers;
+    const snapshotJson = JSON.stringify(approvedSnapshot);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
+    const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const snapshotUpdated = await this.db.prepare(`
+      UPDATE employment_applications
+      SET approved_snapshot_json=?, approved_snapshot_hash=?, updated_at=?
+      WHERE application_id=? AND candidate_id=? AND status='AWAITING_CANDIDATE_ANSWERS'
+        AND approval_status='APPROVED' AND approved_snapshot_hash=?
+    `).bind(snapshotJson, snapshotHash, now(), applicationId, candidate.candidate_id, application.approved_snapshot_hash).run();
+    if (Number(snapshotUpdated.meta?.changes || 0) !== 1) {
+      return { success: true, status: 'ANSWERS_SAVED_APPLICATION_NOT_RESUMED' };
+    }
+    await this.recordApplicationEvent(
+      applicationId,
+      'CANDIDATE_ANSWER_ADDED',
+      'Candidate supplied an additional employer-form answer. The exact approved application snapshot was updated; this answer did not authorise any other application.',
+      null
+    );
     const answered = (item) => {
       const mapName = item.kind === 'personal' ? 'leverPersonalInformation'
         : item.kind === 'url' ? 'leverUrls' : 'leverAnswers';
