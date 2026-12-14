@@ -30,6 +30,7 @@ import { EmploymentReadinessEngine } from '../employment/readinessPack.js';
 import { SAJobAggregator } from '../employment/jobAggregator.js';
 import { JobSeekerOnboardingEngine } from '../employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../employment/journeyEngine.js';
+import { shouldParkForClassifiedTask } from '../employment/activeJourneyIntent.js';
 import { submitEmployerRegistration } from '../employment/leverCredentials.js';
 import { LeverApplicationAdapter } from '../employment/leverApplicationAdapter.js';
 import { looksLikeGreeting, looksLikeNonAnswer, cleanName } from './onboarding.js';
