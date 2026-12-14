@@ -1283,7 +1283,11 @@ test('44. Employer Legal Evidence Trail, SHA-256 Signatures & Contract Bundle Re
   assert.equal(employerContracts[0].contractId, signRes.contractId);
 
   // 3. Court-Admissible Evidence Bundle Export
-  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId);
+  const unauthorizedBundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_other_company');
+  assert.equal(unauthorizedBundle.success, false, 'another employer must not retrieve this contract by guessing its ID');
+  assert.equal(unauthorizedBundle.error, 'Contract reference not found');
+
+  const bundle = await contractEngine.getContractEvidenceBundle(signRes.contractId, 'emp_woolies_sandton');
   assert.equal(bundle.success, true);
   assert.ok(bundle.evidenceText.includes('COURT-ADMISSIBLE MSA LEGAL EVIDENCE BUNDLE'));
   assert.ok(bundle.evidenceText.includes('ECTA Act 25 of 2002'));
