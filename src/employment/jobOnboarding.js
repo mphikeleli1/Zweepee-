@@ -464,7 +464,7 @@ const WORK_HISTORY_BANKS = {
     ['fitnessAuthority','Which decisions can you make independently within your professional scope?'],
   ],
   property: [
-    ['propertyType','What property type and portfolio did you manage?'],
+    ['propertyPortfolio','What property type and portfolio did you manage?'],
     ['propertyScale','How many units, buildings or properties were in your portfolio?'],
     ['propertyStakeholderVolume','How many tenants, owners or leases did you support?'],
     ['propertyFloorArea','What approximate floor area did you manage, if relevant?'],
@@ -655,7 +655,7 @@ const WORK_HISTORY_BANKS = {
     ['securityAuthority','What actions were you authorised to take, and when were you required to escalate?'],
   ],
   administration: [
-    ['adminIndustry','Which industry and department did you support?'],
+    ['adminIndustry','Which industry, department or office did you support?'],
     ['adminDepartment','Which department or office did you support?'],
     ['adminEnvironment','What type of office or service operation was it?'],
     ['adminWorkload','What volume of work did you handle?'],
