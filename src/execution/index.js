@@ -145,6 +145,26 @@ export class ExecutionService {
     return this.#public(await this.store.get(executionId));
   }
 
+  /**
+   * Revoke a prepared action when its owner declines it. The atomic state
+   * transition ensures a late/replayed YES cannot execute a cancelled preview.
+   * Once approval has been claimed or submission started, this cannot recall it.
+   */
+  async cancelPrepared({ executionId, userId, previewVersion }) {
+    executionId = requiredString(executionId, 'executionId');
+    userId = requiredString(userId, 'userId');
+    const item = await this.store.get(executionId);
+    if (!item || item.userId !== userId) throw new Error('EXECUTION_NOT_FOUND');
+    if (previewVersion !== item.previewVersion) throw new Error('APPROVAL_DOES_NOT_MATCH_PREVIEW');
+    if (item.state !== EXECUTION_STATES.PREPARED) return this.#public(item);
+    const cancelled = await this.store.compareAndSet(executionId, EXECUTION_STATES.PREPARED, {
+      state: EXECUTION_STATES.FAILED,
+      errorCode: 'USER_CANCELLED_BEFORE_SUBMISSION',
+      updatedAt: this.clock()
+    });
+    return this.#public(cancelled ? await this.store.get(executionId) : await this.store.get(executionId));
+  }
+
   async get({ executionId, userId }) {
     const item = await this.store.get(requiredString(executionId, 'executionId'));
     if (!item || item.userId !== requiredString(userId, 'userId')) throw new Error('EXECUTION_NOT_FOUND');
