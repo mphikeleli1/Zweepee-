@@ -1653,8 +1653,13 @@ export default {
           const activeJourneyDisposition = frontDoorInterpretation?.ok === true
             ? classifyActiveJourneyMessage(frontDoorInterpretation.interpretation)
             : 'UNCLASSIFIED';
-          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER';
-          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP';
+          // A shared disposition cannot safely advance one of several concurrent journeys.
+          // Until the classifier returns an exact journey owner, only a sole active journey
+          // may consume an answer or help response. New classified tasks remain routable.
+          const hasSingleActiveJourney = activeJourneyContexts.length === 1;
+          const activeJourneyAnswerOwner = hasSingleActiveJourney ? activeJourneyContexts[0].type : null;
+          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER' && hasSingleActiveJourney && activeJourneyAnswerOwner === 'employment';
+          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && hasSingleActiveJourney && activeJourneyAnswerOwner === 'employment';
           const startJobSearch = isJobSearchRequest;
           // CV destination and operation come from the universal AI task, not
           // from a second phrase matcher after classification.
