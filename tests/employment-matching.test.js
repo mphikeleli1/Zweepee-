@@ -49,6 +49,29 @@ test('job matching does not treat a shared province as a locality match', async 
 });
 
 
+
+test('vacancy retrieval applies the candidate locality before the global result limit', async () => {
+  let query = '';
+  let parameters = [];
+  const db = {
+    prepare(sql) {
+      query = sql;
+      return { bind(...values) {
+        parameters = values;
+        return { all: async () => ({ results: [] }) };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  await engine.findMatchingVacancies({
+    targetRole: 'shop assistant',
+    locationAndTransport: 'Soweto, Gauteng; taxi'
+  });
+  assert.match(query, /lower\(location\) LIKE '%' \|\| lower\(\?\) \|\| '%'/);
+  assert.equal(parameters[2], 'soweto');
+  assert.equal(parameters[3], 'soweto');
+});
+
 test('job matching retains exact multi-word locality matches', async () => {
   const engine = engineWithVacancies([
     { vacancy_id: 'cape-town-1', title: 'Retail Assistant', location: 'Cape Town, Western Cape', description: 'Assist customers and operate tills', posted_at: 10 }
