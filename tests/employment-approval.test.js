@@ -1529,7 +1529,7 @@ test('candidate disclosure history returns only recorded disclosure manifests fo
     }
   };
   const engine = new EmploymentJourneyEngine(db);
-  const result = await engine.getApplicationDisclosure('27820000015', 'MR-APP-123');
+  const result = await engine.getApplicationDisclosure('27820000015');
   assert.equal(result.success, true);
   assert.equal(result.disclosures.length, 2);
   assert.equal(result.disclosures[0].manifest.provider, 'LEVER');
@@ -1537,5 +1537,5 @@ test('candidate disclosure history returns only recorded disclosure manifests fo
   assert.equal(result.disclosures[1].status, 'CANDIDATE_REPORTED_SUBMITTED');
   assert.deepEqual(result.disclosures[0].manifest.fields.personalInformation, ['fullName', 'email']);
   assert.ok(calls.some(call => call.sql.includes('e.event_type = \'CANDIDATE_DATA_SHARED\'') &&
-    call.args[0] === 'candidate_owner' && call.args[1] === 'MR-APP-123'));
+    call.args[0] === 'candidate_owner' && call.args[1] === '' && call.args[2] === ''));
 });
