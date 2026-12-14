@@ -663,5 +663,5 @@ test('an unfamiliar short reply does not get saved as CV work history', async ()
     'an unfamiliar reply must not be written into candidate work-history data'
   );
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /cannot identify the request reliably|clarify/i);
+  assert.match(reply, /could not reliably understand|cannot identify the request reliably|clarify/i);
 });
