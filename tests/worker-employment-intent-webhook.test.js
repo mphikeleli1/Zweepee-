@@ -127,7 +127,7 @@ const completedState = () => ({
   data: { targetRole: 'Store Manager', experienceAndSkills: 'Retail management' }
 });
 
-test('a recognised restaurant phrase still requires AI classification before routing', async () => {
+test('food requests are not routed by a restaurant phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
     text: 'Get me KFC',
@@ -140,10 +140,10 @@ test('a recognised restaurant phrase still requires AI classification before rou
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /clarify|what would you like/i);
+  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
 });
 
-test('a recognised job-search phrase cannot bypass AI classification', async () => {
+test('job requests are not routed by a job phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
     text: 'Find me a job as a drone specialist pilot',
@@ -156,7 +156,7 @@ test('a recognised job-search phrase cannot bypass AI classification', async () 
   assert.deepEqual(result.savedState, original, 'an unclassified request must not change saved employment state');
   const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
   assert.equal(replies.length, 1);
-  assert.match(replies[0].body.message, /looking for a job|clarify/i);
+  assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
 });
 
 test('an incomplete AI task is clarified before any service handler runs', async () => {
