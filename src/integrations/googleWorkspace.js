@@ -535,6 +535,7 @@ export class GoogleWorkspaceAdapter {
       id:message.id, threadId:message.threadId, snippet:message.snippet || '',
       from:headers.from || '', to:headers.to || '', cc:headers.cc || '',
       subject:headers.subject || '(no subject)', date:headers.date || '',
+      rfc822MessageId:headers['message-id'] || '', references:headers.references || '',
       body:plain?.text || html?.text || message.snippet || '',
       attachments:(() => {
         const found = [];
@@ -555,6 +556,19 @@ export class GoogleWorkspaceAdapter {
       const preview = { service:'Gmail',action:'Send email',to:message.to,cc:message.cc||[],subject:message.subject,body:message.text };
       const raw = buildGmailRawMessage(message);
       return {preview,operation:{kind:'gmail.send',email:need(input.email,'Connected Gmail address'),raw}};
+    }
+    if (action === 'gmail.reply') {
+      const message = input.message || {};
+      const threadId = need(message.threadId, 'Gmail thread ID');
+      const inReplyTo = need(message.inReplyTo, 'Original email Message-ID');
+      const to = need(message.to, 'Reply recipient');
+      const subject = need(message.subject, 'Reply subject');
+      const raw = buildGmailRawMessage({
+        to, subject, text:message.text, inReplyTo,
+        references:[message.references, inReplyTo].filter(Boolean).join(' ')
+      });
+      const preview = { service:'Gmail',action:'Reply to email',to,subject,body:message.text,threadId };
+      return {preview,operation:{kind:'gmail.reply',email:need(input.email,'Connected Gmail address'),raw,threadId}};
     }
     if (action === 'calendar.create') {
       const event = input.event || {};
@@ -613,6 +627,12 @@ export class GoogleWorkspaceAdapter {
         method:'POST',body:json({raw:operation.raw})
       },this.fetchImpl);
       return {provider:'gmail',messageId:result.id,threadId:result.threadId};
+    }
+    if (operation.kind === 'gmail.reply') {
+      const result = await googleFetch(token,'/gmail/v1/users/me/messages/send',{
+        method:'POST',body:json({raw:operation.raw,threadId:operation.threadId})
+      },this.fetchImpl);
+      return {provider:'gmail',messageId:result.id,threadId:result.threadId,action:'reply'};
     }
     if (operation.kind === 'calendar.create') {
       const id = encodeURIComponent(operation.calendarId);
