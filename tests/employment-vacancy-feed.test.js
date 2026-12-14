@@ -276,7 +276,7 @@ test('Adzuna treats a missing results array as a provider schema error', async (
   assert.match(result.errors[0].error, /results array/);
 });
 
-test('Adzuna search deduplicates terms and bounds calls and provider response size', async () => {
+test('Adzuna search deduplicates terms and covers all five scheduled seeker role terms', async () => {
   const requested = [];
   const feed = new AdzunaSouthAfricaFeed(async (url) => {
     requested.push(new URL(url));
@@ -292,7 +292,8 @@ test('Adzuna search deduplicates terms and bounds calls and provider response si
     maxTerms: 10
   });
   assert.equal(result.success, true);
-  assert.equal(requested.length, 3);
+  assert.equal(requested.length, 5);
+  assert.deepEqual(requested.map(url => url.searchParams.get('what')), ['driver', 'warehouse', 'admin', 'cleaner', 'security']);
   assert.ok(requested.every(url => url.searchParams.get('results_per_page') === '25'));
 });
 
