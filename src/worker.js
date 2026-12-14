@@ -1292,6 +1292,7 @@ export default {
           type: pendingApplicationPackQuestionContext.mode === 'correction'
             ? 'application-pack-answer-correction' : 'application-pack-screening-questions',
           applicationRef: pendingApplicationPackQuestionContext.applicationRef,
+          journeyLabel: pendingApplicationPackQuestionContext.journeyLabel || 'application pack',
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
@@ -1302,6 +1303,7 @@ export default {
             type: 'application-pack-screening-questions',
             applicationRef: String(s.pendingApplicationPack.vacancySnapshot?.applicationRef ||
               s.pendingApplicationPack.vacancySnapshot?.vacancyId || '').toUpperCase(),
+            journeyLabel: 'application pack',
             currentQuestion: 'Saved application pack. To answer an employer screening question, explicitly name its question number and provide the answer. A bare yes/no is not an answer to this pack. First unanswered question: ' + String(pendingQuestion?.question || 'not supplied'),
             step: Number(pendingQuestion?.index || 0)
           });
