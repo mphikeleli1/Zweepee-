@@ -1229,6 +1229,18 @@ export class EmploymentJourneyEngine {
             : 'The recruitment provider response was inconclusive. Do not retry automatically; reconcile with the employer first.',
           null
         );
+        if (notifyCandidate) {
+          const noticeAt = now();
+          await this.db.prepare(`
+            INSERT INTO employment_candidate_notifications
+              (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+            VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?)
+          `).bind(
+            id('candidate_notification'), row.application_id, row.candidate_id,
+            `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not submit it again yet; that could create a duplicate. I have marked it for checking and will not retry automatically.`,
+            noticeAt, noticeAt
+          ).run();
+        }
         await this.reflectApplicationOutcome(row, 'OUTCOME_UNCERTAIN', { status: submitted?.status || 'SUBMISSION_UNCERTAIN' });
         result.submissionUncertain = (result.submissionUncertain || 0) + 1;
       } else {
@@ -1280,6 +1292,18 @@ export class EmploymentJourneyEngine {
             `Provider did not confirm submission (${String(failureStatus).slice(0, 120)}). Candidate action or operator review is required; no success receipt was issued.`,
             null
           );
+          if (notifyCandidate) {
+            const noticeAt = now();
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              VALUES (?, ?, ?, 'APPLICATION_SUBMISSION_FAILED', ?, 'QUEUED', ?, ?)
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `Your application for ${row.title} at ${row.company_name} was not submitted. The employer system did not confirm receipt. No automatic retry will be made. You can check the application status in WhatsApp by sending *MY JOB APPLICATIONS*.`,
+              noticeAt, noticeAt
+            ).run();
+          }
           await this.reflectApplicationOutcome(row, 'DEFINITE_FAILURE', { status: failureStatus });
           result.applicationsFailed = (result.applicationsFailed || 0) + 1;
           result.lastApplicationStatus = failureStatus;
