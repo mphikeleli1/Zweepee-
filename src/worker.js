@@ -20,7 +20,6 @@ import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/tran
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
-import { isRecognizedPublicRestaurantRequest } from './commerce/publicRestaurantIntent.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
 import { settleVerifiedFoodOrder } from './commerce/foodPaymentSettlement.js';
@@ -1217,8 +1216,6 @@ export default {
         // request is already a grounded deterministic signal. Do not make the user
         // wait for a model call before the existing restaurant journey asks for area.
         const incomingForIntent = String(messageText || '').trim();
-        const deterministicRestaurantIntent = !buttonPayload && !locationObj &&
-          isRecognizedPublicRestaurantRequest(incomingForIntent);
         const deterministicEmploymentIntent = !buttonPayload && !locationObj &&
           isDeterministicJobSearchRequest(incomingForIntent);
         // CV delivery is an explicit, exact candidate command. Route it
@@ -1333,7 +1330,7 @@ export default {
           }
         }
         if (!buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
-            (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
+            (activeJourneyContext || (!deterministicEmploymentIntent &&
               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
           if (env?.AI) {
@@ -1810,7 +1807,13 @@ export default {
                 : 'I could not find a current verified vacancy matching that role and your area yet. Your previous work-history interview is saved and can be resumed later.';
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+              !activeJourneyHelpRequested && !isActiveJourneyAnswer && frontDoorInterpretation?.ok) {
+            // Low-confidence, unknown or ambiguous language is never an interview answer.
+            // Keep the exact question and all saved answers untouched until the user clarifies.
+            employmentReply = frontDoorInterpretation.interpretation.clarifying_question ||
+              'I am not confident I understood that. Are you answering the current work-history question, or asking for something different? Your saved answers are unchanged.';
+          } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
+              (frontDoorTasks.length > 0)) {
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
