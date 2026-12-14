@@ -104,7 +104,7 @@ test('scheduled task persists safe feed metrics when the collector fails', async
   });
   assert.equal(failed.success, false);
   const update = db.writes[1];
-  const summary = JSON.parse(update.values[4]);
+  const summary = JSON.parse(update.values[3]);
   assert.deepEqual(summary, { success: true, fetched: 7, staged: 5, skipped: 2, errorCount: 1 });
-  assert.equal(update.values[4].includes('private detail'), false);
+  assert.equal(update.values[3].includes('private detail'), false);
 });
