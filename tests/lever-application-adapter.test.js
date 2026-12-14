@@ -355,6 +355,9 @@ test('Lever adapter does not fuzzy-match a candidate answer to a differently wor
       ...candidate,
       profile: {
         ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         leverAnswers: { 'Describe your warehouse operations experience': 'I managed warehouse dispatch.' }
       }
     }
@@ -396,6 +399,9 @@ test('Lever adapter uploads a classified supporting qualification to its matchin
       ...candidate,
       profile: {
         ...candidate.profile,
+        applicationCvDocuments: {
+          'MR-APP-123': { objectKey: 'approved/app-cv.pdf', approved: true, classification: 'CV' }
+        },
         pendingDocuments: [{
           objectKey: 'job-documents/private-owner/degree.pdf',
           fileName: 'degree.pdf',
