@@ -681,18 +681,13 @@ test('Google Drive response reader preserves complete small text', async () => {
 
 test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
   const { engine } = whatsappEmailHarness();
-  engine.jobOnboardingEngine = {
-    async getOnboardingState() { return { step:'AWAITING_INTENT', data:{}, isPaused:true }; },
-    async saveOnboardingState() {},
-    async handleJobSeekerMessage() { return { text:'Job-seeker journey started.' }; }
-  };
   const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
   assert.match(inbox.text,/Gmail/);
   assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
 
-  const newRequest = 'Find me a job as a drone specialist pilot';
+  const newRequest = 'search drive budget';
   engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
-    tasks:[{intent:'JOB_SEEKING',confidence:0.98,evidence:newRequest}],
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
     active_journey_response:{is_answer:false,is_help_request:false},
     clarifying_question:null
   }}};
