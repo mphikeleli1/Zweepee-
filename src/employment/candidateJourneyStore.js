@@ -62,6 +62,52 @@ export async function saveCandidateJourneyState({ db, identityId, state, now = D
   return { success: true, status: 'SAVED', identityId, updatedAt: now };
 }
 
+export async function deleteCandidateJourneyState({ db, identityId } = {}) {
+  if (!validDb(db) || !validIdentityId(identityId)) return { success: false, status: 'INVALID_REQUEST' };
+  const result = await db.prepare(
+    'DELETE FROM employment_candidate_journey_states WHERE identity_id=?'
+  ).bind(identityId).run();
+  return { success: true, status: 'DELETED', identityId, changes: Number(result?.meta?.changes) || 0 };
+}
+
+/**
+ * KV-compatible adapter for the existing conversational onboarding engine.
+ * It accepts only job_onboard:<identity_id> keys, so callers cannot accidentally
+ * persist candidate-owned state under a helper's WhatsApp number.
+ */
+export class CandidateIdentityJourneyKV {
+  constructor(db) {
+    this.db = db;
+  }
+
+  parseKey(key) {
+    const match = /^job_onboard:(identity_[A-Za-z0-9_-]{8,100})$/.exec(String(key || ''));
+    return match?.[1] || null;
+  }
+
+  async get(key) {
+    const identityId = this.parseKey(key);
+    if (!identityId) return null;
+    const result = await getCandidateJourneyState({ db: this.db, identityId });
+    return result.success ? JSON.stringify(result.state) : null;
+  }
+
+  async put(key, value) {
+    const identityId = this.parseKey(key);
+    if (!identityId) throw new Error('Candidate identity journey key is invalid.');
+    let state;
+    try { state = JSON.parse(value); } catch { throw new Error('Candidate journey state is invalid JSON.'); }
+    const result = await saveCandidateJourneyState({ db: this.db, identityId, state });
+    if (!result.success) throw new Error(`Candidate journey state was not saved: ${result.status}`);
+  }
+
+  async delete(key) {
+    const identityId = this.parseKey(key);
+    if (!identityId) return;
+    await deleteCandidateJourneyState({ db: this.db, identityId });
+  }
+}
+
 /** Resolve only the pre-existing identity link; never infer identity from a helper's phone. */
 export async function getCandidateIdentityIdForLegacyCandidate({ db, candidateId } = {}) {
   if (!validDb(db) || typeof candidateId !== 'string' || !candidateId.trim()) {
