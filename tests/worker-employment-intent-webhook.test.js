@@ -19,7 +19,7 @@ function makeDb() {
         bind() {
           return {
             async run() {
-              return { success: true, meta: { changes: sql.trimStart().startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events') ? 1 : 0 };
+              return { success: true, meta: { changes: sql.trimStart().startsWith('INSERT OR IGNORE INTO whatsapp_inbound_events') ? 1 : 0 } };
             },
             async first() { return null; },
             async all() { return { results: [] }; }
