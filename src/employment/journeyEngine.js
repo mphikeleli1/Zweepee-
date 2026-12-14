@@ -1212,7 +1212,7 @@ export class EmploymentJourneyEngine {
       let thrownError = false;
       try {
         submitted = await this.applicationAdapter.submitApplication({
-          vacancy: { ...row, ...approvedSnapshot.vacancySnapshot, raw_json: approvedSnapshot.vacancyRawJson || row.raw_json },
+          vacancy: { ...row, vacancy_id: approvedSnapshot.vacancySnapshot.id, title: approvedSnapshot.vacancySnapshot.title, company_name: approvedSnapshot.vacancySnapshot.company, location: approvedSnapshot.vacancySnapshot.location, application_url: approvedSnapshot.vacancySnapshot.applicationUrl || null, source_name: approvedSnapshot.vacancySnapshot.source, source_reference: approvedSnapshot.vacancySnapshot.sourceReference, raw_json: approvedSnapshot.vacancyRawJson || row.raw_json },
           candidate: { fullName: approvedSnapshot.candidateProfile.fullName || approvedSnapshot.candidateProfile.name || row.full_name, phone: row.phone_number, profile: approvedSnapshot.candidateProfile }
         });
       } catch (_) {
