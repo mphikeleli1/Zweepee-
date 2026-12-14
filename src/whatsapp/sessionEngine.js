@@ -202,6 +202,7 @@ export class WhatsAppSessionEngine {
       'restaurantOrderId', 'activeAddress', 'step'
       ]) {
         if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
+          if (field === 'step' && durable.state[field] == null) continue;
           session[field] = durable.state[field];
         }
       }
