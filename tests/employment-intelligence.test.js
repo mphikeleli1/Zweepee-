@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyseEmploymentFitWithAI, buildEmploymentEvidenceLedger, draftEmploymentNarrativeWithAI } from '../src/employment/intelligence.js';
+import { analyseEmploymentFitWithAI, buildEmploymentEvidenceLedger, draftEmploymentNarrativeWithAI, rankEmploymentVacanciesWithAI } from '../src/employment/intelligence.js';
 
 test('employment AI maps semantic vacancy requirements only to exact candidate evidence IDs', async () => {
   let sent = '';
@@ -109,4 +109,39 @@ test('AI narrative rejects new numerical claims not present in candidate or vaca
   }, { title: 'Retail Assistant', description: 'Customer service and stock control' });
   assert.equal(result.success, false);
   assert.equal(result.status, 'AI_NARRATIVE_FAILED');
+});
+
+
+test('batch semantic vacancy ranking only returns supplied vacancy IDs and candidate evidence IDs', async () => {
+  let sent = '';
+  const env = { AI: { run: async (_model, input) => {
+    sent = input.messages[1].content;
+    return { response: JSON.stringify({ rankings: [
+      { vacancyId: 'vacancy-transfer', factIds: ['experience.summary'], kind: 'transferable', reason: 'Customer-facing experience transfers to this role.', score: 88 },
+      { vacancyId: 'invented-vacancy', factIds: ['experience.summary'], score: 100 },
+      { vacancyId: 'vacancy-transfer', factIds: ['invented-evidence'], score: 99 }
+    ] }) };
+  } } };
+  const profile = {
+    fullName: 'Private Candidate', phone: '+27820000000', email: 'private@example.com',
+    experienceAndSkills: 'Helped customers in a family shop and answered product questions.'
+  };
+  const result = await rankEmploymentVacanciesWithAI(env, profile, [
+    { vacancy_id: 'vacancy-transfer', title: 'Customer Success Associate', description: 'Build customer relationships.' }
+  ]);
+  assert.equal(result.success, true);
+  assert.equal(result.rankings.length, 1);
+  assert.equal(result.rankings[0].vacancyId, 'vacancy-transfer');
+  assert.equal(result.rankings[0].score, 88);
+  assert.deepEqual(result.rankings[0].evidence.map(item => item.id), ['experience.summary']);
+  assert.doesNotMatch(sent, /Private Candidate|private@example.com|\\+27820000000/);
+});
+
+test('batch semantic vacancy ranking falls back cleanly when Workers AI is unavailable', async () => {
+  const result = await rankEmploymentVacanciesWithAI({}, { skills: ['Excel'] }, [
+    { vacancy_id: 'one', title: 'Administrator' }
+  ]);
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'AI_UNAVAILABLE');
+  assert.deepEqual(result.rankings, []);
 });
