@@ -2625,6 +2625,42 @@ export class WhatsAppSessionEngine {
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
 
+    // Universal email action: collect details, prepare an immutable preview,
+    // and send only after the user explicitly approves that exact preview.
+    if (intakeSession.pendingUniversalExecution) {
+      const pending = intakeSession.pendingUniversalExecution;
+      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+        try {
+          const result = await this.universalExecution.service.approveAndExecute({
+            executionId: pending.id,
+            userId: waId,
+            approval: true,
+            previewVersion: pending.previewVersion
+          });
+          delete intakeSession.pendingUniversalExecution;
+          await this.saveSession(waId, intakeSession);
+          if (result.state === 'SUCCEEDED') {
+            const evidence = result.evidence || {};
+            const service = pending.service || 'Gmail';
+            const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
+            const action = pending.action || 'send email';
+            return { text: service === 'Gmail'
+              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
+              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
+          }
+          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
+        } catch (error) {
+          return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
+        }
+      }
+      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+        delete intakeSession.pendingUniversalExecution;
+        await this.saveSession(waId, intakeSession);
+        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
+      }
+      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+    }
+
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
     if (intakeSession.googleDocDraft) {
@@ -3098,41 +3134,6 @@ export class WhatsAppSessionEngine {
     }
 
 
-    // Universal email action: collect details, prepare an immutable preview,
-    // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution) {
-      const pending = intakeSession.pendingUniversalExecution;
-      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
-        try {
-          const result = await this.universalExecution.service.approveAndExecute({
-            executionId: pending.id,
-            userId: waId,
-            approval: true,
-            previewVersion: pending.previewVersion
-          });
-          delete intakeSession.pendingUniversalExecution;
-          await this.saveSession(waId, intakeSession);
-          if (result.state === 'SUCCEEDED') {
-            const evidence = result.evidence || {};
-            const service = pending.service || 'Gmail';
-            const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
-            const action = pending.action || 'send email';
-            return { text: service === 'Gmail'
-              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
-              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
-          }
-          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
-        } catch (error) {
-          return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
-        }
-      }
-      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
-        delete intakeSession.pendingUniversalExecution;
-        await this.saveSession(waId, intakeSession);
-        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
-      }
-      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
-    }
 
     if (/^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(normalisedMessage) && intakeSession.selectedGmailMessage) {
       const selected = intakeSession.selectedGmailMessage;
