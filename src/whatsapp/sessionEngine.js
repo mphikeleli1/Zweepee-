@@ -2343,6 +2343,64 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const driveIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const driveNewTasks = (driveIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    const hasDriveJourney = !!(earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+      earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft || earlyDriveSession.driveFileResults?.files?.length);
+    if (hasDriveJourney && driveIntent?.active_journey_response?.is_help_request === true) {
+      const d = earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+        earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft;
+      const prompt = earlyDriveSession.driveManagementDraft?.step === 'select' ? 'Reply with the number of the file you want to select, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'replacement' ? 'Send the complete replacement text for the selected file, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'newName' ? 'Send the new filename, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'recipient' ? 'Send the recipient email address, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'role' ? 'Reply VIEW, COMMENT, or EDIT, or CANCEL.' :
+        earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' ? 'Reply with the number of the folder to open, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'folderSelect' ? 'Reply with the number of the destination folder, or CANCEL.' :
+        earlyDriveSession.driveWriteDraft?.step === 'content' ? 'Send the exact text to save in the Drive file, or CANCEL.' :
+        earlyDriveSession.driveWriteDraft?.step === 'name' ? 'Send the filename, or CANCEL.' :
+        earlyDriveSession.driveFolderDraft ? 'Send the folder name, or CANCEL.' :
+        'Send the Drive filename or folder name you want to search for, or CANCEL.';
+      return { text: 'Your Google Drive task is still saved.\\n\\n' + prompt };
+    }
+    const driveAmbiguous = !!driveIntent && !driveIntent.active_journey_response?.is_answer &&
+      !driveIntent.active_journey_response?.is_help_request && driveNewTasks.length === 0;
+    if (hasDriveJourney && driveAmbiguous) {
+      return { text: driveIntent.clarifying_question ||
+        'I have kept your Google Drive task unchanged. Are you answering its current step, or asking me to do something different?' };
+    }
+    if (hasDriveJourney && driveNewTasks.length > 0) {
+      earlyDriveSession.parkedDriveJourney = {
+        driveManagementDraft: earlyDriveSession.driveManagementDraft || null,
+        driveBrowseDraft: earlyDriveSession.driveBrowseDraft || null,
+        driveFolderDraft: earlyDriveSession.driveFolderDraft || null,
+        driveWriteDraft: earlyDriveSession.driveWriteDraft || null,
+        driveFileResults: earlyDriveSession.driveFileResults || null,
+        pausedAt: new Date().toISOString()
+      };
+      delete earlyDriveSession.driveManagementDraft;
+      delete earlyDriveSession.driveBrowseDraft;
+      delete earlyDriveSession.driveFolderDraft;
+      delete earlyDriveSession.driveWriteDraft;
+      delete earlyDriveSession.driveFileResults;
+      await this.saveSession(waId, earlyDriveSession);
+    }
+    if (/^(?:continue|resume)(?: my google drive task| drive)?[.! ]*$/i.test(String(incomingText || '').trim()) &&
+        earlyDriveSession.parkedDriveJourney && !hasDriveJourney) {
+      for (const key of ['driveManagementDraft','driveBrowseDraft','driveFolderDraft','driveWriteDraft','driveFileResults']) {
+        if (earlyDriveSession.parkedDriveJourney[key]) earlyDriveSession[key] = earlyDriveSession.parkedDriveJourney[key];
+      }
+      delete earlyDriveSession.parkedDriveJourney;
+      await this.saveSession(waId, earlyDriveSession);
+      const restored = earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+        earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft;
+      const step = restored?.step || 'selection';
+      return { text: `Welcome back. Your Google Drive task is restored at the *${step}* step. Your saved selection and details are unchanged. Reply CANCEL to stop, or continue with the last question.` };
+    }
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
