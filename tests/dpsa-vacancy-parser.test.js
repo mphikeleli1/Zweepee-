@@ -42,6 +42,7 @@ test('DPSA annexure parser creates separate evidence-backed drafts for each post
   assert.equal(first.location, 'Gauteng: Pretoria');
   assert.equal(first.salary, 'R932 292 per annum (Level 11)');
   assert.equal(first.closingDate, '2026-12-21');
+  assert.equal(first.closingAt, Date.UTC(2026, 11, 21, 14, 0), '16:00 SAST must expire at 14:00 UTC');
   assert.equal(first.applicationEmail, 'DDASrecruit113@nda.gov.za');
   assert.match(first.requirements, /National Diploma/);
   assert.match(first.duties, /inter-sector coordination/);
