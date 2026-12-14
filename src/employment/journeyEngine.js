@@ -132,7 +132,9 @@ export class EmploymentJourneyEngine {
       'pendingDocumentIntake',
       'pendingCvProfileDraft',
       'pendingPublicRestaurantBrand',
-      'pendingCompositeText'
+      'pendingCompositeText',
+      'pendingApplicationPack',
+      'jobSearchVacancies'
     ];
     const durable = {};
     for (const key of allowed) {
