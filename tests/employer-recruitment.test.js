@@ -76,6 +76,7 @@ test('candidate application updates are delivered from a retryable WhatsApp outb
   const updates = [];
   const db = { prepare: (sql) => ({ bind: (...args) => ({
     all: async () => ({ results: [{ notification_id: 'n1', application_id: 'a1', candidate_id: 'c1', message_text: 'Your application has an update.', attempts: 0, phone_number: '+27820000000' }] }),
+    first: async () => ({ candidate_id: 'c1' }),
     run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
   }) }) };
   const result = await dispatchCandidateEmploymentNotifications({
@@ -113,6 +114,7 @@ test('ambiguous WhatsApp notification send is quarantined instead of retried', a
   const updates = [];
   const db = { prepare: (sql) => ({ bind: (...args) => ({
     all: async () => ({ results: [{ notification_id: 'n2', application_id: 'a2', candidate_id: 'c2', message_text: 'Application update.', attempts: 0, phone_number: '+27820000000' }] }),
+    first: async () => ({ candidate_id: 'c2' }),
     run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
   }) }) };
   const result = await dispatchCandidateEmploymentNotifications({
@@ -142,4 +144,26 @@ test('concurrent employer status update returns conflict and does not claim succ
   }), env });
   assert.equal(response.status, 409);
   assert.equal(response.body.status, 'APPLICATION_STATUS_CHANGED_CONCURRENTLY');
+});
+
+
+test('queued candidate notifications are not sent after mandate revocation', async () => {
+  const updates = [];
+  let permissionChecks = 0;
+  const db = { prepare: (sql) => ({ bind: (...args) => ({
+    all: async () => ({ results: [{ notification_id: 'n3', application_id: 'a3', candidate_id: 'c3', message_text: 'Application update.', attempts: 0, phone_number: '+27820000000' }] }),
+    first: async () => { permissionChecks++; return null; },
+    run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; }
+  }) }) };
+  let sends = 0;
+  const result = await dispatchCandidateEmploymentNotifications({
+    db,
+    env: { GREEN_API_INSTANCE_ID: 'instance', GREEN_API_TOKEN: 'secret', GREEN_API_URL: 'https://api.green-api.com' },
+    fetchImpl: async () => { sends++; return new Response(JSON.stringify({ idMessage: 'should-not-send' }), { status: 200 }); }
+  });
+  assert.deepEqual(result, { sent: 0, failed: 0, skipped: 1 });
+  assert.equal(permissionChecks, 1);
+  assert.equal(sends, 0);
+  assert.ok(updates.some(entry => entry.sql.includes("status = 'CANCELLED'") &&
+    entry.args.includes('CANDIDATE_PERMISSION_REVOKED')));
 });
