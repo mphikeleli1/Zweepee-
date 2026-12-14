@@ -2404,12 +2404,12 @@ export default {
                     const lines = [
                       '• ' + (item.company || 'Employer') + ' — ' + (item.title || 'Vacancy') + ' (Ref: ' + item.applicationRef + ')',
                       '  Status: ' + item.status,
-                      '  Receiving platform: ' + (manifest.provider || 'Not recorded'),
+                      '  Disclosure stage: ' + (manifest.disclosureStage || 'Not recorded'),\n                      '  Receiving platform: ' + (manifest.provider || 'Not recorded'),
                       '  Destination: ' + (manifest.destination || 'Not recorded'),
                       '  Personal-information fields: ' + ((fields.personalInformation || []).join(', ') || 'None recorded'),
                       '  Screening questions: ' + ((fields.screeningQuestions || []).join('; ') || 'None recorded'),
                       '  Profile links: ' + ((fields.profileLinks || []).join(', ') || 'None recorded'),
-                      '  Documents: ' + ((manifest.documents || []).map(doc => typeof doc === 'string' ? doc : ((doc.category || 'DOCUMENT') + ' — ' + (doc.name || 'unnamed'))).join(', ') || 'None recorded'),
+                      '  Documents: ' + ((manifest.documents || []).map(doc => typeof doc === 'string' ? doc : ((doc.category || 'DOCUMENT') + ' — ' + (doc.name || 'unnamed') + (doc.transferStatus === 'UNKNOWN' ? ' (transfer outcome unknown)' : ''))).join(', ') || 'None recorded'),
                       '  Provider reference: ' + (item.providerReference || item.evidenceReference || 'Not available')
                     ];
                     return lines.join('\n');
