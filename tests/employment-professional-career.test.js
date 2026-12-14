@@ -229,7 +229,9 @@ test('public-service application packs include official Z83 guidance without col
   }, { candidateId: 'candidate-1', vacancyId: 'dpsa-role-1' });
   assert.ok(pack.z83Support);
   assert.match(pack.z83Support.formUrl, /editable.*Z83.*pdf/i);
-  assert.equal(pack.z83Support.vacancy.referenceNumber, 'https://www.dpsa.gov.za/vacancies/advert.pdf');
+  assert.equal(pack.z83Support.vacancy.referenceNumber, '');
+  assert.equal(pack.z83Support.vacancy.sourceLink, 'https://www.dpsa.gov.za/vacancies/advert.pdf');
+  assert.equal(pack.z83Support.suppliedSections.advertisedPost, false);
   assert.equal(pack.z83Support.suppliedSections.contactDetails, true);
   assert.equal(pack.z83Support.suppliedSections.qualifications, true);
   assert.ok(pack.screeningAnswers.some(item => item.z83Confirmation === true));
