@@ -1620,3 +1620,39 @@ test('informal traders, self-employed workers and freelancers receive relevant e
 });
 
 // Regression coverage for non-formal South African work histories.
+
+test('first-time job seekers are asked about practical evidence before target roles', async () => {
+  const { JobSeekerOnboardingEngine } = await import('../src/employment/jobOnboarding.js');
+  const engine = new JobSeekerOnboardingEngine(null);
+
+  const noExampleId = '27820000071';
+  await engine.saveOnboardingState(noExampleId, {
+    step: 'FIRST_TIME_INTERESTS',
+    seekerType: 'FIRST_TIME',
+    data: {}
+  });
+  let result = await engine.handleJobSeekerMessage(noExampleId, 'I am interested in computers');
+  assert.match(result.text, /Outside formal employment/i);
+  result = await engine.handleJobSeekerMessage(noExampleId, 'No');
+  assert.match(result.text, /Which specific job titles or roles/i);
+  let state = await engine.getOnboardingState(noExampleId);
+  assert.equal(state.data.interests, 'I am interested in computers');
+  assert.equal(state.data.nonFormalExperience, 'No');
+  assert.equal(state.data.nonFormalExperienceExample, '');
+
+  const exampleId = '27820000072';
+  await engine.saveOnboardingState(exampleId, {
+    step: 'FIRST_TIME_INTERESTS',
+    seekerType: 'FIRST_TIME',
+    data: {}
+  });
+  result = await engine.handleJobSeekerMessage(exampleId, 'I enjoy fixing phones');
+  assert.match(result.text, /Outside formal employment/i);
+  result = await engine.handleJobSeekerMessage(exampleId, 'Yes, I repaired phones for neighbours');
+  assert.match(result.text, /Tell me about one example/i);
+  result = await engine.handleJobSeekerMessage(exampleId, 'I diagnosed faults and replaced screens for five neighbours');
+  assert.match(result.text, /Which specific job titles or roles/i);
+  state = await engine.getOnboardingState(exampleId);
+  assert.equal(state.data.nonFormalExperience, 'Yes, I repaired phones for neighbours');
+  assert.equal(state.data.nonFormalExperienceExample, 'I diagnosed faults and replaced screens for five neighbours');
+});
