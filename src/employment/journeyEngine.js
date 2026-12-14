@@ -118,6 +118,11 @@ export class EmploymentJourneyEngine {
     for (const key of allowed) {
       // Explicit nulls are meaningful: they clear a completed/cancelled journey.
       if (Object.prototype.hasOwnProperty.call(state, key)) durable[key] = state[key] ?? null;
+      else if (['cart', 'deliveryQuote', 'pricing', 'transactionId', 'restaurantOrderId', 'activeAddress'].includes(key)) {
+        // The D1 row is a snapshot. Omitted commerce fields must clear older
+        // checkout state after it has been parked or cancelled.
+        durable[key] = null;
+      }
     }
     if (!Object.keys(durable).length) return { success: true, status: 'NO_DURABLE_STATE' };
     const timestamp = now();
