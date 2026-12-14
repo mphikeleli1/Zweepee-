@@ -1198,9 +1198,12 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { success: false, status: 'DECLARED_GAP', reconciled: 0 };
     const cutoff = now() - Math.max(60 * 1000, Number(staleAfterMs) || 5 * 60 * 1000);
     const rows = await this.db.prepare(`
-      SELECT application_id, updated_at
-      FROM employment_applications
-      WHERE status='SUBMITTING' AND updated_at<?
+      SELECT a.application_id, a.updated_at, a.candidate_id, a.application_ref,
+             c.phone_number, c.full_name, v.title, v.company_name
+      FROM employment_applications a
+      JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+      JOIN employment_vacancies v ON v.vacancy_id=a.vacancy_id
+      WHERE a.status='SUBMITTING' AND a.updated_at<?
       ORDER BY updated_at ASC LIMIT ?
     `).bind(cutoff, Math.min(500, Math.max(1, Number(limit) || 100))).all();
     let reconciled = 0;
@@ -1218,6 +1221,20 @@ export class EmploymentJourneyEngine {
         'The worker stopped while this application was SUBMITTING. Provider acceptance is unknown; reconcile with the employer before any further submission.',
         null
       );
+      const noticeAt = now();
+      await this.db.prepare(`
+        INSERT INTO employment_candidate_notifications
+          (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+        SELECT ?, ?, ?, 'APPLICATION_SUBMISSION_UNCERTAIN', ?, 'QUEUED', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM employment_candidates
+          WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+        )
+      `).bind(
+        id('candidate_notification'), row.application_id, row.candidate_id,
+        `I could not confirm whether your application for ${row.title} at ${row.company_name} reached the employer. Please do not apply again yet; that could create a duplicate. I have marked it for checking and will not retry automatically. Reference: ${row.application_ref}.`,
+        noticeAt, noticeAt, row.candidate_id
+      ).run();
       reconciled++;
     }
     return { success: true, reconciled };
