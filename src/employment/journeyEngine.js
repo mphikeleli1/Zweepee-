@@ -108,7 +108,11 @@ export class EmploymentJourneyEngine {
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'parkedFlow',
-      'flow'
+      'flow',
+      // Interruptions must survive KV expiry/restarts, including commerce checkout.
+      'parkedSessionJourneys',
+      'cart', 'deliveryQuote', 'pricing', 'transactionId',
+      'restaurantOrderId', 'activeAddress', 'step'
     ];
     const durable = {};
     for (const key of allowed) {
