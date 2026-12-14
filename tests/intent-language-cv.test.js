@@ -42,6 +42,21 @@ test('a grounded unfamiliar-place request clears the active answer flag', () => 
   assert.equal(result.active_journey_response.is_answer, false);
 });
 
+
+test('an explicit clarification question survives when intent is uncertain and there is no confirmed task', () => {
+  const message = 'Get me kcf';
+  const result = normalizeInterpretation({
+    language: 'en',
+    tasks: [],
+    active_journey_response: { is_answer: false, is_help_request: false, evidence: '', answer_value: '' },
+    clarifying_question: 'What would you like me to get from kcf?'
+  }, message, { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW' } });
+  assert.ok(result);
+  assert.equal(result.tasks.length, 0);
+  assert.equal(result.active_journey_response.is_answer, false);
+  assert.equal(result.clarifying_question, 'What would you like me to get from kcf?');
+});
+
 test('CV intent output retains grounded operation and missing information for deterministic handling', () => {
   const message = 'Please change my CV and add my new job at Shoprite';
   const result = normalizeInterpretation({
