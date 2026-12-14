@@ -46,8 +46,14 @@ function makeDb(orderOverrides = {}) {
               return { meta: { changes: 1 } };
             }
             if (sql.includes('paystack_refund_id=?, paystack_refund_reference=?')) {
+              const isReconciliation = sql.includes('AND (paystack_refund_id IS NULL OR paystack_refund_id=?)');
+              const suppliedId = isReconciliation ? args[args.length - 2] : null;
+              const suppliedReference = isReconciliation ? args[args.length - 1] : null;
               if (!['PROCESSING','UNCERTAIN','PENDING','NEEDS_ATTENTION','FAILED','PROCESSED'].includes(refund.status) ||
-                  refund.paystack_refund_id || args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
+                  (!isReconciliation && refund.paystack_refund_id) ||
+                  (isReconciliation && refund.paystack_refund_id != null && Number(refund.paystack_refund_id) !== Number(suppliedId)) ||
+                  (isReconciliation && refund.paystack_refund_reference && refund.paystack_refund_reference !== suppliedReference) ||
+                  args[6] !== refund.refund_reference) return { meta: { changes: 0 } };
               if (refund.status === 'PROCESSING' || refund.status === 'UNCERTAIN') refund.status = args[0];
               refund.paystack_refund_id = args[1];
               refund.paystack_refund_reference = args[2];
