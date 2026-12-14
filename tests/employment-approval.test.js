@@ -868,7 +868,8 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.ok(claimSql.includes("v.status='ACTIVE'"));
   assert.ok(claimSql.includes('v.source_verified=1'));
   assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
-  assert.equal(claimArgs.length, 3, 'the atomic claim must bind its own current-time expiry check');
+  assert.equal(claimArgs.length, 4, 'the atomic claim must bind vacancy expiry and public-source freshness checks');
+  assert.ok(claimSql.includes("v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?"));
   assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
