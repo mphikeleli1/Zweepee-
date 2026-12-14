@@ -1950,6 +1950,10 @@ export default {
               employmentReply = getWorkHistoryInterviewQuestion(onboardingState);
             }
           } else if (startJobSearch && onboardingState.step === 'WORK_HISTORY_INTERVIEW') {
+            // Snapshot a legacy interview's role-specific question bank BEFORE
+            // changing the target role, so resume cannot silently rebuild it.
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // The new request is not an answer to the old interview. Preserve its
             // full state, update only an explicitly stated target role, and search.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
@@ -1972,6 +1976,10 @@ export default {
             }
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
               (deterministicRestaurantIntent || frontDoorTasks.length > 0)) {
+            // Snapshot legacy question banks before any other task can alter the
+            // profile context used to generate role-specific questions.
+            onboardingState.data.workHistoryInterview ||= { index: 0, answers: {} };
+            onboardingState.data.workHistoryInterview.questions ||= getWorkHistoryQuestions(onboardingState);
             // A separate request interrupts this interview. Preserve its exact
             // question index and answers, then let the normal task router handle it.
             onboardingState.data.workHistoryInterviewPausedAt = Date.now();
