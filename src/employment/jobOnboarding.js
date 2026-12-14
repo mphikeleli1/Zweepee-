@@ -2257,11 +2257,11 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'CONSTRAINT_LOCATION') {
       setAnswer('locationAndTransport');
-      return ask('WORK_TYPE');
+      return ask('WORK_ELIGIBILITY');
     }
     if (state.step === 'WORK_TYPE') {
       setAnswer('workType');
-      return ask('AVAILABILITY');
+      return ask('WORK_MODE');
     }
     if (state.step === 'AVAILABILITY') {
       setAnswer('availability');
