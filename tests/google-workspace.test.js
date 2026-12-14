@@ -815,3 +815,31 @@ test('Gmail archive and trash are prepared as explicit, scoped operations and ve
   const trashCheck = await adapter.verify({...trashed,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
   assert.equal(trashCheck.verified,true);
 });
+
+
+test('WhatsApp Gmail archive and trash require exact preview and explicit approval', async () => {
+  const {engine,calls}=whatsappEmailHarness();
+  engine.session.selectedGmailMessage={
+    id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
+  };
+  const archive=await engine.handleIncomingMessage('27820000000','archive this email');
+  assert.match(archive.text,/Archive email — not done yet/);
+  assert.match(archive.text,/Old invoice/);
+  assert.equal(calls.preparedInput.action,'gmail.archive');
+  assert.equal(calls.execute,0);
+  const approved=await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/confirms|verified|completed/i);
+  assert.equal(calls.execute,1);
+
+  engine.session.selectedGmailMessage={
+    id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
+  };
+  const trash=await engine.handleIncomingMessage('27820000000','delete this email');
+  assert.match(trash.text,/Move email to Trash — not done yet/);
+  assert.equal(calls.preparedInput.action,'gmail.trash');
+  assert.equal(calls.execute,1);
+  await engine.handleIncomingMessage('27820000000','YES');
+  assert.equal(calls.execute,2);
+});
