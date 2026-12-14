@@ -43,7 +43,7 @@ import { issueEmployerRecruitmentToken, revokeEmployerRecruitmentToken, listEmpl
 import { saveJobResume } from './employment/resumeStorage.js';
 import { extractCandidateProfileDraft, mergeConfirmedCvFields } from './employment/cvProfileExtraction.js';
 import { buildApplicationPack, recordApplicationPackAnswer, resolveApplicationPackQuestion, correctApplicationPackAnswer } from './employment/professionalCareer.js';
-import { analyseEmploymentFitWithAI } from './employment/intelligence.js';
+import { analyseEmploymentFitWithAI, draftEmploymentNarrativeWithAI } from './employment/intelligence.js';
 
 import { buildCv, getCvMissingFields, getCvProfileWithInterviewAnswers, isCvDeliveryCommand, isCvRegenerationCommand, isCvRejectionCommand, getCvStorage, auditCvQuality, getCvClarificationQueue, getCvClarificationQuestion, applyCvClarification } from './employment/cvBuilder.js';
 import { renderCvPdf } from './employment/cvPdf.js';
@@ -1378,6 +1378,19 @@ export default {
               requirements: application.raw_json ? (() => { try { const raw = JSON.parse(application.raw_json); return raw.requirements || raw.qualifications || ''; } catch { return ''; } })() : ''
             });
             pack.aiFit = aiFit.success ? aiFit : null;
+            const aiNarrative = await draftEmploymentNarrativeWithAI(env, candidateProfile, {
+              title: application.title, company_name: application.company_name, description: application.description
+            });
+            if (aiNarrative.success) {
+              if (!candidateProfile.professionalSummary && !candidateProfile.summary && !candidateProfile.story) {
+                const cvLines = pack.cv.text.split('\n');
+                const contactIndex = cvLines.indexOf('CONTACT');
+                cvLines.splice(contactIndex >= 0 ? contactIndex : Math.min(3, cvLines.length), 0, '', 'PROFESSIONAL SUMMARY', aiNarrative.professionalSummary);
+                pack.cv.text = cvLines.join('\n');
+              }
+              pack.coverLetter = aiNarrative.coverLetter;
+              pack.aiNarrativeDraft = true;
+            }
             const cvText = pack.cv.text.replace(/^CURRICULUM VITAE\n([^\n]+)\n?/, '$1\n');
             const pdfBytes = renderCvPdf(cvText), docxBytes = renderCvDocx(cvText);
             let pdfBinary = '', docxBinary = '';
@@ -1404,6 +1417,7 @@ export default {
               `*APPLICATION PACK — PRIVATE REVIEW*\nVacancy: *${application.title}* at *${application.company_name}* (${ref})\n\n*Vacancy-specific cover letter*\n${pack.coverLetter}\n\n*Employer questions*\n${questions}\n\n*Required documents*\n${documents}\n\n*Still needed before an application can be approved*\n${missingInput}\n\n*Fit check:* ${pack.fit.score}% keyword overlap. This is not a hiring probability.\n` +
               (pack.aiFit?.requirementMatches?.length ? `\n*AI evidence insights — please check these:*\n${pack.aiFit.requirementMatches.slice(0, 4).map(item => `• ${item.requirement}: ${item.reason}\n  Your evidence: ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
               (pack.aiFit?.transferableSkills?.length ? `\n*Possible transferable strengths:*\n${pack.aiFit.transferableSkills.slice(0, 3).map(item => `• ${item.skill} — ${item.evidence.map(entry => entry.text).join(' / ')}`).join('\n')}\n` : '') +
+              (pack.aiNarrativeDraft ? '\n\nAI-assisted professional wording has been prepared from your supplied information. Please check every statement.' : '') +
               `\nInspect the attached tailored CV. If every detail is accurate, reply *CV APPROVED ${ref}*. Then review the cover letter and answers and reply *PACK REVIEWED ${ref}*. Nothing has been shared or submitted. If required answers or documents are missing, approval will be blocked. You must separately approve this individual application with *APPROVE ${ref}*.`
             });
             await env.USERS_KV.put(packKey, JSON.stringify({
