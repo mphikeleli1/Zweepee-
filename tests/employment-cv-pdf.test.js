@@ -1531,7 +1531,7 @@ test('job-seeker onboarding captures employment circumstances, work eligibility 
 
   await engine.saveOnboardingState(id, { step: 'EMPLOYMENT_CONTEXT', seekerType: 'GENERAL', data: {} });
   const contextPrompt = await engine.handleJobSeekerMessage(id, 'I am retrenched and now doing informal and gig work');
-  assert.match(contextPrompt.text, /highest school or college qualification/i);
+  assert.match(contextPrompt.text, /highest completed school or college qualification/i);
   let state = await engine.getOnboardingState(id);
   assert.equal(state.data.employmentContext, 'I am retrenched and now doing informal and gig work');
 
