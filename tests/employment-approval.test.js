@@ -9,6 +9,7 @@ test('revoking job-application permission disables mandate and cancels queued wo
   const db = {
     prepare(sql) {
       return {
+        all: async () => ({ results: [] }),
         bind(...args) {
           statements.push({ sql, args });
           return {
