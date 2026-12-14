@@ -1365,6 +1365,17 @@ export class EmploymentJourneyEngine {
         thrownError = true;
         submitted = { uncertain: true, status: 'APPLICATION_ADAPTER_OUTCOME_UNKNOWN' };
       }
+      if (submitted?.disclosure && typeof submitted.disclosure === 'object' &&
+          Array.isArray(submitted.disclosure.documents) && submitted.disclosure.documents.length) {
+        // Lever document uploads are a separate transfer from the final application POST.
+        // Preserve that disclosure even when later form validation or submission fails.
+        await this.recordApplicationEvent(
+          row.application_id,
+          'CANDIDATE_DATA_SHARED',
+          JSON.stringify(submitted.disclosure).slice(0, 6000),
+          submitted.reference || null
+        );
+      }
       if (submitted?.success === true && submitted.submitted === true && submitted.reference) {
         const confirmedAt = now();
         await this.db.prepare(`
@@ -1374,15 +1385,6 @@ export class EmploymentJourneyEngine {
           WHERE application_id=? AND status='SUBMITTING'
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
-        if (submitted.disclosure && typeof submitted.disclosure === 'object') {
-          // Record categories and field labels, never field values or document contents.
-          await this.recordApplicationEvent(
-            row.application_id,
-            'CANDIDATE_DATA_SHARED',
-            JSON.stringify(submitted.disclosure).slice(0, 6000),
-            submitted.reference
-          );
-        }
         await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
           const timestamp = now();
