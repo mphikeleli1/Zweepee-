@@ -36,6 +36,23 @@ export function parseTaskSelectionCommand(value) {
   return match ? Number(match[1]) : null;
 }
 
+export function resolveGroundedJourneyOwner(userText, requestedType, activeJourneys = []) {
+  if (!Array.isArray(activeJourneys) || activeJourneys.length !== 1) {
+    if (!Array.isArray(activeJourneys) || activeJourneys.length < 2) return '';
+    const message = compact(userText);
+    const match = activeJourneys.find(journey => {
+      const identifiers = [
+        journey?.type, journey?.applicationRef, journey?.reference, journey?.taskId,
+        journey?.selector, journey?.title, journey?.vacancy, journey?.destination
+      ].filter(value => typeof value === 'string' && compact(value).length >= 3);
+      return identifiers.some(identifier => message.includes(compact(identifier)));
+    });
+    return match && match.type === requestedType ? match.type : '';
+  }
+  return activeJourneys[0]?.type === requestedType || !requestedType
+    ? activeJourneys[0]?.type || '' : '';
+}
+
 export function buildMessages(userText, context = null) {
   const system = [
     'You read WhatsApp messages from South African users and turn them into structured intent data.',
@@ -166,9 +183,13 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     ? context.activeJourneys.map(journey => str(journey?.type, 80)).filter(Boolean)
     : (context?.activeJourney?.type ? [str(context.activeJourney.type, 80)] : []);
   const requestedJourneyType = str(parsed?.active_journey_response?.journey_type, 80);
-  const journeyType = activeJourneyTypes.length === 1
-    ? (requestedJourneyType === activeJourneyTypes[0] || !requestedJourneyType ? activeJourneyTypes[0] : '')
-    : activeJourneyTypes.includes(requestedJourneyType) ? requestedJourneyType : '';
+  // A model-selected enum is not evidence that the user selected that journey.
+  // With concurrent journeys, require an identifier present in the user's own text.
+  const journeyType = resolveGroundedJourneyOwner(
+    userText, requestedJourneyType, Array.isArray(context?.activeJourneys)
+      ? context.activeJourneys
+      : context?.activeJourney ? [context.activeJourney] : []
+  );
   const hasJourneyOwnerContext = activeJourneyTypes.length === 0 || !!journeyType;
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
     ? { is_answer: parsed.active_journey_response.is_answer === true && hasJourneyOwnerContext,
