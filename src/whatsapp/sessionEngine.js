@@ -8,6 +8,7 @@ import { parsePublicRestaurantRequest } from '../commerce/publicRestaurantIntent
 import { calculateFoodDeliveryPrice } from '../commerce/foodPricing.js';
 import { TransportAggregator } from '../transport/aggregator.js';
 import { WhatsAppUIBuilder } from './uiBuilder.js';
+import { appendParkedSessionJourney } from './journeyCheckpoint.js';
 import { ScamPreventionEngine } from '../trust/scamPrevention.js';
 import { UserOnboardingEngine } from './onboarding.js';
 import { erasePersonalAccount } from '../privacy/accountErasure.js';
@@ -2429,14 +2430,18 @@ export class WhatsAppSessionEngine {
             delete gateSession[field];
           }
         }
-        gateSession.parkedSessionJourneys.push({ fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch' });
+        gateSession.parkedSessionJourneys = appendParkedSessionJourney(gateSession, {
+          fields: currentFields, pausedAt: Date.now(), taskSummary: 'Current journey paused for resume switch'
+        });
       }
       for (const field of INTERRUPTIBLE_SESSION_JOURNEY_FIELDS) {
         if (Object.prototype.hasOwnProperty.call(parked.fields || {}, field)) gateSession[field] = parked.fields[field];
         else delete gateSession[field];
       }
       await this.saveSession(waId, gateSession);
-      return { text: 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
+      return { text: gateSession.cvAwaiting === true
+        ? 'Your CV work-history question is restored: tell me your work history and practical skills in your own words, or say *skip*. Your saved information is unchanged.'
+        : 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
     }
     const isApprovalControl = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
