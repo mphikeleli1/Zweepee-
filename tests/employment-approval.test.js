@@ -388,6 +388,38 @@ test('vacancy matching recognises common South African job-title equivalents and
 });
 
 
+test('dispatcher refuses an approved application when its frozen snapshot digest is altered', async () => {
+  let adapterCalls = 0;
+  let status = 'QUEUED';
+  const db = {
+    prepare(sql) {
+      return {
+        all: async () => ({ results: [] }),
+        bind() {
+          return {
+            all: async () => sql.includes("a.status = 'QUEUED'") ? { results: [{
+              application_id: 'app_tampered', application_ref: 'MR-TEST',
+              candidate_id: 'candidate_test', vacancy_id: 'vac_tampered',
+              approved_snapshot_json: snapshotJsonFor('vac_tampered'),
+              approved_snapshot_hash: 'tampered-digest',
+              full_name: 'Candidate', phone_number: '27820000018',
+              profile_json: '{}', title: 'Test role', company_name: 'Test employer'
+            }] } : { results: [] },
+            run: async () => ({ meta: { changes: 1 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db, {
+    application: { submitApplication: async () => { adapterCalls++; return { success: true, submitted: true }; } }
+  });
+  const result = await engine.dispatchQueuedWork({ limit: 1 });
+  assert.equal(adapterCalls, 0);
+  assert.equal(result.waitingForApplicationIntegration, 1);
+  assert.equal(status, 'QUEUED');
+});
+
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
