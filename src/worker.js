@@ -2233,7 +2233,7 @@ export default {
           } else {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
-            const appliedMatch = incoming.match(/^(?:applied|i applied|done)\\s+(MR-[A-Z0-9-]+)$/i);
+            const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
             if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
