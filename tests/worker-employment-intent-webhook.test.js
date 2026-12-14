@@ -54,8 +54,8 @@ function task(intent, evidence, summary) {
   return { intent, summary, evidence, entities: {}, missing: [], confidence: 0.96 };
 }
 
-async function sendWhatsAppMessage({ text, initialState, aiResults = [] }) {
-  const usersKv = makeKv({ [stateKey]: JSON.stringify(initialState) });
+async function sendWhatsAppMessage({ text, initialState, additionalUserKv = {}, aiResults = [] }) {
+  const usersKv = makeKv({ [stateKey]: JSON.stringify(initialState), ...additionalUserKv });
   const sessionsKv = makeKv();
   const outbound = [];
   let aiCalls = 0;
@@ -105,6 +105,7 @@ async function sendWhatsAppMessage({ text, initialState, aiResults = [] }) {
       response,
       result: await response.json(),
       savedState: JSON.parse(await usersKv.get(stateKey)),
+      userKvValues: Object.fromEntries(usersKv.values),
       outbound,
       aiCalls
     };
@@ -369,4 +370,40 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
   assert.equal(resume.savedState.data.workHistoryInterview.index, original.data.workHistoryInterview.index);
   assert.deepEqual(resume.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
   assert.equal(resume.savedState.data.workHistoryInterviewPausedAt, undefined);
+});
+
+
+test('real WhatsApp webhook does not advance work history or an application pack on an ambiguous answer', async () => {
+  const original = originalState();
+  const applicationRef = 'APP-123';
+  const activeKey = 'employment_application_pack_active:27820000000';
+  const recordKey = 'employment_application_pack:27820000000:APP-123';
+  const applicationRecord = {
+    awaitingQuestionIndex: 1,
+    pack: { screeningAnswers: [
+      { question: 'Why do you want this role?', answer: null },
+      { question: 'Describe your relevant experience.', answer: null }
+    ] }
+  };
+  const result = await sendWhatsAppMessage({
+    text: 'Yes',
+    initialState: original,
+    additionalUserKv: {
+      [activeKey]: applicationRef,
+      [recordKey]: JSON.stringify(applicationRecord)
+    },
+    aiResults: [{
+      language: 'en',
+      tasks: [],
+      active_journey_response: { is_answer: true, is_help_request: false, evidence: 'Yes', answer_value: 'Yes' },
+      clarifying_question: null
+    }]
+  });
+
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original, 'work-history index and answers must remain unchanged');
+  assert.deepEqual(JSON.parse(result.userKvValues[recordKey]), applicationRecord, 'application-pack answer index and saved answers must remain unchanged');
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /more than one unfinished task|which task/i);
 });
