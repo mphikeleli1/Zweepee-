@@ -49,6 +49,36 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   let candidateProfile = {};
   try { candidateProfile = candidate?.profile_json ? JSON.parse(candidate.profile_json) : {}; } catch { candidateProfile = {}; }
 
+  // Application packs and onboarding state can hold CV object keys that are
+  // not stored in the candidate's primary profile. Read them before deleting
+  // the records so every private copy can be removed in the same erasure.
+  const applicationPackKeys = [];
+  const applicationPackCvKeys = new Set();
+  if (env.USERS_KV?.list) {
+    const prefix = `employment_application_pack:${phone}:`;
+    let cursor;
+    do {
+      const page = await env.USERS_KV.list({ prefix, cursor, limit: 1000 });
+      for (const item of page.keys || []) {
+        applicationPackKeys.push(item.name);
+        const raw = await env.USERS_KV.get(item.name);
+        try {
+          const record = raw ? JSON.parse(raw) : null;
+          if (typeof record?.cvStorageKey === 'string') applicationPackCvKeys.add(record.cvStorageKey);
+        } catch { /* malformed pack metadata cannot supply a storage key */ }
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+      if (!page.list_complete && !cursor) throw new Error('APPLICATION_PACK_LIST_INCOMPLETE');
+    } while (cursor);
+  }
+
+  const onboardingKeys = identities.map(identity => `job_onboard:${identity}`);
+  const onboardingStates = [];
+  for (const key of onboardingKeys) {
+    const raw = await env.USERS_KV?.get?.(key);
+    try { if (raw) onboardingStates.push(JSON.parse(raw)); } catch { /* malformed legacy onboarding state */ }
+  }
+
   let googleAccountsRevoked = 0;
   let googleRevocationUnconfirmed = 0;
   const googleRows = await env.DB.prepare(
@@ -106,18 +136,43 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   for (const store of [env.RESUMES_KV, env.USERS_KV]) {
     for (const prefix of resumePrefixes) resumeObjectsDeleted += await deletePrefix(store, prefix);
   }
+  const applicationDocuments = Object.values(
+    candidateProfile?.applicationCvDocuments && typeof candidateProfile.applicationCvDocuments === 'object'
+      ? candidateProfile.applicationCvDocuments : {}
+  );
+  const onboardingCvKeys = onboardingStates.flatMap(state => {
+    const data = state?.data || {};
+    const jobProfile = data?.jobProfile || data?.candidateProfile || {};
+    return [
+      data.cvObjectKey, data.resumeObjectKey, data.pendingCvDocument?.objectKey,
+      jobProfile.cvObjectKey, jobProfile.resumeObjectKey
+    ];
+  });
   const explicitResumeKeys = new Set([
-    profile?.jobProfile?.resumeObjectKey,
-    candidateProfile?.resumeObjectKey,
+    profile?.cvObjectKey, profile?.resumeObjectKey,
+    profile?.jobProfile?.cvObjectKey, profile?.jobProfile?.resumeObjectKey,
+    candidateProfile?.cvObjectKey, candidateProfile?.resumeObjectKey,
     ...(Array.isArray(profile?.pendingDocuments) ? profile.pendingDocuments.map(x => x?.objectKey) : []),
     ...(Array.isArray(candidateProfile?.pendingDocuments) ? candidateProfile.pendingDocuments.map(x => x?.objectKey) : []),
-    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : [])
+    ...(Array.isArray(candidateProfile?.documents) ? candidateProfile.documents.map(x => x?.objectKey) : []),
+    ...applicationDocuments.map(document => document?.objectKey),
+    ...onboardingCvKeys,
+    ...applicationPackCvKeys
   ].filter(key => typeof key === 'string' && key.length > 0));
+
+  // Tailored application packs retain a PDF token and its matching Word copy.
+  // Remove both, even if the user had not yet approved the CV.
+  for (const key of [...explicitResumeKeys]) {
+    const generatedMatch = key.match(/^generated-cv\/([a-f0-9]{64})$/i);
+    if (generatedMatch) explicitResumeKeys.add(`generated-cv-docx/${generatedMatch[1]}`);
+  }
   for (const key of explicitResumeKeys) {
     for (const store of [env.RESUMES_KV, env.USERS_KV]) {
       if (store?.delete) await store.delete(key);
     }
   }
+  for (const key of applicationPackKeys) await env.USERS_KV?.delete?.(key);
+  for (const key of onboardingKeys) await env.USERS_KV?.delete?.(key);
 
   for (const identity of identities) {
     for (const key of ['users:' + identity, 'bizprofile:' + identity, 'ledger:' + identity]) {
