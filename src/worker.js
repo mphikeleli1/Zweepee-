@@ -34,7 +34,7 @@ import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
 import { promoteDpsaVacancyDrafts } from './employment/dpsaVacancyParser.js';
-import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
@@ -3636,7 +3636,7 @@ export default {
 
     const govposts_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'govposts_feed', scheduledAt, work: async () => {
       const feedCollector = new SouthAfricanVacancyFeed();
-          govPostsResult = await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' });
+          govPostsResult = assertEmploymentFeedResult('GOVPOSTS', await feedCollector.collect(env?.DB, { commercialPermission: env?.GOVPOSTS_COMMERCIAL_PERMISSION === 'true' }));
     } });
     tasks.push(govposts_feedTask);
 
@@ -3649,6 +3649,9 @@ export default {
           limit: 5, maxBytes: 12 * 1024 * 1024, maxTextChars: 400000
         });
         const promotion = await promoteDpsaVacancyDrafts(env?.DB, env?.SESSIONS_KV, { limit: 20 });
+        assertEmploymentFeedResult('DPSA_DISCOVERY', result);
+        assertEmploymentFeedResult('DPSA_EXTRACTION', extraction);
+        assertEmploymentFeedResult('DPSA_PROMOTION', promotion);
         const combined = { discovery: result, extraction, promotion };
         console.log('[employment:dpsa-document-index]', JSON.stringify(combined));
         return combined;
@@ -3699,19 +3702,19 @@ export default {
             await env?.SESSIONS_KV?.put(configuredCursorKey, String(selectedAdzunaTerms.nextConfiguredCursor));
           }
           const adzunaCollector = new AdzunaSouthAfricaFeed();
-          adzunaResult = await adzunaCollector.collect(env?.DB, {
+          adzunaResult = assertEmploymentFeedResult('ADZUNA', await adzunaCollector.collect(env?.DB, {
             appId: env?.ADZUNA_APP_ID,
             appKey: env?.ADZUNA_APP_KEY,
             commercialPermission: env?.ADZUNA_COMMERCIAL_PERMISSION === 'true',
             searchTerms: adzunaTerms
-          });
+          }));
     } });
     tasks.push(adzuna_feedTask);
 
     const lever_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'lever_feed', scheduledAt, work: async () => {
       const leverSites = String(env?.LEVER_JOB_SITES || '').split(',').map((site) => site.trim()).filter(Boolean).slice(0, 50);
           const leverCollector = new LeverPublicVacancyFeed();
-          leverResult = await leverCollector.collect(env?.DB, { sites: leverSites });
+          leverResult = assertEmploymentFeedResult('LEVER', await leverCollector.collect(env?.DB, { sites: leverSites }));
           console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult })}`);
     } });
     tasks.push(lever_feedTask);
@@ -3719,7 +3722,7 @@ export default {
     const greenhouse_feedTask = await runScheduledTask({ db: env?.DB, runId, taskName: 'greenhouse_feed', scheduledAt, work: async () => {
       const greenhouseBoards = String(env?.GREENHOUSE_JOB_BOARDS || '').split(',').map((board) => board.trim()).filter(Boolean).slice(0, 50);
       const greenhouseCollector = new GreenhousePublicVacancyFeed();
-      greenhouseResult = await greenhouseCollector.collect(env?.DB, { boards: greenhouseBoards });
+      greenhouseResult = assertEmploymentFeedResult('GREENHOUSE', await greenhouseCollector.collect(env?.DB, { boards: greenhouseBoards }));
       console.log(`Employment feeds: ${JSON.stringify({ govPosts: govPostsResult, adzuna: adzunaResult, lever: leverResult, greenhouse: greenhouseResult })}`);
     } });
     tasks.push(greenhouse_feedTask);

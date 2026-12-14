@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from '../src/employment/vacancyFeeds.js';
+import { AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms, assertEmploymentFeedResult } from '../src/employment/vacancyFeeds.js';
 
 const sample = {
   results: [{
@@ -596,4 +596,26 @@ test('Adzuna query rotation deduplicates terms and backfills from remaining seek
   );
   assert.equal(selected.terms.length, 5);
   assert.deepEqual(selected.terms, ['teacher', 'driver', 'nurse', 'accountant', 'jobs']);
+});
+
+
+test('scheduled feed health rejects disabled sources instead of recording success', () => {
+  assert.throws(
+    () => assertEmploymentFeedResult('ADZUNA', { success: false, status: 'SOURCE_PERMISSION_REQUIRED' }),
+    /EMPLOYMENT_FEED_ADZUNA_SOURCE_PERMISSION_REQUIRED/
+  );
+});
+
+test('scheduled feed health rejects partial provider failures', () => {
+  assert.throws(
+    () => assertEmploymentFeedResult('GOVPOSTS', { success: true, feeds: 2, errors: [{ feed: 'one', error: 'HTTP 503' }] }),
+    /EMPLOYMENT_FEED_GOVPOSTS_PARTIAL_FAILURE_1/
+  );
+});
+
+test('scheduled feed health accepts a completed feed with no matching vacancies', () => {
+  assert.deepEqual(
+    assertEmploymentFeedResult('ADZUNA', { success: true, fetched: 0, stored: 0, errors: [] }),
+    { success: true, fetched: 0, stored: 0, errors: [] }
+  );
 });
