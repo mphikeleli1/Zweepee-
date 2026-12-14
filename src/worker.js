@@ -3641,7 +3641,7 @@ export default {
       db: env?.DB, runId, taskName: 'official_dpsa_document_index', scheduledAt,
       work: async () => {
         const collector = new OfficialDpsaDocumentFeed();
-        const result = await collector.collect(env?.SESSIONS_KV, { maxCirculars: 3, maxDocuments: 120 });
+        const result = await collector.collect(env?.SESSIONS_KV, { maxCirculars: 5, maxDocuments: 200 });
         const extraction = await extractOfficialDpsaDocuments(env?.SESSIONS_KV, env?.AI, fetch, {
           limit: 5, maxBytes: 12 * 1024 * 1024, maxTextChars: 400000
         });
