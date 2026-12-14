@@ -1627,3 +1627,54 @@ test('declining an application cannot overwrite a concurrent candidate approval'
   assert.ok(update.sql.includes("status='AWAITING_APPROVAL' AND approval_status='PENDING'"));
   assert.equal(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events')), false);
 });
+
+
+test('candidate can reapply to a declined vacancy with a new reference and no reused approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({sql,args});
+        return {
+          first: async () => sql.includes('SELECT a.candidate_id')
+            ? {
+                candidate_id: 'candidate_27820000015', vacancy_id: 'vacancy-1',
+                application_mandate: 1, vacancy_status: 'ACTIVE', source_verified: 1,
+                expires_at: null, source_name: 'Verified source', updated_at: Date.now(),
+                title: 'Electrician', company_name: 'Example Employer'
+              } : null,
+          run: async () => ({meta:{changes:1}})
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
+  assert.equal(result.success, true);
+  assert.equal(result.status, 'REAPPLICATION_CREATED');
+  assert.notEqual(result.applicationRef, 'MR-OLD-REF');
+  const insert = statements.find(item => item.sql.includes('INSERT INTO employment_applications'));
+  assert.ok(insert.sql.includes("'AWAITING_APPROVAL', 'PENDING'"));
+  assert.ok(insert.sql.includes('NOT EXISTS'));
+  assert.ok(insert.sql.includes('application_mandate=1 AND c.consent_revoked_at IS NULL'));
+  assert.equal(insert.args[2], 'vacancy-1');
+});
+
+test('reapplication refuses to create a duplicate while another attempt is active', async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return {
+        first: async () => ({
+          candidate_id: 'candidate_27820000015', vacancy_id: 'vacancy-1',
+          application_mandate: 1, vacancy_status: 'ACTIVE', source_verified: 1,
+          expires_at: null, source_name: 'Verified source', updated_at: Date.now(),
+          title: 'Electrician', company_name: 'Example Employer'
+        }),
+        run: async () => ({meta:{changes:0}})
+      };}};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.reapplyToVacancy('27820000015', 'MR-OLD-REF');
+  assert.deepEqual(result, {success:false,status:'APPLICATION_ALREADY_IN_PROGRESS'});
+});
