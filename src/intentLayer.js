@@ -163,9 +163,10 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   const journeyType = activeJourneyTypes.length === 1
     ? (requestedJourneyType === activeJourneyTypes[0] || !requestedJourneyType ? activeJourneyTypes[0] : '')
     : activeJourneyTypes.includes(requestedJourneyType) ? requestedJourneyType : '';
+  const hasJourneyOwnerContext = activeJourneyTypes.length === 0 || !!journeyType;
   const journeyResponse = parsed.active_journey_response && typeof parsed.active_journey_response === 'object'
-    ? { is_answer: parsed.active_journey_response.is_answer === true && !!journeyType,
-        is_help_request: parsed.active_journey_response.is_help_request === true && !!journeyType,
+    ? { is_answer: parsed.active_journey_response.is_answer === true && hasJourneyOwnerContext,
+        is_help_request: parsed.active_journey_response.is_help_request === true && hasJourneyOwnerContext,
         evidence: str(parsed.active_journey_response.evidence, 200),
         journey_type: journeyType }
     : { is_answer: false, is_help_request: false, evidence: '', journey_type: '' };
@@ -183,8 +184,11 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     else journeyResponse.answer_value = value;
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
-  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200)) return null;
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
+  const concurrentJourneyClarification = activeJourneyTypes.length > 1 && !journeyType && !kept.length
+    ? 'You have more than one unfinished task. Which task are you answering or would you like to continue? Your saved progress is unchanged.'
+    : null;
+  if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request && !str(parsed.clarifying_question, 200) && !concurrentJourneyClarification) return null;
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, groundingClarificationRequired: !!ungroundedStoreCandidate, clarifying_question: str(parsed.clarifying_question, 200) || concurrentJourneyClarification || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
 function matchExplicitChoiceAnswer(userText, allowedValues = []) {
