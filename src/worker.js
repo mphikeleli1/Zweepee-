@@ -1306,6 +1306,16 @@ export default {
           step: pendingEmployerQuestionContext.step
         });
         const s = savedWhatsAppSession || {};
+        if ((Array.isArray(s.cart) && s.cart.length > 0) || s.deliveryQuote || s.transactionId ||
+            /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(s.step || ''))) {
+          activeJourneyContexts.push({
+            type: 'food-order-checkout',
+            currentQuestion: `The food order is currently at checkout step ${String(s.step || 'unknown')}. Determine whether the latest message answers that step or starts a separate request; do not alter the saved basket or payment state for a separate request.`,
+            step: s.step || null,
+            itemCount: Array.isArray(s.cart) ? s.cart.length : 0,
+            transactionPending: !!s.transactionId
+          });
+        }
         if (s.heavyweightJourney?.destinationId) activeJourneyContexts.push({
           type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
           step: s.heavyweightJourney.stepIndex || 0, knownFields: Object.keys(s.heavyweightJourney.answers || {})
