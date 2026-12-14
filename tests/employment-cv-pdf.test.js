@@ -1585,7 +1585,7 @@ test('commercial cleaning, warehouse operations and facilities management have d
 });
 
 
-test('waste-management and insurance operations have dedicated evidence-led interview paths', async () => {
+test('waste-management role matching and insurance operations have dedicated evidence-led interview paths', async () => {
   const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
   const cases = [
     { role: 'Waste Management Supervisor', required: ['wasteSetting', 'wasteStreams', 'wasteProcess', 'wasteScale', 'wasteRecords', 'wasteCompliance', 'wasteSafety', 'wasteEnvironmental', 'wasteTeam', 'wasteAuthority', 'wasteOutcomes'] },
