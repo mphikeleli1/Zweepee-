@@ -265,7 +265,12 @@ export class LeverApplicationAdapter {
 
     const formFields = (form?.data?.customQuestions || []).flatMap((set) => set.fields || []);
     const fileFields = formFields.filter((field) => String(field.type || '').toLowerCase() === 'file-upload');
+    const applicationCvMap = isObject(candidate?.profile?.applicationCvDocuments)
+      ? candidate.profile.applicationCvDocuments : {};
+    const applicationCv = applicationCvMap[clean(vacancy?.application_ref)];
     const candidateDocuments = [
+      ...(applicationCv?.approved === true && clean(applicationCv.objectKey)
+        ? [{ ...applicationCv, classification: 'CV' }] : []),
       ...(Array.isArray(candidate?.profile?.pendingDocuments) ? candidate.profile.pendingDocuments : []),
       ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
     ];
@@ -287,9 +292,13 @@ export class LeverApplicationAdapter {
         (clean(doc.leverFieldId) && clean(doc.leverFieldId) === clean(field.id)) ||
         (clean(doc.leverFieldLabel) && clean(doc.leverFieldLabel) === label)
       );
-      const matchingDoc = exactDoc || (kind
-        ? candidateDocuments.find((doc) => String(doc.classification || '').toUpperCase() === kind)
-        : null);
+      // A CV field must receive this application's explicitly approved,
+      // exact tailored CV. Never substitute an older uploaded CV or a draft.
+      const matchingDoc = kind === 'CV'
+        ? (applicationCv?.approved === true ? applicationCv : null)
+        : (exactDoc || (kind
+          ? candidateDocuments.find((doc) => String(doc.classification || '').toUpperCase() === kind)
+          : null));
       if (!matchingDoc) continue;
       const key = clean(matchingDoc.objectKey || matchingDoc.key);
       if (!key) continue;
