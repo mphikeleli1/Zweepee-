@@ -122,11 +122,11 @@ async function uploadStoredCandidateDocument(store, document, headers, fetchImpl
   if (!response.ok) return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_FAILED', httpStatus: response.status };
   let result;
   try { result = await response.json(); } catch {
-    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID' };
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID', uncertain: true };
   }
   const uri = clean(result?.data?.uri);
   if (!uri || !uri.startsWith('https://api.lever.co/v1/uploads/')) {
-    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID' };
+    return { success: false, status: 'CANDIDATE_DOCUMENT_UPLOAD_RECEIPT_INVALID', uncertain: true };
   }
   return { success: true, uri };
 }
@@ -352,7 +352,7 @@ export class LeverApplicationAdapter {
         uploaded = await uploadStoredCandidateDocument(this.resumesStore, matchingDoc, headers, this.fetch, controller.signal);
         if (!uploaded.success) {
           clearTimeout(timeout);
-          return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments) };
+          return { success: false, status: uploaded.status, httpStatus: uploaded.httpStatus, uncertain: uploaded.uncertain, disclosure: buildUploadDisclosure(vacancy, uploadedDocuments, uploaded.uncertain ? [matchingDoc] : []) };
         }
         uploadedByKey.set(key, uploaded);
         uploadedDocuments.push({
