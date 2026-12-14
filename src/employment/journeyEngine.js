@@ -1200,15 +1200,22 @@ export class EmploymentJourneyEngine {
             await this.db.prepare(`
               INSERT INTO employment_candidate_notifications
                 (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
-              VALUES (?, ?, ?, 'EXTERNAL_APPLICATION_ACTION_REQUIRED', ?, 'QUEUED', ?, ?)
+              SELECT ?, ?, ?, 'EXTERNAL_APPLICATION_ACTION_REQUIRED', ?, 'QUEUED', ?, ?
+              WHERE EXISTS (
+                SELECT 1 FROM employment_applications a
+                JOIN employment_candidates c ON c.candidate_id=a.candidate_id
+                WHERE a.application_id=? AND a.status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'
+                  AND a.approval_status='APPROVED' AND c.application_mandate=1
+                  AND c.consent_revoked_at IS NULL
+              )
             `).bind(
               id('candidate_notification'), row.application_id, row.candidate_id,
               `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\\n\\nWhen finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
-              waitingAt, waitingAt
+              waitingAt, waitingAt, row.application_id
             ).run();
           }
+          result.applicationsAwaitingExternalAction = (result.applicationsAwaitingExternalAction || 0) + 1;
         }
-        result.applicationsAwaitingExternalAction = (result.applicationsAwaitingExternalAction || 0) + 1;
       } else if (submitted?.uncertain === true) {
         // Provider may have accepted the request but the response was lost.
         // Remove it from the automatic queue to prevent duplicate applications.
