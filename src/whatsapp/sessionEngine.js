@@ -4163,7 +4163,7 @@ export class WhatsAppSessionEngine {
     if (upperText.startsWith('VIEW_CONTRACT_') || upperText.startsWith('EXPORT CONTRACT') || upperText.startsWith('EXPORT_CONTRACT_') || upperText.startsWith('VIEW CONTRACT')) {
       const match = text.match(/(msa_[a-zA-Z0-9_]+)/i);
       const contractId = match ? match[1] : text.split(/\s+/).pop();
-      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId, sender);
+      const bundle = await this.contractEngine.getContractEvidenceBundle(contractId, waId);
 
       if (!bundle.success) {
         return { text: `❌ Contract reference *${contractId}* not found under your employer record.` };
