@@ -223,7 +223,14 @@ export class LeverApplicationAdapter {
     const requiredDocuments = Array.isArray(vacancy?.requiredDocuments)
       ? vacancy.requiredDocuments
       : (Array.isArray(raw?.requiredDocuments) ? raw.requiredDocuments : []);
-    const documentChecklist = buildRequiredDocumentChecklist(candidate?.profile || {}, requiredDocuments);
+    const checklistProfile = {
+      ...(candidate?.profile || {}),
+      documents: [
+        { ...applicationCv, classification: 'CV' },
+        ...(Array.isArray(candidate?.profile?.documents) ? candidate.profile.documents : [])
+      ]
+    };
+    const documentChecklist = buildRequiredDocumentChecklist(checklistProfile, requiredDocuments);
     const missingDocuments = documentChecklist
       .filter((item) => item.status === 'MISSING_CANDIDATE_DOCUMENT')
       .map((item) => item.requirement);
