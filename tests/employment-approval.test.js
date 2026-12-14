@@ -182,7 +182,7 @@ test('candidate-reported external application is tracked without claiming provid
           statements.push({ sql, args });
           return {
             first: async () => sql.includes('SELECT a.application_id, a.status, v.title')
-              ? { application_id: 'app_2', status: 'QUEUED', title: 'Cashier', company_name: 'Example Retail' }
+              ? { application_id: 'app_2', status: 'QUEUED', approval_status: 'APPROVED', title: 'Cashier', company_name: 'Example Retail' }
               : sql.includes('SELECT application_id FROM employment_applications')
                 ? { application_id: 'app_2' } : null,
             run: async () => ({ meta: { changes: 1 } }),
@@ -1017,4 +1017,53 @@ test('deterministic job-search shortcut accepts common apostrophe and spelling v
   assert.equal(isDeterministicJobSearchRequest("Find me a job"), true);
   assert.equal(isDeterministicJobSearchRequest("I'm looking for a job and find me a plumber"), false);
   assert.equal(isDeterministicJobSearchRequest("Find me a plumber"), false);
+});
+
+
+test('candidate cannot report an external application before approving that exact vacancy', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+            ? { application_id: 'app_pending', status: 'AWAITING_APPROVAL', approval_status: 'PENDING', title: 'Cashier', company_name: 'Example Retail' }
+            : null,
+          run: async () => ({ meta: { changes: 1 } })
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedApplication('27820000012', 'MR-PENDING-123');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'NOT_REPORTABLE');
+  assert.ok(!statements.some(entry => entry.sql.includes("SET status='CANDIDATE_REPORTED_SUBMITTED'")));
+});
+
+test('candidate-reported external submission transition is atomic and requires APPROVED queue state', async () => {
+  let updateSql = '';
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          first: async () => sql.includes('SELECT a.application_id, a.status, a.approval_status')
+            ? { application_id: 'app_external', status: 'QUEUED', approval_status: 'APPROVED', title: 'Driver', company_name: 'Example Fleet' }
+            : { application_id: 'app_external' },
+          run: async () => {
+            if (sql.includes("SET status='CANDIDATE_REPORTED_SUBMITTED'")) {
+              updateSql = sql;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 1 } };
+          }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.recordCandidateReportedApplication('27820000013', 'MR-APPROVED-456');
+  assert.equal(result.status, 'CANDIDATE_REPORTED_SUBMITTED');
+  assert.ok(updateSql.includes("status='QUEUED' AND approval_status='APPROVED'"));
 });
