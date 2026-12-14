@@ -1110,8 +1110,10 @@ test('vacancy discovery excludes public Lever jobs whose source has not refreshe
   assert.equal(result.success, true);
   assert.ok(query.includes("source_name NOT LIKE 'Lever public job board — %' AND source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.ok(query.includes('OR updated_at > ?'));
-  assert.equal(args.length, 2);
+  assert.equal(args.length, 4);
   assert.ok(args[1] < args[0]);
+  assert.equal(args[2], 'johannesburg');
+  assert.equal(args[3], 'johannesburg');
 });
 
 test('a stale public Lever listing is rejected at application approval even without a closing date', async () => {
