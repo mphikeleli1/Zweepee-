@@ -1374,7 +1374,8 @@ test('approved application without ATS access is handed to the candidate instead
           statements.push({ sql, args });
           return {
             first: async () => sql.includes('SELECT application_id FROM employment_applications')
-              ? { application_id: 'app_external_handoff' } : null,
+              ? { application_id: 'app_external_handoff' }
+              : sql.includes('FROM employment_candidates') && sql.includes('application_mandate=1') ? { candidate_id: 'candidate_test' } : null,
             all: async () => {
               if (sql.includes('SELECT candidate_id, profile_json FROM employment_candidates')) return { results: [] };
               if (sql.includes("a.status = 'QUEUED'")) return { results: status === 'QUEUED' ? [{
