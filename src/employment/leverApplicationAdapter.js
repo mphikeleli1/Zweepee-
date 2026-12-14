@@ -380,12 +380,25 @@ export class LeverApplicationAdapter {
     }
     const reference = clean(result?.data?.applicationId);
     if (!reference) return { success: false, status: 'LEVER_RECEIPT_MISSING_REFERENCE', uncertain: true };
+    const disclosure = {
+      destination: new URL(jobUrl).origin,
+      employer: clean(vacancy?.company_name) || null,
+      vacancy: clean(vacancy?.title) || null,
+      provider: 'LEVER',
+      fields: {
+        personalInformation: (payload.personalInformation || []).map(field => clean(field.name)).filter(Boolean),
+        screeningQuestions: (form?.data?.customQuestions || []).flatMap(set => (set.fields || []).map(field => clean(field.text || field.label || field.name))).filter(Boolean),
+        profileLinks: (payload.urls || []).map(field => clean(field.name)).filter(Boolean)
+      },
+      documents: ['CV'].filter(() => Boolean(applicationCv?.objectKey))
+    };
     return {
       success: true,
       submitted: true,
       channel: 'LEVER_API',
       reference,
       sourceUrl: jobUrl,
+      disclosure,
       confirmedAt: new Date().toISOString()
     };
   }
