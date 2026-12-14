@@ -682,6 +682,7 @@ test('Google Drive response reader preserves complete small text', async () => {
 test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
   const { engine } = whatsappEmailHarness();
   engine.jobOnboardingEngine = {
+    async getOnboardingState() { return { step:'AWAITING_INTENT', data:{}, isPaused:true }; },
     async saveOnboardingState() {},
     async handleJobSeekerMessage() { return { text:'Job-seeker journey started.' }; }
   };
