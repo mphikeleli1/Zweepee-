@@ -247,7 +247,55 @@ export async function interpretMessage(env, userText, context = null) {
                 );
                 if (!duplicate) combinedTasks.push(task);
               }
-              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'no-new-request' };
+              if (!actionable.length && interpretation.active_journey_response?.is_answer === true) {
+                // A second model that finds no known task has NOT proved this is an answer.
+                // Ask it to challenge the answer against the exact open question. Unknown
+                // requests must become clarification, never be silently consumed.
+                const challengePrompt = [
+                  'You are an independent conversation-boundary verifier.',
+                  'Decide whether the latest WhatsApp message genuinely answers the exact current question, starts a separate request, or is unclear.',
+                  'Do not assume that a message is an answer merely because another model labelled it one.',
+                  'A separate request may contain unfamiliar, misspelled, phonetic or slang words. Use sentence structure and intent, not a fixed vocabulary.',
+                  'Do not guess the meaning of an unfamiliar entity. If it looks like a request but its object is unclear, choose UNCLEAR.',
+                  'Choose ANSWER only when the message directly and plausibly answers the current question.',
+                  'Return JSON only: {"verdict":"ANSWER|NEW_REQUEST|UNCLEAR","clarifying_question":"one short question or empty","tasks":[{"intent":"allowed intent","summary":"...","evidence":"exact user words","entities":{},"missing":[],"confidence":0.0}]}',
+                  'Allowed intents: ' + INTENT_WHITELIST.join(', '),
+                  'Current question: ' + String(context.activeJourney.currentQuestion || context.activeJourney.step || 'not supplied'),
+                  'Latest user message: ' + String(userText)
+                ].join('\\n');
+                try {
+                  const challengeOut = await env.AI.run(verifierModel, {
+                    messages: [{ role: 'system', content: challengePrompt }, { role: 'user', content: String(userText) }],
+                    max_tokens: 400,
+                    temperature: 0.1
+                  });
+                  const challenge = extractJson(pickText(challengeOut));
+                  const verdict = String(challenge?.verdict || '').toUpperCase();
+                  if (verdict === 'NEW_REQUEST') {
+                    const challenged = normalizeInterpretation({ language: 'unknown', tasks: challenge.tasks || [] }, userText, null);
+                    const challengedTasks = (challenged?.tasks || []).filter(task =>
+                      task.intent !== 'OTHER' && task.intent !== 'SMALL_TALK_GREETING' && task.confidence >= 0.6
+                    );
+                    for (const task of challengedTasks) {
+                      if (!combinedTasks.some(existing => existing.intent === task.intent && compact(existing.evidence) === compact(task.evidence))) combinedTasks.push(task);
+                    }
+                    interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                    interpretation.clarifying_question = challengedTasks.length ? null :
+                      (str(challenge.clarifying_question, 200) || 'What would you like me to do? I could not identify the unfamiliar item confidently.');
+                  } else if (verdict === 'UNCLEAR') {
+                    interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                    interpretation.clarifying_question = str(challenge.clarifying_question, 200) ||
+                      'Are you answering the current question, or asking me to do something different? Your saved progress is unchanged.';
+                  } else if (verdict !== 'ANSWER') {
+                    throw new Error('independent answer challenge returned no valid verdict');
+                  }
+                } catch (challengeError) {
+                  errors.push(`${verifierModel} answer challenge: ${String(challengeError?.message || challengeError).slice(0, 80)}`);
+                  interpretation.active_journey_response = { is_answer: false, is_help_request: false, evidence: '', answer_value: '' };
+                  interpretation.clarifying_question = 'I could not safely tell whether that answers the current question. Please clarify; your saved progress is unchanged.';
+                }
+              }
+              interpretation.verification = { model: verifierModel, outcome: actionable.length ? 'new-request-detected' : 'answer-challenged' };
               verified = true;
               break;
             } catch (verifyError) {
