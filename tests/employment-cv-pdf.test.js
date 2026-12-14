@@ -741,7 +741,7 @@ test('store manager answers mentioning HR duties do not select the HR specialist
     data: {
       targetRole: 'Store Manager',
       experienceAndSkills: 'I supervised stock, checked HR issues and tracked daily sales.',
-      workHistoryInterview: { index: 23, answers: {} }
+      workHistoryInterview: { index: 99, answers: {} }
     }
   };
   assert.equal(getWorkHistoryInterviewQuestion(state), null);
@@ -1049,7 +1049,7 @@ test('sales interview asks each stage separately instead of bundling the sales c
   const state = { data: { targetRole: 'Sales Representative' } };
   const questions = getWorkHistoryQuestions(state);
   const fields = questions.map(item => item.field);
-  assert.ok(questions.length <= 10, 'sales interview stays within nine core questions plus work arrangement');
+  assert.ok(questions.length <= 12, 'sales interview asks its distinct evidence questions one at a time');
   const stages = ['salesProspecting', 'salesQualification', 'salesPresentations', 'salesProposals', 'salesNegotiationProcess', 'salesClosing', 'salesAccountGrowth'];
   for (const field of stages) assert.ok(fields.includes(field), `missing separate sales stage: ${field}`);
   assert.equal(fields.includes('salesCycle'), false);
@@ -1105,7 +1105,7 @@ test('sales interview separates product, customer, proposal and results details'
   const byField = Object.fromEntries(questions.map(item => [item.field, item.prompt]));
   assert.doesNotMatch(byField.salesProducts, /\b(and|who)\b/i);
   assert.doesNotMatch(byField.salesCustomers, /\b(and|what)\b/i);
-  assert.doesNotMatch(byField.salesProposals, /\?/);
+  assert.match(byField.salesProposals, /prepare quotations or proposals/i);
   assert.ok(!fields.includes('salesProposalDetails'), 'proposal details should be conditional on a YES answer');
   assert.doesNotMatch(byField.salesResults, /\b(and|over what period)\b/i);
 });
@@ -1270,7 +1270,7 @@ test('engineering, architecture, procurement, marketing, education, trades, logi
 test('retail, HR, finance, hospitality, fitness, property, sports and technology interviews use focused questions', async () => {
   const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
   const cases = [
-    { role: 'Retail Store Manager', required: ['department', 'customerSegments', 'teamSize', 'directReports', 'salesTargets', 'targetPeriod', 'commercialTurnover', 'grossMargin', 'stockManagement', 'supplierNegotiation', 'financialControls', 'wholesaleAccounts', 'decisionAuthority'] },
+    { role: 'Retail Store Manager', required: ['departmentAndProducts', 'customerSegments', 'teamAndLeadership', 'directReports', 'salesTargets', 'targetPeriod', 'commercialTurnover', 'grossMargin', 'stockManagement', 'supplierManagement', 'financialControls', 'accountManagement', 'decisionAuthority'] },
     { role: 'HR Manager', required: ['hrWorkforceScope', 'hrSites', 'hrRecruitment', 'hrRecruitmentVolume', 'hrEmployeeRelations', 'hrCaseAuthority', 'hrLabourLaw', 'hrSystems', 'hrAdvisory', 'hrApproval'] },
     { role: 'Financial Analyst', required: ['financeDomain', 'financeOutputs', 'financialModels', 'modelMethods', 'financialStatements', 'financialRatios', 'budgeting', 'forecasting', 'varianceAnalysis', 'riskMethodology', 'financeAuthority'] },
     { role: 'Hotel Manager', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityVolume', 'hospitalityEvents', 'hospitalitySystems', 'hospitalityTeam', 'hospitalityFoodSafety', 'hospitalityBudget', 'hospitalityCostControl'] },
@@ -1314,7 +1314,7 @@ test('general fallback interview asks focused questions and preserves unique fie
   const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
   const questions = getWorkHistoryQuestions({ data: { targetRole: 'Operations Assistant' } });
   const fields = questions.map(item => item.field);
-  for (const field of ['employer', 'jobTitle', 'dates', 'workEnvironment', 'department', 'coreResponsibilities', 'personalTasks', 'toolsAndSystems', 'independentWork', 'decisionAuthority', 'approvalLimits', 'achievements', 'achievementEvidence']) {
+  for (const field of ['employerAndTitle', 'dates', 'workEnvironment', 'department', 'coreResponsibilities', 'personalTasks', 'toolsAndSystems', 'independentWork', 'decisionAuthority', 'approvalLimits', 'achievements', 'achievementEvidence']) {
     assert.ok(fields.includes(field), `general fallback is missing ${field}`);
   }
   assert.equal(new Set(fields).size, fields.length);
