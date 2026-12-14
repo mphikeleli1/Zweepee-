@@ -1,5 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+
+const approvedSnapshotFor = (vacancyId) => ({
+  packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
+  vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
+  vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: Date.now()
+});
+const snapshotJsonFor = (vacancyId) => JSON.stringify(approvedSnapshotFor(vacancyId));
+const snapshotHashFor = (vacancyId) => createHash('sha256').update(snapshotJsonFor(vacancyId)).digest('hex');
 import { JobSeekerOnboardingEngine } from '../src/employment/jobOnboarding.js';
 import { EmploymentJourneyEngine } from '../src/employment/journeyEngine.js';
 import { LeverApplicationAdapter } from '../src/employment/leverApplicationAdapter.js';
@@ -215,6 +224,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
           return {
             first: async () => ({
               application_id: 'app_approval_race',
+              vacancy_id: 'vac_race',
               status: 'AWAITING_APPROVAL',
               application_ref: 'MR-RACE',
               candidate_id: 'candidate_race',
@@ -240,7 +250,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
     }
   };
   const engine = new EmploymentJourneyEngine(db);
-  const result = await engine.approveApplication('+27820000011', 'MR-RACE');
+  const result = await engine.approveApplication('+27820000011', 'MR-RACE', approvedSnapshotFor('vac_race'));
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
   assert.ok(approvalUpdateSql.includes('c.phone_number=?'));
@@ -266,7 +276,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
         bind() {
           return {
             first: async () => ({
-              application_id: 'app_once', status: 'AWAITING_APPROVAL',
+              application_id: 'app_once', vacancy_id: 'vac_once', status: 'AWAITING_APPROVAL',
               application_ref: 'MR-ONCE-12345', candidate_id: 'candidate_27820000004',
               vacancy_status: 'ACTIVE', source_verified: 1, expires_at: Date.now() + 86400000,
               title: 'Store Assistant', company_name: 'Example Stores',
@@ -286,7 +296,7 @@ test('application approval is atomic and cannot be approved twice', async () => 
     }
   };
   const engine = new EmploymentJourneyEngine(db);
-  const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
+  const first = await engine.approveApplication('27820000004', 'MR-ONCE-12345', approvedSnapshotFor('vac_once'));
   const second = await engine.approveApplication('27820000004', 'MR-ONCE-12345');
   assert.equal(first.status, 'APPROVED');
   assert.equal(second.status, 'NOT_AWAITING_APPROVAL');
