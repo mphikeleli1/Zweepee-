@@ -1428,6 +1428,31 @@ export class EmploymentJourneyEngine {
         continue;
       }
 
+      // The candidate may revoke permission after the queue read/claim.
+      // Recheck immediately before handing any payload to the external adapter.
+      const permissionAtHandoff = await this.db.prepare(`
+        SELECT candidate_id FROM employment_candidates
+        WHERE candidate_id=? AND application_mandate=1 AND consent_revoked_at IS NULL
+      `).bind(row.candidate_id).first();
+      if (!permissionAtHandoff) {
+        const stoppedAt = now();
+        const stopped = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='CANCELLED', approval_status='REVOKED', updated_at=?
+          WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+        `).bind(stoppedAt, row.application_id).run();
+        if (Number(stopped.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF',
+            'Candidate revoked job-application permission after the dispatch claim but before the external adapter handoff. No application request was sent.',
+            row.application_ref
+          );
+          result.applicationsCancelledAfterClaim = (result.applicationsCancelledAfterClaim || 0) + 1;
+        }
+        continue;
+      }
+
       let submitted = null;
       let thrownError = false;
       try {
