@@ -411,6 +411,33 @@ test('vacancy matching recognises common South African job-title equivalents and
 });
 
 
+test('matching cannot reopen a cancelled, revoked or invalidated candidate application', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) { statements.push({ sql, args }); return { all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 0 } }) }; } };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  // Exercise the actual queue SQL via a candidate with an active mandate and
+  // one matching vacancy; the conflict must be a no-op for every old attempt.
+  engine.findMatchingVacancies = async () => ({ vacancies: [{ vacancy_id: 'vac_reused' }] });
+  const candidate = { candidate_id: 'candidate_reuse', application_mandate: 1 };
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    if (sql.includes('SELECT * FROM employment_candidates')) {
+      return { bind: () => ({ first: async () => candidate }) };
+    }
+    return statement;
+  };
+  await engine.queueMatchingApplications('candidate_reuse', { targetRole: 'Cashier' });
+  const insert = statements.find(({ sql }) => sql.includes('INSERT INTO employment_applications'));
+  assert.ok(insert);
+  assert.ok(insert.sql.includes('ON CONFLICT(candidate_id, vacancy_id) DO NOTHING'));
+  assert.ok(!insert.sql.includes("status IN ('CANCELLED', 'DECLINED')"));
+});
+
 test('dispatcher quarantines an approved application when its frozen snapshot digest is altered', async () => {
   let adapterCalls = 0;
   let status = 'QUEUED';
