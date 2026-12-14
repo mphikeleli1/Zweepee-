@@ -733,7 +733,7 @@ function getInterviewChoiceOptions(question) {
     return INTERVIEW_ANSWER_OPTIONS[field].split(';').map(value => value.trim()).filter(Boolean);
   }
   // Use yes/no only when the question itself is genuinely closed-ended.
-  if (/^(?:do|does|did|are|is|was|were|have|has|can|could|would|will)\\b/i.test(String(question?.prompt || '').trim())) {
+  if (/^(?:do|does|did|are|is|was|were|have|has|can|could|would|will)\b/i.test(String(question?.prompt || '').trim())) {
     return ['Yes', 'No', 'Not sure'];
   }
   return [];
@@ -742,8 +742,8 @@ function getInterviewChoiceOptions(question) {
 function normaliseInterviewChoice(input, question) {
   const options = getInterviewChoiceOptions(question);
   if (!options.length) return input;
-  const parts = String(input || '').split(/[,;]\\s*/).map(value => value.trim()).filter(Boolean);
-  if (!parts.every(value => /^\\d+$/.test(value))) return input;
+  const parts = String(input || '').split(/[,;]\s*/).map(value => value.trim()).filter(Boolean);
+  if (!parts.every(value => /^\d+$/.test(value))) return input;
   const selected = [...new Set(parts.map(value => Number(value)))];
   if (selected.some(value => value < 1 || value > options.length)) return input;
   return selected.map(value => options[value - 1]).join('; ');
@@ -756,11 +756,10 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
   if (!item) return null;
   const options = getInterviewChoiceOptions(item);
   const choices = options.length
-    ? `\\n\\n${options.map((option, index) => `${index + 1}. ${option}`).join('\\n')}\\n\\nReply with the number(s), or type your own answer.`
-    : '\\n\\nYou can answer in your own words.';
-  return `Work experience: ${item.prompt}${choices}\\n\\nReply SKIP to leave this detail out, or DONE to save what we have.`;
+    ? `\n\n${options.map((option, index) => `${index + 1}. ${option}`).join('\n')}\n\nReply with the number(s), or type your own answer.`
+    : '\n\nYou can answer in your own words.';
+  return `Work experience: ${item.prompt}${choices}\n\nReply SKIP to leave this detail out, or DONE to save what we have.`;
 }
-
 
 const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
 
