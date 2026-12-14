@@ -145,6 +145,48 @@ test('food requests are not routed by a restaurant phrase recogniser', async () 
   assert.match(replies[0].body.message, /could not reliably understand|clarify/i);
 });
 
+test('a valid OTHER classification cannot fall through to the legacy KFC route', async () => {
+  const original = completedState();
+  const userText = 'Get me KFC';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved request', evidence: userText, entities: {}, missing: [], confidence: 0.94 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.doesNotMatch(replies[0].body.message, /which suburb and city|nearest KFC branch/i);
+});
+
+test('a valid OTHER classification cannot fall through to the legacy trades quote route', async () => {
+  const original = completedState();
+  const userText = 'I need a quote for a plumber';
+  const result = await sendWhatsAppMessage({
+    text: userText,
+    initialState: original,
+    aiResults: [{
+      language: 'en',
+      tasks: [{ intent: 'OTHER', summary: 'Unresolved request', evidence: userText, entities: {}, missing: [], confidence: 0.91 }],
+      active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
+      clarifying_question: null
+    }]
+  });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.savedState, original);
+  const replies = result.outbound.filter(item => item.url.includes('/sendMessage/'));
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].body.message, /cannot identify the request reliably/i);
+  assert.doesNotMatch(replies[0].body.message, /quote|quotation|invoice/i);
+});
+
 test('job requests are not routed by a job phrase recogniser', async () => {
   const original = completedState();
   const result = await sendWhatsAppMessage({
