@@ -1340,6 +1340,15 @@ export class EmploymentJourneyEngine {
           WHERE application_id=? AND status='SUBMITTING'
         `).bind(submitted.channel || null, submitted.reference, confirmedAt, confirmedAt, row.application_id).run();
         await this.recordApplicationEvent(row.application_id, 'SUBMITTED', 'Provider confirmed application submission.', submitted.reference);
+        if (submitted.disclosure && typeof submitted.disclosure === 'object') {
+          // Record categories and field labels, never field values or document contents.
+          await this.recordApplicationEvent(
+            row.application_id,
+            'CANDIDATE_DATA_SHARED',
+            JSON.stringify(submitted.disclosure).slice(0, 2000),
+            submitted.reference
+          );
+        }
         await this.reflectApplicationOutcome(row, 'VERIFIED_COMPLETION', { providerReference: submitted.reference, verified: true, status: 'SUBMITTED' });
         if (notifyCandidate) {
           const timestamp = now();
