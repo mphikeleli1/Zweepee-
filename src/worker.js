@@ -1455,9 +1455,16 @@ export default {
 
         // Capture every independently classified task before a single vertical handler
         // (employment, food, trades, etc.) can return early and discard the others.
+        const multiTaskCandidateCount = frontDoorTasks.filter(task =>
+          !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent)
+        ).length;
         const multiTaskPlan = frontDoorInterpretation?.ok
           ? buildOrchestrationPlan(frontDoorInterpretation.interpretation)
           : null;
+        if (!buttonPayload && multiTaskCandidateCount >= 2 && !multiTaskPlan) {
+          await transportAdapter.sendMessage(sender, { text: 'I detected more than one request, but I could not separate them safely. I have not started either task. Please send them as two short separate messages.' });
+          return await inboundResponse(JSON.stringify({ success: true, handled: 'multi-task-clarification', status: 'SAFE_FAILURE' }), { headers: { 'Content-Type': 'application/json' } });
+        }
         if (!buttonPayload && multiTaskPlan) {
           const merged = mergeOrchestrationPlans(savedWhatsAppSession?.pendingOrchestration, multiTaskPlan);
           if (!merged.ok) {
