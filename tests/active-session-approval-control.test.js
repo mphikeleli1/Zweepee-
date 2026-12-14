@@ -50,3 +50,24 @@ test('paused journey capacity never silently drops the oldest saved task', () =>
   assert.equal(canParkSessionJourney([1, 2, 3, 4, 5]), false);
   assert.equal(canParkSessionJourney([1, 2, 3, 4, 5, 6]), false);
 });
+
+import { getSessionStateJourneyContext } from '../src/employment/activeJourneyIntent.js';
+
+test('specialised paused journeys remain visible to the universal intent front door', () => {
+  assert.equal(getSessionStateJourneyContext({
+    parkedFlow: { rb: 'QUOTE', step: 3, answers: { customer: 'A' } }
+  }).type, 'paused-rulebook-flow');
+  assert.equal(getSessionStateJourneyContext({
+    parkedHeavyweightJourney: { destinationId: 'NSFAS', stepIndex: 2, answers: { year: '2026' } }
+  }).type, 'paused-rulebook-preparation');
+  assert.equal(getSessionStateJourneyContext({ parkedJobOnboarding: true }).type, 'paused-employment-onboarding');
+});
+
+test('an active session step takes priority over an older paused specialist journey', () => {
+  const context = getSessionStateJourneyContext({
+    step: 'STATE_CART_REVIEW',
+    parkedFlow: { rb: 'QUOTE', step: 3 }
+  });
+  assert.equal(context.type, 'whatsapp-session-step');
+  assert.equal(context.step, 'STATE_CART_REVIEW');
+});
