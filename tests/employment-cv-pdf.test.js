@@ -1609,7 +1609,7 @@ test('informal traders, self-employed workers and freelancers receive relevant e
   const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
   const cases = [
     { role: 'Retail Assistant', employmentContext: 'informal trader; spaza shop', required: ['informalBusinessType', 'informalProducts', 'informalPurchasing', 'informalStock', 'informalSales', 'informalPayments', 'informalRecords', 'informalResults'] },
-    { role: 'Plumber', employmentContext: 'self-employed; own business', required: ['selfEmploymentService', 'selfEmploymentClients', 'selfEmploymentDelivery', 'selfEmploymentFinance', 'selfEmploymentQuality', 'selfEmploymentEvidence', 'tradesTasks'] },
+    { role: 'Plumber', employmentContext: 'self-employed; own business', required: ['selfEmploymentService', 'selfEmploymentClients', 'selfEmploymentDelivery', 'selfEmploymentFinance', 'selfEmploymentQuality', 'selfEmploymentEvidence', 'tradeSpecialism', 'tradeProjects', 'tradeQuoting'] },
     { role: 'Graphic Designer', employmentContext: 'freelance and gig work', required: ['freelanceServices', 'freelanceClients', 'freelanceProjects', 'freelanceTools', 'freelanceCommercial', 'freelanceResults'] }
   ];
   for (const item of cases) {
