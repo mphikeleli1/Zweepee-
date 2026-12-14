@@ -71,3 +71,13 @@ test('an active session step takes priority over an older paused specialist jour
   assert.equal(context.type, 'whatsapp-session-step');
   assert.equal(context.step, 'STATE_CART_REVIEW');
 });
+
+import { isSentinelReferenceApprovalCommand } from '../src/employment/activeJourneyIntent.js';
+
+test('typed Sentinel reference decisions bypass employment answer capture', () => {
+  assert.equal(isSentinelReferenceApprovalCommand('YES INV-0001'), true);
+  assert.equal(isSentinelReferenceApprovalCommand('NO QUO-0002'), true);
+  assert.equal(isSentinelReferenceApprovalCommand('YES CALL-123'), true);
+  assert.equal(isSentinelReferenceApprovalCommand('YES'), false);
+  assert.equal(isSentinelReferenceApprovalCommand('I have an invoice'), false);
+});
