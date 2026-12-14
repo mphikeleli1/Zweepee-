@@ -2351,7 +2351,7 @@ export default {
                 CANCELLED: 'Cancelled'
               };
               employmentReply = journey.success && journey.applications.length
-                ? '*Your job applications*\\n' + journey.applications.map(item => `• ${item.title} — ${item.company_name}: ${statusLabels[item.status] || 'Update available'} (Ref: ${item.application_ref})`).join('\\n')
+                ? '*Your job applications*\n' + journey.applications.map(item => '• ' + item.title + ' — ' + item.company_name + ': ' + (statusLabels[item.status] || 'Update available') + ' (Ref: ' + item.application_ref + ')').join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
               const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
