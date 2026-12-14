@@ -1308,3 +1308,14 @@ test('real-estate, construction, manufacturing, security, administration, creati
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('general fallback interview asks focused questions and preserves unique fields', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const questions = getWorkHistoryQuestions({ data: { targetRole: 'Operations Assistant' } });
+  const fields = questions.map(item => item.field);
+  for (const field of ['employer', 'jobTitle', 'dates', 'workEnvironment', 'department', 'coreResponsibilities', 'personalTasks', 'toolsAndSystems', 'independentWork', 'decisionAuthority', 'approvalLimits', 'achievements', 'achievementEvidence']) {
+    assert.ok(fields.includes(field), `general fallback is missing ${field}`);
+  }
+  assert.equal(new Set(fields).size, fields.length);
+});
