@@ -58,7 +58,7 @@ export async function requestApproval(kv, waId, { action, ref, to, text }, now =
 }
 
 function parseDecision(text) {
-  const match = String(text || '').trim().match(/^(YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\\s+([A-Z0-9][A-Z0-9-]{1,63})[.! ]*$/i);
+  const match = String(text || '').trim().match(/^(YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\s+([A-Z0-9][A-Z0-9-]{1,63})[.! ]*$/i);
   if (!match) return null;
   return { yes: /^(YES|APPROVE|SEND IT)$/i.test(match[1]), ref: match[2].toUpperCase() };
 }
