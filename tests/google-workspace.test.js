@@ -209,7 +209,7 @@ function whatsappEmailHarness() {
       },
       async getGmailMessage(args) {
         calls.readArgs = args;
-        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+        return {id:'inbox-1',threadId:'thread-1',subject:'Invoice',from:'Accounts <accounts@example.com>',to:'b@example.com',date:'Today',body:'Please review the invoice.',rfc822MessageId:'<original-123@example.com>',references:'<prior-123@example.com>',attachments:[]};
       },
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
@@ -740,4 +740,43 @@ test('pending Google approval cannot be displaced by a new request', async () =>
   assert.match(interrupted.text,/awaiting approval/i);
   assert.equal(calls.execute,0);
   assert.deepEqual(engine.session.pendingUniversalExecution,pendingBefore);
+});
+
+
+test('Gmail reply uses the selected message thread and requires explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','check my inbox');
+  const opened = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(opened.text,/Reply REPLY/);
+  const started = await engine.handleIncomingMessage('27820000000','REPLY');
+  assert.match(started.text,/Replying to/);
+  const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
+  assert.match(preview.text,/Reply preview — not sent/);
+  assert.equal(calls.preparedInput.action,'gmail.reply');
+  assert.equal(calls.preparedInput.input.message.to,'accounts@example.com');
+  assert.equal(calls.preparedInput.input.message.threadId,'thread-1');
+  assert.equal(calls.preparedInput.input.message.inReplyTo,'<original-123@example.com>');
+  assert.equal(calls.execute,0);
+  const sent = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(sent.text,/Gmail confirms your email was sent/);
+  assert.equal(calls.execute,1);
+});
+
+test('Gmail reply adapter sends inside the original thread with reply headers', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',
+    message:{to:'accounts@example.com',subject:'Re: Invoice',text:'Thanks.',threadId:'thread-1',inReplyTo:'<original-123@example.com>',references:'<prior-123@example.com>'}
+  },{userId:'27820000000',action:'gmail.reply'});
+  assert.equal(prepared.operation.threadId,'thread-1');
+  const raw = atob(prepared.operation.raw.replace(/-/g,'+').replace(/_/g,'/'));
+  assert.match(raw,/In-Reply-To: <original-123@example.com>/);
+  assert.match(raw,/References: <prior-123@example.com> <original-123@example.com>/);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',executionId:'reply-1'});
+  assert.equal(submission.action,'reply');
+  const sendCall = calls.find(call=>call.url.includes('/messages/send'));
+  assert.equal(JSON.parse(sendCall.options.body).threadId,'thread-1');
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
 });
