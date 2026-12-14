@@ -492,6 +492,7 @@ test('real WhatsApp webhook sends an explicitly owned answer only to its applica
     assert.fail(JSON.stringify({
       reply: result.outbound.filter(item => item.url.includes('/sendMessage/')).map(item => item.body.message),
       aiCalls: result.aiCalls,
+      sessionKv: result.sessionKvValues,
       activeKey: result.userKvValues[activeKey],
       record: result.userKvValues[recordKey]
     }));
