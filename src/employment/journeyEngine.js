@@ -415,7 +415,7 @@ export class EmploymentJourneyEngine {
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
-            AND c.phone_number=? AND c.application_mandate=1
+            AND c.phone_number=?
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -626,7 +626,7 @@ export class EmploymentJourneyEngine {
     if (!this.db) return { candidates: 0, outreachQueued: 0, applicationsQueued: 0 };
     const rows = await this.db.prepare(`
       SELECT candidate_id, profile_json FROM employment_candidates
-      WHERE status='ACTIVE' AND application_mandate=1
+      WHERE status='ACTIVE'
     `).all();
     let outreachQueued = 0;
     let applicationsQueued = 0;
@@ -826,7 +826,7 @@ export class EmploymentJourneyEngine {
         AND EXISTS (
           SELECT 1 FROM employment_candidates c
           WHERE c.candidate_id=employment_applications.candidate_id
-            AND c.phone_number=? AND c.application_mandate=1
+            AND c.phone_number=?
         )
         AND EXISTS (
           SELECT 1 FROM employment_vacancies v
@@ -900,12 +900,12 @@ export class EmploymentJourneyEngine {
   async startCandidateCampaign({ phone, name, profile = {} } = {}) {
     const saved = await this.upsertCandidate({ phone, name, profile });
     if (!saved.success) return saved;
-    if (!saved.authorised) return { success: true, candidateId: saved.candidate.candidate_id, authorised: false, outreach: { queued: 0 }, applications: { queued: 0 } };
-    // A standing mandate allows mrAI to prepare matches only. It never authorises
-    // sending a CV or submitting an application without a separate YES per vacancy.
+    // Candidate onboarding and a job-search request allow vacancy discovery and
+    // preparation only. Submission remains blocked until this exact application
+    // receives its own explicit approval.
     const applications = await this.queueMatchingApplications(saved.candidate.candidate_id, profile);
-    const outreach = { success: true, status: 'DISABLED_PENDING_PER_TARGET_APPROVAL', queued: 0 };
-    return { success: true, candidateId: saved.candidate.candidate_id, authorised: true, outreach, applications };
+    const outreach = { success: true, status: 'DISABLED_PHASE_ONE', queued: 0 };
+    return { success: true, candidateId: saved.candidate.candidate_id, authorised: false, outreach, applications };
   }
 
   async recordApplicationEvent(applicationId, eventType, detail = '', evidenceReference = null) {
@@ -1008,7 +1008,7 @@ export class EmploymentJourneyEngine {
       JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
       LEFT JOIN employment_employers e ON e.employer_id = v.employer_id
       WHERE a.status = 'QUEUED' AND a.approval_status = 'APPROVED'
-        AND c.application_mandate = 1 AND v.status = 'ACTIVE'
+        AND v.status = 'ACTIVE'
         AND v.source_verified = 1 AND (v.expires_at IS NULL OR v.expires_at > ?)
         AND (? IS NULL OR a.application_id = ?)
       ORDER BY a.created_at ASC LIMIT ?
@@ -1025,7 +1025,7 @@ export class EmploymentJourneyEngine {
         WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
           AND EXISTS (
             SELECT 1 FROM employment_candidates
-            WHERE candidate_id=employment_applications.candidate_id AND application_mandate=1
+            WHERE candidate_id=employment_applications.candidate_id
           )
           AND EXISTS (
             SELECT 1 FROM employment_vacancies v
