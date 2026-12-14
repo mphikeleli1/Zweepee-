@@ -29,7 +29,10 @@ function parseModelJson(output) {
 export function buildEmploymentEvidenceLedger(profile = {}) {
   const facts = [];
   const add = (id, value, source) => {
-    const text = clean(value, 1000);
+    const text = clean(value, 1000)
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[redacted contact]')
+      .replace(/(?:\\+?27|0)\\d[\\d\\s-]{7,}/g, '[redacted contact]')
+      .replace(/\\b\\d{13}\\b/g, '[redacted identity number]');
     if (text) facts.push({ id, text, source });
   };
   values(profile.skills).forEach((v, i) => add(`skills.${i}`, v, 'candidate-declared skill'));
@@ -197,7 +200,8 @@ export async function draftEmploymentNarrativeWithAI(env, profile = {}, vacancy 
       const parsed = parseModelJson(output);
       if (!parsed) continue;
       const professionalSummary = clean(parsed.professionalSummary, 1000);
-      const coverLetter = clean(parsed.coverLetter, 2200);
+      const coverLetter = String(parsed.coverLetter ?? '').replace(/\\r/g, '').split('\\n')
+        .map(line => clean(line, 240)).filter(Boolean).join('\\n\\n').slice(0, 2200);
       const generatedNumbers = (professionalSummary + ' ' + coverLetter).match(/\b\d+(?:[.,]\d+)?\b/g) || [];
       if (generatedNumbers.some(number => !allowedNumbers.has(number))) continue;
       if (professionalSummary.length < 30 || coverLetter.length < 60) continue;
