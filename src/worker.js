@@ -1472,19 +1472,29 @@ export default {
           'restaurantMenuStep', 'restaurantMenuDraft',
           'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
           'flow', 'heavyweightJourney', 'foodRecommendationPending',
-          'foodRecommendationAwaitingFoodType'
+          'foodRecommendationAwaitingFoodType',
+          'cart', 'deliveryQuote', 'pricing', 'transactionId',
+          'restaurantOrderId', 'activeAddress', 'step'
         ];
+        const hasActiveSessionField = (session, field) => {
+          const value = session?.[field];
+          if (value === null || value === undefined || value === false) return false;
+          if (field === 'cart') return Array.isArray(value) && value.length > 0;
+          if (field === 'step') return /^STATE_(?:CART|AWAITING|CHECKOUT)/i.test(String(value || ''));
+          if (field === 'deliveryQuote' || field === 'pricing') return !!value && typeof value === 'object';
+          if (['transactionId', 'restaurantOrderId', 'activeAddress'].includes(field)) return !!String(value || '').trim();
+          return Object.prototype.hasOwnProperty.call(session || {}, field);
+        };
         const isApprovalControlText = /^(?:yes|y|approve|send it|no|n|decline|cancel|stop|cancel task)[.! ]*$/i.test(incomingForIntent);
         const hasClassifiedNewTask = frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
         const hasSessionJourney = interruptibleFields.some(field =>
-          Object.prototype.hasOwnProperty.call(savedWhatsAppSession || {}, field) &&
-          savedWhatsAppSession[field] !== null && savedWhatsAppSession[field] !== false
+          hasActiveSessionField(savedWhatsAppSession, field)
         );
         if (!buttonPayload && !locationObj && !isApprovalControlText && hasClassifiedNewTask &&
             hasSessionJourney && frontDoorInterpretation?.interpretation?.active_journey_response?.is_answer !== true) {
           const fields = {};
           for (const field of interruptibleFields) {
-            if (Object.prototype.hasOwnProperty.call(savedWhatsAppSession, field)) {
+            if (hasActiveSessionField(savedWhatsAppSession, field)) {
               fields[field] = savedWhatsAppSession[field];
               delete savedWhatsAppSession[field];
             }
