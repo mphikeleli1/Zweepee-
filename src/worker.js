@@ -2384,6 +2384,28 @@ export default {
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
+            } else if (/^what information did you send(?:\\s+(MR-[A-Z0-9-]+))?$/i.test(incoming)) {
+              const disclosureRef = incoming.match(/^what information did you send(?:\\s+(MR-[A-Z0-9-]+))?$/i)?.[1] || null;
+              const result = await employment.getApplicationDisclosure(sender, disclosureRef);
+              employmentReply = result.success && result.disclosures.length
+                ? '*Information shared in your applications*\\n' + result.disclosures.map(item => {
+                    const manifest = item.manifest || {};
+                    const fields = manifest.fields || {};
+                    const lines = [
+                      '• ' + (item.company || 'Employer') + ' — ' + (item.title || 'Vacancy') + ' (Ref: ' + item.applicationRef + ')',
+                      '  Destination: ' + (manifest.destination || 'Not recorded'),
+                      '  Platform: ' + (manifest.provider || 'Not recorded'),
+                      '  Personal-information fields: ' + ((fields.personalInformation || []).join(', ') || 'None recorded'),
+                      '  Screening questions: ' + ((fields.screeningQuestions || []).join('; ') || 'None recorded'),
+                      '  Profile links: ' + ((fields.profileLinks || []).join(', ') || 'None recorded'),
+                      '  Documents: ' + ((manifest.documents || []).join(', ') || 'None recorded'),
+                      '  Provider reference: ' + (item.providerReference || item.evidenceReference || 'Not available')
+                    ];
+                    return lines.join('\\n');
+                  }).join('\\n\\n') + '\\n\\nThis shows recorded field names and document categories, not the actual answers or file contents. Only confirmed provider submissions appear here.'
+                : result.success
+                  ? 'I have no recorded data-disclosure receipt for that application. This does not prove that no data was sent; some application routes do not yet provide a detailed disclosure manifest.'
+                  : 'I could not retrieve your application disclosure history. No information has been changed.';
             } else if (/^my job applications$/i.test(incoming)) {
               const journey = await employment.getCandidateJourney(sender);
               const statusLabels = {
