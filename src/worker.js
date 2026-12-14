@@ -52,6 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
+import { classifyActiveJourneyMessage } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1240,6 +1241,28 @@ export default {
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
         const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
+        // Employer follow-up questions live in the candidate's durable D1 profile,
+        // not necessarily in the short-lived WhatsApp session. Load the exact
+        // outstanding question before intent classification so unrelated requests
+        // cannot be mistaken for its answer.
+        let pendingEmployerQuestionContext = null;
+        if (env?.DB?.prepare && sender) {
+          try {
+            const pendingEngine = new EmploymentJourneyEngine(env.DB);
+            const pendingResult = await pendingEngine.getPendingLeverQuestions(sender);
+            if (pendingResult.pending) {
+              const question = pendingResult.pending.questions[pendingResult.pending.index];
+              pendingEmployerQuestionContext = {
+                applicationId: pendingResult.pending.applicationId,
+                vacancy: pendingResult.pending.title || null,
+                currentQuestion: question?.label || question?.text || question?.fieldName || 'Employer question',
+                step: pendingResult.pending.index || 0
+              };
+            }
+          } catch (error) {
+            console.warn('[employment-screening] pending question context unavailable:', error?.message || 'unknown error');
+          }
+        }
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1247,6 +1270,12 @@ export default {
               answerContract: getJobSeekerAnswerContract(savedEmploymentState.step),
               knownFields: Object.keys(savedEmploymentState.data || {}) };
           }
+          if (pendingEmployerQuestionContext) return {
+            type: 'employer-screening-questions',
+            vacancy: pendingEmployerQuestionContext.vacancy,
+            currentQuestion: pendingEmployerQuestionContext.currentQuestion,
+            step: pendingEmployerQuestionContext.step
+          };
           const s = savedWhatsAppSession || {};
           if (s.heavyweightJourney?.destinationId) return {
             type: 'rulebook-preparation', destination: s.heavyweightJourney.destinationLabel || s.heavyweightJourney.destinationId,
@@ -1552,13 +1581,11 @@ export default {
           }
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
-          const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true &&
-            (frontDoorInterpretation.interpretation.tasks || []).length === 0;
-          const activeJourneyHelpRequested = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_help_request === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
-            frontDoorInterpretation.interpretation.tasks.length === 0;
+          const activeJourneyDisposition = frontDoorInterpretation?.ok === true
+            ? classifyActiveJourneyMessage(frontDoorInterpretation.interpretation)
+            : 'UNCLASSIFIED';
+          const isActiveJourneyAnswer = activeJourneyDisposition === 'ANSWER';
+          const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP';
           const startJobSearch = isJobSearchRequest;
           const regenerateCvCommand = isCvRegenerationCommand(incoming);
           const sendCvCommand = isCvDeliveryCommand(incoming);
@@ -2641,21 +2668,31 @@ export default {
                 const pending = await employment.getPendingLeverQuestions(sender);
               if (pending.pending) {
                 const question = pending.pending.questions[pending.pending.index];
-                const saved = await employment.saveCandidateApplicationAnswer(sender, {
-                  ...question, applicationId: pending.pending.applicationId
-                }, incoming);
-                if (saved.status === 'APPLICATION_RESUMED') {
-                  employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
-                } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
-                  const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
-                  await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
-                  const nextQuestion = pending.pending.questions[nextIndex];
-                  employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
-                } else if (saved.success) {
-                  employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
-                } else {
-                  employmentReply = 'I could not safely save that answer. Please try again.';
+                if (isActiveJourneyAnswer) {
+                  const answerValue = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
+                  const saved = await employment.saveCandidateApplicationAnswer(sender, {
+                    ...question, applicationId: pending.pending.applicationId
+                  }, answerValue);
+                  if (saved.status === 'APPLICATION_RESUMED') {
+                    employmentReply = '✅ Thank you. All required employer-form answers are saved. Your previously approved application is back in the queue. No new approval was created.';
+                  } else if (saved.status === 'ANSWERS_SAVED_MORE_REQUIRED') {
+                    const nextIndex = Math.min(pending.pending.index + 1, pending.pending.questions.length - 1);
+                    await employment.savePendingLeverQuestions(sender, { ...pending.pending, index: nextIndex });
+                    const nextQuestion = pending.pending.questions[nextIndex];
+                    employmentReply = `Thank you. Next required question: *${nextQuestion.label || nextQuestion.text || nextQuestion.fieldName || 'Employer question'}*\nPlease answer in your own words.`;
+                  } else if (saved.success) {
+                    employmentReply = 'I saved that answer, but the application could not be resumed yet. I have not submitted anything. Please contact support so we can check the application safely.';
+                  } else {
+                    employmentReply = 'I could not safely save that answer. Please try again.';
+                  }
+                } else if (activeJourneyHelpRequested) {
+                  employmentReply = `Your application is waiting for one employer question. Your saved answers are unchanged. Please answer: *${question.label || question.text || question.fieldName || 'the current employer question'}*`;
+                } else if (!frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
+                  const clarification = String(frontDoorInterpretation?.interpretation?.clarifying_question || '').trim();
+                  employmentReply = clarification || 'I could not tell whether that was an answer to the employer question or a new request. Nothing was saved. Please clarify, or answer the current employer question.';
                 }
+                // A separately classified task deliberately leaves this pending
+                // employer question untouched so the normal task router can run.
               }
               }
             }

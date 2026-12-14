@@ -1,3 +1,4 @@
+import { classifyActiveJourneyMessage } from '../src/employment/activeJourneyIntent.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1742,4 +1743,32 @@ test('dispatcher stops an approved application if mandate is revoked after claim
   assert.equal(events.length, 1);
   assert.equal(events[0][2], 'MANDATE_REVOKED_BEFORE_PROVIDER_HANDOFF');
   assert.match(events[0][3], /No application request was sent/);
+});
+
+
+test('active employer question accepts only a validated answer with no separate task', () => {
+  assert.equal(classifyActiveJourneyMessage({
+    tasks: [],
+    active_journey_response: { is_answer: true, is_help_request: false }
+  }), 'ANSWER');
+  assert.equal(classifyActiveJourneyMessage({
+    tasks: [],
+    active_journey_response: { is_answer: false, is_help_request: true }
+  }), 'HELP');
+  assert.equal(classifyActiveJourneyMessage({
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.97 }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  }), 'INTERRUPT');
+  assert.equal(classifyActiveJourneyMessage({
+    tasks: [{ intent: 'OTHER', confidence: 0.91 }],
+    active_journey_response: { is_answer: false, is_help_request: false }
+  }), 'CLARIFY');
+  assert.equal(classifyActiveJourneyMessage(null), 'UNCLASSIFIED');
+});
+
+test('an answer mixed with a separate task cannot advance an employer question', () => {
+  assert.equal(classifyActiveJourneyMessage({
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.88 }],
+    active_journey_response: { is_answer: true, is_help_request: false }
+  }), 'INTERRUPT');
 });
