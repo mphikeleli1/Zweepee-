@@ -70,21 +70,28 @@ function documentKind(value) {
   return null;
 }
 
-function buildUploadDisclosure(vacancy, uploadedDocuments) {
-  if (!uploadedDocuments.length) return null;
+function buildUploadDisclosure(vacancy, uploadedDocuments, uncertainDocuments = []) {
+  if (!uploadedDocuments.length && !uncertainDocuments.length) return null;
+  const documents = [
+    ...uploadedDocuments.map(document => ({ ...document, transferStatus: 'CONFIRMED' })),
+    ...uncertainDocuments.map(document => ({
+      name: clean(document.fileName || document.name) || 'Candidate document',
+      category: String(document.classification || 'OTHER').toUpperCase(),
+      transferStatus: 'UNKNOWN'
+    }))
+  ];
   return {
     destination: 'https://api.lever.co',
     employer: clean(vacancy?.company_name) || null,
     vacancy: clean(vacancy?.title) || null,
     provider: 'LEVER',
-    disclosureStage: 'DOCUMENT_UPLOAD',
+    disclosureStage: uncertainDocuments.length ? 'DOCUMENT_UPLOAD_OUTCOME_UNKNOWN' : 'DOCUMENT_UPLOAD',
     fields: { personalInformation: [], screeningQuestions: [], profileLinks: [] },
-    documents: [...new Map(uploadedDocuments.map(document => [
+    documents: [...new Map(documents.map(document => [
       document.category + ':' + document.name, document
     ])).values()]
   };
 }
-
 async function uploadStoredCandidateDocument(store, document, headers, fetchImpl, signal) {
   const key = clean(document?.objectKey || document?.key);
   if (!key || !store?.get) return { success: false, status: 'CANDIDATE_DOCUMENT_UNAVAILABLE' };
