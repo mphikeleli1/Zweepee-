@@ -1664,6 +1664,7 @@ export default {
           const isCvReviewJourneyAnswer = isActiveJourneyAnswer && /^cv-review-/.test(activeJourneyAnswerOwner);
           const isApplicationPackJourneyAnswer = isActiveJourneyAnswer && /^application-pack-/.test(activeJourneyAnswerOwner);
           const isEmployerJourneyAnswer = isActiveJourneyAnswer && activeJourneyAnswerOwner === 'employer-screening-questions';
+          const isEmployerJourneyHelp = activeJourneyDisposition === 'HELP' && activeJourneyAnswerOwner === 'employer-screening-questions';
           const activeJourneyHelpRequested = activeJourneyDisposition === 'HELP' && !!activeJourneyAnswerOwner;
           const isEmploymentJourneyHelp = activeJourneyHelpRequested && activeJourneyAnswerOwner === 'employment';
           const isCvReviewJourneyHelp = activeJourneyHelpRequested && /^cv-review-/.test(activeJourneyAnswerOwner);
@@ -1724,7 +1725,7 @@ export default {
           const isNotCvDocument = /^(?:other|no(?:,? this is not my cv)?|not my cv)$/i.test(cvJourneyAnswer);
           const isCvDetailsApproval = /^(?:yes|y|yeah|yep|correct|looks right|add (?:them|these details)|confirm)$/i.test(cvJourneyAnswer);
           const isCvDetailsDecline = /^(?:no|n|nope|cv only|attach (?:the )?cv only|do not add|don't add|leave them out)$/i.test(cvJourneyAnswer);
-          if (activeJourneyHelpRequested && onboardingActive) {
+          if (isEmploymentJourneyHelp && onboardingActive) {
             // Help is not an answer. Preserve the exact saved step and repeat
             // its current deterministic guidance; never advance or save the request.
             const currentQuestion = getJobSeekerCurrentQuestion(onboardingState.step);
@@ -1830,7 +1831,7 @@ export default {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
-            const isHelp = activeJourneyHelpRequested || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
+            const isHelp = isCvReviewJourneyHelp || /^(help|options|explain|what do you mean|i don't understand|i do not understand|give me options)$/i.test(incoming);
             if (isHelp) {
               employmentReply = queue.awaitingEdit
                 ? 'No problem. Please type the exact correction you want included, or say *SKIP* to leave this item unchanged.'
@@ -2789,7 +2790,7 @@ export default {
                   } else {
                     employmentReply = 'I could not safely save that answer. Please try again.';
                   }
-                } else if (activeJourneyHelpRequested) {
+                } else if (isEmployerJourneyHelp) {
                   employmentReply = `Your application is waiting for one employer question. Your saved answers are unchanged. Please answer: *${question.label || question.text || question.fieldName || 'the current employer question'}*`;
                 } else if (!frontDoorTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent))) {
                   const clarification = String(frontDoorInterpretation?.interpretation?.clarifying_question || '').trim();
