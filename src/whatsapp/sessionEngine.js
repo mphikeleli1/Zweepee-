@@ -3140,6 +3140,35 @@ export class WhatsAppSessionEngine {
 
 
 
+    const gmailSelectedAction = normalisedMessage.toLowerCase().replace(/[.!]+$/g, '').trim();
+    if (intakeSession.selectedGmailMessage &&
+        /^(?:archive|archive this email|archive this message|move this email to archive|trash|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.id || !selected.email || !this.universalExecution?.service) {
+        return {text:'I cannot safely change this email because its Gmail message reference is missing. Nothing was changed.'};
+      }
+      const action = /^(?:trash|delete|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)
+        ? 'gmail.trash' : 'gmail.archive';
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId:waId, provider:'google-workspace', domain:'email', action,
+          accountId:selected.email,
+          input:{email:selected.email,message:{
+            messageId:selected.id,subject:selected.subject,from:selected.from
+          }}
+        });
+        intakeSession.pendingUniversalExecution = {
+          id:prepared.id, previewVersion:prepared.previewVersion
+        };
+        await this.saveSession(waId,intakeSession);
+        return {text: action === 'gmail.trash'
+          ? `🗑️ *Move email to Trash — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to move this exact email to Trash, or *NO* to cancel.`
+          : `📥 *Archive email — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to archive this exact email, or *NO* to cancel.`};
+      } catch (_) {
+        return {text:'I could not prepare that Gmail action. Your mailbox has not been changed.'};
+      }
+    }
+
     if (/^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(normalisedMessage) && intakeSession.selectedGmailMessage) {
       const selected = intakeSession.selectedGmailMessage;
       if (!selected.senderAddress || !selected.rfc822MessageId || !selected.threadId) {
