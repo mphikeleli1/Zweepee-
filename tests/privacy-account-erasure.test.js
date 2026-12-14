@@ -35,9 +35,15 @@ function database() {
               }
             }) };
           }
+          if (this.sql.includes('SELECT identity_id FROM employment_candidate_identities')) return { identity_id: 'identity_27820000000' };
           return null;
         },
-        async all() { return { results: [{ user_id: '27820000000', email: 'person@example.com' }] }; },
+        async all() {
+          if (this.sql.includes('FROM mrai_google_accounts')) return { results: [{ user_id: '27820000000', email: 'person@example.com' }] };
+          if (this.sql.includes('FROM employment_candidate_cv_documents')) return { results: [{ document_object_key: 'candidate-cv/old-version.pdf' }] };
+          if (this.sql.includes('FROM employment_cv_print_grants')) return { results: [{ document_object_key: 'candidate-cv/printed-copy.pdf' }] };
+          return { results: [] };
+        },
         async run() { calls.push({ sql: this.sql, args: this.args }); return { success: true }; }
       };
     },
@@ -63,6 +69,8 @@ test('account erasure removes profile/session/business keys, CV objects, employm
     'job-resumes/hash-two/two.pdf': 'two',
     'candidate-cv/current.pdf': 'current',
     'candidate-cv/onboarding.pdf': 'onboarding',
+    'candidate-cv/old-version.pdf': 'old-version',
+    'candidate-cv/printed-copy.pdf': 'printed-copy',
     'candidate-application-cv/candidate_27820000000/MR-APP-123.pdf': 'approved',
     'generated-cv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-pdf',
     'generated-cv-docx/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': 'tailored-docx'
@@ -88,6 +96,13 @@ test('account erasure removes profile/session/business keys, CV objects, employm
   assert.equal(users.values.has('job_onboard:27820000000'), false);
   assert.equal(users.values.has('employment_application_pack:27820000000:MR-APP-123'), false);
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidates')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_identities')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_cv_documents')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_cv_print_grants')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_recovery_credentials')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_access_grants')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_assisted_sessions')));
+  assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM employment_candidate_access_events')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_executions')));
   assert.ok(db.calls.some(x => x.sql.includes('DELETE FROM mrai_google_accounts')));
   assert.ok(db.calls.some(x => x.sql.includes('UPDATE restaurant_orders')));
