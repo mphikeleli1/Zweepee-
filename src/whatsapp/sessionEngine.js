@@ -154,7 +154,17 @@ export class WhatsAppSessionEngine {
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
-      'flow'
+      'flow',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveManagementDraft',
+      'driveBrowseDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveFileResults'
       ]) {
         if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
           session[field] = durable.state[field];
@@ -189,7 +199,17 @@ export class WhatsAppSessionEngine {
       'gmailInboxResults',
       'selectedGmailMessage',
       'workspaceDraft',
-      'pendingUniversalExecution'
+      'pendingUniversalExecution',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveManagementDraft',
+      'driveBrowseDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveFileResults'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
