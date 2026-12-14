@@ -21,3 +21,21 @@ test('explicit task navigation controls remain recognised without a pending appr
   assert.equal(isActiveSessionApprovalControl('RESUME TASK 2', {}), true);
   assert.equal(isActiveSessionApprovalControl('RESUME TASK', {}), false);
 });
+
+import { shouldParkForClassifiedTask } from '../src/employment/activeJourneyIntent.js';
+
+test('a distinct task is preserved when the same message also answers the active journey', () => {
+  assert.equal(shouldParkForClassifiedTask({
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.94 }],
+    active_journey_response: { is_answer: true, answer_value: 'I managed a team of five.' }
+  }), true);
+});
+
+test('OTHER and low-confidence tasks do not interrupt an active journey', () => {
+  assert.equal(shouldParkForClassifiedTask({
+    tasks: [{ intent: 'OTHER', confidence: 0.99 }]
+  }), false);
+  assert.equal(shouldParkForClassifiedTask({
+    tasks: [{ intent: 'JOB_SEEKING', confidence: 0.4 }]
+  }), false);
+});

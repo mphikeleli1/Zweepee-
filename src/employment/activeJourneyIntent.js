@@ -112,3 +112,12 @@ export function isActiveSessionApprovalControl(text, session) {
   return !!session?.pendingUniversalExecution &&
     /^(?:yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(command);
 }
+
+
+/**
+ * A separately classified task must interrupt even if the classifier also
+ * recognises an answer to the current question in the same message.
+ */
+export function shouldParkForClassifiedTask(interpretation) {
+  return hasSeparateClassifiedTask(interpretation?.tasks);
+}
