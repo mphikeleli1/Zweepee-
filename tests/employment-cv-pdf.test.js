@@ -1286,3 +1286,25 @@ test('retail, HR, finance, hospitality, fitness, property, sports and technology
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('real-estate, construction, manufacturing, security, administration, creative, agriculture, banking and energy interviews retain distinct evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Estate Agent', required: ['realEstateMarket', 'realEstatePropertyTypes', 'realEstateLeadGeneration', 'realEstateQualification', 'realEstateViewings', 'realEstateTransactions', 'realEstateCompliance', 'realEstateCredentials'] },
+    { role: 'Construction Site Manager', required: ['constructionSector', 'constructionProjectTypes', 'constructionScope', 'constructionRole', 'constructionPlanning', 'constructionSubcontractors', 'constructionCertificates', 'constructionSafety', 'constructionAuthority'] },
+    { role: 'Production Manager', required: ['manufacturingSector', 'manufacturingProducts', 'manufacturingProcess', 'manufacturingScale', 'manufacturingResponsibilities', 'manufacturingSystems', 'manufacturingQuality', 'manufacturingMetrics', 'manufacturingAuthority'] },
+    { role: 'Security Officer', required: ['securityEnvironment', 'securitySites', 'securityDuties', 'securityIncidentResponse', 'securitySystems', 'securityProcedures', 'securityCredentials', 'securityAuthority'] },
+    { role: 'Administrative Assistant', required: ['adminIndustry', 'adminDepartment', 'adminWorkload', 'adminScheduling', 'adminCorrespondence', 'adminDataCapture', 'adminSystems', 'adminAccuracy', 'adminAuthority'] },
+    { role: 'Graphic Designer', required: ['creativeDiscipline', 'creativeSpecialism', 'creativePortfolio', 'creativeContribution', 'creativeTools', 'creativeBriefs', 'creativeRevisions', 'creativeRights'] },
+    { role: 'Farm Manager', required: ['agriSector', 'agriOperation', 'agriScale', 'agriCrops', 'agriLivestock', 'agriOperations', 'agriMachinery', 'agriCompliance', 'agriAuthority'] },
+    { role: 'Banking Consultant', required: ['financialServicesArea', 'financialServicesClients', 'financialServicesVolumes', 'financialServicesTasks', 'financialServicesSystems', 'financialServicesCompliance', 'financialServicesCredentials', 'financialServicesApproval'] },
+    { role: 'Renewable Energy Technician', required: ['energyDomain', 'energyAssets', 'energyProjects', 'energyResponsibilities', 'energyOperations', 'energyMaintenance', 'energyMonitoring', 'energyStandards', 'energyCredentials'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
