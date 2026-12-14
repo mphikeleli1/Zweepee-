@@ -23,7 +23,7 @@ function field(text, name, max = 12000) {
 }
 
 function parseClosingDate(text) {
-  const match = String(text).match(/CLOSING\s+DATE\s*:\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:\s+at\s+(\d{1,2}):(\d{2}))?/i);
+  const match = String(text).match(/CLOSING\s+DATE\s*:\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:\s*(?:at|@)\s*(\d{1,2})(?::|h)(\d{2}))?/i);
   if (!match) return null;
   const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
   const month = months.indexOf(match[2].toLowerCase());
