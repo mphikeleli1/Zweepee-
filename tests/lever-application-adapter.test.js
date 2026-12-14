@@ -562,7 +562,7 @@ test('Lever records a separate document-upload disclosure when the application P
   assert.equal(result.status, 'LEVER_SUBMISSION_REJECTED');
   assert.equal(result.disclosure.disclosureStage, 'DOCUMENT_UPLOAD');
   assert.equal(result.disclosure.destination, 'https://api.lever.co');
-  assert.deepEqual(result.disclosure.documents, [{ name: 'mrAI-application-CV.pdf', category: 'CV' }]);
+  assert.deepEqual(result.disclosure.documents, [{ name: 'mrAI-application-CV.pdf', category: 'CV', transferStatus: 'CONFIRMED' }]);
   assert.deepEqual(result.disclosure.fields.personalInformation, []);
   assert.equal(calls.filter(call => call.url.endsWith('/uploads')).length, 1);
 });
