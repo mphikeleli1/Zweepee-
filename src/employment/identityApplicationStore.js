@@ -92,12 +92,26 @@ export async function listIdentityApplications({ db, identityId, limit = 20 } = 
  * This function intentionally has no candidateConfirmed/helperConfirmed flag.
  */
 export async function issueIdentityApplicationApprovalChallenge({
-  db, identityId, applicationId, challengeToken, authenticatedAt, now = Date.now(), ttlMs = 5 * 60 * 1000
+  db, identityId, applicationId, challengeToken, candidateAuthAssertion,
+  verifyCandidateAuthentication, now = Date.now(), ttlMs = 5 * 60 * 1000
 } = {}) {
   if (!db) return { success: false, status: 'DECLARED_GAP' };
   if (!identityPattern.test(String(identityId || '')) || !String(applicationId || '').trim() ||
       typeof challengeToken !== 'string' || challengeToken.length < 24 ||
-      !Number.isFinite(authenticatedAt) || authenticatedAt > now || now - authenticatedAt > 2 * 60 * 1000) {
+      typeof verifyCandidateAuthentication !== 'function' || !candidateAuthAssertion) {
+    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
+  }
+  // Authentication is verified by the trusted channel/session layer, not by
+  // caller-supplied booleans, timestamps, helper claims or WhatsApp possession.
+  let authentication;
+  try {
+    authentication = await verifyCandidateAuthentication({ identityId, assertion: candidateAuthAssertion, now });
+  } catch {
+    return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
+  }
+  const authenticatedAt = Number(authentication?.authenticatedAt);
+  if (authentication?.verified !== true || !Number.isFinite(authenticatedAt) ||
+      authenticatedAt > now || now - authenticatedAt > 2 * 60 * 1000) {
     return { success: false, status: 'INVALID_CANDIDATE_AUTHENTICATION' };
   }
   if (!await activeIdentity(db, identityId)) return { success: false, status: 'CANDIDATE_NOT_FOUND' };
