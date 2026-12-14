@@ -1,3 +1,19 @@
+/**
+ * Make feed health visible to the durable scheduler. Collectors intentionally
+ * return structured failures so one provider cannot stop other feeds; the
+ * scheduler must not record those outcomes as a successful refresh.
+ */
+export function assertEmploymentFeedResult(feedName, result) {
+  if (!result || result.success !== true) {
+    const status = String(result?.status || 'FEED_FAILED').slice(0, 100);
+    throw new Error(`EMPLOYMENT_FEED_${feedName}_${status}`);
+  }
+  if (Array.isArray(result.errors) && result.errors.length > 0) {
+    throw new Error(`EMPLOYMENT_FEED_${feedName}_PARTIAL_FAILURE_${result.errors.length}`);
+  }
+  return result;
+}
+
 import { parseDpsaAnnexureText } from './dpsaVacancyParser.js';
 /**
  * South African vacancy feed ingestion.
