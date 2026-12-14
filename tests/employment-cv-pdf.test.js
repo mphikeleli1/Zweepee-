@@ -1442,3 +1442,35 @@ test('leisure, outdoor and entertainment roles remain separate from unrelated ho
   const entertainment = getWorkHistoryQuestions({ data: { targetRole: 'Theatre Production Manager' } }).map(item => item.field);
   assert.ok(entertainment.includes('entertainmentFormat'));
 });
+
+
+test('fashion, beauty, personal care, automotive, animal, home and garden roles use dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Fashion Buyer', required: ['fashionSector', 'fashionRole', 'fashionRange', 'fashionSourcing', 'fashionMerchandising'] },
+    { role: 'Beauty Therapist', required: ['beautySetting', 'beautyRole', 'beautyTreatments', 'beautyHygiene', 'beautyContraindications', 'beautyTraining'] },
+    { role: 'Hairdresser', required: ['personalCareSetting', 'personalCareRole', 'personalCareServices', 'personalCareHygiene'] },
+    { role: 'Automotive Mechanic', required: ['automotiveSector', 'automotiveRole', 'automotiveDiagnostics', 'automotiveWork', 'automotiveSafety', 'tradeSpecialism'] },
+    { role: 'Veterinary Nurse', required: ['animalSetting', 'animalRole', 'animalCare', 'animalHealth', 'animalWelfare'] },
+    { role: 'Interior Designer', required: ['homeSector', 'homeRole', 'homeAssessment', 'homePlanning', 'homeMaterials'] },
+    { role: 'Landscaper', required: ['gardenSetting', 'gardenRole', 'gardenPlants', 'gardenTasks', 'gardenEquipment'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('automotive, home and garden specialist paths combine with relevant technical trades where appropriate', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const mechanic = getWorkHistoryQuestions({ data: { targetRole: 'Automotive Mechanic' } }).map(item => item.field);
+  assert.ok(mechanic.includes('automotiveSector'));
+  assert.ok(mechanic.includes('tradeSpecialism'));
+  const handyman = getWorkHistoryQuestions({ data: { targetRole: 'Home Maintenance Handyman' } }).map(item => item.field);
+  assert.ok(handyman.includes('homeSector'));
+  assert.ok(handyman.includes('tradeSpecialism'));
+  const horticulturist = getWorkHistoryQuestions({ data: { targetRole: 'Horticulturist' } }).map(item => item.field);
+  assert.ok(horticulturist.includes('gardenSetting'));
+  assert.ok(horticulturist.includes('agricultureSpecialism'));
+});
