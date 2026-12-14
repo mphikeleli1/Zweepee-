@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDpsaAnnexureText } from '../src/employment/dpsaVacancyParser.js';
+import { parseDpsaAnnexureText, promoteDpsaVacancyDrafts } from '../src/employment/dpsaVacancyParser.js';
 
 const sample = `DEPARTMENT OF AGRICULTURE (DOA)
 CLOSING DATE : 21 December 2026 at 16:00
@@ -76,4 +76,97 @@ DUTIES: Filing and reception support.`, {
 
 test('DPSA parser returns no drafts when no post heading exists', () => {
   assert.deepEqual(parseDpsaAnnexureText(`DEPARTMENT OF HEALTH\nCLOSING DATE: 30 December 2026`), []);
+});
+
+
+test('DPSA promotion creates an active source-verified vacancy only after exact evidence checks', async () => {
+  const draft = parseDpsaAnnexureText(sample, {
+    documentId: 'dpsa_agriculture_44',
+    circular: '44-2026',
+    postingDate: '4 December 2026',
+    departmentOrProvince: 'Agriculture',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/a.pdf'
+  })[0];
+  const key = 'employment:dpsa:draft:' + draft.vacancyId;
+  const values = new Map([[key, JSON.stringify(draft)]]);
+  const kv = {
+    list: async () => ({ keys: [{ name: key }] }),
+    get: async (name) => values.get(name) || null,
+    put: async (name, value) => values.set(name, value)
+  };
+  let inserted = null;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            run: async () => {
+              inserted = { sql, args };
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const now = Date.UTC(2026, 11, 14);
+  const result = await promoteDpsaVacancyDrafts(db, kv, { now });
+  assert.equal(result.examined, 1);
+  assert.equal(result.promoted, 1);
+  assert.match(inserted.sql, /INSERT OR IGNORE INTO employment_vacancies/);
+  assert.equal(inserted.args[1], 'DEPUTY DIRECTOR: ADMINISTRATION SUPPORT');
+  assert.equal(inserted.args[2], 'Department of AGRICULTURE');
+  assert.equal(inserted.args[3], 'Gauteng: Pretoria');
+  assert.equal(inserted.args[5], 93229200);
+  assert.equal(inserted.args[6], 93229200);
+  assert.equal(inserted.args[7], draft.sourceUrl);
+  assert.equal(inserted.args[8], '3/3/1/113/2026');
+  const raw = JSON.parse(inserted.args[11]);
+  assert.equal(raw.source, 'OFFICIAL_DPSA');
+  assert.equal(raw.z83Required, true);
+  assert.match(raw.applicationInstructions, /DDASrecruit113@nda.gov.za/);
+  const promoted = JSON.parse(values.get(key));
+  assert.equal(promoted.status, 'PROMOTED');
+  assert.equal(promoted.sourceVerified, true);
+});
+
+test('DPSA promotion expires closed posts and never inserts them into matching', async () => {
+  const draft = parseDpsaAnnexureText(sample, {
+    documentId: 'dpsa_agriculture_closed',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/a.pdf'
+  })[0];
+  const key = 'employment:dpsa:draft:' + draft.vacancyId;
+  const values = new Map([[key, JSON.stringify(draft)]]);
+  const kv = {
+    list: async () => ({ keys: [{ name: key }] }),
+    get: async (name) => values.get(name) || null,
+    put: async (name, value) => values.set(name, value)
+  };
+  let insertCalls = 0;
+  const db = { prepare: () => ({ bind: () => ({ run: async () => { insertCalls++; return { meta: { changes: 1 } }; } }) }) };
+  const result = await promoteDpsaVacancyDrafts(db, kv, { now: Date.UTC(2027, 0, 1) });
+  assert.equal(result.expired, 1);
+  assert.equal(result.promoted, 0);
+  assert.equal(insertCalls, 0);
+  assert.equal(JSON.parse(values.get(key)).status, 'EXPIRED');
+});
+
+test('DPSA promotion rejects drafts with a non-official source URL', async () => {
+  const draft = parseDpsaAnnexureText(sample, {
+    documentId: 'dpsa_bad_source',
+    documentUrl: 'https://example.com/a.pdf'
+  })[0];
+  const key = 'employment:dpsa:draft:' + draft.vacancyId;
+  const values = new Map([[key, JSON.stringify(draft)]]);
+  const kv = {
+    list: async () => ({ keys: [{ name: key }] }),
+    get: async (name) => values.get(name) || null,
+    put: async (name, value) => values.set(name, value)
+  };
+  let insertCalls = 0;
+  const db = { prepare: () => ({ bind: () => ({ run: async () => { insertCalls++; return { meta: { changes: 1 }; } }) }) };
+  const result = await promoteDpsaVacancyDrafts(db, kv, { now: Date.UTC(2026, 11, 14) });
+  assert.equal(result.promoted, 0);
+  assert.equal(insertCalls, 0);
+  assert.equal(JSON.parse(values.get(key)).validationStatus, 'SOURCE_EVIDENCE_OR_DESTINATION_INCOMPLETE');
 });
