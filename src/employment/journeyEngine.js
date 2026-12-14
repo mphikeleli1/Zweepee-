@@ -6,6 +6,7 @@
  * then tracks provider-confirmed outcomes. It never reports a queued item as sent.
  */
 import { AgentSelfAwareness } from '../agents/selfAwareness.js';
+import { rankEmploymentVacanciesWithAI } from './intelligence.js';
 
 const now = () => Date.now();
 // Public Lever boards refresh every six hours. If the source has not been
@@ -87,6 +88,7 @@ export class EmploymentJourneyEngine {
     this.employerOutreachAdapter = adapters.employerOutreach || null;
     this.applicationAdapter = adapters.application || null;
     this.selfAwareness = adapters.selfAwareness || new AgentSelfAwareness(db);
+    this.aiEnv = adapters.aiEnv || null;
   }
 
   /**
@@ -705,13 +707,11 @@ export class EmploymentJourneyEngine {
     ].filter(Boolean).join(' ')).filter((term) => !roleTerms.includes(term));
     const locationText = normalise(String(profile.locationAndTransport || '').split(';')[0]);
     const locationTerms = words(locationText);
-    const ranked = (result.results || []).map((vacancy) => {
+    const scored = (result.results || []).map((vacancy) => {
       const titleText = normalise(vacancy.title);
       const descriptionText = normalise(vacancy.description || '');
       const roleText = `${titleText} ${descriptionText}`;
       const locationValue = normalise(vacancy.location);
-      // Prefer exact token/phrase boundaries: "car" must not match "career",
-      // and generic words such as "work" must not inflate a candidate's score.
       const locationMatch = !locationText || containsTerm(locationValue, locationText) ||
         locationTerms.some((term) => containsTerm(locationValue, term));
       const directPhraseMatch = [...rolePhrases].some((phrase) => phrase.length > 3 &&
@@ -723,13 +723,64 @@ export class EmploymentJourneyEngine {
       const roleScore = (directPhraseMatch ? 5 : 0) + directTermMatches * 2 +
         synonymMatches * 3 + Math.min(skillMatches, 4);
       return { vacancy, roleScore, locationMatch, directPhraseMatch, skillMatches };
-    }).filter((item) => item.roleScore > 0 && item.locationMatch &&
-      candidateMeetsDeclaredVacancyRequirements(profile, item.vacancy))
-      .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0))
-      .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+    }).filter((item) => item.locationMatch &&
+      candidateMeetsDeclaredVacancyRequirements(profile, item.vacancy));
+    const byRole = [...scored].filter((item) => item.roleScore > 0)
+      .sort((a, b) => b.roleScore - a.roleScore || Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0));
+    const fallbackRanked = byRole.slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+
+    // AI sees a bounded, diverse shortlist: deterministic role matches plus
+    // recent vacancies that may fit through transferable skills despite title
+    // or wording differences. Location and explicit eligibility filters have
+    // already run and remain authoritative.
+    let semanticRankings = null;
+    if (this.aiEnv && scored.length) {
+      const roleIds = new Set(byRole.slice(0, 20).map((item) => item.vacancy.vacancy_id));
+      const recent = [...scored].sort((a, b) =>
+        Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0)).slice(0, 30);
+      const shortlist = [...scored.filter((item) => roleIds.has(item.vacancy.vacancy_id)), ...recent]
+        .filter((item, index, all) => all.findIndex((other) => other.vacancy.vacancy_id === item.vacancy.vacancy_id) === index)
+        .slice(0, 50).map((item) => item.vacancy);
+      const ai = await rankEmploymentVacanciesWithAI(this.aiEnv, profile, shortlist);
+      if (ai.success) semanticRankings = ai.rankings;
+    }
+
+    if (semanticRankings?.length) {
+      const byId = new Map(scored.map((item) => [item.vacancy.vacancy_id, item]));
+      const aiById = new Map(semanticRankings.map((item) => [item.vacancyId, item]));
+      const semantic = semanticRankings.map((item) => ({
+        ...byId.get(item.vacancyId),
+        aiMatch: item
+      })).filter((item) => item.vacancy);
+      // Preserve direct deterministic matches when the model omits them, but
+      // let evidence-grounded transferable matches compete on the same list.
+      const included = new Set(semantic.map((item) => item.vacancy.vacancy_id));
+      for (const item of fallbackRanked) {
+        if (semantic.length >= Math.max(1, Math.min(50, Number(limit) || 20))) break;
+        if (!included.has(item.vacancy.vacancy_id)) {
+          semantic.push({ ...item, aiMatch: null });
+          included.add(item.vacancy.vacancy_id);
+        }
+      }
+      semantic.sort((a, b) =>
+        (Number(b.aiMatch?.score) || 0) - (Number(a.aiMatch?.score) || 0) ||
+        b.roleScore - a.roleScore ||
+        Number(b.vacancy.posted_at || 0) - Number(a.vacancy.posted_at || 0));
+      return {
+        success: true,
+        vacancies: semantic.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((item) => ({
+          ...item.vacancy,
+          matchScore: item.aiMatch ? item.aiMatch.score : item.roleScore,
+          matchEvidence: item.aiMatch
+            ? { type: item.aiMatch.kind, reason: item.aiMatch.reason, evidence: item.aiMatch.evidence }
+            : { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
+        }))
+      };
+    }
+
     return {
       success: true,
-      vacancies: ranked.map((item) => ({
+      vacancies: fallbackRanked.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((item) => ({
         ...item.vacancy, matchScore: item.roleScore,
         matchEvidence: { rolePhrase: item.directPhraseMatch, relevantSkillTerms: item.skillMatches }
       }))
