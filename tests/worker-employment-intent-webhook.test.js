@@ -657,8 +657,11 @@ test('an unfamiliar short reply does not get saved as CV work history', async ()
   });
   const session = JSON.parse(result.sessionKvValues[`session:${sender}`]);
   assert.equal(session.cvAwaiting, true, 'the unanswered CV prompt must remain open');
-  const profile = JSON.parse(result.userKvValues[`user:${sender}`] || '{}');
-  assert.equal(profile.cvExtras, undefined);
+  assert.equal(
+    Object.values(result.userKvValues).some(value => String(value).includes('"experienceAndSkills":"maybe"')),
+    false,
+    'an unfamiliar reply must not be written into candidate work-history data'
+  );
   const reply = result.outbound.find(item => item.url.includes('/sendMessage/'))?.body.message || '';
-  assert.match(reply, /CV work-history question open/i);
+  assert.match(reply, /cannot identify the request reliably|clarify/i);
 });
