@@ -872,14 +872,15 @@ export class EmploymentJourneyEngine {
     // A candidate may report completing an external application only after
     // explicitly approving this exact vacancy. Discovery or a pending pack is
     // never enough. The transition is atomic to prevent racing the dispatcher.
-    if (row.status !== 'QUEUED' || row.approval_status !== 'APPROVED') {
+    if (row.status !== 'AWAITING_CANDIDATE_EXTERNAL_SUBMISSION' || row.approval_status !== 'APPROVED') {
       return { success: false, status: 'NOT_REPORTABLE', currentStatus: row.status };
     }
     const timestamp = now();
     const updated = await this.db.prepare(`
       UPDATE employment_applications SET status='CANDIDATE_REPORTED_SUBMITTED',
         submission_channel='CANDIDATE_EXTERNAL', submitted_at=?, updated_at=?
-      WHERE application_id=? AND status='QUEUED' AND approval_status='APPROVED'
+      WHERE application_id=? AND status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION'
+        AND approval_status='APPROVED'
     `).bind(timestamp, timestamp, row.application_id).run();
     if (Number(updated.meta?.changes || 0) !== 1) {
       return { success: false, status: 'NOT_REPORTABLE', currentStatus: 'APPLICATION_STATE_CHANGED' };
@@ -1116,6 +1117,36 @@ export class EmploymentJourneyEngine {
           ).run();
         }
         result.applicationsSubmitted++;
+      } else if (submitted?.status === 'EXTERNAL_APPLICATION_REQUIRED' && submitted.externalUrl) {
+        // Public vacancy discovery does not imply ATS submission access. Keep
+        // the approved application alive and give the candidate a direct,
+        // honest hand-off instead of recording a false submission failure.
+        const waitingAt = now();
+        const waiting = await this.db.prepare(`
+          UPDATE employment_applications
+          SET status='AWAITING_CANDIDATE_EXTERNAL_SUBMISSION', updated_at=?
+          WHERE application_id=? AND status='SUBMITTING' AND approval_status='APPROVED'
+        `).bind(waitingAt, row.application_id).run();
+        if (Number(waiting.meta?.changes || 0) === 1) {
+          await this.recordApplicationEvent(
+            row.application_id,
+            'EXTERNAL_APPLICATION_ACTION_REQUIRED',
+            'No authorised employer ATS connection is available. Candidate was given the employer application link; no application was submitted by mrAI.',
+            submitted.externalUrl
+          );
+          if (notifyCandidate) {
+            await this.db.prepare(`
+              INSERT INTO employment_candidate_notifications
+                (notification_id, application_id, candidate_id, notification_type, message_text, status, created_at, updated_at)
+              VALUES (?, ?, ?, 'EXTERNAL_APPLICATION_ACTION_REQUIRED', ?, 'QUEUED', ?, ?)
+            `).bind(
+              id('candidate_notification'), row.application_id, row.candidate_id,
+              `Your reviewed application for ${row.title} at ${row.company_name} is ready. This employer's portal is not connected to mrAI, so I cannot submit it directly. Please complete it here: ${submitted.externalUrl}\\n\\nWhen finished, reply *APPLIED ${row.application_ref}*. I will record that you reported submitting it; it will not be labelled as independently verified.`,
+              waitingAt, waitingAt
+            ).run();
+          }
+        }
+        result.applicationsAwaitingExternalAction = (result.applicationsAwaitingExternalAction || 0) + 1;
       } else if (submitted?.uncertain === true) {
         // Provider may have accepted the request but the response was lost.
         // Remove it from the automatic queue to prevent duplicate applications.
