@@ -33,7 +33,7 @@ import { A2ACommerceEngine } from './trust/a2aCommerce.js';
 import { RecruitmentContractEngine } from './employment/msaContract.js';
 import { transcribeVoiceNote } from './voice.js';
 import { startKrosAiOutboundCall } from './voiceCalling/krosai.js';
-import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
+import { SouthAfricanVacancyFeed, OfficialDpsaDocumentFeed, extractOfficialDpsaDocuments, AdzunaSouthAfricaFeed, LeverPublicVacancyFeed, GreenhousePublicVacancyFeed, selectAdzunaSearchTerms } from './employment/vacancyFeeds.js';
 import { EmploymentJourneyEngine } from './employment/journeyEngine.js';
 import { JobSeekerOnboardingEngine, getJobSeekerCurrentQuestion, getJobSeekerAnswerContract, isDeterministicJobSearchRequest, isAcademicCvUpdateCommand, isWorkHistoryInterviewCommand, getWorkHistoryInterviewQuestion, isEducationUpdateCommand, shouldAskForExistingCv, getReturningCandidateStep, getJobSearchTargetRole } from './employment/jobOnboarding.js';
 import { createUniversalExecutionRuntime } from './execution/runtime.js';
@@ -3632,8 +3632,12 @@ export default {
       work: async () => {
         const collector = new OfficialDpsaDocumentFeed();
         const result = await collector.collect(env?.SESSIONS_KV, { maxCirculars: 3, maxDocuments: 120 });
-        console.log('[employment:dpsa-document-index]', JSON.stringify(result));
-        return result;
+        const extraction = await extractOfficialDpsaDocuments(env?.SESSIONS_KV, env?.AI, fetch, {
+          limit: 5, maxBytes: 12 * 1024 * 1024, maxTextChars: 400000
+        });
+        const combined = { discovery: result, extraction };
+        console.log('[employment:dpsa-document-index]', JSON.stringify(combined));
+        return combined;
       }
     });
     tasks.push(official_dpsa_documentsTask);
