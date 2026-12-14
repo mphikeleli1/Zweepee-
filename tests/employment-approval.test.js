@@ -1596,3 +1596,27 @@ test('candidate journey flags a submission stuck beyond fifteen minutes without 
   assert.equal(result.applications[0].submissionDelayed, true);
   assert.equal(result.applications[1].submissionDelayed, false);
 });
+
+
+test('declining an application cannot overwrite a concurrent candidate approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          statements.push({ sql, args });
+          return {
+            first: async () => ({ application_id: 'app_race', status: 'AWAITING_APPROVAL' }),
+            run: async () => ({ meta: { changes: 0 } })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.declineApplication('27820000015', 'MR-RACE');
+  assert.deepEqual(result, { success: false, status: 'APPLICATION_STATE_CHANGED' });
+  const update = statements.find(entry => entry.sql.includes("SET status='DECLINED'"));
+  assert.ok(update.sql.includes("status='AWAITING_APPROVAL' AND approval_status='PENDING'"));
+  assert.equal(statements.some(entry => entry.sql.includes('INSERT INTO employment_application_events')), false);
+});
