@@ -133,7 +133,7 @@ test('Lever adapter does not submit when required employer form answers are miss
       }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.status, 'LEVER_REQUIRED_ANSWERS_MISSING');
   assert.deepEqual(result.missing, ['Work authorisation']);
   assert.equal(posts, 0);
@@ -154,7 +154,7 @@ test('Lever adapter marks ambiguous network outcome uncertain to prevent automat
     }
     throw new Error('connection lost after request');
   });
-  const result = await adapter.submitApplication({ vacancy, candidate });
+  const result = await adapter.submitApplication({ vacancy, candidate: approvedCandidate });
   assert.equal(result.uncertain, true);
   assert.equal(result.status, 'LEVER_SUBMISSION_UNCERTAIN');
   assert.equal(calls, 2);
