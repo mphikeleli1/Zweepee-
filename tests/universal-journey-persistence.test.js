@@ -45,7 +45,9 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
     pendingDocumentIntake: { objectKey: 'resume/cv.pdf', fileName: 'cv.pdf' },
     pendingCvProfileDraft: { fields: { education: 'Diploma' } },
     pendingPublicRestaurantBrand: 'kfc',
-    pendingCompositeText: 'hotel and liquor request awaiting age verification'
+    pendingCompositeText: 'hotel and liquor request awaiting age verification',
+    pendingApplicationPack: { applicationRef: 'MR-APP-101', vacancySnapshot: { title: 'Drone Specialist Pilot', company: 'Example Aviation' } },
+    jobSearchVacancies: [{ vacancy_id: 'VAC-101', title: 'Drone Specialist Pilot', company_name: 'Example Aviation' }]
   };
 
   await original.saveSession(session.waId, session);
@@ -68,7 +70,9 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
     'pendingDocumentIntake',
     'pendingCvProfileDraft',
     'pendingPublicRestaurantBrand',
-    'pendingCompositeText'
+    'pendingCompositeText',
+    'pendingApplicationPack',
+    'jobSearchVacancies'
   ]) {
     assert.deepEqual(restored[key], session[key], key + ' should survive D1 restore');
   }
