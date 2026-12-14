@@ -47,7 +47,10 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
   };
   const db = {
     prepare() {
-      return { bind() { return { first: async () => row }; } };
+      return { bind() { return {
+        first: async () => row,
+        run: async () => ({ success: true, meta: { changes: 1 } })
+      }; } };
     }
   };
   const kv = {
@@ -68,5 +71,47 @@ test('WhatsApp ignores a reference command when no portal handoff is pending', a
   const engine = new WhatsAppSessionEngine(kv, null, null, null, {});
   const result = await engine.handleIncomingMessage('27820000000', 'SUBMITTED: made-up-reference');
   assert.ok(result);
+  assert.equal(result.execution, undefined);
+});
+
+
+test('an unrelated message cannot bypass a real pending authority approval checkpoint', async () => {
+  let saved;
+  const kv = {
+    get: async () => JSON.stringify({
+      pendingAgentExecution: {
+        executionId: 'exec_portal_gate',
+        destinationId: 'SARS',
+        status: 'AWAITING_USER_APPROVAL'
+      }
+    }),
+    put: async (_key, value) => { saved = JSON.parse(value); }
+  };
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => ({ meta: { changes: 1 } }) }; } }; } };
+  const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'Find me a drone specialist pilot job');
+  assert.match(result.text, /awaiting your decision/i);
+  assert.match(result.text, /SUBMIT/);
+  assert.equal(result.execution, undefined);
+  assert.equal(saved, undefined, 'the approval checkpoint is not cleared or rewritten');
+});
+
+test('CANCEL clears a pending authority approval without submitting anything', async () => {
+  let saved;
+  const kv = {
+    get: async () => JSON.stringify({
+      pendingAgentExecution: {
+        executionId: 'exec_portal_cancel',
+        destinationId: 'SARS',
+        status: 'AWAITING_USER_APPROVAL'
+      }
+    }),
+    put: async (_key, value) => { saved = JSON.parse(value); }
+  };
+  const db = { prepare() { return { bind() { return { first: async () => null, run: async () => ({ meta: { changes: 1 } }) }; } }; } };
+  const engine = new WhatsAppSessionEngine(kv, null, null, db, {});
+  const result = await engine.handleIncomingMessage('27820000000', 'CANCEL');
+  assert.match(result.text, /approval cancelled/i);
+  assert.equal(saved.pendingAgentExecution, undefined);
   assert.equal(result.execution, undefined);
 });

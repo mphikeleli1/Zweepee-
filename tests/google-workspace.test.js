@@ -21,7 +21,10 @@ function mockGoogleFetch() {
     }
     let payload = {};
     if (String(url).includes('/messages/send')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
-    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1' };
+    else if (String(url).includes('/messages/gmail-message-1')) payload = { id:'gmail-message-1', threadId:'gmail-thread-1', labelIds: options.testLabels || ['SENT'] };
+    else if (String(url).includes('/messages/archive-me/modify') || String(url).includes('/messages/trash-me/trash')) payload = { id:'ok' };
+    else if (String(url).includes('/messages/archive-me?') ) payload = { id:'archive-me', labelIds:['IMPORTANT'] };
+    else if (String(url).includes('/messages/trash-me?') ) payload = { id:'trash-me', labelIds:['TRASH'] };
     else if (String(url).includes('/calendar/v3/calendars/primary/events') && options.method === 'POST') payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/calendar/v3/calendars/primary/events/event-1')) payload = { id:'event-1', htmlLink:'https://calendar.google.com/event?eid=event-1' };
     else if (String(url).includes('/docs/v1/documents') && options.method === 'POST' && !String(url).includes(':batchUpdate')) payload = { documentId:'doc-1', title:'CV' };
@@ -95,7 +98,9 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
           {name:'From',value:'accounts@example.com'},
           {name:'To',value:'b@example.com'},
           {name:'Subject',value:'December invoice'},
-          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'}
+          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'},
+          {name:'Message-ID',value:'<invoice-123@example.com>'},
+          {name:'References',value:'<prior-123@example.com>'}
         ],mimeType:'multipart/alternative',parts:[
           {mimeType:'text/plain',body:{data:btoa('Please see the invoice attached.')}},
           {mimeType:'application/pdf',filename:'invoice.pdf',body:{attachmentId:'att-1'}}
@@ -113,6 +118,8 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
   assert.match(calls[0].url,/q=from%3Aaccounts%40example.com/);
   const message = await adapter.getGmailMessage({userId:'27820000000',email:'b@example.com',messageId:'inbox-1'});
   assert.equal(message.body,'Please see the invoice attached.');
+  assert.equal(message.rfc822MessageId,'<invoice-123@example.com>');
+  assert.equal(message.references,'<prior-123@example.com>');
   assert.equal(message.attachments[0].filename,'invoice.pdf');
   assert.ok(calls.every(call => call.method === 'GET'));
 });
@@ -209,7 +216,7 @@ function whatsappEmailHarness() {
       },
       async getGmailMessage(args) {
         calls.readArgs = args;
-        return {subject:'Invoice',from:'accounts@example.com',to:'b@example.com',date:'Today',body:'Please review the invoice.',attachments:[]};
+        return {id:'inbox-1',threadId:'thread-1',subject:'Invoice',from:'Accounts <accounts@example.com>',to:'b@example.com',date:'Today',body:'Please review the invoice.',rfc822MessageId:'<original-123@example.com>',references:'<prior-123@example.com>',attachments:[]};
       },
       async listCalendarEvents(args) {
         calls.calendarArgs = args;
@@ -676,4 +683,163 @@ test('Google Drive response reader caps streamed text when Content-Length is abs
 test('Google Drive response reader preserves complete small text', async () => {
   const result = await readGoogleResponseTextLimited(new Response('verified document text'), 1024);
   assert.deepEqual(result, { text: 'verified document text', truncated: false });
+});
+
+
+test('Gmail inbox selection is parked for a new request and restored on explicit resume', async () => {
+  const { engine } = whatsappEmailHarness();
+  const inbox = await engine.handleIncomingMessage('27820000000','check my inbox');
+  assert.match(inbox.text,/Gmail/);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.gmailInboxResults,undefined);
+  assert.equal(engine.session.parkedGmailInbox.results.messages[0].id,'inbox-1');
+
+  const resumed = await engine.handleIncomingMessage('27820000000','continue inbox');
+  assert.match(resumed.text,/Gmail results are restored/i);
+  assert.equal(engine.session.gmailInboxResults.messages[0].id,'inbox-1');
+  assert.equal(engine.session.parkedGmailInbox,undefined);
+});
+
+
+test('Google email draft is parked and restored when a different task arrives', async () => {
+  const { engine } = whatsappEmailHarness();
+  const started = await engine.handleIncomingMessage('27820000000','send an email');
+  assert.match(started.text,/recipient|email address/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+
+  const newRequest = 'search drive budget';
+  engine._lastAiInterpretation = { text:newRequest, result:{ ok:true, interpretation:{
+    tasks:[{intent:'GOOGLE_DRIVE_SEARCH',confidence:0.98,evidence:newRequest}],
+    active_journey_response:{is_answer:false,is_help_request:false},
+    clarifying_question:null
+  }}};
+  await engine.handleIncomingMessage('27820000000',newRequest);
+
+  assert.equal(engine.session.universalEmailDraft,undefined);
+  assert.equal(engine.session.parkedGoogleWorkspaceDrafts.universalEmailDraft.step,'to');
+
+  const resumed = await engine.handleIncomingMessage('27820000000','continue email');
+  assert.match(resumed.text,/email draft is restored/i);
+  assert.equal(engine.session.universalEmailDraft.step,'to');
+  assert.equal(engine.session.parkedGoogleWorkspaceDrafts,undefined);
+});
+
+
+test('pending Google approval cannot be displaced by a new request', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','send an email');
+  await engine.handleIncomingMessage('27820000000','sales@example.com');
+  await engine.handleIncomingMessage('27820000000','Partnership enquiry');
+  await engine.handleIncomingMessage('27820000000','Hello from mrAI.');
+  const pendingBefore = { ...engine.session.pendingUniversalExecution };
+
+  const interrupted = await engine.handleIncomingMessage('27820000000','search drive budget');
+
+  assert.match(interrupted.text,/awaiting approval/i);
+  assert.equal(calls.execute,0);
+  assert.deepEqual(engine.session.pendingUniversalExecution,pendingBefore);
+});
+
+
+test('Gmail reply uses the selected message thread and requires explicit approval', async () => {
+  const { engine, calls } = whatsappEmailHarness();
+  await engine.handleIncomingMessage('27820000000','check my inbox');
+  const opened = await engine.handleIncomingMessage('27820000000','1');
+  assert.match(opened.text,/REPLY/);
+  const started = await engine.handleIncomingMessage('27820000000','REPLY');
+  assert.match(started.text,/Replying to/);
+  const preview = await engine.handleIncomingMessage('27820000000','Thanks, I will review the invoice today.');
+  assert.match(preview.text,/Reply preview — not sent/);
+  assert.equal(calls.preparedInput.action,'gmail.reply');
+  assert.equal(calls.preparedInput.input.message.to,'accounts@example.com');
+  assert.equal(calls.preparedInput.input.message.threadId,'thread-1');
+  assert.equal(calls.preparedInput.input.message.inReplyTo,'<original-123@example.com>');
+  assert.equal(calls.execute,0);
+  const sent = await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(sent.text,/Gmail confirms your email was sent/);
+  assert.equal(calls.execute,1);
+});
+
+test('Gmail reply adapter sends inside the original thread with reply headers', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const prepared = await adapter.prepare({
+    email:'b@example.com',
+    message:{to:'accounts@example.com',subject:'Re: Invoice',text:'Thanks.',threadId:'thread-1',inReplyTo:'<original-123@example.com>',references:'<prior-123@example.com>'}
+  },{userId:'27820000000',action:'gmail.reply'});
+  assert.equal(prepared.operation.threadId,'thread-1');
+  const raw = atob(prepared.operation.raw.replace(/-/g,'+').replace(/_/g,'/'));
+  assert.match(raw,/In-Reply-To: <original-123@example.com>/);
+  assert.match(raw,/References: <prior-123@example.com> <original-123@example.com>/);
+  const submission = await adapter.execute(prepared.operation,{userId:'27820000000',executionId:'reply-1'});
+  assert.equal(submission.action,'reply');
+  const sendCall = calls.find(call=>call.url.includes('/messages/send'));
+  assert.equal(JSON.parse(sendCall.options.body).threadId,'thread-1');
+  const verified = await adapter.verify(submission,{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(verified.verified,true);
+});
+
+
+test('Gmail archive and trash are prepared as explicit, scoped operations and verified', async () => {
+  const { fetchImpl, calls } = mockGoogleFetch();
+  const adapter = new GoogleWorkspaceAdapter({oauth:mockOAuth(),fetchImpl});
+  const archive = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'archive-me',subject:'Invoice',from:'accounts@example.com'}
+  },{userId:'27820000000',action:'gmail.archive'});
+  assert.equal(archive.preview.action,'Archive email');
+  assert.equal(calls.length,0);
+  const archived = await adapter.execute(archive.operation,{userId:'27820000000',executionId:'archive-1'});
+  assert.equal(archived.action,'archive');
+  assert.ok(calls.some(c=>c.url.includes('/messages/archive-me/modify') && JSON.parse(c.options.body).removeLabelIds.includes('INBOX')));
+  const archiveCheck = await adapter.verify({...archived,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(archiveCheck.verified,true);
+
+  const trash = await adapter.prepare({
+    email:'b@example.com',
+    message:{messageId:'trash-me',subject:'Old mail'}
+  },{userId:'27820000000',action:'gmail.trash'});
+  assert.equal(trash.preview.action,'Move email to Trash');
+  const trashed = await adapter.execute(trash.operation,{userId:'27820000000',executionId:'trash-1'});
+  assert.equal(trashed.action,'trash');
+  assert.ok(calls.some(c=>c.url.includes('/messages/trash-me/trash')));
+  const trashCheck = await adapter.verify({...trashed,provider:'gmail'},{userId:'27820000000',accountId:'b@example.com'});
+  assert.equal(trashCheck.verified,true);
+});
+
+
+test('WhatsApp Gmail archive and trash require exact preview and explicit approval', async () => {
+  const {engine,calls}=whatsappEmailHarness();
+  engine.session.selectedGmailMessage={
+    id:'mail-77',threadId:'thread-77',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Old invoice',email:'b@example.com'
+  };
+  const archive=await engine.handleIncomingMessage('27820000000','archive this email');
+  assert.match(archive.text,/Archive email — not done yet/);
+  assert.match(archive.text,/Old invoice/);
+  assert.equal(calls.preparedInput.action,'gmail.archive');
+  assert.equal(calls.execute,0);
+  const approved=await engine.handleIncomingMessage('27820000000','YES');
+  assert.match(approved.text,/confirms|verified|completed/i);
+  assert.equal(calls.execute,1);
+
+  engine.session.selectedGmailMessage={
+    id:'mail-88',threadId:'thread-88',from:'Accounts <accounts@example.com>',
+    senderAddress:'accounts@example.com',subject:'Spam invoice',email:'b@example.com'
+  };
+  const trash=await engine.handleIncomingMessage('27820000000','delete this email');
+  assert.match(trash.text,/Move email to Trash — not done yet/);
+  assert.equal(calls.preparedInput.action,'gmail.trash');
+  assert.equal(calls.execute,1);
+  await engine.handleIncomingMessage('27820000000','YES');
+  assert.equal(calls.execute,2);
 });

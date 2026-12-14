@@ -147,11 +147,32 @@ export class WhatsAppSessionEngine {
       'parkedJobOnboarding',
       'jobOnboardingActive',
       'universalEmailDraft',
-        'gmailInboxResults',
+      'parkedGoogleWorkspaceDrafts',
+      'parkedGmailInbox',
+      'gmailInboxResults',
+      'selectedGmailMessage',
       'workspaceDraft',
       'pendingUniversalExecution',
       'parkedFlow',
-      'flow'
+      'flow',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveManagementDraft',
+      'driveBrowseDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveFileResults',
+      'googleDocDraft',
+      'pendingAgentExecution',
+      'pendingDocumentIntake',
+      'pendingCvProfileDraft',
+      'pendingPublicRestaurantBrand',
+      'pendingCompositeText',
+      'pendingApplicationPack',
+      'jobSearchVacancies'
       ]) {
         if (Object.prototype.hasOwnProperty.call(durable.state, field)) {
           session[field] = durable.state[field];
@@ -181,9 +202,30 @@ export class WhatsAppSessionEngine {
       'jobOnboardingActive',
       'parkedJobOnboarding',
       'universalEmailDraft',
-        'gmailInboxResults',
+      'parkedGoogleWorkspaceDrafts',
+      'parkedGmailInbox',
+      'gmailInboxResults',
+      'selectedGmailMessage',
       'workspaceDraft',
-      'pendingUniversalExecution'
+      'pendingUniversalExecution',
+      'parkedHeavyweightJourney',
+      'parkedRestaurantMenu',
+      'restaurantMenuStep',
+      'restaurantMenuDraft',
+      'parkedDriveJourney',
+      'driveManagementDraft',
+      'driveBrowseDraft',
+      'driveFolderDraft',
+      'driveWriteDraft',
+      'driveFileResults',
+      'googleDocDraft',
+      'pendingAgentExecution',
+      'pendingDocumentIntake',
+      'pendingCvProfileDraft',
+      'pendingPublicRestaurantBrand',
+      'pendingCompositeText',
+      'pendingApplicationPack',
+      'jobSearchVacancies'
     ];
     if (durableFields.some((field) => Object.prototype.hasOwnProperty.call(session || {}, field)) && this.db) {
       // Commit the durable checkpoint first. If D1 is unavailable, do not
@@ -238,7 +280,33 @@ export class WhatsAppSessionEngine {
 
   processLegacyHeavyweightRuleBookRequest(waId, rawText, session, userProfile) {
     const incoming = String(rawText || '').trim();
-    const activeJourney = session?.heavyweightJourney;
+    let activeJourney = session?.heavyweightJourney;
+    const cachedJourneyIntent = this._lastAiInterpretation?.text === incoming && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const classifiedNewTasks = (cachedJourneyIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    const ambiguousJourneyMessage = !!cachedJourneyIntent &&
+      !cachedJourneyIntent.active_journey_response?.is_answer &&
+      !cachedJourneyIntent.active_journey_response?.is_help_request &&
+      classifiedNewTasks.length === 0;
+    // Resume a parked preparation journey only on an explicit control word.
+    // The saved answer map and question index remain untouched.
+    if (!activeJourney?.destinationId && session?.parkedHeavyweightJourney?.destinationId &&
+        /^(?:continue|resume|continue my task|resume my task)[.! ]*$/i.test(incoming)) {
+      session.heavyweightJourney = session.parkedHeavyweightJourney;
+      delete session.parkedHeavyweightJourney;
+      activeJourney = session.heavyweightJourney;
+      const guide = getHeavyweightGuide(activeJourney.destinationId);
+      const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+      if (currentStep) {
+        return {
+          type: 'HEAVYWEIGHT_GUIDE',
+          text: `Welcome back. Your ${activeJourney.destinationLabel || activeJourney.destinationId} preparation is restored.\n\n${currentStep.question}\n\nYour previous answers are saved and unchanged. Reply *CANCEL* to pause this task.`
+        };
+      }
+    }
     if (activeJourney?.destinationId) {
       if (/^(?:cancel|stop|exit|start over|restart)[.! ]*$/i.test(incoming)) {
         const taskId = activeJourney.orchestrationTaskId;
@@ -253,14 +321,34 @@ export class WhatsAppSessionEngine {
         session.heavyweightJourney = null;
         return { type: 'HEAVYWEIGHT_GUIDE', text: 'No problem. I have stopped this preparation journey. Your task is paused and can be resumed from your task list. Nothing was submitted or changed with the official provider.' };
       }
+      if (cachedJourneyIntent?.active_journey_response?.is_help_request === true) {
+        const guide = getHeavyweightGuide(activeJourney.destinationId);
+        const currentStep = guide?.steps?.[activeJourney.stepIndex || 0];
+        return { type: 'HEAVYWEIGHT_GUIDE', text: currentStep
+          ? `No problem. I will keep your preparation on this question.\n\n${currentStep.question}`
+          : 'Your preparation remains saved. Tell me what part you would like explained.' };
+      }
+      if (ambiguousJourneyMessage) {
+        return { type: 'HEAVYWEIGHT_GUIDE', text: cachedJourneyIntent.clarifying_question ||
+          'I have kept your preparation unchanged. Are you answering the current question, or asking me to start something different?' };
+      }
       const newlyDetected = resolveDestination(incoming);
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId && activeJourney.orchestrationTaskId) {
+      if ((classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) &&
+          activeJourney.orchestrationTaskId) {
         return {
           type: 'HEAVYWEIGHT_GUIDE',
           text: `You are currently working on Task ${activeJourney.orchestrationTaskId}. To protect your saved progress, reply *CANCEL* to pause this task, then choose another task number from *my tasks*. I won't switch destinations mid-task.`
         };
       }
-      if (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId) {
+      if (classifiedNewTasks.length || (newlyDetected && !newlyDetected.ambiguous && newlyDetected.id !== activeJourney.destinationId)) {
+        // A standalone Rule Book journey has no orchestration task ID to own
+        // its checkpoint. Park the complete state before routing the new request.
+        // Never discard answers or silently reinterpret the new request as an answer.
+        session.parkedHeavyweightJourney = {
+          ...activeJourney,
+          answers: { ...(activeJourney.answers || {}) },
+          pausedAt: new Date().toISOString()
+        };
         session.heavyweightJourney = null;
       } else {
         const guide = getHeavyweightGuide(activeJourney.destinationId);
@@ -2255,6 +2343,31 @@ export class WhatsAppSessionEngine {
 
   async handleIncomingMessage(waId, incomingText, buttonPayload = null, locationObj = null) {
     const rawInboundText = String(incomingText || '').trim();
+    const googleDraftResumeCommand = rawInboundText.toLowerCase().replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (!buttonPayload && ['continue email', 'resume email', 'continue workspace', 'resume workspace', 'continue google workspace', 'resume google workspace'].includes(googleDraftResumeCommand)) {
+      const resumeSession = await this.getSession(waId);
+      if (resumeSession.parkedGoogleWorkspaceDrafts &&
+          !resumeSession.universalEmailDraft && !resumeSession.workspaceDraft && !resumeSession.googleDocDraft) {
+        resumeSession.universalEmailDraft = resumeSession.parkedGoogleWorkspaceDrafts.universalEmailDraft || undefined;
+        resumeSession.workspaceDraft = resumeSession.parkedGoogleWorkspaceDrafts.workspaceDraft || undefined;
+        resumeSession.googleDocDraft = resumeSession.parkedGoogleWorkspaceDrafts.googleDocDraft || undefined;
+        delete resumeSession.parkedGoogleWorkspaceDrafts;
+        await this.saveSession(waId, resumeSession);
+        const restored = resumeSession.universalEmailDraft || resumeSession.workspaceDraft || resumeSession.googleDocDraft;
+        const label = restored.kind === 'calendar' ? 'Calendar' : (restored.kind === 'docs' || resumeSession.googleDocDraft) ? 'Docs' : 'email';
+        return { text: `Welcome back. Your Google ${label} draft is restored at the *${restored.step}* step. Your saved details are unchanged. Continue with the last question, or reply CANCEL to stop.` };
+      }
+    }
+    const gmailResumeCommand = rawInboundText.toLowerCase().replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (!buttonPayload && ['continue inbox', 'resume inbox', 'continue gmail', 'resume gmail', 'continue my inbox', 'resume my inbox', 'continue gmail search', 'resume gmail search'].includes(gmailResumeCommand)) {
+      const resumeSession = await this.getSession(waId);
+      if (resumeSession.parkedGmailInbox && !resumeSession.gmailInboxResults) {
+        resumeSession.gmailInboxResults = resumeSession.parkedGmailInbox.results;
+        delete resumeSession.parkedGmailInbox;
+        await this.saveSession(waId, resumeSession);
+        return { text: `Welcome back. Your Gmail results are restored for *${resumeSession.gmailInboxResults.email}*. Reply with a message number to open an email, or ask me to search again. Reading is read-only.` };
+      }
+    }
     if (!buttonPayload && /^(?:delete my account|erase my data|delete all my data)[.! ]*$/i.test(rawInboundText)) {
       const erasureSession = await this.getSession(waId);
       erasureSession.pendingAccountErasure = true;
@@ -2296,7 +2409,139 @@ export class WhatsAppSessionEngine {
     // Route explicit Drive commands before any conversational/AI intent handling.
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
+    // A prepared authority submission is an explicit approval checkpoint.
+    // Do not let unrelated requests fall through and consume or bypass it.
+    const pendingAuthorityCommand = String(incomingText || buttonPayload || '').trim().toUpperCase().replace(/[.!]+$/g, '').trim();
+    const isUserReportedSubmission = /^SUBMITTED:/i.test(String(incomingText || '').trim()) && String(incomingText || '').trim().length > 'SUBMITTED:'.length;
+    if (earlyDriveSession.pendingAgentExecution &&
+        !['SUBMIT', 'CANCEL', 'STATUS'].includes(pendingAuthorityCommand) &&
+        !isUserReportedSubmission) {
+      return { text: 'Your prepared submission is still awaiting your decision. Reply *SUBMIT* to approve the exact pack, *STATUS* to check its state, or *CANCEL* to withdraw the approval. Nothing has been submitted.' };
+    }
+    if (earlyDriveSession.pendingUniversalExecution &&
+        !/^(YES|APPROVE|SEND IT|NO|CANCEL|STOP)$/i.test(String(incomingText || buttonPayload || '').trim())) {
+      const pending = earlyDriveSession.pendingUniversalExecution;
+      return { text: `Your ${pending.service || 'Google Workspace'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+    }
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const gmailIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const gmailNewTasks = (gmailIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    if (earlyDriveSession.gmailInboxResults) {
+      if (gmailIntent?.active_journey_response?.is_help_request === true) {
+        return { text: 'Your Gmail inbox results are still saved. Reply with a message number to open an email, then send REPLY to respond. New emails and replies are previewed and require your YES before sending.' };
+      }
+      const gmailAmbiguous = !!gmailIntent && !gmailIntent.active_journey_response?.is_answer &&
+        !gmailIntent.active_journey_response?.is_help_request && gmailNewTasks.length === 0;
+      if (gmailAmbiguous) {
+        return { text: gmailIntent.clarifying_question ||
+          'I have kept your Gmail results unchanged. Are you selecting an email, or asking me to do something different?' };
+      }
+      if (gmailNewTasks.length > 0) {
+        earlyDriveSession.parkedGmailInbox = {
+          results: earlyDriveSession.gmailInboxResults,
+          pausedAt: new Date().toISOString()
+        };
+        delete earlyDriveSession.gmailInboxResults;
+        await this.saveSession(waId, earlyDriveSession);
+      }
+    }
+    const driveIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const driveNewTasks = (driveIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    const hasGoogleWorkspaceDraft = !!(earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.googleDocDraft);
+    if (hasGoogleWorkspaceDraft) {
+      const workspaceHelp = driveIntent?.active_journey_response?.is_help_request === true;
+      const workspaceAmbiguous = !!driveIntent && !driveIntent.active_journey_response?.is_answer &&
+        !workspaceHelp && driveNewTasks.length === 0;
+      if (workspaceHelp) {
+        const draft = earlyDriveSession.universalEmailDraft || earlyDriveSession.workspaceDraft || earlyDriveSession.googleDocDraft;
+        const prompt = draft.step === 'to' ? 'Send the recipient email address.' :
+          draft.step === 'subject' ? 'Send the email subject.' :
+          draft.step === 'body' ? 'Send the email message.' :
+          draft.kind === 'calendar' && draft.step === 'title' ? 'Send the event title.' :
+          draft.kind === 'calendar' && draft.step === 'start' ? 'Send the event start date and time.' :
+          draft.kind === 'calendar' && draft.step === 'end' ? 'Send the event end date and time.' :
+          (draft.kind === 'docs' || earlyDriveSession.googleDocDraft) && draft.step === 'title' ? 'Send the document title.' :
+          (draft.kind === 'docs' || earlyDriveSession.googleDocDraft) && draft.step === 'body' ? 'Send the document text, or reply SKIP for a blank document.' :
+          'Continue with the current Google Workspace question.';
+        return { text: 'Your Google Workspace draft is still saved.\\n\\n' + prompt + ' Reply CANCEL to stop.' };
+      }
+      if (workspaceAmbiguous) {
+        return { text: driveIntent.clarifying_question ||
+          'I have kept your Google Workspace draft unchanged. Are you answering its current question, or asking me to do something different?' };
+      }
+      if (driveNewTasks.length > 0) {
+        earlyDriveSession.parkedGoogleWorkspaceDrafts = {
+          universalEmailDraft: earlyDriveSession.universalEmailDraft || null,
+          workspaceDraft: earlyDriveSession.workspaceDraft || null,
+          googleDocDraft: earlyDriveSession.googleDocDraft || null,
+          pausedAt: new Date().toISOString()
+        };
+        delete earlyDriveSession.universalEmailDraft;
+        delete earlyDriveSession.workspaceDraft;
+        delete earlyDriveSession.googleDocDraft;
+        await this.saveSession(waId, earlyDriveSession);
+      }
+    }
+    const hasDriveJourney = !!(earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+      earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft || earlyDriveSession.driveFileResults?.files?.length);
+    if (hasDriveJourney && driveIntent?.active_journey_response?.is_help_request === true) {
+      const d = earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+        earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft;
+      const prompt = earlyDriveSession.driveManagementDraft?.step === 'select' ? 'Reply with the number of the file you want to select, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'replacement' ? 'Send the complete replacement text for the selected file, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'newName' ? 'Send the new filename, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'recipient' ? 'Send the recipient email address, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'role' ? 'Reply VIEW, COMMENT, or EDIT, or CANCEL.' :
+        earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' ? 'Reply with the number of the folder to open, or CANCEL.' :
+        earlyDriveSession.driveManagementDraft?.step === 'folderSelect' ? 'Reply with the number of the destination folder, or CANCEL.' :
+        earlyDriveSession.driveWriteDraft?.step === 'content' ? 'Send the exact text to save in the Drive file, or CANCEL.' :
+        earlyDriveSession.driveWriteDraft?.step === 'name' ? 'Send the filename, or CANCEL.' :
+        earlyDriveSession.driveFolderDraft ? 'Send the folder name, or CANCEL.' :
+        'Send the Drive filename or folder name you want to search for, or CANCEL.';
+      return { text: 'Your Google Drive task is still saved.\\n\\n' + prompt };
+    }
+    const driveAmbiguous = !!driveIntent && !driveIntent.active_journey_response?.is_answer &&
+      !driveIntent.active_journey_response?.is_help_request && driveNewTasks.length === 0;
+    if (hasDriveJourney && driveAmbiguous) {
+      return { text: driveIntent.clarifying_question ||
+        'I have kept your Google Drive task unchanged. Are you answering its current step, or asking me to do something different?' };
+    }
+    if (hasDriveJourney && driveNewTasks.length > 0) {
+      earlyDriveSession.parkedDriveJourney = {
+        driveManagementDraft: earlyDriveSession.driveManagementDraft || null,
+        driveBrowseDraft: earlyDriveSession.driveBrowseDraft || null,
+        driveFolderDraft: earlyDriveSession.driveFolderDraft || null,
+        driveWriteDraft: earlyDriveSession.driveWriteDraft || null,
+        driveFileResults: earlyDriveSession.driveFileResults || null,
+        pausedAt: new Date().toISOString()
+      };
+      delete earlyDriveSession.driveManagementDraft;
+      delete earlyDriveSession.driveBrowseDraft;
+      delete earlyDriveSession.driveFolderDraft;
+      delete earlyDriveSession.driveWriteDraft;
+      delete earlyDriveSession.driveFileResults;
+      await this.saveSession(waId, earlyDriveSession);
+    }
+    if (/^(?:continue|resume)(?: my google drive task| drive)?[.! ]*$/i.test(String(incomingText || '').trim()) &&
+        earlyDriveSession.parkedDriveJourney && !hasDriveJourney) {
+      for (const key of ['driveManagementDraft','driveBrowseDraft','driveFolderDraft','driveWriteDraft','driveFileResults']) {
+        if (earlyDriveSession.parkedDriveJourney[key]) earlyDriveSession[key] = earlyDriveSession.parkedDriveJourney[key];
+      }
+      delete earlyDriveSession.parkedDriveJourney;
+      await this.saveSession(waId, earlyDriveSession);
+      const restored = earlyDriveSession.driveManagementDraft || earlyDriveSession.driveBrowseDraft ||
+        earlyDriveSession.driveFolderDraft || earlyDriveSession.driveWriteDraft;
+      const step = restored?.step || 'selection';
+      return { text: `Welcome back. Your Google Drive task is restored at the *${step}* step. Your saved selection and details are unchanged. Reply CANCEL to stop, or continue with the last question.` };
+    }
     if (earlyDriveSession.driveBrowseDraft?.step === 'folderSelect' && /^\d{1,2}$/.test(String(incomingText || '').trim())) {
       const draft = earlyDriveSession.driveBrowseDraft;
       const folder = draft.folders?.[Number(String(incomingText).trim()) - 1];
@@ -2434,6 +2679,42 @@ export class WhatsAppSessionEngine {
     const text = (incomingText || buttonPayload || '').trim();
     const intakeSession = await this.getSession(waId);
     const normalisedMessage = String(text || '').trim();
+
+    // Universal email action: collect details, prepare an immutable preview,
+    // and send only after the user explicitly approves that exact preview.
+    if (intakeSession.pendingUniversalExecution) {
+      const pending = intakeSession.pendingUniversalExecution;
+      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
+        try {
+          const result = await this.universalExecution.service.approveAndExecute({
+            executionId: pending.id,
+            userId: waId,
+            approval: true,
+            previewVersion: pending.previewVersion
+          });
+          delete intakeSession.pendingUniversalExecution;
+          await this.saveSession(waId, intakeSession);
+          if (result.state === 'SUCCEEDED') {
+            const evidence = result.evidence || {};
+            const service = pending.service || 'Gmail';
+            const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
+            const action = pending.action || 'send email';
+            return { text: service === 'Gmail'
+              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
+              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
+          }
+          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
+        } catch (error) {
+          return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
+        }
+      }
+      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
+        delete intakeSession.pendingUniversalExecution;
+        await this.saveSession(waId, intakeSession);
+        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
+      }
+      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+    }
 
     // Google Docs creation: deterministic title collection, immutable preview,
     // and the shared explicit-approval execution path.
@@ -2800,7 +3081,14 @@ export class WhatsAppSessionEngine {
         const attachmentText = message.attachments?.length
           ? '\\n\\nAttachments: ' + message.attachments.map(item => item.filename).join(', ')
           : '';
-        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nThis was read-only. Nothing was changed in Gmail.` };
+        const senderAddress = String(message.from || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || '';
+        intakeSession.selectedGmailMessage = {
+          id:message.id, threadId:message.threadId, from:message.from, senderAddress,
+          subject:message.subject, rfc822MessageId:message.rfc822MessageId,
+          references:message.references || '', email:gmailInboxSelection.email
+        };
+        await this.saveSession(waId, intakeSession);
+        return { text: `✉️ *${message.subject}*\\nFrom: ${message.from}\\nTo: ${message.to}\\nDate: ${message.date}\\n\\n${String(message.body || message.snippet || '').slice(0,5000)}${attachmentText}\\n\\nReply *REPLY* to respond to this email. You can also ask me to compose a new email.` };
       } catch (_) {
         return { text: 'I could not open that Gmail message. Your mailbox has not been changed.' };
       }
@@ -2894,47 +3182,56 @@ export class WhatsAppSessionEngine {
         const lines = result.messages.map((item,index) =>
           `${index+1}. ${item.unread ? '🔵 ' : ''}${item.subject}\\n   From: ${item.from}\\n   ${item.date}\\n   ${item.snippet}`
         );
-        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open it. Reading is read-only; nothing will be marked read, moved or deleted.` };
+        return { text: `📥 *Gmail — ${accounts[0].email}*\\n${lines.join('\\n\\n')}\\n\\nReply with a message number to open an email. Then send REPLY to respond; every outgoing email is previewed and requires your YES before sending.` };
       } catch (_) {
         return { text: 'I could not retrieve Gmail. Your mailbox has not been changed. If Google says access is missing, we will upgrade permissions without deleting the existing account connection.' };
       }
     }
 
 
-    // Universal email action: collect details, prepare an immutable preview,
-    // and send only after the user explicitly approves that exact preview.
-    if (intakeSession.pendingUniversalExecution) {
-      const pending = intakeSession.pendingUniversalExecution;
-      if (/^(YES|APPROVE|SEND IT)$/i.test(normalisedMessage)) {
-        try {
-          const result = await this.universalExecution.service.approveAndExecute({
-            executionId: pending.id,
-            userId: waId,
-            approval: true,
-            previewVersion: pending.previewVersion
-          });
-          delete intakeSession.pendingUniversalExecution;
-          await this.saveSession(waId, intakeSession);
-          if (result.state === 'SUCCEEDED') {
-            const evidence = result.evidence || {};
-            const service = pending.service || 'Gmail';
-            const reference = evidence.messageId || evidence.eventId || evidence.documentId || evidence.fileId || result.submission?.messageId || result.submission?.eventId || result.submission?.documentId || result.submission?.fileId;
-            const action = pending.action || 'send email';
-            return { text: service === 'Gmail'
-              ? `✅ Gmail confirms your email was sent.\\nMessage reference: ${reference || 'confirmed by Google'}.`
-              : `✅ ${service} confirms: ${action} completed.\\nReference: ${reference || 'confirmed by Google'}.` };
-          }
-          return { text: '⚠️ Google has not provided enough evidence to confirm the result. I will not resend automatically because that could create a duplicate. I have kept the execution record for reconciliation.' };
-        } catch (error) {
-          return { text: 'I could not complete that approved action safely. No success has been claimed. Please check the execution again before attempting another send.' };
-        }
+
+    const gmailSelectedAction = normalisedMessage.toLowerCase().replace(/[.!]+$/g, '').trim();
+    if (intakeSession.selectedGmailMessage &&
+        /^(?:archive|archive this email|archive this message|move this email to archive|trash|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.id || !selected.email || !this.universalExecution?.service) {
+        return {text:'I cannot safely change this email because its Gmail message reference is missing. Nothing was changed.'};
       }
-      if (/^(NO|CANCEL|STOP)$/i.test(normalisedMessage)) {
-        delete intakeSession.pendingUniversalExecution;
-        await this.saveSession(waId, intakeSession);
-        return { text: `Cancelled. ${pending.service || 'Google Workspace'} action was not performed; nothing was changed.` };
+      const action = /^(?:trash|delete|delete this email|delete this message|move this email to trash)$/.test(gmailSelectedAction)
+        ? 'gmail.trash' : 'gmail.archive';
+      try {
+        const prepared = await this.universalExecution.service.prepare({
+          userId:waId, provider:'google-workspace', domain:'email', action,
+          accountId:selected.email,
+          input:{email:selected.email,message:{
+            messageId:selected.id,subject:selected.subject,from:selected.from
+          }}
+        });
+        intakeSession.pendingUniversalExecution = {
+          id:prepared.id, previewVersion:prepared.previewVersion
+        };
+        await this.saveSession(waId,intakeSession);
+        return {text: action === 'gmail.trash'
+          ? `🗑️ *Move email to Trash — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to move this exact email to Trash, or *NO* to cancel.`
+          : `📥 *Archive email — not done yet*\\n\\nFrom: ${selected.from}\\nSubject: ${selected.subject}\\n\\nReply *YES* to archive this exact email, or *NO* to cancel.`};
+      } catch (_) {
+        return {text:'I could not prepare that Gmail action. Your mailbox has not been changed.'};
       }
-      return { text: `Your ${pending.service || 'email'} action is awaiting approval. Reply *YES* to perform exactly the preview shown, or *NO* to cancel.` };
+    }
+
+    if (/^(?:reply|respond)(?: to this email)?[.! ]*$/i.test(normalisedMessage) && intakeSession.selectedGmailMessage) {
+      const selected = intakeSession.selectedGmailMessage;
+      if (!selected.senderAddress || !selected.rfc822MessageId || !selected.threadId) {
+        return { text:'I cannot safely reply because Gmail did not provide the original sender or message/thread reference. Nothing was sent.' };
+      }
+      intakeSession.universalEmailDraft = {
+        mode:'reply', step:'body', to:selected.senderAddress,
+        subject:/^re:/i.test(selected.subject) ? selected.subject : 'Re: ' + selected.subject,
+        accountEmail:selected.email, messageId:selected.id, threadId:selected.threadId,
+        rfc822MessageId:selected.rfc822MessageId, references:selected.references || ''
+      };
+      await this.saveSession(waId,intakeSession);
+      return { text:`Replying to *${selected.from}* about *${selected.subject}*. Send the reply text. I will show you the exact message before sending.` };
     }
 
     if (intakeSession.universalEmailDraft) {
@@ -2958,15 +3255,19 @@ export class WhatsAppSessionEngine {
       }
       if (draft.step === 'body') {
         try {
+          const isReply = draft.mode === 'reply';
           const prepared = await this.universalExecution.service.prepare({
             userId: waId,
             provider: 'google-workspace',
             domain: 'email',
-            action: 'gmail.send',
+            action: isReply ? 'gmail.reply' : 'gmail.send',
             accountId: draft.accountEmail,
             input: {
               email: draft.accountEmail,
-              message: { to: draft.to, subject: draft.subject, text: normalisedMessage }
+              message: isReply
+                ? { to:draft.to, subject:draft.subject, text:normalisedMessage,
+                    threadId:draft.threadId, inReplyTo:draft.rfc822MessageId, references:draft.references }
+                : { to: draft.to, subject: draft.subject, text: normalisedMessage }
             }
           });
           intakeSession.pendingUniversalExecution = {
@@ -2976,7 +3277,9 @@ export class WhatsAppSessionEngine {
           delete intakeSession.universalEmailDraft;
           await this.saveSession(waId, intakeSession);
           return {
-            text: `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
+            text: isReply
+              ? `↩️ *Reply preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact reply, or *NO* to cancel.`
+              : `✉️ *Email preview — not sent*\\n\\nFrom: ${draft.accountEmail}\\nTo: ${draft.to}\\nSubject: ${draft.subject}\\n\\n${normalisedMessage}\\n\\nReply *YES* to send this exact email, or *NO* to cancel.`
           };
         } catch (error) {
           return { text: 'I could not prepare that email. Please check the recipient address and try again. Nothing was sent.' };
@@ -3363,6 +3666,60 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
+    if (!buttonPayload) {
+      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
+      if (dec) {
+        if (dec.approved) {
+          if (dec.payload.action === 'PLACE_PHONE_CALL') {
+            return {
+              text: 'Approval received. I am submitting your phone-call request now.',
+              phoneCall: {
+                toNumber: dec.payload.to,
+                purpose: dec.payload.text,
+                actionId: dec.payload.actionId,
+                authorized: true
+              }
+            };
+          }
+          try {
+            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
+            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
+          } catch { /* the send still goes ahead; the record is a convenience */ }
+          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
+        }
+        return { text: dec.text };
+      }
+      // Explicit phone-call request. No call is placed until the owner types YES.
+      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
+      if (callRequest) {
+        const localNumber = normaliseZaNumber(callRequest[1]);
+        const purpose = String(callRequest[2] || '').trim();
+        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
+        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
+          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
+        }
+        return {
+          text: await requestApproval(this.kvUsers, waId, {
+            action: 'PLACE_PHONE_CALL',
+            ref: `CALL-${Date.now()}`,
+            to: `+${localNumber}`,
+            text: purpose.slice(0, 240)
+          }, Date.now(), this.db)
+        };
+      }
+      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      if (sp) {
+        const ledger = await loadLedger(this.kvUsers, waId);
+        const doc = ledger.docs.find((x) => x.no === sp.no);
+        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
+        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
+        const to = normaliseZaNumber(sp.to);
+        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+      }
+    }
+
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
@@ -3577,37 +3934,61 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // Public restaurant click-and-collect discovery. Natural customer language is
-    // parsed deterministically; an unanswered area is retained for the next message.
+    // The AI front door must identify a food-ordering intent before the
+    // deterministic restaurant catalogue/adapter can execute anything.
+    // An AI clarification always wins over catalogue matching.
     if (!buttonPayload) {
-      const restaurantRequest = parsePublicRestaurantRequest(menuText, {
+      const restaurantAi = this._lastAiInterpretation?.text === String(text)
+        ? this._lastAiInterpretation.result
+        : null;
+      const restaurantTasks = restaurantAi?.ok
+        ? (restaurantAi.interpretation?.tasks || [])
+        : [];
+      const confirmedFoodIntent = restaurantTasks.some(task =>
+        task.intent === 'FOOD_GROCERY_ORDER' && Number(task.confidence) >= 0.6
+      ) || Boolean(session.pendingPublicRestaurantBrand && !restaurantTasks.some(task =>
+        task.intent !== 'FOOD_GROCERY_ORDER' && task.intent !== 'OTHER' && Number(task.confidence) >= 0.5
+      ));
+      const needsAiClarification = Boolean(restaurantAi?.ok && restaurantAi.interpretation?.clarifying_question);
+      if (needsAiClarification && !session.jobOnboardingActive) return { text: restaurantAi.interpretation.clarifying_question };
+      const restaurantRequest = confirmedFoodIntent ? parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
         savedArea: session.activeAddress || ''
-      });
+      }) : null;
       if (restaurantRequest) {
+        let jobPauseNote = '';
+        if (session.jobOnboardingActive) {
+          const activeJobState = await this.jobOnboardingEngine.getOnboardingState(waId);
+          activeJobState.isPaused = true;
+          await this.jobOnboardingEngine.saveOnboardingState(waId, activeJobState);
+          session.jobOnboardingActive = false;
+          session.parkedJobOnboarding = true;
+          await this.saveSession(waId, session);
+          jobPauseNote = '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_';
+        }
         const brand = CLICK_COLLECT_BRANDS[restaurantRequest.brandId];
         if (restaurantRequest.needsArea) {
           session.pendingPublicRestaurantBrand = restaurantRequest.brandId;
           await this.saveSession(waId, session);
-          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' };
+          return { text: 'Absolutely. Which suburb and city should I check for the nearest ' + brand.name + ' branch?' + jobPauseNote };
         }
         delete session.pendingPublicRestaurantBrand;
         await this.saveSession(waId, session);
         const adapter = this.commerce.publicClickCollect.get(restaurantRequest.brandId);
-        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' };
+        if (!adapter) return { text: 'I recognise ' + brand.name + ', but its ordering route is not available yet. Nothing has been ordered.' + jobPauseNote };
         const branch = await adapter.discover({ area: restaurantRequest.area });
         if (!branch.available) {
           if (branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED' && brand.orderUrl) {
-            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' };
+            return { text: 'I have your KFC request and your area, but mrAI’s live KFC menu/order connection is not configured yet. I will not pretend to place the order. You can complete it safely through KFC’s official ordering site: ' + brand.orderUrl + '\\n\\nThat order will be placed directly with KFC, not through mrAI.' + jobPauseNote };
           }
           const reason = branch.code === 'PUBLIC_CHECKOUT_AUTOMATION_NOT_CONFIGURED'
             ? 'The verified public ordering connection for ' + brand.name + ' is not configured yet. I cannot retrieve a live branch or menu.'
             : 'I could not verify a usable customer ordering channel for ' + brand.name + ' in ' + restaurantRequest.area + '.';
-          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' };
+          return { text: reason + ' I will not invent availability, menu items or prices, and nothing has been ordered.' + jobPauseNote };
         }
         const items = await adapter.fetchCatalog({ area: restaurantRequest.area, channelUrl: branch.channelUrl });
-        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl };
-        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' };
+        if (!items.length) return { text: 'I verified a public collection channel for ' + branch.brandName + ' in ' + restaurantRequest.area + ', but could not retrieve a verified live menu. Nothing has been ordered.\n' + branch.channelUrl + jobPauseNote };
+        return { text: '🍽️ *' + branch.brandName + ' — ' + (branch.branch || restaurantRequest.area) + '*\nLive menu checked: ' + new Date().toISOString() + '\n\n' + items.map(item => '• ' + item.name + ' — R' + (item.priceCents / 100).toFixed(2)).join('\n') + '\n\nTell me what you want. I will show you the full basket and ask for your approval before placing anything.' + jobPauseNote };
       }
     }
 
@@ -3870,6 +4251,57 @@ export class WhatsAppSessionEngine {
       session.restaurantMenuDraft = {};
       await this.saveSession(waId, session);
       return { text: `🍽️ *Let's add your restaurant to mrAI*\n\nWhat is the restaurant's name?` };
+    }
+    if (!buttonPayload && session.restaurantMenuStep) {
+      const menuIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
+        ? this._lastAiInterpretation.result.interpretation
+        : null;
+      const menuNewTasks = (menuIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      );
+      if (menuIntent?.active_journey_response?.is_help_request === true) {
+        const prompts = {
+          NAME: 'What is the restaurant name?',
+          AUTH: 'Are you the owner or authorised manager? Reply YES or NO.',
+          ADDRESS: "What is the restaurant's full street address, including suburb and city?",
+          ADDRESS_ONLY: 'Send the full updated pickup address, including suburb and city.',
+          ITEMS: 'Send the menu as text (one item and price per line), or a clear menu photo.',
+          REVIEW: 'Reply YES to publish these prices, or send the corrected full menu.'
+        };
+        return { text: 'Your restaurant setup is still on this step.\\n\\n' + (prompts[session.restaurantMenuStep] || 'Please continue with the current restaurant setup step.') };
+      }
+      const menuAmbiguous = !!menuIntent && !menuIntent.active_journey_response?.is_answer &&
+        !menuIntent.active_journey_response?.is_help_request && menuNewTasks.length === 0;
+      if (menuAmbiguous) {
+        return { text: menuIntent.clarifying_question ||
+          'I have kept your restaurant setup unchanged. Are you answering the current question, or asking me to do something else?' };
+      }
+      if (menuNewTasks.length > 0) {
+        session.parkedRestaurantMenu = {
+          step: session.restaurantMenuStep,
+          draft: structuredClone(session.restaurantMenuDraft || {}),
+          pausedAt: new Date().toISOString()
+        };
+        session.restaurantMenuStep = null;
+        session.restaurantMenuDraft = null;
+        await this.saveSession(waId, session);
+      }
+    }
+    if (!buttonPayload && /^(?:continue|resume)(?: my restaurant setup)?[.! ]*$/i.test(menuText) &&
+        session.parkedRestaurantMenu && !session.restaurantMenuStep) {
+      session.restaurantMenuStep = session.parkedRestaurantMenu.step;
+      session.restaurantMenuDraft = structuredClone(session.parkedRestaurantMenu.draft || {});
+      delete session.parkedRestaurantMenu;
+      await this.saveSession(waId, session);
+      const prompts = {
+        NAME: 'What is the restaurant name?',
+        AUTH: `Are you the owner or authorised manager of *${session.restaurantMenuDraft.restaurantName || 'this restaurant'}*? Reply YES or NO.`,
+        ADDRESS: "What is the restaurant's full street address, including suburb and city?",
+        ADDRESS_ONLY: 'Send the full updated pickup address, including suburb and city.',
+        ITEMS: 'Send the menu as text (one item and price per line), or a clear menu photo.',
+        REVIEW: 'Reply YES to publish these prices, or send the corrected full menu.'
+      };
+      return { text: `Welcome back. Your restaurant setup is restored. Your saved details are unchanged.\\n\\n${prompts[session.restaurantMenuStep] || 'Please continue with your restaurant setup.'}` };
     }
     if (!buttonPayload && session.restaurantMenuStep) {
       const step = session.restaurantMenuStep;
@@ -4370,11 +4802,26 @@ export class WhatsAppSessionEngine {
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
+        ? this._lastAiInterpretation.result.interpretation
+        : null;
+      const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      );
+      const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
+        !flowIntent.active_journey_response?.is_help_request && flowNewTasks.length === 0;
       const frb = RULEBOOK_FLOWS[session.flow.rb];
+      if (flowIntent?.active_journey_response?.is_help_request === true && frb) {
+        return { text: reask(frb, session.flow) };
+      }
+      if (flowAmbiguous) {
+        return { text: flowIntent.clarifying_question ||
+          'I have kept your current task unchanged. Are you answering its question, or asking me to start something different?' };
+      }
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
       const otherIntent = (JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
-      if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && (flowNewTasks.length > 0 || looksLikeNewRequest(text) || otherIntent) && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
@@ -4464,59 +4911,6 @@ export class WhatsAppSessionEngine {
         try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
       }
     }
-    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
-      if (dec) {
-        if (dec.approved) {
-          if (dec.payload.action === 'PLACE_PHONE_CALL') {
-            return {
-              text: 'Approval received. I am submitting your phone-call request now.',
-              phoneCall: {
-                toNumber: dec.payload.to,
-                purpose: dec.payload.text,
-                actionId: dec.payload.actionId,
-                authorized: true
-              }
-            };
-          }
-          try {
-            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
-            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
-          } catch { /* the send still goes ahead; the record is a convenience */ }
-          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
-        }
-        return { text: dec.text };
-      }
-      // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
-      if (callRequest) {
-        const localNumber = normaliseZaNumber(callRequest[1]);
-        const purpose = String(callRequest[2] || '').trim();
-        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
-        }
-        return {
-          text: await requestApproval(this.kvUsers, waId, {
-            action: 'PLACE_PHONE_CALL',
-            ref: `CALL-${Date.now()}`,
-            to: `+${localNumber}`,
-            text: purpose.slice(0, 240)
-          }, Date.now(), this.db)
-        };
-      }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-      if (sp) {
-        const ledger = await loadLedger(this.kvUsers, waId);
-        const doc = ledger.docs.find((x) => x.no === sp.no);
-        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
-        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
-        const to = normaliseZaNumber(sp.to);
-        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
-      }
-    }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
     if (!buttonPayload && (!session.flow || readOnlyLedgerCmd) && !session.jobOnboardingActive) {
       const LC = LEDGER_COMMANDS; const ptext = String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -4584,12 +4978,39 @@ export class WhatsAppSessionEngine {
       const classifiedTasks = cachedIntent?.ok
         ? buildOrchestrationTasks(cachedIntent.interpretation)
         : [];
-      const classifiedUnrelatedTask = classifiedTasks.some(task =>
-        !['JOB_SEEKING', 'CV_REQUEST'].includes(task.intent)
-      );
-      const unrelatedNewTask = !exitWords && !/^(pause|resume|continue)[\s!.?]*$/i.test(String(text).trim()) &&
-        (classifiedUnrelatedTask ||
-          (looksLikeNewRequest(text) && !/\b(job|work|vacanc|cv|resume|employment|career)\b/i.test(text)));
+      const rawClassifiedTasks = cachedIntent?.ok
+        ? (cachedIntent.interpretation?.tasks || [])
+        : [];
+      const isJobIntent = (intent) => ['JOB_SEEKING', 'CV_REQUEST'].includes(String(intent || '').toUpperCase());
+      const classifiedUnrelatedTask = classifiedTasks.some(task => !isJobIntent(task.intent)) ||
+        rawClassifiedTasks.some(task =>
+          task && !isJobIntent(task.intent) && task.intent !== 'OTHER' &&
+          task.intent !== 'SMALL_TALK_GREETING' && Number(task.confidence) >= 0.5
+        );
+      const cleanInbound = String(text).trim();
+      const journeyControl = exitWords || /^(pause|resume|continue)[\s!.?]*$/i.test(cleanInbound);
+      const aiClarification = cachedIntent?.ok
+        ? (cachedIntent.interpretation?.clarifying_question ||
+          ((rawClassifiedTasks.length && rawClassifiedTasks.every(task => task.intent === 'OTHER' || Number(task.confidence) < 0.6))
+            ? 'I’m not confident I understood that. Could you say a little more about what you want me to do?'
+            : null))
+        : null;
+      const unrelatedNewTask = !journeyControl && classifiedUnrelatedTask;
+      if (!cachedIntent?.ok && !journeyControl && !this._parkingJobOnboarding) {
+        return { text: 'I could not confidently interpret that message, so I have not changed your work-history answers. Please rephrase what you want me to do.' };
+      }
+      if (aiClarification && !classifiedUnrelatedTask && !this._parkingJobOnboarding) {
+        jstate.isPaused = true;
+        await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
+        session.jobOnboardingActive = false;
+        session.parkedJobOnboarding = true;
+        await this.saveSession(waId, session);
+        return { text: aiClarification + '\\n\\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' };
+      }
+      if (cachedIntent?.ok && !aiMarkedAnswer && !classifiedUnrelatedTask &&
+          rawClassifiedTasks.some(task => task.intent === 'OTHER' || Number(task.confidence) < 0.5)) {
+        return { text: 'I’m not sure I understood that. Are you answering the current work-history question, or asking me to do something different? Your saved progress is unchanged.' };
+      }
       if (unrelatedNewTask && !this._parkingJobOnboarding) {
         jstate.isPaused = true;
         await this.jobOnboardingEngine.saveOnboardingState(waId, jstate);
@@ -4598,7 +5019,8 @@ export class WhatsAppSessionEngine {
         await this.saveSession(waId, session);
         this._parkingJobOnboarding = true;
         let otherTask;
-        try { otherTask = await this.handleIncomingMessage(waId, text, buttonPayload, locationObj); }
+        const routedText = String(text);
+        try { otherTask = await this.handleIncomingMessage(waId, routedText, buttonPayload, locationObj); }
         finally { this._parkingJobOnboarding = false; }
         return otherTask && typeof otherTask.text === 'string'
           ? { ...otherTask, text: otherTask.text + '\n\n_(Your job profile is safely paused. Say *continue* whenever you want to resume.)_' }
@@ -5364,12 +5786,18 @@ export class WhatsAppSessionEngine {
     }
 
     // Interpret a new request only when no task is currently active; never overwrite parked work.
-    const isCompositeRetailTravelRequest = /\b(hotel|car rental|car hire)\b/i.test(text) && /\b(kfc|flowers|beer|liquor|wine|airtime)\b/i.test(text);
-    if (!isCompositeRetailTravelRequest && !buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && text.length > 3) {
+    if (!buttonPayload && !taskPlan?.activeTaskId && typeof this.aiInterpreter === 'function' && String(text || '').trim().length > 0) {
       try {
         const ai = await this.aiInterpreter(text);
         this._lastAiInterpretation = { text, result: ai };
         if (ai?.ok) {
+          const interpretedTasks = ai.interpretation?.tasks || [];
+          const unresolvedIntent = interpretedTasks.length > 0 && interpretedTasks.every(task =>
+            task.intent === 'OTHER' || Number(task.confidence) < 0.6
+          );
+          const clarification = ai.interpretation?.clarifying_question ||
+            (unresolvedIntent ? 'I’m not confident I understood that. Could you say a little more about what you want me to do?' : null);
+          if (clarification && !session.jobOnboardingActive) return { text: clarification };
           const plan = buildOrchestrationPlan(ai.interpretation);
           if (plan) {
             if (taskPlan?.tasks?.some((item) => ['PENDING','ACTIVE','PAUSED'].includes(item.status))) return { text: 'You already have saved tasks. Reply with a task number or *my tasks* to continue them. Use *add request: ...* to add more work without losing this list.' };

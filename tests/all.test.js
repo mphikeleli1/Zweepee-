@@ -1738,6 +1738,23 @@ test('Pending KFC area prompt cannot consume a separately classified trades requ
   await sessionEngine.handleIncomingMessage(waId, 'hi');
   await sessionEngine.handleIncomingMessage(waId, 'Sandton');
   await sessionEngine.handleIncomingMessage(waId, 'Kagiso');
+  const kfcIntent = {
+    ok: true,
+    interpretation: {
+      tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'restaurant order', evidence: 'Kfc', entities: { store: 'KFC' }, missing: ['area'], confidence: 0.96 }],
+      active_journey_response: { is_answer: false, evidence: '' },
+      clarifying_question: null
+    }
+  };
+  sessionEngine._lastAiInterpretation = { text: 'Kfc', result: kfcIntent };
+  sessionEngine.aiInterpreter = async message => ({
+    ok: true,
+    interpretation: {
+      tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'restaurant order', evidence: message, entities: { store: 'KFC' }, missing: ['area'], confidence: 0.96 }],
+      active_journey_response: { is_answer: false, evidence: '' },
+      clarifying_question: null
+    }
+  });
   const userSession = await sessionEngine.getSession(waId);
   delete userSession.activeAddress;
   await sessionEngine.saveSession(waId, userSession);
@@ -1801,18 +1818,21 @@ test('Deterministic employment choice matcher never accepts a message with an ap
 });
 
 
-test('new food request cannot be accepted as an answer to an active employment interview', () => {
+test('ambiguous slang is clarified rather than hardcoded or forced into an active interview answer', () => {
   const userText = 'Get khc';
   const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
   const messages = buildMessages(userText, context);
-  assert.match(messages[0].content, /“Get khc” is likely a request for KFC/);
+  assert.match(messages[0].content, /not sufficiently certain|clarifying_question/i);
+  assert.doesNotMatch(messages[0].content, /“Get khc” is likely a request for KFC/);
   const result = normalizeInterpretation({
     language: 'en',
-    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'likely KFC order; confirm', evidence: 'khc', entities: {}, missing: ['confirm KFC'], confidence: 0.8 }],
+    tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'possible food order', evidence: 'khc', entities: { store: 'KFC' }, missing: ['confirm store name'], confidence: 0.55 }],
     active_journey_response: { is_answer: true, evidence: userText }
   }, userText, context);
   assert.equal(result.active_journey_response.is_answer, false);
   assert.equal(result.tasks[0].intent, 'FOOD_GROCERY_ORDER');
+  assert.equal(result.tasks[0].entities.store, undefined);
+  assert.match(result.clarifying_question, /KFC.*type the correct store name/i);
 });
 
 test('drone specialist pilot request remains a new employment task during an active interview', () => {
