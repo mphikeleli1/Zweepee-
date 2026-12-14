@@ -34,8 +34,8 @@ function fakeDb() {
     },
     async run() {
       if (sql.includes('INSERT INTO employment_identity_applications')) {
-        const [application_id, identity_id, vacancy_id, application_ref, status, approval_status, application_pack_json, payload_sha256, created_at, updated_at] = values;
-        apps.set(application_id, { application_id, identity_id, vacancy_id, application_ref, status, approval_status, application_pack_json, payload_sha256, created_at, updated_at });
+        const [application_id, identity_id, vacancy_id, application_ref, application_pack_json, payload_sha256, created_at, updated_at] = values;
+        apps.set(application_id, { application_id, identity_id, vacancy_id, application_ref, status: 'AWAITING_APPROVAL', approval_status: 'PENDING', application_pack_json, payload_sha256, created_at, updated_at });
       } else if (sql.includes('INSERT INTO employment_identity_application_approvals')) {
         const [approval_id, identity_id, application_id, vacancy_id, action, payload_sha256, challenge_token_sha256, issued_at, expires_at] = values;
         approvals.set(approval_id, { approval_id, identity_id, application_id, vacancy_id, action, payload_sha256, challenge_token_sha256, issued_at, expires_at });
