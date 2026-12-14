@@ -725,15 +725,33 @@ const INTERVIEW_ANSWER_OPTIONS = {
   accountManagement: 'wholesale accounts; business customers; quotations; bulk orders; customer discounts; credit accounts; invoicing; key accounts',
   engineeringDiscipline: 'civil; mechanical; electrical; structural; chemical; mining; software; another discipline',
   toolsAndSoftware: 'software; instruments; machinery; systems; technical methods; standards or codes actually used',
-  achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available'
+  achievements: 'sales targets met or exceeded; improved stock availability; reduced losses or wastage; maintained gross margin; improved customer service; improved operating efficiency; trained or developed staff; recognition or awards, with evidence where available',
+  salesProspecting: 'referrals; walk-ins; cold calling; networking; online or social media leads; existing customer referrals; assigned leads',
+  salesQualification: 'customer need; budget; decision-maker; timing; product fit; purchase readiness',
+  salesNegotiationProcess: 'price; discounts; product specifications; delivery terms; payment terms; objections; approval required',
+  salesClosing: 'purchase order; signed agreement; deposit or payment; confirmed booking; repeat order; handed over to fulfilment',
+  salesResults: 'number of sales; revenue; target achievement; conversion rate; new accounts; repeat business; average deal size',
+  projectScope: 'project type; approximate value or scale; project stage; my personal role; team size',
+  technicalDesign: 'designs; calculations; specifications; drawings; models; technical reviews',
+  toolsAndSoftware: 'software; instruments; modelling tools; programming languages; technical systems',
+  procurementSpend: 'monthly spend; annual spend; number of suppliers; purchase orders; sourcing events',
+  marketingCampaigns: 'campaign objective; target audience; channels used; my personal contribution; measurable outcome',
+  pmMethodsTools: 'Agile; Scrum; Waterfall; PRINCE2; MS Project; Jira; another method or tool',
+  tradeProjects: 'installations; repairs; maintenance; inspections; new projects; approximate job size',
+  realEstatePipeline: 'lead generation; client qualification; property listings; viewings; offers; negotiations; sales or leases'
 };
 function getInterviewChoiceOptions(question) {
   const field = String(question?.field || '').replace(/(?:Example|Detail|Boundary|Frequency|Evidence|PersonalScope|DirectReports|Guided)$/,'');
   if (INTERVIEW_ANSWER_OPTIONS[field]) {
     return INTERVIEW_ANSWER_OPTIONS[field].split(';').map(value => value.trim()).filter(Boolean);
   }
-  // Use yes/no only when the question itself is genuinely closed-ended.
-  if (/^(?:do|does|did|are|is|was|were|have|has|can|could|would|will)\b/i.test(String(question?.prompt || '').trim())) {
+  // Do not turn a compound question into a misleading yes/no prompt.
+  // Yes/no is offered only for short, genuinely closed questions.
+  const prompt = String(question?.prompt || '').trim();
+  if (/^(?:do|does|did|are|is|was|were|have|has|can|could|would|will)\b/i.test(prompt) &&
+      prompt.length <= 105 &&
+      !/[,;:]|\b(?:and|or|which|what|how|who|when|where|why)\b/i.test(prompt.replace(/\?$/, '')) &&
+      /\?$/.test(prompt)) {
     return ['Yes', 'No', 'Not sure'];
   }
   return [];
