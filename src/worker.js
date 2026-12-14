@@ -1,6 +1,7 @@
 import { classifyIntent } from './lib/router.js';
 import { consumeApiRateLimit } from './security/apiRateLimit.js';
 import { runScheduledTask } from './lib/scheduledJobs.js';
+import { getEmploymentSourceHealth } from './employment/sourceHealth.js';
 import { AgentExecutionEngine } from './lib/executionEngine.js';
 import { calculatePricing, getPricingConfig } from './lib/pricing.js';
 import { DoubleEntryLedger } from './lib/ledger.js';
@@ -640,6 +641,14 @@ export default {
         message: 'Employer recruitment services are not available in Phase 1.'
       }), {
         status: 404,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
+    }
+
+    if (path === '/api/v25/admin/employment/source-health' && method === 'GET') {
+      const result = await getEmploymentSourceHealth({ request, env });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
       });
     }

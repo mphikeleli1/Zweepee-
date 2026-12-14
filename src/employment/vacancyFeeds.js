@@ -6,10 +6,16 @@
 export function assertEmploymentFeedResult(feedName, result) {
   if (!result || result.success !== true) {
     const status = String(result?.status || 'FEED_FAILED').slice(0, 100);
-    throw new Error(`EMPLOYMENT_FEED_${feedName}_${status}`);
+    const error = new Error(`EMPLOYMENT_FEED_${feedName}_${status}`);
+    error.code = status;
+    error.resultSummary = result;
+    throw error;
   }
   if (Array.isArray(result.errors) && result.errors.length > 0) {
-    throw new Error(`EMPLOYMENT_FEED_${feedName}_PARTIAL_FAILURE_${result.errors.length}`);
+    const error = new Error(`EMPLOYMENT_FEED_${feedName}_PARTIAL_FAILURE_${result.errors.length}`);
+    error.code = 'PARTIAL_FEED_FAILURE';
+    error.resultSummary = result;
+    throw error;
   }
   return result;
 }

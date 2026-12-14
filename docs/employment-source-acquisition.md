@@ -15,7 +15,7 @@ Build a reliable national opportunity-discovery layer. Count only opportunities 
 | Lever | Public postings API | Only explicitly configured employer boards |
 | Greenhouse | Public Job Board API | Only explicitly configured employer boards |
 
-PR #201 makes structured collector failures and partial errors fail the durable scheduled task. A green scheduled task must not be mistaken for proof of active source coverage.
+PR #201 makes structured collector failures and partial errors fail the durable scheduled task. PR #203 adds a protected source-health endpoint and stores an allowlisted per-run metric summary (fetched/stored/skipped/error counts and related feed counters) without persisting raw provider payloads or candidate data. A green scheduled task must not be mistaken for proof of active source coverage.
 
 ## Highest-priority expansion: SA Youth Partner Network
 
