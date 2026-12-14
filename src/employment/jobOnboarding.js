@@ -13,6 +13,8 @@ const QUESTIONS = {
   GRAD_QUALIFICATION: 'What qualification or course should appear on your CV? Include its exact name, institution and dates if known. Options: completed / currently studying / started but did not complete / no qualification / skip. Example: BCom degree, University of Johannesburg, currently studying. You can also answer in your own words.',
   FIRST_TIME_EDUCATION: 'What is your highest school or college qualification? Include the year if you can.',
   FIRST_TIME_INTERESTS: 'What kind of work interests you? Have you done volunteering, school leadership, projects, sport or informal work?',
+  FIRST_TIME_EVIDENCE: 'Outside formal employment, have you helped in a family business, sold or made things, cared for people, volunteered, organised activities, repaired or built things, helped in your community, or completed personal or school projects? You can answer yes or no, choose examples, or describe something else.',
+  FIRST_TIME_EVIDENCE_DETAIL: 'Tell me about one example. What was the situation, what did you personally do, and who benefited or used the result? If you have no example yet, reply NONE.',
   TARGET_ROLE: 'Which specific job titles or roles should mrAI target for you? You can list more than one.',
   CONSTRAINT_WEEKENDS: 'Are you willing and able to work weekends or public holidays when a job requires it? Please answer yes, no or depends.',
   EXPERIENCE_SKILLS: 'Tell me about your work experience and practical skills. Include employers, roles and dates if you remember them. If you have never worked, say so.',
@@ -1474,6 +1476,45 @@ const WORK_HISTORY_BANKS = {
     ['insuranceAuthority','What could you quote, recommend, bind, decline, amend or settle independently, and what needed approval?'],
     ['insuranceOutcomes','What measurable results in retention, turnaround, quality, portfolio performance or customer service can you evidence?']
   ],
+  informalTrading: [
+    ['informalBusinessType','What kind of informal business or trading did you do: spaza shop, street stall, market trading, food sales, mobile selling, family shop or something else?'],
+    ['informalBusinessDuration','For how long did you do this, and was it full-time, part-time or occasional?'],
+    ['informalProducts','Which products or services did you sell or provide?'],
+    ['informalCustomers','Who were your customers, and roughly how many did you serve on a typical day or week?'],
+    ['informalPurchasing','Did you source stock or materials yourself? Where did you buy them, and how did you choose quantities or suppliers?'],
+    ['informalStock','How did you track stock, prevent shortages, manage spoilage or handle unsold goods?'],
+    ['informalSales','How did you price products, promote the business and handle customer questions or complaints?'],
+    ['informalPayments','Which payment methods did you accept, and how did you keep track of sales and money received?'],
+    ['informalOperations','Which daily tasks did you personally handle, such as opening, setup, cleaning, preparation, deliveries or closing?'],
+    ['informalRecords','Did you keep sales, stock, expense or customer records? What method did you use?'],
+    ['informalPeople','Did anyone help you? If so, how many people, and did you allocate or supervise their work?'],
+    ['informalChallenges','What problems did you regularly solve, such as supplier delays, cash shortages, stock loss or customer issues?'],
+    ['informalResults','What can you honestly quantify: typical sales, customer numbers, stock handled, repeat customers or time operating? Estimates are acceptable if clearly described as estimates.']
+  ],
+  selfEmployment: [
+    ['selfEmploymentService','What service, trade or business did you operate, and what work did customers pay you to do?'],
+    ['selfEmploymentDuration','When did you start, and is the business still operating? Was it full-time or alongside other work?'],
+    ['selfEmploymentClients','Who were your typical customers, and how did you find or win work?'],
+    ['selfEmploymentDelivery','How did you plan, quote, schedule and complete each job or project?'],
+    ['selfEmploymentTools','Which tools, equipment, vehicles, software or materials did you use?'],
+    ['selfEmploymentFinance','Did you prepare quotes, invoices, track expenses or manage payments? Which tasks did you personally handle?'],
+    ['selfEmploymentSuppliers','Did you buy materials or work with suppliers or subcontractors? Describe your role.'],
+    ['selfEmploymentQuality','How did you check the quality of your work and handle callbacks, complaints or rework?'],
+    ['selfEmploymentCompliance','Were any licences, permits, safety rules, registrations or customer-site requirements relevant? State only those that applied.'],
+    ['selfEmploymentCapacity','How many jobs or customers could you typically handle in a week or month?'],
+    ['selfEmploymentPeople','Did you employ, subcontract or coordinate anyone? How many, and what did you personally supervise?'],
+    ['selfEmploymentEvidence','What completed jobs, repeat customers, references, portfolio items or measurable results demonstrate your work?']
+  ],
+  freelanceWork: [
+    ['freelanceServices','What services did you provide as a freelancer or gig worker, and what deliverables did clients receive?'],
+    ['freelanceClients','What types of clients did you serve, and how did you find them?'],
+    ['freelanceProjects','Describe a typical assignment from brief to delivery. What parts did you personally complete?'],
+    ['freelanceTools','Which professional tools, platforms, equipment or software did you use?'],
+    ['freelanceScope','How many projects or clients did you usually handle at once, and what were the typical deadlines?'],
+    ['freelanceCommercial','Did you quote fees, agree scope, invoice clients or manage revisions? Which responsibilities were yours?'],
+    ['freelanceQuality','How did you manage client feedback, quality checks, confidentiality and changes to the brief?'],
+    ['freelanceResults','Which completed projects, repeat clients, testimonials or portfolio examples can demonstrate your capability?']
+  ],
   general: [
     ['employerAndTitle','Which employer did you work for, and what was your exact job title?'],
     ['dates','What were your employment dates?'],
@@ -1583,7 +1624,16 @@ export function getWorkHistoryQuestions(state = {}) {
   // Hybrid roles can belong to more than one profession. Include each
   // clearly matched specialist module rather than silently dropping disciplines.
   const matchedBanks = [...new Set(rules.filter(([, pattern]) => pattern.test(role)).map(([bank]) => bank))];
-  const bankNames = matchedBanks.length ? matchedBanks : ['general'];
+  const context = [profile.employmentContext, profile.workArrangement, profile.experienceAndSkills]
+    .filter(Boolean).join(' ');
+  const hasInformalTradingContext = /\\b(informal|spaza|street trader|market trader|hawker|vendor|tuck shop|family shop|informal trader)\\b/i.test(context);
+  const hasFreelanceContext = /\\b(freelance|freelancer|gig work|gig worker|independent client)\\b/i.test(context);
+  const hasSelfEmploymentContext = /\\b(self.?employ|own business|business owner|sole trader|entrepreneur|independent contractor)\\b/i.test(context);
+  const contextBanks = [];
+  if (hasInformalTradingContext) contextBanks.push('informalTrading');
+  else if (hasSelfEmploymentContext) contextBanks.push('selfEmployment');
+  if (hasFreelanceContext) contextBanks.push('freelanceWork');
+  const bankNames = [...new Set([...(matchedBanks.length ? matchedBanks : ['general']), ...contextBanks])];
   const seenFields = new Set();
   const selectedQuestions = bankNames.flatMap(bank => WORK_HISTORY_BANKS[bank])
     .filter(([field]) => {
@@ -2101,7 +2151,9 @@ export class JobSeekerOnboardingEngine {
       DRIVER_PDP: 'TARGET_ROLE',
       GRAD_QUALIFICATION: 'TARGET_ROLE',
       FIRST_TIME_EDUCATION: 'FIRST_TIME_INTERESTS',
-      FIRST_TIME_INTERESTS: 'TARGET_ROLE',
+      FIRST_TIME_INTERESTS: 'FIRST_TIME_EVIDENCE',
+      FIRST_TIME_EVIDENCE: 'FIRST_TIME_EVIDENCE_DETAIL',
+      FIRST_TIME_EVIDENCE_DETAIL: 'TARGET_ROLE',
       TARGET_ROLE: 'EXPERIENCE_SKILLS',
       CONSTRAINT_WEEKENDS: 'TARGET_ROLE',
       EXPERIENCE_SKILLS: 'EMPLOYMENT_CONTEXT',
@@ -2135,7 +2187,7 @@ export class JobSeekerOnboardingEngine {
     const stepField = {
       DRIVER_LICENSE_CODE: 'licenseCode', DRIVER_PDP: 'hasPdp',
       GRAD_QUALIFICATION: 'qualification', FIRST_TIME_EDUCATION: 'highestEducation',
-      FIRST_TIME_INTERESTS: 'interests', TARGET_ROLE: 'targetRole',
+      FIRST_TIME_INTERESTS: 'interests', FIRST_TIME_EVIDENCE: 'nonFormalExperience', FIRST_TIME_EVIDENCE_DETAIL: 'nonFormalExperienceExample', TARGET_ROLE: 'targetRole',
       CONSTRAINT_WEEKENDS: 'workWeekends', EXPERIENCE_SKILLS: 'experienceAndSkills',
       EMPLOYMENT_CONTEXT: 'employmentContext', WORK_ELIGIBILITY: 'workEligibility', WORK_MODE: 'workMode',
       EMPLOYER_SCOPE: 'employerScope', WORK_ADJUSTMENTS: 'workAdjustments', PROFESSIONAL_CREDENTIALS: 'professionalCredentials',
