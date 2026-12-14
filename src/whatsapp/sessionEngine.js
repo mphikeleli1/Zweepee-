@@ -2410,8 +2410,8 @@ export class WhatsAppSessionEngine {
       return { text: 'Your previous task has been restored. Your saved answers and approvals are unchanged. Please continue with the question or step shown before.' };
     }
     const isWorkspaceApprovalControl = !!gateSession.pendingUniversalExecution && /^(?:yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(gateText);
-    const isReferenceApprovalControl = /^(?:yes|approve|send it|no|skip|decline|apply)\\s+(?:MR|INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(gateText);
-    const isJourneyControl = /^(?:cancel|stop|cancel task|resume task \\d{1,2})[.! ]*$/i.test(gateText);
+    const isReferenceApprovalControl = /^(?:yes|approve|send it|no|skip|decline|apply)\s+(?:MR|INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(gateText);
+    const isJourneyControl = /^(?:cancel|stop|cancel task|resume task \d{1,2})[.! ]*$/i.test(gateText);
     const isApprovalControl = isWorkspaceApprovalControl || isReferenceApprovalControl || isJourneyControl;
     const isGroundedNewTask = gateTasks.some(task => !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent));
     if (!buttonPayload && !isApprovalControl && isGroundedNewTask && hasInterruptibleSessionJourney(gateSession) &&
