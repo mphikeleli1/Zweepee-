@@ -1805,7 +1805,7 @@ test('new food request cannot be accepted as an answer to an active employment i
   const userText = 'Get khc';
   const context = { activeJourney: { type: 'employment', step: 'WORK_HISTORY_INTERVIEW', currentQuestion: 'Describe your sales cycle.' } };
   const messages = buildMessages(userText, context);
-  assert.match(messages[0].content, /“Get khc” is likely a request for KFC/);
+  assert.match(messages[0].content, /Do not force typos, phonetic spellings, slang or short commands into an active interview answer/);
   const result = normalizeInterpretation({
     language: 'en',
     tasks: [{ intent: 'FOOD_GROCERY_ORDER', summary: 'likely KFC order; confirm', evidence: 'khc', entities: {}, missing: ['confirm KFC'], confidence: 0.8 }],
