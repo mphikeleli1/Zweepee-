@@ -36,7 +36,6 @@ function candidateMeetsDeclaredVacancyRequirements(profile = {}, vacancy = {}) {
   const raw = parseJson(vacancy.raw_json, {});
   const requirements = raw?.requirements && typeof raw.requirements === 'object' ? raw.requirements : {};
   const list = (value) => Array.isArray(value) ? value.map(normalise).filter(Boolean) : [];
-  const candidateValues = (value) => normalise(value).split(' ').filter(Boolean);
   const matchesAny = (candidateText, allowed) => {
     const candidate = normalise(candidateText);
     return !candidate || allowed.some((item) => containsTerm(candidate, item) || containsTerm(item, candidate));
@@ -44,7 +43,18 @@ function candidateMeetsDeclaredVacancyRequirements(profile = {}, vacancy = {}) {
 
   const eligibility = normalise(profile.workEligibility);
   const allowedEligibility = list(requirements.allowedWorkEligibility);
-  if (eligibility && allowedEligibility.length && !matchesAny(eligibility, allowedEligibility)) return false;
+  if (eligibility && allowedEligibility.length) {
+    // Candidates often answer conversationally ("I need employer sponsorship")
+    // while provider metadata is categorical ("sponsorship available"). Match
+    // this explicit shared category without weakening unrelated eligibility rules.
+    const needsSponsorship = /\b(sponsor|sponsorship|visa)\b/.test(eligibility);
+    const sponsorshipAllowed = allowedEligibility.some((item) => /\b(sponsor|sponsorship|visa)\b/.test(item));
+    if (needsSponsorship && sponsorshipAllowed) {
+      // Explicitly compatible sponsorship category.
+    } else if (!matchesAny(eligibility, allowedEligibility)) {
+      return false;
+    }
+  }
 
   const workType = normalise(profile.workType);
   const allowedWorkTypes = list(requirements.allowedWorkTypes);
