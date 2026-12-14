@@ -792,7 +792,7 @@ test('candidate answers resume only their approved application after every requi
   assert.ok(applicationUpdateSql.includes('employment_candidates'));
   assert.ok(applicationUpdateSql.includes('employment_vacancies'));
   assert.ok(applicationUpdateSql.includes("c.phone_number=?"));
-  assert.ok(!applicationUpdateSql.includes("application_mandate"), "resuming the already-approved application must not depend on a standing mandate");
+  assert.ok(applicationUpdateSql.includes("c.application_mandate=1"), "revocation must prevent an approved application from resuming");
   assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
   assert.equal(applicationUpdateArgs.length, 4);
@@ -801,6 +801,32 @@ test('candidate answers resume only their approved application after every requi
   assert.equal(frozenSnapshot.candidateProfile.leverAnswers.work_history, 'Two years in retail');
   assert.equal(frozenSnapshot.candidateProfile.leverPersonalInformation.email, 'candidate@example.com');
   assert.equal(auditEvents, 3);
+});
+
+test('candidate cannot add employer-form answers after revoking application permission', async () => {
+  let profileWrites = 0;
+  const db = {
+    prepare(sql) {
+      return { bind() {
+        return {
+          first: async () => ({
+            candidate_id: 'candidate_revoked_answer',
+            profile_json: JSON.stringify({ leverPendingApplications: { app_revoked: { applicationId: 'app_revoked', questions: [{ kind: 'custom', fieldId: 'q1' }] } } }),
+            application_mandate: 0,
+            consent_revoked_at: 123456
+          }),
+          run: async () => { if (sql.includes('UPDATE employment_candidates SET profile_json')) profileWrites++; return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.saveCandidateApplicationAnswer('27820000021', {
+    applicationId: 'app_revoked', kind: 'custom', fieldId: 'q1'
+  }, 'Answer');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'APPLICATION_PERMISSION_REVOKED');
+  assert.equal(profileWrites, 0);
 });
 
 test('Lever answers persist by field ID, field name and exact question label across candidate reloads', async () => {
