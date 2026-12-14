@@ -1588,7 +1588,7 @@ export default {
                 }
               }
             }
-          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION') {
+          } else if (onboardingState.step === 'AWAITING_CV_PROFILE_CONFIRMATION' && isActiveJourneyAnswer) {
             if (isCvDetailsApproval || isCvDetailsDecline) {
               const draft = onboardingState.data?.pendingCvProfileDraft || {};
               const pending = onboardingState.data?.pendingCvDocument || {};
@@ -1624,7 +1624,7 @@ export default {
             }
           } else if (cvReviewQueueActive && isCvRegenerationCommand(incoming)) {
             employmentReply = 'One clarification is still open. Please answer it or say *SKIP*. I will then prepare the new review draft.';
-          } else if (cvReviewQueueActive && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
+          } else if (cvReviewQueueActive && (isActiveJourneyAnswer || activeJourneyHelpRequested) && !isCvRejectionCommand(incoming) && !/^CV APPROVED$/i.test(incoming)) {
             const queue = { ...savedCvReviewQueue };
             const currentCode = queue.items[Number(queue.index || 0)];
             const currentPrompt = getCvClarificationQuestion(currentCode);
@@ -1706,7 +1706,7 @@ export default {
               await jobOnboarding.saveOnboardingState(sender, onboardingState);
               employmentReply = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. Reply SKIP to leave your saved education unchanged.';
             }
-          } else if (onboardingState.step === 'EDUCATION_UPDATE') {
+          } else if (onboardingState.step === 'EDUCATION_UPDATE' && isActiveJourneyAnswer) {
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, incoming);
             if (stepResult.educationUpdateCompleted) {
               const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
