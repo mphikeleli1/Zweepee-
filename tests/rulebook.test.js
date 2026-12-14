@@ -161,6 +161,27 @@ test('trades quote: exact maths, CPA elements, validity date, sourced plumber no
 });
 
 import { WhatsAppSessionEngine as WSE } from '../src/whatsapp/sessionEngine.js';
+test('Sentinel reference approval is handled before active quote and job journeys', async () => {
+  const engine = new WSE();
+  let abuseScreened = false;
+  engine.antiAbuse.screenInboundMessage = async () => {
+    abuseScreened = true;
+    return { isBlocked: false };
+  };
+  engine.getSession = async () => ({ flow: { rb: 'QUOTE', step: 2 }, jobOnboardingActive: true });
+  const waId = '27829990001';
+  await requestApproval(null, waId, {
+    action: 'SEND_DOCUMENT',
+    ref: 'INV-TEST-01',
+    to: '27821234567',
+    text: 'The exact approved invoice message'
+  });
+  const result = await engine.handleIncomingMessage(waId, 'YES INV-TEST-01');
+  assert.equal(abuseScreened, true);
+  assert.equal(result.outbound[0].ref, 'INV-TEST-01');
+  assert.equal(result.outbound[0].text, 'The exact approved invoice message');
+});
+
 test('flights are off by default: no invented offer, no stale-button payment', async () => {
   const eng = new WSE();
   assert.equal(eng.flightsLive, false);

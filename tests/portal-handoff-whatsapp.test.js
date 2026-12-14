@@ -33,7 +33,7 @@ test('WhatsApp captures a user-reported provider reference without claiming veri
   assert.equal(result.execution.status, 'USER_REPORTED_SUBMISSION');
   assert.match(result.text, /user-reported, not authority-verified/i);
   assert.equal(saved.pendingAgentExecution.userReportedReference, 'SARS-REF-12345');
-  assert.ok(writes[0].sql.includes("proof_status='AWAITING_PROVIDER_VERIFICATION'"));
+  assert.ok(writes.some((write) => write.sql.includes("proof_status='AWAITING_PROVIDER_VERIFICATION'")));
 });
 
 test('WhatsApp STATUS reports user-reported references as unverified', async () => {
@@ -47,7 +47,7 @@ test('WhatsApp STATUS reports user-reported references as unverified', async () 
   };
   const db = {
     prepare() {
-      return { bind() { return { first: async () => row }; } };
+      return { bind() { return { first: async () => row, run: async () => ({ meta: { changes: 1 } }) }; } };
     }
   };
   const kv = {

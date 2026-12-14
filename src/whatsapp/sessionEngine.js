@@ -2377,6 +2377,40 @@ export class WhatsAppSessionEngine {
     }
 
 
+    // Screen inbound text before any stateful journey or approval handler can act.
+    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, rawInboundText);
+    if (abuseCheck.isBlocked) {
+      return { text: abuseCheck.message };
+    }
+
+    // Resolve a pending, action-reference-bound Sentinel decision before any
+    // active journey handler can mistake it for an answer to its own question.
+    if (!buttonPayload) {
+      const dec = await decide(this.kvUsers, waId, rawInboundText, { viaVoice: !!this.lastInputWasVoice, db: this.db });
+      if (dec) {
+        if (dec.approved) {
+          if (dec.payload.action === 'PLACE_PHONE_CALL') {
+            return {
+              text: 'Approval received. I am submitting your phone-call request now.',
+              phoneCall: {
+                toNumber: dec.payload.to,
+                purpose: dec.payload.text,
+                actionId: dec.payload.actionId,
+                authorized: true
+              }
+            };
+          }
+          try {
+            const l1 = await loadLedger(this.kvUsers, waId);
+            const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
+            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
+          } catch { /* the send still goes ahead; the record is a convenience */ }
+          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
+        }
+        return { text: dec.text };
+      }
+    }
+
     // Shared interruption checkpoint for stateful WhatsApp journeys. The worker's
     // single front-door interpretation is authoritative; this layer only parks
     // state and never executes the newly classified task itself.
@@ -3517,12 +3551,6 @@ export class WhatsAppSessionEngine {
       }
     }
 
-    // 0. Anti-Abuse Check
-    const abuseCheck = await this.antiAbuse.screenInboundMessage(waId, text);
-    if (abuseCheck.isBlocked) {
-      return { text: abuseCheck.message };
-    }
-
     let session = await this.getSession(waId);
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
@@ -4639,29 +4667,8 @@ export class WhatsAppSessionEngine {
       }
     }
     // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
+    // New outbound actions still require preparation and approval.
     if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
-      if (dec) {
-        if (dec.approved) {
-          if (dec.payload.action === 'PLACE_PHONE_CALL') {
-            return {
-              text: 'Approval received. I am submitting your phone-call request now.',
-              phoneCall: {
-                toNumber: dec.payload.to,
-                purpose: dec.payload.text,
-                actionId: dec.payload.actionId,
-                authorized: true
-              }
-            };
-          }
-          try {
-            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
-            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
-          } catch { /* the send still goes ahead; the record is a convenience */ }
-          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
-        }
-        return { text: dec.text };
-      }
       // Explicit phone-call request. No call is placed until the owner types YES.
       const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
       if (callRequest) {
