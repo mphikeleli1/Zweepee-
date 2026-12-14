@@ -116,9 +116,15 @@ export async function analyseEmploymentFitWithAI(env, profile = {}, vacancy = {}
         const phrase = normalise(value);
         return phrase.length >= 4 && vacancyNormal.includes(phrase);
       };
+      const lexicalAnchor = (phrase, fact) => {
+        const tokens = (value) => normalise(value).split(' ').filter(token => token.length > 3)
+          .map(token => token.endsWith('s') && !token.endsWith('ss') ? token.slice(0, -1) : token);
+        const factTokens = new Set(tokens(fact));
+        return tokens(phrase).some(token => factTokens.has(token));
+      };
       const requirementMatches = (Array.isArray(parsed.requirementMatches) ? parsed.requirementMatches : [])
         .slice(0, 12).map((item) => {
-          const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : []).filter((id) => validIds.has(id)))];
+          const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : []).filter((id) => validIds.has(id) && lexicalAnchor(item?.requirement, evidenceById.get(id).text)))];
           return {
             requirement: clean(item?.requirement, 180),
             kind: item?.kind === 'direct' ? 'direct' : 'transferable',
@@ -128,7 +134,7 @@ export async function analyseEmploymentFitWithAI(env, profile = {}, vacancy = {}
         }).filter((item) => validPhrase(item.requirement) && item.evidence.length);
       const transferableSkills = (Array.isArray(parsed.transferableSkills) ? parsed.transferableSkills : [])
         .slice(0, 8).map((item) => {
-          const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : []).filter((id) => validIds.has(id)))];
+          const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : []).filter((id) => validIds.has(id) && lexicalAnchor(item?.skill, evidenceById.get(id).text)))];
           return {
             skill: clean(item?.skill, 100),
             reason: clean(item?.reason, 240),
