@@ -2359,8 +2359,14 @@ export default {
                 DECLINED: 'You declined this application',
                 CANCELLED: 'Cancelled'
               };
+              const outcomeLabels = {
+                INTERVIEW_INVITATION: 'You reported an interview invitation',
+                REJECTION: 'You reported a rejection',
+                OFFER_RECEIVED: 'You reported a job offer',
+                CANDIDATE_WITHDRAWAL: 'You reported withdrawing'
+              };
               employmentReply = journey.success && journey.applications.length
-                ? '*Your job applications*\n' + journey.applications.map(item => '• ' + item.title + ' — ' + item.company_name + ': ' + (statusLabels[item.status] || 'Update available') + ' (Ref: ' + item.application_ref + ')').join('\n')
+                ? '*Your job applications*\n' + journey.applications.map(item => '• ' + item.title + ' — ' + item.company_name + ': ' + (statusLabels[item.status] || 'Update available') + (item.outcome ? ' — ' + (outcomeLabels[item.outcome] || 'Outcome updated') : '') + ' (Ref: ' + item.application_ref + ')').join('\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
               const phoneKey = String(sender || '').replace(/[^0-9]/g, '');
