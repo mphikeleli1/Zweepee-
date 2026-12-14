@@ -4022,6 +4022,7 @@ export class WhatsAppSessionEngine {
       };
       return { text: `Welcome back. Your restaurant setup is restored. Your saved details are unchanged.\\n\\n${prompts[session.restaurantMenuStep] || 'Please continue with your restaurant setup.'}` };
     }
+    if (!buttonPayload && session.restaurantMenuStep) {
       const step = session.restaurantMenuStep;
       if (/^(?:cancel|stop|exit)[.! ]*$/i.test(menuText)) {
         session.restaurantMenuStep = null;
