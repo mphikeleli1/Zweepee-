@@ -406,7 +406,7 @@ test('17. Anti-Abuse, Profanity & Anti-Gaming Rate Limiting', async () => {
   assert.ok(rateCheck.message.includes('break'));
 });
 
-test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
+test('18. P2P trust profiles remain available while all escrow operations fail closed', () => {
   const p2pEngine = new P2PCommerceEngine();
 
   const escrowHold = p2pEngine.createP2PEscrowHold({
@@ -415,15 +415,16 @@ test('18. P2P Strategic Features (Trust Score & 24h Inspection Escrow)', () => {
     sellerId: 'seller_1',
     amountCents: 350000
   });
-
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
-  assert.equal(escrowHold.inspectionWindowHours, 24);
-  assert.equal('escrowPin' in escrowHold, false, 'Courier-only fulfilment must not create a face-to-face release PIN');
+  assert.equal(escrowHold.success, false);
+  assert.equal(escrowHold.status, 'ESCROW_NOT_SUPPORTED');
 
   const retiredPinResult = p2pEngine.verifySelfCollectEscrowPin('tx_p2p_99', 'seller_1', '123456');
   assert.equal(retiredPinResult.success, false);
   assert.equal(retiredPinResult.status, 'SELF_COLLECTION_RETIRED');
-  assert.equal(escrowHold.status, 'ESCROW_HELD');
+
+  const release = p2pEngine.buyerReleaseEscrowEarly('tx_p2p_99', 'buyer_1');
+  assert.equal(release.success, false);
+  assert.equal(release.status, 'ESCROW_NOT_SUPPORTED');
 
   for (let i = 0; i < 5; i++) {
     p2pEngine.recordCompletedDeal('seller_trusted_1');
