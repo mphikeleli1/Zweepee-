@@ -10,6 +10,8 @@ Phase 1 is a candidate-first employment service. It builds and maintains a candi
 - Vacancy discovery from credible, source-verifiable feeds; freshness and expiry checks.
 - Candidate-to-vacancy matching using candidate-declared facts and stated constraints.
 - Application preparation and submission through a supported provider only after a durable, action-specific approval for that exact vacancy and the required approved application CV.
+- Where no authorised ATS integration exists, a safe hand-off to the employer's verified application page; track this as awaiting the candidate's external action, never as an mrAI submission.
+- Candidate-reported application outcomes (interview invitation, rejection, offer or withdrawal), clearly distinguished from employer/provider-verified outcomes.
 - Duplicate-safe submission, provider evidence, uncertainty handling and candidate-facing status tracking.
 - Candidate privacy, access control, consent revocation and account erasure.
 
@@ -24,8 +26,10 @@ Phase 1 is a candidate-first employment service. It builds and maintains a candi
 - A match is not an application. Finding a vacancy never submits anything.
 - A general job-search mandate is not blanket permission to submit applications. Each application requires a fresh, durable approval tied to the exact candidate, vacancy, destination and application payload.
 - Approval must be consumed once. Retries must first reconcile provider state; uncertain outcomes must not be blindly resubmitted.
-- The candidate controls whether to apply and may revoke future application permission. Revocation must prevent queued, not-yet-submitted applications.
-- Report SUBMITTED only after authoritative provider confirmation. Otherwise report the actual state, including queued, blocked, failed or unknown.
+- The candidate controls whether to apply and may revoke future application permission. Revocation must prevent queued, not-yet-submitted applications and cancel queued application notifications.
+- Public-board vacancies without a closing date must stop being offered if their source has not refreshed successfully within the defined freshness window.
+- Report SUBMITTED only after authoritative provider confirmation. Candidate-reported external submissions and outcomes must be labelled as candidate-reported, not independently verified.
+- If an ATS connection is unavailable, do not convert an approved application into a false failure or a false submission. Give the candidate the application link and track the external action separately.
 - No candidate data is disclosed to an employer except the minimum information required for an application the candidate approved.
 - Never invent candidate qualifications, work history, vacancy requirements, employer verification, provider capability or application outcomes.
 - Vacancy-source/ATS connectivity may be used only where the provider authorises the required operation. This technical permission does not create an employer recruitment contract or a commercial relationship.
