@@ -3766,7 +3766,10 @@ export class WhatsAppSessionEngine {
       ? frontDoorInterpretation.tasks.filter(task => Number(task.confidence || 0) >= 0.6 &&
           typeof task.evidence === 'string' && task.evidence.trim())
       : [];
-    const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER');
+    const restaurantIntentAuthorized = groundedIntents.some(task => task.intent === 'FOOD_GROCERY_ORDER') ||
+      (!!session.pendingPublicRestaurantBrand &&
+        frontDoorInterpretation?.active_journey_response?.is_answer === true &&
+        frontDoorInterpretation?.active_journey_response?.journey_type === 'restaurant-area-selection');
     if (!buttonPayload && restaurantIntentAuthorized) {
       const restaurantRequest = parsePublicRestaurantRequest(menuText, {
         pendingBrandId: session.pendingPublicRestaurantBrand || null,
