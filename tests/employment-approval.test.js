@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
 const approvedSnapshotFor = (vacancyId, candidateId = 'candidate_test') => ({
-  packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
+  packVersion: 'test-v1', candidateProfile: { fullName: 'Candidate', email: 'candidate@example.com', jobTitle: 'Frozen approved profile', applicationCvDocuments: { 'MR-TEST': { objectKey: 'approved/cv.pdf', approved: true } } },
   candidateId, applicationRef: 'MR-TEST',
   vacancySnapshot: { id: vacancyId, title: 'Test role', company: 'Test employer' },
   vacancyRawJson: '{}', cvObjectKey: 'approved/cv.pdf', screeningAnswers: [], approvedAt: Date.now()
@@ -391,6 +391,7 @@ test('vacancy matching recognises common South African job-title equivalents and
 test('application dispatcher atomically claims a row so concurrent dispatchers cannot double-submit', async () => {
   let status = 'QUEUED';
   let adapterCalls = 0;
+  let submittedPayload = null;
   const db = {
     prepare(sql) {
       return {
@@ -402,7 +403,7 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
                 return { results: status === 'QUEUED' ? [{
                   application_id: 'app_race', candidate_id: 'candidate_test', vacancy_id: 'vac_race', application_ref: 'MR-TEST', approved_snapshot_json: snapshotJsonFor('vac_race'), approved_snapshot_hash: snapshotHashFor('vac_race'),
                   full_name: 'Candidate', phone_number: '27820000006',
-                  profile_json: '{}', title: 'Cashier', company_name: 'Example',
+                  profile_json: JSON.stringify({ jobTitle: 'Changed after approval' }), title: 'Cashier', company_name: 'Example',
                   application_mandate: 1
                 }] : [] };
               }
@@ -429,7 +430,8 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
   const reflections = [];
   const engine = new EmploymentJourneyEngine(db, {
     application: {
-      submitApplication: async () => {
+      submitApplication: async (payload) => {
+        submittedPayload = payload;
         adapterCalls++;
         return { success: true, submitted: true, reference: 'provider-123', channel: 'TEST' };
       }
@@ -441,6 +443,9 @@ test('application dispatcher atomically claims a row so concurrent dispatchers c
     engine.dispatchQueuedWork({ limit: 1 })
   ]);
   assert.equal(adapterCalls, 1);
+  assert.equal(submittedPayload.candidate.profile.jobTitle, 'Frozen approved profile');
+  assert.notEqual(submittedPayload.candidate.profile.jobTitle, 'Changed after approval');
+  assert.equal(submittedPayload.vacancy.title, 'Test role');
   assert.equal(status, 'SUBMITTED');
   assert.equal(reflections.length, 1);
   assert.equal(reflections[0].actorId, '27820000006');
