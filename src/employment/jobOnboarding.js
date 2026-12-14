@@ -1816,11 +1816,6 @@ function getAdaptiveFollowUp(question, answer, profile = {}) {
   return null;
 }
 
-export function isWorkHistoryInterviewCommand(value) {
-  return /^(?:update|add|complete) my work experience$|^update my employment history$/i
-    .test(String(value || '').trim().replace(/[.!?]+$/, ''));
-}
-
 const INTERVIEW_ANSWER_OPTIONS = {
   customerSegments: 'business/wholesale customers; walk-in retail customers; both',
   teamAndLeadership: 'team size; number of direct reports; shifts or departments supervised; training; scheduling; performance',
@@ -1902,21 +1897,6 @@ export function getWorkHistoryInterviewQuestion(state = {}) {
 }
 
 const EDUCATION_UPDATE_QUESTION = 'What exact qualification should appear on your CV, which institution awarded it, and what year did you complete it? Include an NQF level only if you have verified it. You can reply SKIP if you do not want to change the saved education details.';
-
-export function isEducationUpdateCommand(value) {
-  return /^(?:update|add|correct) my education$|^update my qualification$/i
-    .test(String(value || '').trim().replace(/[.!?]+$/, ''));
-}
-
-export function isAcademicCvUpdateCommand(text) {
-  return /^(?:update|add|complete) my academic (?:cv|profile|details)$/i.test(
-    String(text || '').trim().replace(/[.!?]+$/, '')
-  );
-}
-
-export function isCvReplacementCommand(text) {
-  return /^(?:replace|update) my cv$/i.test(String(text || '').trim().replace(/[.!?]+$/, ''));
-}
 
 export function getJobSeekerCurrentQuestion(step) {
   return QUESTIONS[String(step || '')] || null;
