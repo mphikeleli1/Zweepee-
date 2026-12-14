@@ -1265,3 +1265,24 @@ test('engineering, architecture, procurement, marketing, education, trades, logi
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('retail, HR, finance, hospitality, fitness, property, sports and technology interviews use focused questions', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Retail Store Manager', required: ['department', 'customerSegments', 'teamSize', 'directReports', 'salesTargets', 'targetPeriod', 'commercialTurnover', 'grossMargin', 'stockManagement', 'supplierNegotiation', 'financialControls', 'wholesaleAccounts', 'decisionAuthority'] },
+    { role: 'HR Manager', required: ['hrWorkforceScope', 'hrSites', 'hrRecruitment', 'hrRecruitmentVolume', 'hrEmployeeRelations', 'hrCaseAuthority', 'hrLabourLaw', 'hrSystems', 'hrAdvisory', 'hrApproval'] },
+    { role: 'Financial Analyst', required: ['financeDomain', 'financeOutputs', 'financialModels', 'modelMethods', 'financialStatements', 'financialRatios', 'budgeting', 'forecasting', 'varianceAnalysis', 'riskMethodology', 'financeAuthority'] },
+    { role: 'Hotel Manager', required: ['hospitalitySetting', 'hospitalityRole', 'hospitalityVolume', 'hospitalityEvents', 'hospitalitySystems', 'hospitalityTeam', 'hospitalityFoodSafety', 'hospitalityBudget', 'hospitalityCostControl'] },
+    { role: 'Personal Trainer', required: ['fitnessSpecialism', 'fitnessClientGroups', 'fitnessAssessment', 'fitnessProgramming', 'fitnessMethods', 'fitnessSafety', 'fitnessReferrals', 'fitnessCredentials', 'fitnessAuthority'] },
+    { role: 'Property Manager', required: ['propertyType', 'propertyPortfolio', 'tenantOnboarding', 'propertyInspections', 'rentCollection', 'arrears', 'propertyBudgets', 'maintenanceCoordination', 'propertyCompliance', 'propertyAuthority'] },
+    { role: 'Sports Coach', required: ['sportsDiscipline', 'sportsLevel', 'sportsRole', 'sportsParticipants', 'sportsProgramme', 'sportsPerformance', 'sportsSafeguarding', 'sportsCredentials', 'sportsFinalAuthority'] },
+    { role: 'Technology Product Manager', required: ['technologyDomain', 'technologyProducts', 'technologyUsers', 'technologyLifecycle', 'technologyRequirements', 'technologyDesign', 'technologyStack', 'technologyTesting', 'technologyDeployment', 'technologySecurity', 'technologyApproval'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
