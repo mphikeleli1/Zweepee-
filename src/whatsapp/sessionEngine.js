@@ -2380,7 +2380,7 @@ export class WhatsAppSessionEngine {
     // Resolve Sentinel approvals before any active journey can consume the reply.
     // Bare YES/NO is ambiguous when another task is open, so only the exact
     // pending reference can approve or decline a Sentinel outbound action.
-    const sentinelReferenceDecision = /^(?:YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\\s+(?:INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(rawInboundText);
+    const sentinelReferenceDecision = /^(?:YES|APPROVE|SEND IT|NO|DECLINE|CANCEL)\s+(?:INV|QUO|CALL)-[A-Z0-9-]+[.! ]*$/i.test(rawInboundText);
     const sentinelGenericDecision = /^(?:YES|Y|APPROVE|SEND IT|NO|N|NOPE|DECLINE|CANCEL|STOP)[.! ]*$/i.test(rawInboundText);
     if (!buttonPayload && (sentinelReferenceDecision || sentinelGenericDecision)) {
       const approvalSession = await this.getSession(waId);
