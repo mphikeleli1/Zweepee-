@@ -1320,3 +1320,21 @@ test('general fallback interview asks focused questions and preserves unique fie
   assert.equal(new Set(fields).size, fields.length);
 });
 
+
+
+test('travel and tourism has a dedicated interview path separate from hospitality', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const travel = getWorkHistoryQuestions({ data: { targetRole: 'Travel Consultant' } });
+  const travelFields = travel.map(item => item.field);
+  for (const field of ['travelTourismSetting', 'travelTourismRole', 'travelTourismServices', 'travelTourismSystems', 'travelTourismItineraries', 'travelTourismTicketing', 'travelTourismDisruptions', 'travelTourismSales', 'travelTourismOutcomes']) {
+    assert.ok(travelFields.includes(field), `travel and tourism interview is missing ${field}`);
+  }
+  assert.equal(travelFields.some(field => field.startsWith('hospitality')), false, 'travel consultant must not be routed into the hospitality bank');
+
+  const tourGuide = getWorkHistoryQuestions({ data: { targetRole: 'Tour Guide' } }).map(item => item.field);
+  assert.ok(tourGuide.includes('travelTourismGuiding'), 'tour guides need destination and group-specific questions');
+
+  const hotel = getWorkHistoryQuestions({ data: { targetRole: 'Hotel Manager' } }).map(item => item.field);
+  assert.ok(hotel.includes('hospitalitySetting'), 'hotel managers must retain the hospitality bank');
+  assert.equal(hotel.some(field => field.startsWith('travelTourism')), false, 'hotel management must not be routed into travel tourism');
+});
