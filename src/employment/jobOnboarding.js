@@ -1624,7 +1624,7 @@ export function getWorkHistoryQuestions(state = {}) {
     ['manufacturing', /\b(manufactur|production manager|production supervisor|process technician|quality controller|quality assurance|plant manager|industrial engineer)\b/i],
     ['science', /\b(scientist|laboratory|lab technician|research scientist|chemist|biologist|microbiologist|geologist|environmental scientist|researcher)\b/i], 
     ['marine', /\b(marine|maritime|seafarer|seaman|deck officer|ship engineer|port operations|harbour|harbor|shipping|naval architect|aquaculture|fishing vessel)\b/i],
-    ['droneAviation', /\\b(drone|uav|uas|unmanned aerial|remote pilot|drone pilot|drone operator|rpas)\\b/i],
+    ['droneAviation', /\b(drone|uav|uas|unmanned aerial|remote pilot|drone pilot|drone operator|rpas)\b/i],
     ['aviation', /\b(aviation|pilot|flight attendant|cabin crew|aircraft|airline operations|flight dispatcher|air traffic controller|ground handling|airport operations|avionics|aeronautical)\b/i],
     ['economics', /\b(economist|economics|economic analyst|econometrician|development economist|labour economist|policy economist)\b/i],
     ['care', /\b(care worker|caregiver|childcare worker|child minder|nanny|au pair|elderly care|home-based care|home carer|disability support worker|personal care assistant|early childhood development practitioner|ecd practitioner)\b/i],
