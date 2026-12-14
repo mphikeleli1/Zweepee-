@@ -1,3 +1,4 @@
+import { parseDpsaAnnexureText } from './dpsaVacancyParser.js';
 /**
  * South African vacancy feed ingestion.
  * GovPosts RSS is an independent index of DPSA public-service circulars.
@@ -778,7 +779,7 @@ export async function extractOfficialDpsaDocuments(kv, ai, fetchImpl = fetch, {
   if (typeof ai?.toMarkdown !== 'function') {
     return { success: false, status: 'AI_MARKDOWN_CONVERSION_UNAVAILABLE', attempted: 0, extracted: 0, errors: [] };
   }
-  const summary = { success: true, attempted: 0, extracted: 0, skipped: 0, errors: [] };
+  const summary = { success: true, attempted: 0, extracted: 0, draftsCreated: 0, skipped: 0, errors: [] };
   const listing = await kv.list({ prefix: 'employment:dpsa:document:', limit: 1000 });
   const candidates = [];
   for (const entry of listing?.keys || []) {
@@ -821,13 +822,22 @@ export async function extractOfficialDpsaDocuments(kv, ai, fetchImpl = fetch, {
       if (result.data.length > maxTextChars) throw new Error('Extracted DPSA text exceeded the storage safety limit');
       const textKey = 'employment:dpsa:text:' + record.documentId;
       await kv.put(textKey, result.data, { expirationTtl: 180 * 24 * 60 * 60 });
+      const vacancyDrafts = parseDpsaAnnexureText(result.data, record);
+      for (const draft of vacancyDrafts) {
+        await kv.put('employment:dpsa:draft:' + draft.vacancyId, JSON.stringify(draft), {
+          expirationTtl: 180 * 24 * 60 * 60
+        });
+      }
+      summary.draftsCreated += vacancyDrafts.length;
       const updated = {
         ...record,
         extractionStatus: 'EXTRACTED',
         extractedAt: Date.now(),
         extractedTextKey: textKey,
         extractedCharacters: result.data.length,
-        extractionFormat: result.format
+        extractionFormat: result.format,
+        draftCount: vacancyDrafts.length,
+        draftStatus: 'PENDING_VALIDATION'
       };
       delete updated.retryAfter;
       delete updated.lastExtractionError;
