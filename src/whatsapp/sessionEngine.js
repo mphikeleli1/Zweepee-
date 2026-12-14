@@ -187,6 +187,7 @@ export class WhatsAppSessionEngine {
       'parkedGoogleWorkspaceDrafts',
       'parkedGmailInbox',
       'gmailInboxResults',
+      'selectedGmailMessage',
       'workspaceDraft',
       'pendingUniversalExecution'
     ];
