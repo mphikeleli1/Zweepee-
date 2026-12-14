@@ -2325,7 +2325,7 @@ export class JobSeekerOnboardingEngine {
     }
     if (state.step === 'FIRST_TIME_INTERESTS') {
       setAnswer('interests');
-      return ask('TARGET_ROLE');
+      return ask('FIRST_TIME_EVIDENCE');
     }
     if (state.step === 'CV_REPAIR_TARGET_ROLE') {
       if (!answer) return { text: QUESTIONS.TARGET_ROLE };
