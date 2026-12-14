@@ -2407,9 +2407,11 @@ export class WhatsAppSessionEngine {
     const earlyDriveSession = await this.getSession(waId);
     // A prepared authority submission is an explicit approval checkpoint.
     // Do not let unrelated requests fall through and consume or bypass it.
+    const pendingAuthorityCommand = String(incomingText || buttonPayload || '').trim().toUpperCase().replace(/[.!]+$/g, '').trim();
+    const isUserReportedSubmission = /^SUBMITTED:\\s*.+$/i.test(String(incomingText || '').trim());
     if (earlyDriveSession.pendingAgentExecution &&
-        !/^\\s*(?:submit|cancel|status)\\s*[.!]?\\s*$/i.test(String(incomingText || buttonPayload || '').trim()) &&
-        !/^\\s*(?:i\\s+)?submitted\\s*:\\s*.+$/i.test(String(incomingText || '').trim())) {
+        !['SUBMIT', 'CANCEL', 'STATUS'].includes(pendingAuthorityCommand) &&
+        !isUserReportedSubmission) {
       return { text: 'Your prepared submission is still awaiting your decision. Reply *SUBMIT* to approve the exact pack, *STATUS* to check its state, or *CANCEL* to withdraw the approval. Nothing has been submitted.' };
     }
     if (earlyDriveSession.pendingUniversalExecution &&
