@@ -1157,7 +1157,7 @@ export class EmploymentJourneyEngine {
     await this.db.prepare(`
       INSERT INTO employment_application_events (event_id, application_id, event_type, event_detail, evidence_reference, occurred_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 2000), evidenceReference, timestamp).run();
+    `).bind(id('application_event'), applicationId, String(eventType), String(detail).slice(0, 6000), evidenceReference, timestamp).run();
     // Events are audit evidence, not application state transitions. Callers must
     // update the canonical status explicitly before recording an event; otherwise
     // an audit label such as APPROVED_BY_CANDIDATE can overwrite QUEUED and make
@@ -1379,7 +1379,7 @@ export class EmploymentJourneyEngine {
           await this.recordApplicationEvent(
             row.application_id,
             'CANDIDATE_DATA_SHARED',
-            JSON.stringify(submitted.disclosure).slice(0, 2000),
+            JSON.stringify(submitted.disclosure).slice(0, 6000),
             submitted.reference
           );
         }
