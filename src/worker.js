@@ -1355,7 +1355,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && incomingForIntent.length > 0 &&
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && !deterministicGmailReplyIntent && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
               !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
