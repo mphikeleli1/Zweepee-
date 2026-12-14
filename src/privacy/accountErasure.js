@@ -38,9 +38,10 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
       !env.SESSIONS_KV?.delete) {
     return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
   }
-  const resumeStore = env.RESUMES_KV || env.USERS_KV;
-  if (!resumeStore?.delete || !resumeStore?.list) {
-    return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+  for (const store of [env.RESUMES_KV, env.USERS_KV]) {
+    if (store && (typeof store.delete !== 'function' || typeof store.list !== 'function')) {
+      return { success: false, status: 'ERASURE_STORAGE_UNAVAILABLE' };
+    }
   }
 
   const profileKeys = identities.map(id => 'users:' + id);
@@ -153,8 +154,6 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
     env.DB.prepare("UPDATE employment_employer_access_tokens SET revoked_at = ?, token_label = 'Revoked after account erasure', created_by = 'DELETED' WHERE created_by = ? AND revoked_at IS NULL").bind(Date.now(), phone),
     env.DB.prepare("UPDATE employment_recruitment_audit SET actor = 'DELETED' WHERE actor = ?").bind(phone)
   ];
-  await env.DB.batch(statements);
-
   // Remove every CV object under this account's hashed storage prefix. Scan both
   // the dedicated resume namespace and the legacy user namespace if present.
   const resumePrefixes = [...new Set(await Promise.all(identities.map(async id => 'job-resumes/' + await sha256Hex(id) + '/')))];
@@ -201,6 +200,11 @@ export async function erasePersonalAccount({ env, waId, googleOAuth = null }) {
   }
   for (const key of applicationPackKeys) await env.USERS_KV?.delete?.(key);
   for (const key of onboardingKeys) await env.USERS_KV?.delete?.(key);
+
+  // Delete database records only after all discoverable CV objects and their
+  // metadata have been removed. If object deletion fails, a retry can still
+  // read the candidate identity/document rows and finish the cleanup.
+  await env.DB.batch(statements);
 
   for (const identity of identities) {
     for (const key of ['users:' + identity, 'bizprofile:' + identity, 'ledger:' + identity]) {
