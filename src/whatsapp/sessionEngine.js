@@ -3409,6 +3409,60 @@ export class WhatsAppSessionEngine {
     }
 
     let session = await this.getSession(waId);
+    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
+    if (!buttonPayload) {
+      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
+      if (dec) {
+        if (dec.approved) {
+          if (dec.payload.action === 'PLACE_PHONE_CALL') {
+            return {
+              text: 'Approval received. I am submitting your phone-call request now.',
+              phoneCall: {
+                toNumber: dec.payload.to,
+                purpose: dec.payload.text,
+                actionId: dec.payload.actionId,
+                authorized: true
+              }
+            };
+          }
+          try {
+            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
+            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
+          } catch { /* the send still goes ahead; the record is a convenience */ }
+          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
+        }
+        return { text: dec.text };
+      }
+      // Explicit phone-call request. No call is placed until the owner types YES.
+      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
+      if (callRequest) {
+        const localNumber = normaliseZaNumber(callRequest[1]);
+        const purpose = String(callRequest[2] || '').trim();
+        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
+        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
+          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
+        }
+        return {
+          text: await requestApproval(this.kvUsers, waId, {
+            action: 'PLACE_PHONE_CALL',
+            ref: `CALL-${Date.now()}`,
+            to: `+${localNumber}`,
+            text: purpose.slice(0, 240)
+          }, Date.now(), this.db)
+        };
+      }
+      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      if (sp) {
+        const ledger = await loadLedger(this.kvUsers, waId);
+        const doc = ledger.docs.find((x) => x.no === sp.no);
+        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
+        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
+        const to = normaliseZaNumber(sp.to);
+        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
+        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
+      }
+    }
+
     let restoredLeverQuestions = false;
     if (!session.pendingLeverQuestions?.applicationId) {
       const durablePending = await this.employmentJourney.getPendingLeverQuestions(waId);
@@ -4523,59 +4577,6 @@ export class WhatsAppSessionEngine {
       if (yesLike && !session.flow && !session.jobOnboardingActive && Date.now() - (offer.at || 0) < 15 * 60 * 1000) {
         this._offering = true;
         try { return await this.handleIncomingMessage(waId, offer.command, null, locationObj); } finally { this._offering = false; }
-      }
-    }
-    // Sentinel gate: typed YES/NO for a pending approval, and "send INV-0001 to 082..."
-    if (!buttonPayload && !session.flow && !session.jobOnboardingActive) {
-      const dec = await decide(this.kvUsers, waId, text, { viaVoice: !!this.lastInputWasVoice, db: this.db });
-      if (dec) {
-        if (dec.approved) {
-          if (dec.payload.action === 'PLACE_PHONE_CALL') {
-            return {
-              text: 'Approval received. I am submitting your phone-call request now.',
-              phoneCall: {
-                toNumber: dec.payload.to,
-                purpose: dec.payload.text,
-                actionId: dec.payload.actionId,
-                authorized: true
-              }
-            };
-          }
-          try {
-            const l1 = await loadLedger(this.kvUsers, waId); const d1 = l1.docs.find((x) => x.no === dec.payload.ref);
-            if (d1) { d1.sentTo = dec.payload.to; d1.sentAt = new Date().toISOString(); await saveLedger(this.kvUsers, waId, l1); }
-          } catch { /* the send still goes ahead; the record is a convenience */ }
-          return { text: dec.text, outbound: [{ to: dec.payload.to, text: dec.payload.text, ref: dec.payload.ref }] };
-        }
-        return { text: dec.text };
-      }
-      // Explicit phone-call request. No call is placed until the owner types YES.
-      const callRequest = String(text).match(/^\s*(?:call|phone call)\s+([+\d()\s-]+?)\s+(?:about|for|to discuss)\s+(.{3,240})\s*$/i);
-      if (callRequest) {
-        const localNumber = normaliseZaNumber(callRequest[1]);
-        const purpose = String(callRequest[2] || '').trim();
-        if (!localNumber) return { text: 'Please provide a valid South African cellphone number, for example: *call 0821234567 about confirming my appointment*.' };
-        if (!purpose || /\b(?:password|otp|one[- ]time code|pin|bank account)\b/i.test(purpose)) {
-          return { text: 'Please give a brief, non-sensitive reason for the call. Do not include passwords, PINs, OTPs or bank details.' };
-        }
-        return {
-          text: await requestApproval(this.kvUsers, waId, {
-            action: 'PLACE_PHONE_CALL',
-            ref: `CALL-${Date.now()}`,
-            to: `+${localNumber}`,
-            text: purpose.slice(0, 240)
-          }, Date.now(), this.db)
-        };
-      }
-      const sp = parseSend(String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-      if (sp) {
-        const ledger = await loadLedger(this.kvUsers, waId);
-        const doc = ledger.docs.find((x) => x.no === sp.no);
-        if (!doc) return { text: `I do not have ${sp.no}. Say *my ${sp.kind === 'INVOICE' ? 'invoices' : 'quotes'}* to see what you have.` };
-        if (!doc.text) return { text: `${sp.no} was made before sending was available, so I do not have its text saved. Please make it again and I will send that one.` };
-        const to = normaliseZaNumber(sp.to);
-        if (!to) return { text: `I could not read "${sp.to}" as a South African cellphone number. Send it like *0821234567*.` };
-        return { text: await requestApproval(this.kvUsers, waId, { action: 'SEND_DOCUMENT', ref: sp.no, to, text: customerMessage(doc) }, Date.now(), this.db) };
       }
     }
     // Back office ledger commands: who owes me, mark paid, my quotes/invoices/customers
