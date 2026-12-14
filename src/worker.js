@@ -2407,11 +2407,11 @@ export default {
                 CANDIDATE_WITHDRAWAL: 'You reported withdrawing'
               };
               employmentReply = journey.success && journey.applications.length
-                ? '*Your job applications*\\n' + journey.applications.map(item => {
+                ? '*Your job applications*\n' + journey.applications.map(item => {
                     const label = item.approval_status === 'INVALID'
                       ? 'Stopped — application pack needs a fresh review; nothing was sent'
                       : (statusLabels[item.status] || 'Update available');
-                    return '• ' + item.title + ' — ' + item.company_name + ': ' + label + (item.outcome ? ' — ' + (outcomeLabels[item.outcome] || 'Outcome updated') : '') + ' (Ref: ' + item.application_ref + ')';
+                  }).join('\n')
                   }).join('\\n')
                 : 'You do not have any recorded job applications yet. Send *find jobs* to begin.';
             } else {
