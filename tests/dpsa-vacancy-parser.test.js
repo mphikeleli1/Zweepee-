@@ -255,3 +255,66 @@ APPLICATIONS : Apply online at http://jobs.example.gov.za.`, {
   assert.equal(drafts.length, 1);
   assert.equal(drafts[0].applicationPortalUrl, '');
 });
+
+
+test('DPSA promotion retains the right provincial portal and closing date for each department', async () => {
+  const text = `ANNEXURE Z
+PROVINCIAL ADMINISTRATION: GAUTENG
+DEPARTMENT OF ECONOMIC DEVELOPMENT
+APPLICATIONS : Apply online to the https: jobs.gauteng.gpg.gov.za website only.
+CLOSING DATE : 21 December 2026
+OTHER POST
+POST 44/390 : DEPUTY DIRECTOR: CONSUMER INVESTIGATIONS REF NO: REFS/057544
+CENTRE : Umnotho House Johannesburg
+REQUIREMENTS : Degree in Law and investigations experience.
+DUTIES : Manage consumer complaints and investigations.
+ENQUIRIES : Siphiwe Nhlapho.
+PROVINCIAL TREASURY
+APPLICATIONS : Applications should be submitted online at: https://jobs.gauteng.gov.za
+CLOSING DATE : 22 December 2026 @00:00 midnight
+OTHER POST
+POST 44/391 : ASSISTANT DIRECTOR: ACCOUNTING COMPLIANCE REF NO: REFS/057547
+CENTRE : Johannesburg
+REQUIREMENTS : Tertiary qualification in Accounting or Finance.
+DUTIES : Manage statutory deductions and accounting compliance.`;
+  const drafts = parseDpsaAnnexureText(text, {
+    documentId: 'dpsa_gauteng_promote',
+    departmentOrProvince: 'Gauteng',
+    documentUrl: 'https://www.dpsa.gov.za/dpsa2g/documents/vacancies/2026/44/z.pdf'
+  });
+  const values = new Map(drafts.map(draft => [
+    'employment:dpsa:draft:' + draft.vacancyId, JSON.stringify(draft)
+  ]));
+  const keys = [...values.keys()].map(name => ({ name }));
+  const kv = {
+    list: async () => ({ keys }),
+    get: async name => values.get(name) || null,
+    put: async (name, value) => values.set(name, value)
+  };
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            run: async () => {
+              inserts.push({ sql, args });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const result = await promoteDpsaVacancyDrafts(db, kv, { now: Date.UTC(2026, 11, 14) });
+  assert.equal(result.promoted, 2);
+  assert.equal(inserts.length, 2);
+  const first = JSON.parse(inserts[0].args[11]);
+  const second = JSON.parse(inserts[1].args[11]);
+  assert.equal(first.applicationPortalUrl, 'https://jobs.gauteng.gpg.gov.za/');
+  assert.equal(first.closingDate, '2026-12-21');
+  assert.equal(second.applicationPortalUrl, 'https://jobs.gauteng.gov.za/');
+  assert.equal(second.closingDate, '2026-12-22');
+  assert.equal(inserts[0].args[2], 'Department of ECONOMIC DEVELOPMENT');
+  assert.equal(inserts[1].args[2], 'PROVINCIAL TREASURY');
+});
