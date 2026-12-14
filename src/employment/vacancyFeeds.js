@@ -616,3 +616,111 @@ export function selectAdzunaSearchTerms(seekerTerms = [], configuredTerms = [], 
     nextConfiguredCursor: configured.length ? (start + Math.max(1, used)) % configured.length : 0
   };
 }
+
+
+const DPSA_INDEX_URL = 'https://www.dpsa.gov.za/newsroom/psvc/';
+const DPSA_HOST = 'www.dpsa.gov.za';
+const dpsaStableId = (value) => 'dpsa_' + Array.from(String(value)).reduce((h, c) => ((h * 33) ^ c.charCodeAt(0)) >>> 0, 5381).toString(36);
+const decodeHtmlAttribute = (value = '') => String(value)
+  .replace(/&amp;/g, '&').replace(/&#038;/g, '&')
+  .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+
+function officialDpsaUrl(value, base = DPSA_INDEX_URL) {
+  try {
+    const url = new URL(decodeHtmlAttribute(value), base);
+    if (url.protocol !== 'https:' || url.hostname !== DPSA_HOST) return null;
+    if (!url.pathname.startsWith('/dpsa2g/documents/vacancies/')) return null;
+    if (!/\.pdf$/i.test(url.pathname)) return null;
+    url.hash = '';
+    return url.toString();
+  } catch { return null; }
+}
+
+function extractDpsaLinks(html, baseUrl) {
+  const links = [];
+  for (const match of String(html || '').matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)) {
+    const href = decodeHtmlAttribute(match[1]);
+    const label = clean(match[2]).slice(0, 180);
+    let url;
+    try {
+      url = new URL(href, baseUrl);
+    } catch { continue; }
+    if (url.protocol !== 'https:' || url.hostname !== DPSA_HOST) continue;
+    links.push({ url: url.toString(), label });
+  }
+  return links;
+}
+
+/**
+ * Discovers official DPSA circular PDFs and department/province annexures.
+ * This is a document index only: PDFs are not converted into vacancy records
+ * until a supported extraction and advert-level validation stage exists.
+ */
+export class OfficialDpsaDocumentFeed {
+  constructor(fetchImpl = fetch) { this.fetch = fetchImpl; }
+
+  async collect(kv, { maxCirculars = 3, maxDocuments = 120 } = {}) {
+    if (!kv?.put) return { success: false, status: 'KV_UNAVAILABLE', circulars: 0, documents: 0, errors: [] };
+    const summary = { success: true, circulars: 0, documents: 0, skipped: 0, errors: [] };
+    try {
+      const response = await this.fetch(DPSA_INDEX_URL, {
+        headers: { Accept: 'text/html' },
+        cf: { cacheTtl: 300, cacheEverything: true }
+      });
+      if (!response.ok) throw new Error('DPSA index HTTP ' + response.status);
+      const html = await readTextLimited(response, 1024 * 1024);
+      const circularPages = extractDpsaLinks(html, DPSA_INDEX_URL)
+        .filter((link) => /\\/newsroom\\/psvc\\/circular-\\d+-of-\\d{4}\\/?$/i.test(new URL(link.url).pathname))
+        .slice(0, Math.max(1, Math.min(5, Number(maxCirculars) || 3)));
+
+      for (const page of circularPages) {
+        try {
+          const pageResponse = await this.fetch(page.url, {
+            headers: { Accept: 'text/html' },
+            cf: { cacheTtl: 300, cacheEverything: true }
+          });
+          if (!pageResponse.ok) throw new Error('Circular page HTTP ' + pageResponse.status);
+          const pageHtml = await readTextLimited(pageResponse, 1024 * 1024);
+          const pageTitle = clean(pageHtml.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i)?.[1] || page.label);
+          const circularMatch = page.url.match(/circular-(\\d+)-of-(\\d{4})/i);
+          const postingDate = clean(pageHtml.match(/Posting Date:\\s*([^<\\n]+)/i)?.[1] || '');
+          const circularId = circularMatch ? circularMatch[1] + '-' + circularMatch[2] : dpsaStableId(page.url);
+          const docs = extractDpsaLinks(pageHtml, page.url)
+            .map((link) => ({ ...link, pdfUrl: officialDpsaUrl(link.url, page.url) }))
+            .filter((link) => link.pdfUrl)
+            .slice(0, Math.max(1, maxDocuments - summary.documents));
+
+          for (const doc of docs) {
+            const isFullCircular = /full document|circular\\s*\\d+/i.test(doc.label);
+            const record = {
+              documentId: dpsaStableId(doc.pdfUrl),
+              source: 'OFFICIAL_DPSA',
+              circular: circularId,
+              circularTitle: pageTitle,
+              postingDate,
+              documentType: isFullCircular ? 'FULL_CIRCULAR' : 'DEPARTMENT_ANNEXURE',
+              departmentOrProvince: isFullCircular ? 'All departments and provinces' : doc.label || 'Unlabelled annexure',
+              documentUrl: doc.pdfUrl,
+              circularPageUrl: page.url,
+              discoveredAt: Date.now(),
+              extractionStatus: 'NOT_EXTRACTED',
+              verificationStatus: 'DOCUMENT_ONLY_NOT_A_VACANCY'
+            };
+            await kv.put('employment:dpsa:document:' + record.documentId, JSON.stringify(record), { expirationTtl: 180 * 24 * 60 * 60 });
+            summary.documents++;
+          }
+          summary.circulars++;
+        } catch (error) {
+          summary.errors.push({ page: page.url, error: String(error?.message || error).slice(0, 180) });
+        }
+      }
+      await kv.put('employment:dpsa:index:last_success', JSON.stringify({
+        fetchedAt: Date.now(), circulars: summary.circulars, documents: summary.documents
+      }), { expirationTtl: 30 * 24 * 60 * 60 });
+    } catch (error) {
+      summary.success = false;
+      summary.errors.push({ page: DPSA_INDEX_URL, error: String(error?.message || error).slice(0, 180) });
+    }
+    return summary;
+  }
+}
