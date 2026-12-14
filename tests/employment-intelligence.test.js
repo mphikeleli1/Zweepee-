@@ -51,14 +51,17 @@ test('employment AI maps semantic vacancy requirements only to exact candidate e
 test('employment evidence ledger excludes personal contact details and keeps evidence traceable', () => {
   const facts = buildEmploymentEvidenceLedger({
     name: 'Candidate', phone: '+27820000000', email: 'candidate@example.com',
-    skills: ['Excel'],
-    experience: [{ role: 'Administrator', responsibilities: 'Captured invoices and reconciled records.' }],
+    skills: 'Excel; Payroll',
+    experienceAndSkills: 'Helped in the family shop, handled customers and counted stock.',
+    nonFormalExperienceExample: 'Volunteered at a community food project.',
     education: [{ qualification: 'National Diploma', field: 'Accounting' }]
   });
   assert.deepEqual(facts.map(item => item.id), [
-    'skills.0', 'experience.0.title', 'experience.0.description',
+    'skills.0', 'skills.1', 'experience.summary', 'experience.nonFormalExample',
     'education.0.qualification', 'education.0.field'
   ]);
+  assert.ok(facts.some(item => item.id === 'experience.summary' && /family shop/i.test(item.text)));
+  assert.ok(facts.some(item => item.id === 'experience.nonFormalExample' && /community food project/i.test(item.text)));
   assert.ok(facts.every(item => !item.text.includes('@') && !item.text.includes('+2782')));
 });
 
