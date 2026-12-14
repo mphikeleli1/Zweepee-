@@ -16,7 +16,7 @@ export function parsePublicRestaurantRequest(text, { pendingBrandId = null, save
   }
 
   // A standalone chain name is a complete WhatsApp ordering intent.
-  const request = input.match(/^(?:(?:get me|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\s+)?(.+)$/i);
+  const request = input.match(/^(?:(?:get(?: me)?|can i get|could i get|find|order(?: from)?|click and collect at|click & collect at)\s+)?(.+)$/i);
   if (!request) return null;
 
   const remainder = request[1].trim().replace(/\s+please$/i, '');
