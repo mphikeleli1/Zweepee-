@@ -83,3 +83,20 @@ export function getSessionStateJourneyContext(session) {
   }
   return null;
 }
+
+/**
+ * A default STATE_IDLE session and an empty cart are not active journeys.
+ * Empty/null checkpoint fields must not cause ordinary messages to be parked.
+ */
+export function hasActiveSessionJourney(session, fields = []) {
+  if (!session || typeof session !== 'object' || !Array.isArray(fields)) return false;
+  return fields.some((field) => {
+    const value = session[field];
+    if (field === 'step') return typeof value === 'string' && value.trim() !== '' && value !== 'STATE_IDLE';
+    if (field === 'cart') return Array.isArray(value) && value.length > 0;
+    if (value === null || value === undefined || value === false || value === '') return false;
+    if (Array.isArray(value)) return value.length > 0;
+    if (typeof value === 'object') return Object.keys(value).length > 0;
+    return true;
+  });
+}
