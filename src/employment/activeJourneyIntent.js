@@ -108,7 +108,7 @@ export function hasActiveSessionJourney(session, fields = []) {
  */
 export function isActiveSessionApprovalControl(text, session) {
   const command = String(text || '').trim();
-  if (/^(?:cancel task|resume task \\d{1,2})[.! ]*$/i.test(command)) return true;
+  if (/^(?:cancel task|resume task \d{1,2})[.! ]*$/i.test(command)) return true;
   return !!session?.pendingUniversalExecution &&
     /^(?:yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(command);
 }
