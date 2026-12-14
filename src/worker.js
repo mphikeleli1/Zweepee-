@@ -1230,6 +1230,7 @@ export default {
           isCvRegenerationCommand(incomingForIntent);
         const deterministicCvReplacementIntent = !buttonPayload && !locationObj &&
           /^(?:replace|update) my cv$/i.test(incomingForIntent);
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         // Exact typed approval/decline words must reach the deterministic Sentinel gate first.
         // If no approval is pending, the active journey may still consume YES/NO as its answer.
         const deterministicSentinelDecision = !buttonPayload && !locationObj &&
@@ -1241,7 +1242,6 @@ export default {
              savedWhatsAppSession?.driveFileResults?.files?.length ||
              savedWhatsAppSession?.gmailInboxResults?.messages?.length);
 
-        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
