@@ -245,8 +245,8 @@ export async function promoteDpsaVacancyDrafts(db, kv, { now = Date.now(), limit
         'salary_min_cents, salary_max_cents, application_url, application_method,',
         'source_name, source_reference, source_verified, posted_at, expires_at,',
         'status, raw_json, created_at, updated_at',
-        ') VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, \\'EXTERNAL_LINK\\',',
-        '\\'Official DPSA public-service vacancy circular\\', ?, 1, ?, ?, \\'ACTIVE\\', ?, ?, ?)'
+        ") VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_LINK',",
+        "'Official DPSA public-service vacancy circular', ?, 1, ?, ?, 'ACTIVE', ?, ?, ?)"
       ].join(' ');
       const result = await db.prepare(sql).bind(
         draft.vacancyId, draft.title, draft.employer, draft.location, description,
