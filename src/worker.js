@@ -2382,6 +2382,29 @@ export default {
                 : result.status === 'NOT_REPORTABLE'
                   ? 'I cannot record that application as externally submitted. It must first have your approval and be awaiting your external submission.'
                   : 'I could not find an approved application awaiting your external submission. Check the reference and try again.';
+                          } else if (/^reapply\\s+(MR-[A-Z0-9-]+)$/i.test(incoming)) {
+              const previousRef = incoming.match(/^reapply\\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
+              const result = await employment.reapplyToVacancy(sender, previousRef);
+              if (result.success) {
+                const pending = await employment.getPendingApplications(sender, { limit: 20 });
+                const application = (pending.applications || []).find(item => item.application_ref === result.applicationRef);
+                if (application) {
+                  const delivered = await deliverApplicationPack(application, onboardingState.data || {});
+                  employmentReply = delivered?.delivered
+                    ? `A fresh application pack for *${result.title}* at *${result.companyName}* is ready. Reference: *${result.applicationRef}*. Review it from the beginning. Your previous decision and approval have not been reused.`
+                    : 'I created a fresh application attempt, but could not deliver its pack. Send *find jobs* to refresh it.';
+                } else {
+                  employmentReply = 'I created a fresh application attempt, but could not retrieve its review pack. Nothing has been approved or submitted.';
+                }
+              } else {
+                employmentReply = result.status === 'APPLICATION_ALREADY_IN_PROGRESS'
+                  ? 'There is already an active application attempt for that vacancy. Continue with its existing reference; I will not create a duplicate.'
+                  : result.status === 'VACANCY_STALE'
+                    ? 'That vacancy is no longer current and verified, so I cannot prepare a new application for it.'
+                    : result.status === 'JOB_SEARCH_PERMISSION_REQUIRED'
+                      ? 'Please enable job-application permission first. No application has been created.'
+                      : 'I could not find that previous application under your WhatsApp number.';
+              }
                           } else if (declineMatch) {
               const result = await employment.declineApplication(sender, declineMatch[2]);
               employmentReply = result.success ? 'Understood. That individual application has been declined and will not be submitted.' : 'I could not find an application awaiting your decision with that reference.';
