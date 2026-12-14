@@ -151,7 +151,7 @@ test('Sentinel approval preflight prevents generic YES from being consumed by an
   const wrong = await engine.handleIncomingMessage('active-flow-user', 'YES INV-0043');
   assert.match(wrong.text, /does not match/i);
   const decline = await engine.handleIncomingMessage('active-flow-user', 'NO INV-0042');
-  assert.match(decline.text, /not\\* sent it/i);
+  assert.match(decline.text, /not\* sent it/i);
 });
 
 test('send/paid commands tolerate spaces in INV numbers', () => {
