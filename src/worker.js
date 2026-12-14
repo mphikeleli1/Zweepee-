@@ -1472,7 +1472,8 @@ export default {
           const onboardingActive = hasSavedJobState && onboardingState.step !== 'COMPLETED' && !onboardingState.isPaused;
           // Only a grounded AI-confirmed answer to the exact current question may advance onboarding.
           const isActiveJourneyAnswer = frontDoorInterpretation?.ok === true &&
-            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true;
+            frontDoorInterpretation.interpretation.active_journey_response?.is_answer === true &&
+            (frontDoorInterpretation.interpretation.tasks || []).length === 0;
           const activeJourneyHelpRequested = frontDoorInterpretation?.ok === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_help_request === true &&
             frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
