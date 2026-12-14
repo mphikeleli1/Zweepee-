@@ -1564,3 +1564,33 @@ test('application disclosure lookup stops when the WhatsApp number has no candid
   assert.deepEqual(result.disclosures, []);
   assert.equal(prepared, 1, 'must not query application records for an unknown sender');
 });
+
+
+test('candidate journey flags a submission stuck beyond fifteen minutes without retrying it', async () => {
+  const staleAt = Date.now() - 16 * 60 * 1000;
+  const recentAt = Date.now() - 2 * 60 * 1000;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({ candidate_id: 'candidate_owner' }),
+            all: async () => ({
+              results: sql.includes('employment_applications')
+                ? [
+                    { application_id: 'a1', application_ref: 'MR-OLD', status: 'SUBMITTING', updated_at: staleAt },
+                    { application_id: 'a2', application_ref: 'MR-NEW', status: 'SUBMITTING', updated_at: recentAt }
+                  ]
+                : []
+            })
+          };
+        }
+      };
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getCandidateJourney('27820000015');
+  assert.equal(result.success, true);
+  assert.equal(result.applications[0].submissionDelayed, true);
+  assert.equal(result.applications[1].submissionDelayed, false);
+});
