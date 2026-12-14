@@ -78,7 +78,7 @@ test('employment source health reports failed, active and stale scheduled source
   const now = 1_800_000_000_000;
   const rows = [
     { task_name: 'official_dpsa_document_index', status: 'SUCCEEDED', scheduled_at: now - 60_000, finished_at: now - 30_000 },
-    { task_name: 'adzuna_feed', status: 'FAILED', scheduled_at: now - 60_000, finished_at: now - 30_000, error_code: 'TASK_FAILED', error_message: 'Provider unavailable' },
+    { task_name: 'adzuna_feed', status: 'FAILED', scheduled_at: now - 60_000, finished_at: now - 30_000, error_code: 'PARTIAL_FEED_FAILURE', error_message: 'Provider unavailable', result_summary_json: JSON.stringify({ fetched: 8, stored: 6, errorCount: 2 }) },
     { task_name: 'lever_feed', status: 'SUCCEEDED', scheduled_at: now - 13 * 60 * 60 * 1000, finished_at: now - 13 * 60 * 60 * 1000 },
     { task_name: 'greenhouse_feed', status: 'RUNNING', scheduled_at: now - 31 * 60 * 1000 }
   ];
@@ -102,6 +102,7 @@ test('employment source health reports failed, active and stale scheduled source
   assert.equal(bySource.DPSA.state, 'ACTIVE');
   assert.equal(bySource.ADZUNA.state, 'FAILED');
   assert.equal(bySource.ADZUNA.lastError, 'Provider unavailable');
+  assert.deepEqual(bySource.ADZUNA.lastMetrics, { fetched: 8, stored: 6, errorCount: 2 });
   assert.equal(bySource.LEVER.state, 'STALE');
   assert.equal(bySource.GREENHOUSE.state, 'STALE');
 });
