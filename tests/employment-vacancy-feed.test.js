@@ -619,3 +619,21 @@ test('scheduled feed health accepts a completed feed with no matching vacancies'
     { success: true, fetched: 0, stored: 0, errors: [] }
   );
 });
+
+
+test('scheduled feed failure carries structured metrics for the health report', () => {
+  assert.throws(
+    () => assertEmploymentFeedResult('ADZUNA', {
+      success: true, fetched: 12, stored: 9, skipped: 3,
+      errors: [{ reason: 'provider timeout' }]
+    }),
+    (error) => {
+      assert.equal(error.code, 'PARTIAL_FEED_FAILURE');
+      assert.deepEqual(error.resultSummary, {
+        success: true, fetched: 12, stored: 9, skipped: 3,
+        errors: [{ reason: 'provider timeout' }]
+      });
+      return true;
+    }
+  );
+});
