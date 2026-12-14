@@ -50,7 +50,7 @@ test('CV intent accepts only constrained operation and section enums', () => {
 test('concurrent journey answer must identify one exact active journey type', () => {
   const contexts = [
     { type: 'employment', currentQuestion: 'What did you do?' },
-    { type: 'application-pack-screening-questions', currentQuestion: 'Why this role?' },
+    { type: 'application-pack-screening-questions', journeyLabel: 'application pack', currentQuestion: 'Why this role?' },
     { type: 'employer-screening-questions', currentQuestion: 'Describe your experience.' }
   ];
   const ambiguous = normalizeInterpretation({
@@ -64,10 +64,10 @@ test('concurrent journey answer must identify one exact active journey type', ()
   const owned = normalizeInterpretation({
     language: 'en', tasks: [],
     active_journey_response: {
-      is_answer: true, is_help_request: false, evidence: 'I led a team',
+      is_answer: true, is_help_request: false, evidence: 'For the application pack: I led a team',
       journey_type: 'application-pack-screening-questions'
     }
-  }, 'I led a team', { activeJourneys: contexts });
+  }, 'For the application pack: I led a team', { activeJourneys: contexts });
   assert.equal(owned.active_journey_response.is_answer, true);
   assert.equal(owned.active_journey_response.journey_type, 'application-pack-screening-questions');
 });
