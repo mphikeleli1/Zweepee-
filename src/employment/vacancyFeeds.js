@@ -596,11 +596,15 @@ export function selectAdzunaSearchTerms(seekerTerms = [], configuredTerms = [], 
   const selected = seekers.slice(0, configured.length ? 4 : 5);
   const start = configured.length ? ((Math.max(0, Math.trunc(Number(configuredCursor) || 0)) % configured.length)) : 0;
   let used = 0;
+  let added = 0;
   const slots = Math.max(0, 5 - selected.length);
-  for (let offset = 0; offset < configured.length && used < slots; offset++) {
+  for (let offset = 0; offset < configured.length && added < slots; offset++) {
     const term = configured[(start + offset) % configured.length];
-    if (!selected.includes(term)) selected.push(term);
     used = offset + 1;
+    if (!selected.includes(term)) {
+      selected.push(term);
+      added++;
+    }
   }
   for (const term of seekers.slice(selected.filter((value) => seekers.includes(value)).length)) {
     if (selected.length >= 5) break;
