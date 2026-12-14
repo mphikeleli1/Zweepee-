@@ -2049,6 +2049,7 @@ export class JobSeekerOnboardingEngine {
       FIRST_TIME_INTERESTS: 'interests', TARGET_ROLE: 'targetRole',
       CONSTRAINT_WEEKENDS: 'workWeekends', EXPERIENCE_SKILLS: 'experienceAndSkills',
       EMPLOYMENT_CONTEXT: 'employmentContext', WORK_ELIGIBILITY: 'workEligibility', WORK_MODE: 'workMode',
+      EMPLOYER_SCOPE: 'employerScope', WORK_ADJUSTMENTS: 'workAdjustments', PROFESSIONAL_CREDENTIALS: 'professionalCredentials',
       EDUCATION: 'highestEducation', LANGUAGES: 'languages', EMAIL: 'email',
       CONSTRAINT_LOCATION: 'locationAndTransport', WORK_TYPE: 'workType',
       AVAILABILITY: 'availability', SALARY_EXPECTATION: 'salaryExpectation',
