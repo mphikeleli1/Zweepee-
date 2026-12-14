@@ -1296,6 +1296,12 @@ export default {
           currentQuestion: pendingApplicationPackQuestionContext.currentQuestion,
           step: pendingApplicationPackQuestionContext.step
         });
+        if (s.cvAwaiting === true) activeJourneyContexts.push({
+          type: 'cv-work-history-follow-up',
+          journeyLabel: 'CV work-history follow-up',
+          currentQuestion: 'Tell me your work history and practical skills in your own words, or say skip.',
+          step: 'AWAITING_WORK_HISTORY_AND_SKILLS'
+        });
         if (s.pendingApplicationPack?.screeningAnswers?.some(item => !item.answer) &&
             !pendingApplicationPackQuestionContext) {
           const pendingQuestion = s.pendingApplicationPack.screeningAnswers.find(item => !item.answer);
@@ -1446,12 +1452,12 @@ export default {
           !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) &&
           typeof task.evidence === 'string' && task.evidence.trim()
         );
-        const hasOnlyOtherTasks = frontDoorInterpretation?.ok === true &&
-          frontDoorTasks.length > 0 && !hasGroundedActionableTask &&
+        const hasUnresolvedOtherTask = frontDoorInterpretation?.ok === true &&
           frontDoorRawTasks.some(task => task.intent === 'OTHER') &&
+          !hasGroundedActionableTask &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true;
-        if (!buttonPayload && !locationObj && hasOnlyOtherTasks && !frontDoorClarification) {
+        if (!buttonPayload && !locationObj && hasUnresolvedOtherTask && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
@@ -1465,7 +1471,7 @@ export default {
           'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
           'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
           'pendingUniversalExecution', 'pendingAgentExecution', 'employerRegistrationDraft',
-          'pendingOrchestration', 'pendingDestinationClarification',
+          'pendingOrchestration', 'pendingDestinationClarification', 'cvAwaiting',
           'restaurantMenuStep', 'restaurantMenuDraft',
           'pendingPublicRestaurantBrand', 'pendingLeverQuestions', 'pendingApplicationPack',
           'flow', 'heavyweightJourney', 'foodRecommendationPending',
@@ -1502,7 +1508,8 @@ export default {
             fields, pausedAt: Date.now(),
             taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
           });
-          savedWhatsAppSession.parkedSessionJourneys = savedWhatsAppSession.parkedSessionJourneys.slice(-5);
+          // Never evict an older checkpoint: each parked journey contains user
+          // answers that must remain resumable, even after repeated interruptions.
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
         }
 
