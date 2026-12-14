@@ -1453,12 +1453,12 @@ export default {
           !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) &&
           typeof task.evidence === 'string' && task.evidence.trim()
         );
-        const hasUnresolvedOtherTask = frontDoorInterpretation?.ok === true &&
-          frontDoorRawTasks.some(task => task.intent === 'OTHER') &&
+        const hasUnresolvedIntent = frontDoorInterpretation?.ok === true &&
           !hasGroundedActionableTask &&
           frontDoorInterpretation.interpretation.active_journey_response?.is_answer !== true &&
-          frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true;
-        if (!buttonPayload && !locationObj && hasUnresolvedOtherTask && !frontDoorClarification) {
+          frontDoorInterpretation.interpretation.active_journey_response?.is_help_request !== true &&
+          (frontDoorRawTasks.length === 0 || frontDoorRawTasks.some(task => task.intent === 'OTHER'));
+        if (!buttonPayload && !locationObj && hasUnresolvedIntent && !frontDoorClarification) {
           await transportAdapter.sendMessage(sender, { text: 'I understand you are asking me to do something, but I cannot identify the request reliably. What would you like me to do? Nothing has been started or changed.' });
           return await inboundResponse(JSON.stringify({
             success: true, handled: 'unresolved-intent', status: 'CLARIFICATION_REQUIRED'
