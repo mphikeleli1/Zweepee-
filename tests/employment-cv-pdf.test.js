@@ -1244,3 +1244,24 @@ test('healthcare, accounting, IT and project-management interviews separate dist
     assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
   }
 });
+
+
+test('engineering, architecture, procurement, marketing, education, trades, logistics and social-care interviews retain focused specialist evidence', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Civil Engineer', required: ['engineeringDiscipline', 'engineeringSpecialisation', 'projectPurpose', 'projectRole', 'technicalDesign', 'engineeringStandards', 'technicalAuthority', 'technicalSignoff', 'engineeringRegistration'] },
+    { role: 'Architectural Technologist', required: ['architectureTitle', 'architectureStatus', 'projectTypes', 'designStages', 'designDocuments', 'buildingCodes', 'planningApprovals', 'contractAdministration', 'sacapStatus'] },
+    { role: 'Procurement Officer', required: ['procurementCategory', 'procurementSpend', 'supplierCount', 'sourcingDocuments', 'bidEvaluation', 'supplierPerformance', 'contractAuthority', 'procurementApproval'] },
+    { role: 'Marketing Manager', required: ['marketingPortfolio', 'marketingAudience', 'marketingStrategy', 'marketingChannels', 'marketingBudget', 'marketingCampaigns', 'marketingMetrics', 'marketingApproval'] },
+    { role: 'School Teacher', required: ['educationLevel', 'educationSubjects', 'educationGrades', 'lessonPlanning', 'curriculum', 'educationAssessment', 'marking', 'inclusiveLearning', 'teacherRegistration'] },
+    { role: 'Electrician', required: ['tradeSpecialism', 'authorisedWork', 'tradeProjects', 'tradeTools', 'tradeStandards', 'tradeQuoting', 'tradeQuality', 'tradeAuthority'] },
+    { role: 'Logistics Manager', required: ['logisticsOperation', 'logisticsVolume', 'fleetScale', 'warehouseScale', 'planningDispatch', 'logisticsSystems', 'logisticsKpis', 'logisticsApproval'] },
+    { role: 'Social Worker', required: ['careSetting', 'careClientGroups', 'careCaseload', 'careAssessments', 'carePlans', 'careSafeguarding', 'mandatoryReporting', 'careCredentials', 'careSupervision'] }
+  ];
+  for (const { role, required } of cases) {
+    const questions = getWorkHistoryQuestions({ data: { targetRole: role } });
+    const fields = questions.map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
