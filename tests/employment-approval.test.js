@@ -1152,6 +1152,7 @@ test('approved application without ATS access is handed to the candidate instead
   const db = {
     prepare(sql) {
       return {
+        all: async () => ({ results: [] }),
         bind(...args) {
           statements.push({ sql, args });
           return {
