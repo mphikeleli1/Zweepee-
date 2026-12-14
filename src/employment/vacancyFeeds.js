@@ -581,3 +581,34 @@ export class GreenhousePublicVacancyFeed {
   }
 }
 
+
+
+/**
+ * Select a bounded Adzuna query batch without starving configured discovery
+ * terms when there are many candidate target roles. The configured cursor is
+ * persisted by the scheduled worker so every approved term gets a turn.
+ */
+export function selectAdzunaSearchTerms(seekerTerms = [], configuredTerms = [], configuredCursor = 0) {
+  const unique = (values) => [...new Set((Array.isArray(values) ? values : [])
+    .map((value) => String(value || '').trim()).filter(Boolean))];
+  const seekers = unique(seekerTerms);
+  const configured = unique(configuredTerms);
+  const selected = seekers.slice(0, configured.length ? 4 : 5);
+  const start = configured.length ? ((Math.max(0, Math.trunc(Number(configuredCursor) || 0)) % configured.length)) : 0;
+  let used = 0;
+  const slots = Math.max(0, 5 - selected.length);
+  for (let offset = 0; offset < configured.length && used < slots; offset++) {
+    const term = configured[(start + offset) % configured.length];
+    if (!selected.includes(term)) selected.push(term);
+    used = offset + 1;
+  }
+  for (const term of seekers.slice(selected.filter((value) => seekers.includes(value)).length)) {
+    if (selected.length >= 5) break;
+    if (!selected.includes(term)) selected.push(term);
+  }
+  if (!selected.length) selected.push('jobs');
+  return {
+    terms: selected.slice(0, 5),
+    nextConfiguredCursor: configured.length ? (start + Math.max(1, used)) % configured.length : 0
+  };
+}
