@@ -1543,7 +1543,22 @@ test('job-seeker onboarding captures employment circumstances, work eligibility 
 
   await engine.saveOnboardingState(id, { step: 'WORK_MODE', data: {} });
   const modePrompt = await engine.handleJobSeekerMessage(id, 'Remote or hybrid');
-  assert.match(modePrompt.text, /When could you start/i);
+  assert.match(modePrompt.text, /Which employer types/i);
   state = await engine.getOnboardingState(id);
   assert.equal(state.data.workMode, 'Remote or hybrid');
+
+  const employerPrompt = await engine.handleJobSeekerMessage(id, 'Public sector, private companies and international remote roles');
+  assert.match(employerPrompt.text, /practical workplace, interview or access arrangements/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.employerScope, 'Public sector, private companies and international remote roles');
+
+  const adjustmentPrompt = await engine.handleJobSeekerMessage(id, 'Accessible interview venue; no medical details');
+  assert.match(adjustmentPrompt.text, /professional registrations, trade tests/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.workAdjustments, 'Accessible interview venue; no medical details');
+
+  const credentialsPrompt = await engine.handleJobSeekerMessage(id, 'Trade test and Code 10');
+  assert.match(credentialsPrompt.text, /When could you start/i);
+  state = await engine.getOnboardingState(id);
+  assert.equal(state.data.professionalCredentials, 'Trade test and Code 10');
 });
