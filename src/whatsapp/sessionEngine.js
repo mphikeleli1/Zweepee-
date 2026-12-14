@@ -2343,6 +2343,38 @@ export class WhatsAppSessionEngine {
     // This is deterministic and must never fall through to the generic assistant.
     const earlyDriveSession = await this.getSession(waId);
     const explicitDriveCommand = String(incomingText || buttonPayload || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const gmailIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
+      ? this._lastAiInterpretation.result.interpretation
+      : null;
+    const gmailNewTasks = (gmailIntent?.tasks || []).filter(task =>
+      !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+    );
+    if (earlyDriveSession.gmailInboxResults) {
+      if (gmailIntent?.active_journey_response?.is_help_request === true) {
+        return { text: 'Your Gmail inbox results are still saved. Reply with a message number to open it, or ask me to search again. Reading is read-only.' };
+      }
+      const gmailAmbiguous = !!gmailIntent && !gmailIntent.active_journey_response?.is_answer &&
+        !gmailIntent.active_journey_response?.is_help_request && gmailNewTasks.length === 0;
+      if (gmailAmbiguous) {
+        return { text: gmailIntent.clarifying_question ||
+          'I have kept your Gmail results unchanged. Are you selecting an email, or asking me to do something different?' };
+      }
+      if (gmailNewTasks.length > 0) {
+        earlyDriveSession.parkedGmailInbox = {
+          results: earlyDriveSession.gmailInboxResults,
+          pausedAt: new Date().toISOString()
+        };
+        delete earlyDriveSession.gmailInboxResults;
+        await this.saveSession(waId, earlyDriveSession);
+      }
+    }
+    if (/^(?:continue|resume)(?: my )?(?:gmail|inbox)(?: search)?[.! ]*$/i.test(String(incomingText || '').trim()) &&
+        earlyDriveSession.parkedGmailInbox && !earlyDriveSession.gmailInboxResults) {
+      earlyDriveSession.gmailInboxResults = earlyDriveSession.parkedGmailInbox.results;
+      delete earlyDriveSession.parkedGmailInbox;
+      await this.saveSession(waId, earlyDriveSession);
+      return { text: `Welcome back. Your Gmail results are restored for *${earlyDriveSession.gmailInboxResults.email}*. Reply with a message number to open an email, or ask me to search again. Reading is read-only.` };
+    }
     const driveIntent = this._lastAiInterpretation?.text === String(incomingText) && this._lastAiInterpretation.result?.ok
       ? this._lastAiInterpretation.result.interpretation
       : null;
