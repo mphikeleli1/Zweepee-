@@ -1086,6 +1086,25 @@ test('work-history questions offer numbered choices while keeping free-text answ
   assert.equal(saved.data.workHistoryInterview.answers.stockManagement, 'ordering; stock counts');
 });
 
+test('compound work-history questions are not misleadingly presented as yes-no', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'supplierManagement', prompt: 'Did you negotiate supplier prices, check invoices, and follow up deliveries? What could you approve?' }]
+  } } });
+  assert.doesNotMatch(prompt, /1\. Yes\n2\. No/);
+  assert.match(prompt, /type your own answer/i);
+});
+
+test('sales prospecting questions offer relevant options without restricting free text', async () => {
+  const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
+  const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
+    index: 0, answers: {}, questions: [{ field: 'salesProspecting', prompt: 'How did you identify and approach prospective customers?' }]
+  } } });
+  assert.match(prompt, /cold calling/i);
+  assert.match(prompt, /networking/i);
+  assert.match(prompt, /type your own answer/i);
+});
+
 test('genuinely closed work-history questions show yes-no choices', async () => {
   const { getWorkHistoryInterviewQuestion } = await import('../src/employment/jobOnboarding.js');
   const prompt = getWorkHistoryInterviewQuestion({ data: { workHistoryInterview: {
