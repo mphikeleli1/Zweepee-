@@ -250,7 +250,7 @@ test('application approval atomically rechecks vacancy freshness after reading i
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
   assert.equal(approvalUpdateArgs.length, 6);
-  assert.ok(approvalUpdateSql.includes("v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?"));
+  assert.ok(approvalUpdateSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.equal(result.success, false);
   assert.equal(result.status, 'NOT_AWAITING_APPROVAL');
 });
@@ -872,7 +872,7 @@ test('application dispatcher rechecks vacancy status and expires a vacancy that 
   assert.ok(claimSql.includes('v.source_verified=1'));
   assert.ok(claimSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
   assert.equal(claimArgs.length, 4, 'the atomic claim must bind vacancy expiry and public-source freshness checks');
-  assert.ok(claimSql.includes("v.source_name NOT LIKE 'Lever public job board — %' OR v.updated_at > ?"));
+  assert.ok(claimSql.includes("v.source_name NOT LIKE 'Lever public job board — %' AND v.source_name NOT LIKE 'Greenhouse public job board — %'"));
   assert.ok(expirySql.includes('COALESCE(v.source_verified, 0) <> 1'));
   assert.equal(adapterCalls, 0, 'a vacancy closed or expired before claim must never reach the external adapter');
   assert.equal(result.applicationsExpired, 1);
