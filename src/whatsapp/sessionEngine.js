@@ -4416,11 +4416,26 @@ export class WhatsAppSessionEngine {
     if (session.flow && !buttonPayload && (session.flow.rb === 'QUOTE' || session.flow.rb === 'TRADES') && /\b(quote|quotation|invoice)\b/i.test(fixQuoteWords(text)) && fastLane(fixQuoteWords(text)).prefill.items) { session.flow = null; await this.saveSession(waId, session); }
     if (session.flow && !buttonPayload && !readOnlyLedgerCmd) {
       const fexit = /^(cancel|stop|exit|menu|quit)[\s!.?]*$/i.test(text);
+      const flowIntent = this._lastAiInterpretation?.text === String(text) && this._lastAiInterpretation.result?.ok
+        ? this._lastAiInterpretation.result.interpretation
+        : null;
+      const flowNewTasks = (flowIntent?.tasks || []).filter(task =>
+        !['OTHER', 'SMALL_TALK_GREETING'].includes(task.intent) && Number(task.confidence) >= 0.6
+      );
+      const flowAmbiguous = !!flowIntent && !flowIntent.active_journey_response?.is_answer &&
+        !flowIntent.active_journey_response?.is_help_request && flowNewTasks.length === 0;
       const frb = RULEBOOK_FLOWS[session.flow.rb];
+      if (flowIntent?.active_journey_response?.is_help_request === true && frb) {
+        return { text: reask(frb, session.flow) };
+      }
+      if (flowAmbiguous) {
+        return { text: flowIntent.clarifying_question ||
+          'I have kept your current task unchanged. Are you answering its question, or asking me to start something different?' };
+      }
       // A question or new request in the middle of a flow pauses the flow instead of being swallowed as an answer
       // A clear job, NSFAS or flight request is a different conversation: pause this one straight away
       const otherIntent = (JOB_TRIGGER.test(text) && !JOB_EXCLUDE.test(text)) || (/\bnsfas\b/i.test(text) && session.flow.rb !== 'NSFAS') || /\b(flights?|fly(ing)? to)\b/i.test(text);
-      if (!fexit && !isGreeting && frb && (looksLikeNewRequest(text) || otherIntent) && !this._parking) {
+      if (!fexit && !isGreeting && frb && (flowNewTasks.length > 0 || looksLikeNewRequest(text) || otherIntent) && !this._parking) {
         session.parkedFlow = { ...session.flow, parkedAt: Date.now() }; session.flow = null;
         await this.saveSession(waId, session);
         this._parking = true;
