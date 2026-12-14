@@ -570,6 +570,22 @@ export class GoogleWorkspaceAdapter {
       const preview = { service:'Gmail',action:'Reply to email',to,subject,body:message.text,threadId };
       return {preview,operation:{kind:'gmail.reply',email:need(input.email,'Connected Gmail address'),raw,threadId}};
     }
+    if (action === 'gmail.archive' || action === 'gmail.trash') {
+      const message = input.message || {};
+      const messageId = need(message.messageId, 'Gmail message ID');
+      const destructive = action === 'gmail.trash';
+      const preview = {
+        service:'Gmail',
+        action:destructive ? 'Move email to Trash' : 'Archive email',
+        email:need(input.email,'Connected Gmail address'),
+        messageId,
+        subject:message.subject || '(no subject)',
+        from:message.from || ''
+      };
+      return {preview,operation:{
+        kind:action,email:input.email,messageId
+      }};
+    }
     if (action === 'calendar.create') {
       const event = input.event || {};
       need(event.summary,'Event title'); need(event.start?.dateTime || event.start?.date,'Event start');
@@ -633,6 +649,18 @@ export class GoogleWorkspaceAdapter {
         method:'POST',body:json({raw:operation.raw,threadId:operation.threadId})
       },this.fetchImpl);
       return {provider:'gmail',messageId:result.id,threadId:result.threadId,action:'reply'};
+    }
+    if (operation.kind === 'gmail.archive') {
+      await googleFetch(token,`/gmail/v1/users/me/messages/${encodeURIComponent(operation.messageId)}/modify`,{
+        method:'POST',body:json({removeLabelIds:['INBOX']})
+      },this.fetchImpl);
+      return {provider:'gmail',messageId:operation.messageId,action:'archive'};
+    }
+    if (operation.kind === 'gmail.trash') {
+      await googleFetch(token,`/gmail/v1/users/me/messages/${encodeURIComponent(operation.messageId)}/trash`,{
+        method:'POST',body:json({})
+      },this.fetchImpl);
+      return {provider:'gmail',messageId:operation.messageId,action:'trash'};
     }
     if (operation.kind === 'calendar.create') {
       const id = encodeURIComponent(operation.calendarId);
