@@ -19,6 +19,7 @@ import { ScamPreventionEngine } from './trust/scamPrevention.js';
 import { WhatsAppTransportAdapter, parseGreenApiIncoming } from './whatsapp/transport.js';
 import { WhatsAppUIBuilder } from './whatsapp/uiBuilder.js';
 import { WhatsAppSessionEngine } from './whatsapp/sessionEngine.js';
+import { appendParkedSessionJourney } from './whatsapp/journeyCheckpoint.js';
 import { RestaurantMenuService } from './commerce/restaurantMenus.js';
 import { FoodRefundService } from './commerce/foodRefunds.js';
 import { fetchFoodSettlementEvidence } from './commerce/foodSettlementReconciliation.js';
@@ -1502,14 +1503,10 @@ export default {
               delete savedWhatsAppSession[field];
             }
           }
-          savedWhatsAppSession.parkedSessionJourneys = Array.isArray(savedWhatsAppSession.parkedSessionJourneys)
-            ? savedWhatsAppSession.parkedSessionJourneys : [];
-          savedWhatsAppSession.parkedSessionJourneys.push({
+          savedWhatsAppSession.parkedSessionJourneys = appendParkedSessionJourney(savedWhatsAppSession, {
             fields, pausedAt: Date.now(),
             taskSummary: frontDoorTasks.map(task => task.summary || task.intent).join('; ').slice(0, 300)
           });
-          // Never evict an older checkpoint: each parked journey contains user
-          // answers that must remain resumable, even after repeated interruptions.
           await sessionEngine.saveSession(sender, savedWhatsAppSession);
         }
 
