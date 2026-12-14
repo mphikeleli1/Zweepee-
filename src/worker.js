@@ -52,7 +52,7 @@ import { renderCvPdf } from './employment/cvPdf.js';
 import { renderCvDocx } from './employment/cvDocx.js';
 import { registerCandidateCvDraft, approveCandidateCvDraft, rejectCandidateCvDraft } from './employment/candidateAccess.js';
 import { interpretMessage, logInterpretation, readInterpretations, formatInterpretations, isAiDebugCommand } from './intentLayer.js';
-import { classifyActiveJourneyMessage } from './employment/activeJourneyIntent.js';
+import { classifyActiveJourneyMessage, getPendingApplicationPackQuestionContext } from './employment/activeJourneyIntent.js';
 
 
 async function findEmploymentCandidateIdentityId(db, phone) {
@@ -1275,15 +1275,7 @@ export default {
             if (activeRef) {
               const raw = await env.USERS_KV.get(`employment_application_pack:${phoneKey}:${String(activeRef).toUpperCase()}`);
               const record = raw ? JSON.parse(raw) : null;
-              const questionNumber = Number(record?.awaitingCorrectionIndex || record?.awaitingQuestionIndex || 0);
-              const question = questionNumber > 0
-                ? record?.pack?.screeningAnswers?.[questionNumber - 1] : null;
-              if (question) pendingApplicationPackQuestionContext = {
-                applicationRef: String(activeRef).toUpperCase(),
-                mode: record.awaitingCorrectionIndex ? 'correction' : 'screening',
-                currentQuestion: question.question || question.label || 'Employer screening question',
-                step: questionNumber - 1
-              };
+              pendingApplicationPackQuestionContext = getPendingApplicationPackQuestionContext(record, activeRef);
             }
           } catch (error) {
             console.warn('[employment-application-pack] pending question context unavailable:', error?.message || 'unknown error');
