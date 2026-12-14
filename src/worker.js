@@ -2234,6 +2234,7 @@ export default {
             const approveMatch = incoming.match(/^(approve|yes approve)\s+(MR-[A-Z0-9-]+)$/i);
             const declineMatch = incoming.match(/^(decline|no)\s+(MR-[A-Z0-9-]+)$/i);
             const appliedMatch = incoming.match(/^(?:applied|i applied|done)\s+(MR-[A-Z0-9-]+)$/i);
+            const outcomeMatch = incoming.match(/^(INTERVIEW|REJECTED|OFFER|WITHDRAWN)\s+(MR-[A-Z0-9-]+)$/i);
             if (/^pack reviewed\s+MR-[A-Z0-9-]+$/i.test(incoming)) {
               const ref = incoming.match(/^pack reviewed\s+(MR-[A-Z0-9-]+)$/i)[1].toUpperCase();
               const key = `employment_application_pack:${String(sender || '').replace(/[^0-9]/g, '')}:${ref}`;
@@ -2324,6 +2325,14 @@ export default {
                       ? 'I could not find that application reference on your account. Please check the reference and try again.'
                       : 'That application is no longer awaiting approval. Send *my job applications* to check its status.';
               }
+            } else if (outcomeMatch) {
+              const result = await employment.recordCandidateReportedOutcome(sender, outcomeMatch[2], outcomeMatch[1]);
+              const outcomeLabels = { INTERVIEW_INVITATION: 'an interview invitation', REJECTION: 'a rejection', OFFER_RECEIVED: 'a job offer', CANDIDATE_WITHDRAWAL: 'your withdrawal' };
+              employmentReply = result.success
+                ? `I have recorded your report of ${outcomeLabels[result.outcome] || 'an application update'} for *${result.title}* at *${result.companyName}*. This is your update; the employer has not independently confirmed it.`
+                : result.status === 'APPLICATION_NOT_SUBMITTED'
+                  ? 'I can only record an interview, rejection, offer or withdrawal after the application has been recorded as submitted.'
+                  : 'I could not find a submitted application with that reference. Please check the reference and try again.';
             } else if (appliedMatch) {
               const result = await employment.recordCandidateReportedApplication(sender, appliedMatch[1]);
               employmentReply = result.success
