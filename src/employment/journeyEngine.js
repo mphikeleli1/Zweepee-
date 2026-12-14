@@ -892,7 +892,11 @@ export class EmploymentJourneyEngine {
       return { success: false, status: 'VACANCY_STALE' };
     }
     if (!approvedSnapshot || typeof approvedSnapshot !== 'object' || Array.isArray(approvedSnapshot) || !approvedSnapshot.candidateProfile || !approvedSnapshot.vacancySnapshot || !approvedSnapshot.cvObjectKey || !approvedSnapshot.packVersion) return { success: false, status: 'APPROVED_SNAPSHOT_REQUIRED' };
-    if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') || !approvedSnapshot.cvObjectKey) return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
+    if (String(approvedSnapshot.vacancySnapshot.id || '') !== String(row.vacancy_id || '') ||
+        String(approvedSnapshot.candidateId || '') !== String(row.candidate_id || '') ||
+        String(approvedSnapshot.applicationRef || '').toUpperCase() !== ref || !approvedSnapshot.cvObjectKey) {
+      return { success: false, status: 'APPROVED_SNAPSHOT_INVALID' };
+    }
     const snapshotJson = JSON.stringify(approvedSnapshot);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshotJson));
     const snapshotHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
