@@ -95,7 +95,9 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
           {name:'From',value:'accounts@example.com'},
           {name:'To',value:'b@example.com'},
           {name:'Subject',value:'December invoice'},
-          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'}
+          {name:'Date',value:'Wed, 9 Dec 2026 09:00:00 +0200'},
+          {name:'Message-ID',value:'<invoice-123@example.com>'},
+          {name:'References',value:'<prior-123@example.com>'}
         ],mimeType:'multipart/alternative',parts:[
           {mimeType:'text/plain',body:{data:btoa('Please see the invoice attached.')}},
           {mimeType:'application/pdf',filename:'invoice.pdf',body:{attachmentId:'att-1'}}
@@ -113,6 +115,8 @@ test('Google Gmail inbox search and message reading use read-only API calls', as
   assert.match(calls[0].url,/q=from%3Aaccounts%40example.com/);
   const message = await adapter.getGmailMessage({userId:'27820000000',email:'b@example.com',messageId:'inbox-1'});
   assert.equal(message.body,'Please see the invoice attached.');
+  assert.equal(message.rfc822MessageId,'<invoice-123@example.com>');
+  assert.equal(message.references,'<prior-123@example.com>');
   assert.equal(message.attachments[0].filename,'invoice.pdf');
   assert.ok(calls.every(call => call.method === 'GET'));
 });
