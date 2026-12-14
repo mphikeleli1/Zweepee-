@@ -39,7 +39,13 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
     parkedHeavyweightJourney: { destinationId: 'NSFAS', stepIndex: 2, answers: { year: '2026' } },
     parkedGmailInbox: { results: { email: 'owner@example.com', messages: [{ id: 'msg-1' }] } },
     parkedGoogleWorkspaceDrafts: { universalEmailDraft: { kind: 'email', step: 'body', body: 'Draft text' } },
-    pendingUniversalExecution: { service: 'Gmail', action: 'send', preview: { subject: 'Invoice' } }
+    pendingUniversalExecution: { service: 'Gmail', action: 'send', preview: { subject: 'Invoice' } },
+    googleDocDraft: { step: 'body', title: 'Quarterly report', accountEmail: 'owner@example.com' },
+    pendingAgentExecution: { executionId: 'exec-1', destinationId: 'NSFAS', status: 'AWAITING_APPROVAL' },
+    pendingDocumentIntake: { objectKey: 'resume/cv.pdf', fileName: 'cv.pdf' },
+    pendingCvProfileDraft: { fields: { education: 'Diploma' } },
+    pendingPublicRestaurantBrand: 'kfc',
+    pendingCompositeText: 'hotel and liquor request awaiting age verification'
   };
 
   await original.saveSession(session.waId, session);
@@ -56,7 +62,13 @@ test('active and parked WhatsApp journeys survive a fresh session through D1', a
     'parkedHeavyweightJourney',
     'parkedGmailInbox',
     'parkedGoogleWorkspaceDrafts',
-    'pendingUniversalExecution'
+    'pendingUniversalExecution',
+    'googleDocDraft',
+    'pendingAgentExecution',
+    'pendingDocumentIntake',
+    'pendingCvProfileDraft',
+    'pendingPublicRestaurantBrand',
+    'pendingCompositeText'
   ]) {
     assert.deepEqual(restored[key], session[key], key + ' should survive D1 restore');
   }
