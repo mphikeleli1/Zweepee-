@@ -597,7 +597,26 @@ export class EmploymentJourneyEngine {
           WHERE candidate_id=? AND status='CANCELLED'
         )
     `).bind(timestamp, candidate.candidate_id, candidate.candidate_id).run();
-    return { success: true, status: 'MANDATE_REVOKED', candidateId: candidate.candidate_id };
+    // SUBMITTING means the provider request may already be in flight. Keep
+    // it out of the cancellation sweep; its definitive response or uncertainty
+    // must be recorded rather than falsely claiming it was stopped.
+    const inFlight = await this.db.prepare(`
+      SELECT application_id FROM employment_applications
+      WHERE candidate_id=? AND status='SUBMITTING'
+    `).bind(candidate.candidate_id).all();
+    for (const application of inFlight.results || []) {
+      await this.recordApplicationEvent(
+        application.application_id,
+        'MANDATE_REVOKED_DURING_SUBMISSION',
+        'Candidate revoked job-application permission while the external request was already in flight. No further applications will start. This request cannot reliably be recalled; its provider outcome will be recorded or marked uncertain.',
+        null
+      );
+    }
+    return {
+      success: true, status: 'MANDATE_REVOKED',
+      candidateId: candidate.candidate_id,
+      submissionsAlreadyInFlight: (inFlight.results || []).length
+    };
   }
 
   async captureEmployerReply(phone, message) {
