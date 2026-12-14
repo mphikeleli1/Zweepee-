@@ -1981,10 +1981,10 @@ export default {
             onboardingState.isPaused = false;
             await jobOnboarding.saveOnboardingState(sender, onboardingState);
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              activeJourneyHelpRequested) {
+              isEmploymentJourneyHelp) {
             employmentReply = 'No problem. I will keep this question open. ' + getWorkHistoryInterviewQuestion(onboardingState);
           } else if (onboardingState.step === 'WORK_HISTORY_INTERVIEW' && !regenerateCvCommand && !startJobSearch &&
-              isActiveJourneyAnswer) {
+              isEmploymentJourneyAnswer) {
             const interviewAnswer = frontDoorInterpretation.interpretation.active_journey_response.answer_value || incoming;
             const stepResult = await jobOnboarding.handleJobSeekerMessage(sender, interviewAnswer);
             if (stepResult.profileUpdateCompleted) {
