@@ -240,7 +240,8 @@ test('application approval atomically rechecks vacancy freshness after reading i
   const result = await engine.approveApplication('+27820000011', 'MR-RACE');
   assert.ok(approvalUpdateSql.includes('employment_vacancies'));
   assert.ok(approvalUpdateSql.includes('employment_candidates'));
-  assert.ok(approvalUpdateSql.includes('c.application_mandate=1'));
+  assert.ok(approvalUpdateSql.includes('c.phone_number=?'));
+  assert.ok(!approvalUpdateSql.includes('application_mandate'), 'individual approval must not depend on a standing mandate');
   assert.ok(approvalUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(approvalUpdateSql.includes('v.source_verified=1'));
   assert.ok(approvalUpdateSql.includes('v.expires_at IS NULL OR v.expires_at > ?'));
@@ -622,7 +623,8 @@ test('candidate answers resume only their approved application after every requi
   assert.equal(second.status, 'APPLICATION_RESUMED');
   assert.ok(applicationUpdateSql.includes('employment_candidates'));
   assert.ok(applicationUpdateSql.includes('employment_vacancies'));
-  assert.ok(applicationUpdateSql.includes("c.application_mandate=1"));
+  assert.ok(applicationUpdateSql.includes("c.phone_number=?"));
+  assert.ok(!applicationUpdateSql.includes("application_mandate"), "resuming the already-approved application must not depend on a standing mandate");
   assert.ok(applicationUpdateSql.includes("v.status='ACTIVE'"));
   assert.ok(applicationUpdateSql.includes('v.source_verified=1'));
   assert.equal(applicationUpdateArgs.length, 4);
