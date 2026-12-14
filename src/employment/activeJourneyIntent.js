@@ -100,3 +100,15 @@ export function hasActiveSessionJourney(session, fields = []) {
     return true;
   });
 }
+
+
+/**
+ * Only bypass interruption for controls that are valid in the current session.
+ * Bare approval words are meaningful only while a Workspace preview is pending.
+ */
+export function isActiveSessionApprovalControl(text, session) {
+  const command = String(text || '').trim();
+  if (/^(?:cancel task|resume task \d{1,2})[.! ]*$/i.test(command)) return true;
+  return !!session?.pendingUniversalExecution &&
+    /^(?:yes|approve|send it|no|cancel|stop)[.! ]*$/i.test(command);
+}
