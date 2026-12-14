@@ -117,6 +117,7 @@ const inMessage = (message, quote) => { const q = compact(quote); return q.lengt
 export function normalizeInterpretation(parsed, userText, context = null) {
   if (!parsed || typeof parsed !== 'object') return null;
   const tasksIn = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 6) : [];
+  let ungroundedStoreCandidate = null;
   const tasks = tasksIn.map((t) => {
     const intent = INTENT_WHITELIST.includes(t?.intent) ? t.intent : 'OTHER';
     const entities = {};
@@ -128,7 +129,12 @@ export function normalizeInterpretation(parsed, userText, context = null) {
     }
     if (userText !== undefined) {
       // Grounding: every entity value must really appear in the user's message.
-      for (const [k, v] of Object.entries(entities)) if (!inMessage(userText, v)) delete entities[k];
+      for (const [k, v] of Object.entries(entities)) {
+        if (!inMessage(userText, v)) {
+          if (k === 'store' && !ungroundedStoreCandidate) ungroundedStoreCandidate = valOrEmpty(v);
+          delete entities[k];
+        }
+      }
     }
     const missing = Array.isArray(t?.missing) ? t.missing.map((m) => str(m, 120)).filter(Boolean).slice(0, 5) : [];
     const c = Number(t?.confidence);
@@ -161,7 +167,7 @@ export function normalizeInterpretation(parsed, userText, context = null) {
   }
   if (!journeyResponse.is_answer) journeyResponse.answer_value = '';
   if (!kept.length && !journeyResponse.is_answer && !journeyResponse.is_help_request) return null;
-  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || null };
+  return { language: /^[a-z]{2,3}(-[a-z]{2})?$/.test(lang) ? lang : 'unknown', tasks: kept, droppedUnsupported: dropped, active_journey_response: journeyResponse, clarifying_question: str(parsed.clarifying_question, 200) || (ungroundedStoreCandidate ? `I think you may mean “${ungroundedStoreCandidate}”. Please type the correct store name so I can be sure.` : null) };
 }
 
 function matchExplicitChoiceAnswer(userText, allowedValues = []) {
