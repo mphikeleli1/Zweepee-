@@ -1409,7 +1409,7 @@ export default {
         const interruptibleFields = [
           'driveBrowseDraft', 'driveManagementDraft', 'driveFileResults',
           'googleDocDraft', 'workspaceDraft', 'universalEmailDraft',
-          'pendingUniversalExecution', 'restaurantMenuStep', 'restaurantMenuDraft',
+          'pendingUniversalExecution', 'parkedFlow', 'parkedHeavyweightJourney', 'parkedJobOnboarding', 'restaurantMenuStep', 'restaurantMenuDraft',
           'pendingPublicRestaurantBrand', 'pendingLeverQuestions',
           'flow', 'heavyweightJourney', 'foodRecommendationPending',
           'foodRecommendationAwaitingFoodType', 'step', 'cart', 'activeAddress',
