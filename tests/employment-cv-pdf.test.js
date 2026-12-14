@@ -1371,3 +1371,38 @@ test('science and accounting retain their existing dedicated interview paths', a
   const accounting = getWorkHistoryQuestions({ data: { targetRole: 'Accountant' } }).map(item => item.field);
   for (const field of ['accountingScope', 'accountingProcesses', 'accountingStandards', 'accountingTax', 'accountingSystems', 'accountingSignoff']) assert.ok(accounting.includes(field));
 });
+
+
+test('safety, mining, infrastructure, NGO, domestic work, government and general-worker roles have dedicated interview paths', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const cases = [
+    { role: 'Occupational Health and Safety Officer', required: ['safetySector', 'safetyRole', 'safetyRiskAssessments', 'safetyInspections', 'safetyIncidents', 'safetyLegal', 'safetyAudits', 'safetyCredentials', 'safetyAuthority'] },
+    { role: 'Underground Miner', required: ['miningOperation', 'miningCommodity', 'miningRole', 'miningEquipment', 'miningMethods', 'miningSafety', 'miningCompliance', 'miningCredentials'] },
+    { role: 'Mining Engineer', required: ['miningOperation', 'miningSafety', 'engineeringDiscipline', 'technicalAuthority'] },
+    { role: 'Infrastructure Project Officer', required: ['infrastructureType', 'infrastructureRole', 'infrastructureLifecycle', 'infrastructureProjects', 'infrastructureDelivery', 'infrastructureCompliance', 'infrastructureOutcomes'] },
+    { role: 'NGO Programme Officer', required: ['ngoMission', 'ngoRole', 'ngoProgramme', 'ngoBeneficiaries', 'ngoProjectCycle', 'ngoFunding', 'ngoMonitoring', 'ngoSafeguarding'] },
+    { role: 'Domestic Worker', required: ['domesticSetting', 'domesticRole', 'domesticDuties', 'domesticRoutine', 'domesticSafety', 'domesticReferences'] },
+    { role: 'Municipal Administrator', required: ['governmentSphere', 'governmentDepartment', 'governmentRole', 'governmentMandate', 'governmentPolicy', 'governmentSystems', 'governmentAuthority'] },
+    { role: 'General Worker', required: ['workerEnvironment', 'workerRole', 'workerTasks', 'workerTools', 'workerPhysicalWork', 'workerSafety', 'workerShifts'] }
+  ];
+  for (const { role, required } of cases) {
+    const fields = getWorkHistoryQuestions({ data: { targetRole: role } }).map(item => item.field);
+    for (const field of required) assert.ok(fields.includes(field), `${role} is missing ${field}`);
+    assert.equal(new Set(fields).size, fields.length, `${role} must not contain duplicate question fields`);
+  }
+});
+
+test('sector and profession paths combine for hybrid public-sector, NGO and infrastructure roles', async () => {
+  const { getWorkHistoryQuestions } = await import('../src/employment/jobOnboarding.js');
+  const publicAccountant = getWorkHistoryQuestions({ data: { targetRole: 'Municipal Accountant' } }).map(item => item.field);
+  assert.ok(publicAccountant.includes('governmentSphere'));
+  assert.ok(publicAccountant.includes('accountingProcesses'));
+
+  const ngoSocialWorker = getWorkHistoryQuestions({ data: { targetRole: 'NGO Social Worker' } }).map(item => item.field);
+  assert.ok(ngoSocialWorker.includes('ngoMission'));
+  assert.ok(ngoSocialWorker.includes('careAssessments'));
+
+  const infrastructureEngineer = getWorkHistoryQuestions({ data: { targetRole: 'Civil Infrastructure Engineer' } }).map(item => item.field);
+  assert.ok(infrastructureEngineer.includes('infrastructureType'));
+  assert.ok(infrastructureEngineer.includes('engineeringDiscipline'));
+});
