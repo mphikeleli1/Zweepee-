@@ -698,6 +698,36 @@ export class EmploymentJourneyEngine {
     return { success: true, applications: applications.results || [], outreach: outreach.results || [] };
   }
 
+  async getApplicationDisclosure(phone, applicationRef = null) {
+    if (!this.db) return { success: false, status: 'DECLARED_GAP', disclosures: [] };
+    const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
+    const candidate = await this.db.prepare(
+      'SELECT candidate_id FROM employment_candidates WHERE phone_number = ?'
+    ).bind(phoneNumber).first();
+    if (!candidate) return { success: false, status: 'CANDIDATE_NOT_FOUND', disclosures: [] };
+    const ref = String(applicationRef || '').trim().toUpperCase();
+    const rows = await this.db.prepare(`
+      SELECT a.application_ref, a.status, a.submitted_at, a.provider_reference,
+             v.title, v.company_name, e.event_detail, e.evidence_reference, e.occurred_at
+      FROM employment_applications a
+      JOIN employment_vacancies v ON v.vacancy_id = a.vacancy_id
+      JOIN employment_application_events e ON e.application_id = a.application_id
+      WHERE a.candidate_id = ? AND e.event_type = 'CANDIDATE_DATA_SHARED'
+        AND (? = '' OR a.application_ref = ?)
+      ORDER BY e.occurred_at DESC LIMIT 30
+    `).bind(candidate.candidate_id, ref, ref).all();
+    const disclosures = (rows.results || []).map(row => {
+      let manifest = null;
+      try { manifest = JSON.parse(row.event_detail || ''); } catch {}
+      return {
+        applicationRef: row.application_ref, title: row.title, company: row.company_name,
+        status: row.status, submittedAt: row.submitted_at, providerReference: row.provider_reference,
+        evidenceReference: row.evidence_reference, occurredAt: row.occurred_at, manifest
+      };
+    }).filter(item => item.manifest);
+    return { success: true, disclosures };
+  }
+
   async recordEmployerResponse(outreachId, responseSummary, evidenceReference = null) {
     if (!this.db) return { success: false, status: 'DECLARED_GAP' };
     const timestamp = now();
