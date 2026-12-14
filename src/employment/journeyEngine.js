@@ -872,7 +872,7 @@ export class EmploymentJourneyEngine {
     const phoneNumber = String(phone || '').replace(/[^0-9]/g, '');
     const ref = String(applicationRef || '').trim().toUpperCase();
     const row = await this.db.prepare(`
-      SELECT a.application_id, a.status, a.application_ref, c.candidate_id,
+      SELECT a.application_id, a.status, a.application_ref, c.candidate_id, v.vacancy_id,
              v.status AS vacancy_status, v.source_verified, v.expires_at,
              v.title, v.company_name, v.application_url, v.source_name, v.updated_at
       FROM employment_applications a
