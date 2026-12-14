@@ -488,9 +488,14 @@ test('real WhatsApp webhook sends an explicitly owned answer only to its applica
     'the employment interview must not consume an application-pack answer');
   assert.deepEqual(result.savedState.data.workHistoryInterview.answers, original.data.workHistoryInterview.answers);
   const updatedPack = JSON.parse(result.userKvValues[recordKey]);
-  assert.equal(updatedPack.pack.screeningAnswers[0].answer,
-    'For the application pack: I want this role because I have retail management experience.',
-    JSON.stringify({ reply: result.outbound.filter(item => item.url.includes('/sendMessage/')).map(item => item.body.message), aiCalls: result.aiCalls, activeKey: result.userKvValues[activeKey], record: result.userKvValues[recordKey] }));
+  if (updatedPack.pack.screeningAnswers[0].answer !== 'For the application pack: I want this role because I have retail management experience.') {
+    assert.fail(JSON.stringify({
+      reply: result.outbound.filter(item => item.url.includes('/sendMessage/')).map(item => item.body.message),
+      aiCalls: result.aiCalls,
+      activeKey: result.userKvValues[activeKey],
+      record: result.userKvValues[recordKey]
+    }));
+  }
   assert.equal(updatedPack.awaitingQuestionIndex, 2);
 });
 
