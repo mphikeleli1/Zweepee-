@@ -1813,7 +1813,10 @@ export default {
             // Build a separate pending review draft; never overwrite the saved/approved CV.
             const baseProfile = await sessionEngine.onboardingEngine.getUserProfile(sender) || {};
             const jobProfile = getCvProfileWithInterviewAnswers(onboardingState.data || {});
-            const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile, seekerType: jobProfile.seekerType });
+            const cvNarrative = await draftEmploymentNarrativeWithAI(env, jobProfile, { title: jobProfile.targetRole || jobProfile.intent });
+            const cvProfile = cvNarrative.success && !jobProfile.professionalProfile && !jobProfile.researchProfile
+              ? { ...jobProfile, professionalProfile: cvNarrative.professionalSummary } : jobProfile;
+            const cvText = buildCv({ name: baseProfile.name, phone: sender, address: baseProfile.address, jobProfile: cvProfile, seekerType: cvProfile.seekerType });
             const audit = auditCvQuality({ cvText, jobProfile, name: baseProfile.name || '', phone: sender });
             onboardingState.data ||= {};
             const clarificationItems = onboardingState.data?.cvReviewClarificationsComplete
@@ -2015,12 +2018,18 @@ export default {
                     ? 'Your job profile is saved, but I am holding the CV because the work-seeking title is missing or invalid. What specific job title or roles should appear under WORK SOUGHT?'
                     : 'Your job profile is saved, but I am holding the CV because the work history and skills answer is missing or invalid. Please describe your actual experience and practical skills. If you have never worked, say so and describe relevant projects, volunteering or training.';
                 } else {
+                  const candidateCvProfile = stepResult.candidateProfile || {};
+                  const cvNarrative = await draftEmploymentNarrativeWithAI(env, candidateCvProfile, {
+                    title: candidateCvProfile.targetRole || candidateCvProfile.intent
+                  });
+                  const cvProfileForDocument = cvNarrative.success && !candidateCvProfile.professionalProfile && !candidateCvProfile.researchProfile
+                    ? { ...candidateCvProfile, professionalProfile: cvNarrative.professionalSummary } : candidateCvProfile;
                   const cvText = buildCv({
                     name: baseProfile.name,
                     phone: sender,
                     address: baseProfile.address,
-                    jobProfile: stepResult.candidateProfile || {},
-                    seekerType: stepResult.candidateProfile?.seekerType
+                    jobProfile: cvProfileForDocument,
+                    seekerType: cvProfileForDocument.seekerType
                   });
                   let cvDelivered = false;
                   if (providerType === 'GREEN_API' && getCvStorage(env)?.put) {
