@@ -32,10 +32,13 @@ function parseClosingDate(text) {
   const year = Number(match[3]);
   const hour = Number(match[4] || 23);
   const minute = Number(match[5] || 59);
-  const timestamp = Date.UTC(year, month, day, hour, minute);
-  const check = new Date(timestamp);
-  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day ||
-      hour > 23 || minute > 59) return null;
+  // DPSA deadlines are South African local time (SAST, UTC+2).
+  // Convert the stated local deadline to UTC for reliable expiry comparisons.
+  const localCalendarCheck = new Date(Date.UTC(year, month, day));
+  if (localCalendarCheck.getUTCFullYear() !== year ||
+      localCalendarCheck.getUTCMonth() !== month ||
+      localCalendarCheck.getUTCDate() !== day || hour > 23 || minute > 59) return null;
+  const timestamp = Date.UTC(year, month, day, hour, minute) - (2 * 60 * 60 * 1000);
   return {
     date: year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0'),
     timestamp
