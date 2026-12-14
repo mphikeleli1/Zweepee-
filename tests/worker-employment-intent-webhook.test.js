@@ -240,7 +240,7 @@ test('the exact work-history question bank survives a role change and resume', a
         intent: 'CV_REQUEST',
         summary: 'resume work-history interview',
         evidence: 'update my work experience',
-        entities: { operation: 'update', section: 'work experience' },
+        entities: { operation: 'UPDATE_SECTION', section: 'WORK_EXPERIENCE' },
         missing: [], confidence: 0.96
       }],
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
@@ -358,7 +358,7 @@ test('real WhatsApp webhook parks a Store Manager interview for a new drone-job 
         intent: 'CV_REQUEST',
         summary: 'update saved work experience',
         evidence: 'update my work experience',
-        entities: { operation: 'update', section: 'work experience' },
+        entities: { operation: 'UPDATE_SECTION', section: 'WORK_EXPERIENCE' },
         missing: [], confidence: 0.96
       }],
       active_journey_response: { is_answer: false, is_help_request: false, evidence: '' },
