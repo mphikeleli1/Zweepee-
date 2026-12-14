@@ -1247,3 +1247,60 @@ test('candidate cannot report an interview or offer before an application is sub
   assert.equal(result.status, 'APPLICATION_NOT_SUBMITTED');
   assert.equal(updateAttempted, false);
 });
+
+
+test('stale public Greenhouse listings are hidden from pending application approval', async () => {
+  let query = '';
+  let args = [];
+  const db = {
+    prepare(sql) {
+      query = sql;
+      return { bind(...values) {
+        args = values;
+        return { all: async () => ({ results: [] }) };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.getPendingApplications('27820000019');
+  assert.equal(result.success, true);
+  assert.ok(query.includes("v.source_name NOT LIKE 'Lever public job board — %'"));
+  assert.ok(query.includes("v.source_name NOT LIKE 'Greenhouse public job board — %'"));
+  assert.ok(query.includes('OR v.updated_at > ?'));
+  assert.equal(args.length, 4);
+});
+
+test('a stale public Greenhouse listing is rejected at application approval', async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        statements.push({ sql, args });
+        return {
+          first: async () => sql.includes('v.source_name, v.updated_at')
+            ? {
+                application_id: 'app_stale_greenhouse',
+                status: 'AWAITING_APPROVAL',
+                application_ref: 'MR-STALE-GREENHOUSE',
+                candidate_id: 'candidate_stale_greenhouse',
+                vacancy_status: 'ACTIVE',
+                source_verified: 1,
+                expires_at: null,
+                source_name: 'Greenhouse public job board — example',
+                updated_at: Date.now() - 72 * 60 * 60 * 1000,
+                title: 'Administrator',
+                company_name: 'Example',
+                application_url: 'https://boards.greenhouse.io/example/jobs/123'
+              }
+            : null,
+          run: async () => ({ meta: { changes: 1 } })
+        };
+      }};
+    }
+  };
+  const engine = new EmploymentJourneyEngine(db);
+  const result = await engine.approveApplication('27820000020', 'MR-STALE-GREENHOUSE');
+  assert.equal(result.success, false);
+  assert.equal(result.status, 'VACANCY_STALE');
+  assert.ok(statements.some(item => item.sql.includes("status='EXPIRED'")));
+});
