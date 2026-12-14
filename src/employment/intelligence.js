@@ -15,6 +15,20 @@ const clean = (value, max = 500) => String(value ?? '').replace(/\s+/g, ' ').tri
 const normalise = (value) => clean(value, 4000).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const values = (value) => Array.isArray(value) ? value : (typeof value === 'string' ? value.split(/[,;\n]/) : []);
 
+const evidenceTokens = (value) => new Set(normalise(value).split(' ')
+  .filter((token) => token.length > 3 && !['with', 'from', 'that', 'this', 'your', 'have', 'will', 'work', 'role', 'job'].includes(token))
+  .map((token) => token.endsWith('s') && !token.endsWith('ss') ? token.slice(0, -1) : token));
+
+function hasVacancyEvidenceAnchor(vacancy, factText) {
+  const vacancyText = [vacancy?.title, vacancy?.description, vacancy?.requirements]
+    .map((value) => clean(value, 3000)).join(' ');
+  const vacancyWords = evidenceTokens(vacancyText);
+  for (const token of evidenceTokens(factText)) {
+    if (vacancyWords.has(token)) return true;
+  }
+  return false;
+}
+
 function parseModelJson(output) {
   const raw = typeof output === 'string'
     ? output
@@ -276,12 +290,15 @@ export async function rankEmploymentVacanciesWithAI(env, profile = {}, vacancies
       const parsed = parseModelJson(await env.AI.run(model, { messages, max_tokens: 1600, temperature: 0.1 }));
       if (!parsed || !Array.isArray(parsed.rankings)) continue;
       const allowedVacancies = new Set(candidates.map((item) => item.id));
+      const vacancyById = new Map(candidates.map((item) => [item.id, item]));
       const evidenceById = new Map(evidence.map((item) => [item.id, item]));
       const seen = new Set();
       const rankings = parsed.rankings.slice(0, 50).map((item) => {
         const vacancyId = clean(item?.vacancyId, 120);
+        const vacancy = vacancyById.get(vacancyId);
         const factIds = [...new Set((Array.isArray(item?.factIds) ? item.factIds : [])
-          .filter((factId) => evidenceById.has(factId)))];
+          .filter((factId) => evidenceById.has(factId) &&
+            hasVacancyEvidenceAnchor(vacancy, evidenceById.get(factId).text)))];
         if (!allowedVacancies.has(vacancyId) || !factIds.length || seen.has(vacancyId)) return null;
         seen.add(vacancyId);
         return {
