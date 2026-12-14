@@ -1663,7 +1663,12 @@ export function getWorkHistoryQuestions(state = {}) {
   // Preserve the complete matched profession-specific question bank.
   // Relevance and follow-up logic should control interview depth; a fixed
   // nine-question slice silently discarded important professional evidence.
-  const questions = selectedQuestions.map(([field, prompt]) => ({ field, prompt }));
+  const questions = selectedQuestions.map(([field, prompt], index) => ({
+    field,
+    prompt: bankNames.includes('droneAviation') && field === 'droneAircraft'
+      ? 'For your target role as ' + String(profile.targetRole || 'drone specialist pilot') + ': ' + prompt
+      : prompt
+  }));
 
   // Work experience includes formal, informal and unpaid routes into work.
   const workArrangementQuestion = {
