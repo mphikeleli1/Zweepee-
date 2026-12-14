@@ -1234,7 +1234,14 @@ export default {
         // If no approval is pending, the active journey may still consume YES/NO as its answer.
         const deterministicSentinelDecision = !buttonPayload && !locationObj &&
           /^(?:yes|y|yes send|yes please|confirm|approve|send it|no|n|nope|cancel|stop|don't send|do not send)[.! ]*$/i.test(incomingForIntent);
+        const deterministicDriveSelection = !buttonPayload && !locationObj && /^\\d{1,2}$/.test(incomingForIntent) &&
+          !!(savedWhatsAppSession?.driveBrowseDraft?.step === 'folderSelect' ||
+             savedWhatsAppSession?.driveManagementDraft?.step === 'select' ||
+             savedWhatsAppSession?.driveManagementDraft?.step === 'folderSelect' ||
+             savedWhatsAppSession?.driveFileResults?.files?.length ||
+             savedWhatsAppSession?.gmailInboxResults?.messages?.length);
 
+        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         let frontDoorInterpretation = null;
         let frontDoorAiFailure = null;
         let hasDurableEmploymentCandidate = false;
@@ -1243,7 +1250,6 @@ export default {
           : null;
         // Expose every active WhatsApp journey to the same intent front door.
         // This context is descriptive only; it never authorises a write or approval.
-        const savedWhatsAppSession = sender ? await sessionEngine.getSession(sender) : {};
         const activeJourneyContext = (() => {
           if (savedEmploymentState && savedEmploymentState.step !== 'COMPLETED' && !savedEmploymentState.isPaused) {
             return { type: 'employment', step: savedEmploymentState.step,
@@ -1265,8 +1271,14 @@ export default {
           }
           if (s.workspaceDraft) return { type: 'google-workspace-draft', service: s.workspaceDraft.kind || null, step: s.workspaceDraft.step || null };
           if (s.universalEmailDraft) return { type: 'google-email-draft', step: s.universalEmailDraft.step || null };
+          if (s.restaurantMenuStep) return { type: 'restaurant-menu-setup', step: s.restaurantMenuStep,
+            knownFields: Object.keys(s.restaurantMenuDraft || {}) };
           if (s.driveManagementDraft) return { type: 'google-drive-management', action: s.driveManagementDraft.mode || null, step: s.driveManagementDraft.step || null };
           if (s.driveBrowseDraft) return { type: 'google-drive-browse', step: s.driveBrowseDraft.step || null };
+          if (s.driveFileResults?.files?.length) return { type: 'google-drive-file-selection',
+            resultCount: s.driveFileResults.files.length, account: s.driveFileResults.email || null };
+          if (s.gmailInboxResults?.messages?.length) return { type: 'gmail-inbox-selection',
+            resultCount: s.gmailInboxResults.messages.length, account: s.gmailInboxResults.email || null };
           return null;
         })();
         // Work-history update is an explicit control command. All other natural-language
@@ -1314,7 +1326,7 @@ export default {
             console.warn('[employment-profile] durable profile restore unavailable:', error?.message || 'unknown error');
           }
         }
-        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && incomingForIntent.length > 0 &&
+        if (!buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvRegenerationIntent && !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
           const intentStartedAt = Date.now();
@@ -1337,7 +1349,7 @@ export default {
           ? frontDoorInterpretation.interpretation.tasks.filter(task => task.confidence >= 0.6)
           : [];
         const isJobSearchRequest = deterministicEmploymentIntent || frontDoorTasks.some(task => task.intent === 'JOB_SEEKING');
-        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && incomingForIntent.length > 0 &&
+        if (frontDoorAiFailure && !buttonPayload && !locationObj && !deterministicSentinelDecision && !deterministicDriveSelection && incomingForIntent.length > 0 &&
             (activeJourneyContext || (!deterministicRestaurantIntent && !deterministicEmploymentIntent &&
               !deterministicCvDeliveryIntent && !deterministicCvRegenerationIntent &&
               !deterministicCvReplacementIntent && !deterministicWorkHistoryUpdateIntent))) {
