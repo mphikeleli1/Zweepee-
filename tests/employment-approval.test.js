@@ -1771,6 +1771,7 @@ test('pending application-pack screening question is exposed to the intent front
   }, 'abc123');
   assert.deepEqual(context, {
     applicationRef: 'ABC123',
+    journeyLabel: 'application pack',
     mode: 'screening',
     currentQuestion: 'Describe your engineering experience.',
     step: 1
